@@ -7,6 +7,7 @@ và một dòng trong bảng dưới. Không import chéo repo. Chủ tệp này
 
 | Tệp của game | Tệp nguồn | Commit nguồn | Đổi gì khi chép |
 |---|---|---|---|
+| `src/ui/slot-aura.ts` (phiếu 514, 23/11/2026) | `games/.wt-ic-lab-all/src/lab/slot-sparkle.ts` | `deb5902` | Chỉ giữ các lớp hình v8b-medium đã duyệt: vignette, atlas, icon, khung, vệt quét và dải viền; tròn/vuông theo ô, Kim cho rare, vàng nguyên bản cho legendary. Một rAF cho 5 canvas, tái dùng bộ đệm, ảnh tải một lần qua `Image`, atlas nhúng thông số, DPR tối đa 2; dừng khi ẩn/huỷ và giữ khung 0 khi giảm chuyển động. Không lấy các lớp nháy, hạt hoặc halo phụ của lab. |
 | `vite.config.ts` | `games/dragon-hold/vite.config.ts` | `06cd4e6` | Cổng 3008, host mặc định `tutien.typing-game.local`, 3 trang (`index`, `bench`, `tinh-tu`), `server.watch.usePolling` khi `CHOKIDAR_USEPOLLING=1`; trong WSL trên `/mnt/*` đặt `cacheDir` ở đĩa riêng của WSL (`$HOME/.cache/vite/immortality-cultivation`, đổi bằng `IC_VITE_CACHE_DIR`) vì bộ tối ưu phụ thuộc đổi tên `node_modules/.vite/deps` lỗi EACCES |
 | `src/app/contracts.ts` | `games/dragon-hold/src/app/contracts.ts` | `06cd4e6` | `FrameInfo.local` (lớp `local`), `LocalSink`; `Quality` lấy từ `content/types.ts` |
 | `src/app/loop.ts` | `games/dragon-hold/src/app/loop.ts` | `06cd4e6` | Trả `LoopTiming`; app ghép `local` thành `FrameInfo` |

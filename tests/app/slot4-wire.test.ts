@@ -1,0 +1,125 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { createReplayHeader, matchRulesHash, type MatchRequest } from "../../src/app/app";
+import { createMatchRunner, rebuild, replayCheck } from "../../src/app/match";
+import { kiemSkill } from "../../src/content/data/school-kiem";
+import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
+import type { Loadout, Replay, SimCommand, SimEvent } from "../../src/content/types";
+import { applyCommand, createWorld, runLog } from "../../src/sim/world";
+import { hashLocalHex, hashWorldHex } from "../../src/sim/hash";
+import { slotEntry } from "../../src/sim/words";
+import { coldDeck } from "../typing/world-fixture";
+
+const CRESCENT = "nguyet-nhan-lien-hoan";
+const REQUEST: MatchRequest = {
+  seed: 7, stage: THANH_THACH_AI, preset: "balanced", pacing: true,
+  loadout: { guard: "ward", tamPhap: "kiem-tam" },
+  profile: { e: 35, a: 950, cv: 250 }, records: [], level: 1, dueCount: 0, nowMs: 10_000_000,
+};
+const header = (loadout: Loadout = REQUEST.loadout) => createReplayHeader({ ...REQUEST, loadout }, coldDeck(), 8, 1000, matchRulesHash(THANH_THACH_AI));
+const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+
+describe("slot 4 world/app wiring", () => {
+  it("keeps the pre-530b header and replay bytes for an omitted slot4", () => {
+    const h = header();
+    const runner = createMatchRunner(h);
+    runner.send({ type: "loadout", seat: 0, guard: "ward", tamPhap: "tich-kiem" });
+    runner.send({ type: "start" });
+    while (runner.world.tick < 1200) runner.tick();
+    runner.stop();
+    // Measured on the current post-531/532 code before editing world.ts/app.ts.
+    expect(sha(JSON.stringify(h))).toBe("cfa16d7d0de7ab36c782e7e07cff7091d39819931a7246bfa8bd5e69f2e030e6");
+    expect(sha(JSON.stringify(runner.replay()))).toBe("ee98eb96e1f816c6dc5909c72a8d9642147406ce6708e08240be9bfcff072eed");
+    expect(runner.hashes()).toEqual({ world: "9ed49564", local: "709e4606" });
+    expect(Object.keys(h.loadout)).toEqual(["guard", "tamPhap"]);
+    expect(Object.keys(runner.world.seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
+    expect(replayCheck(runner).same).toBe(true);
+    expect(h.rulesHash).toBe("5a79675d");
+  });
+
+  it("passes an explicit Crescent header through to the seat and skill definition", () => {
+    const h = header({ ...REQUEST.loadout, slot4: CRESCENT });
+    expect(h.loadout.slot4).toBe(CRESCENT);
+    const w = createWorld(THANH_THACH_AI, h.seed, h);
+    const loadout = w.seats[0]!.loadout;
+    expect(loadout.slot4).toBe(CRESCENT);
+    expect(kiemSkill(4, loadout.guard, loadout.slot4)).toMatchObject({ id: CRESCENT, effect: { kind: "crescent-barrage" } });
+  });
+
+  it("omits an undefined slot4 key and retains Swordfall as the implicit default", () => {
+    for (const loadout of [REQUEST.loadout, { ...REQUEST.loadout, slot4: undefined }]) {
+      const h = header(loadout);
+      const w = createWorld(THANH_THACH_AI, h.seed, h);
+      expect(Object.keys(h.loadout)).toEqual(["guard", "tamPhap"]);
+      expect(Object.keys(w.seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
+      expect(kiemSkill(4, w.seats[0]!.loadout.guard, w.seats[0]!.loadout.slot4).id).toBe("lac-kiem-tran");
+    }
+    // A caller's header can itself carry undefined; it must not enter hashed seat state.
+    const h = { ...header(), loadout: { ...REQUEST.loadout, slot4: undefined } };
+    expect(Object.keys(createWorld(THANH_THACH_AI, h.seed, h).seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
+  });
+
+  it("changes slot4 in prep and preserves it when only guard/tamPhap are changed", () => {
+    const h = header(); const w = createWorld(THANH_THACH_AI, h.seed, h);
+    applyCommand(w, { type: "loadout", seat: 0, ...REQUEST.loadout, slot4: CRESCENT });
+    expect(w.seats[0]!.loadout.slot4).toBe(CRESCENT);
+    applyCommand(w, { type: "loadout", seat: 0, guard: "dash", tamPhap: "tich-kiem" });
+    expect(w.seats[0]!.loadout).toEqual({ guard: "dash", tamPhap: "tich-kiem", slot4: CRESCENT });
+    applyCommand(w, { type: "loadout", seat: 0, ...REQUEST.loadout, slot4: undefined });
+    expect(w.seats[0]!.loadout.slot4).toBe(CRESCENT);
+    applyCommand(w, { type: "loadout", seat: 0, ...REQUEST.loadout, slot4: "lac-kiem-tran" });
+    expect(w.seats[0]!.loadout.slot4).toBe("lac-kiem-tran");
+    applyCommand(w, { type: "start" });
+    w.events.drain();
+    applyCommand(w, { type: "loadout", seat: 0, guard: "dash", tamPhap: "tich-kiem", slot4: CRESCENT });
+    expect(w.events.drain()).toMatchObject([{ type: "rejected", command: "loadout", reason: "phase" }]);
+    expect(w.seats[0]!.loadout).toEqual({ ...REQUEST.loadout, slot4: "lac-kiem-tran" });
+  });
+
+  it("rejects unknown slot4 values without throwing or partially changing the loadout", () => {
+    const h = header({ ...REQUEST.loadout, slot4: CRESCENT });
+    const w = createWorld(THANH_THACH_AI, h.seed, h);
+    for (const slot4 of ["unknown", "", null, 4]) {
+      w.events.drain();
+      const command = { type: "loadout", seat: 0, guard: "dash", tamPhap: "tich-kiem", slot4 } as unknown as SimCommand;
+      expect(() => applyCommand(w, command)).not.toThrow();
+      expect(w.events.drain()).toMatchObject([{ type: "rejected", command: "loadout", reason: "slot4" }]);
+      expect(w.seats[0]!.loadout).toEqual({ ...REQUEST.loadout, slot4: CRESCENT });
+    }
+  });
+
+  it("replays a prep loadout selection, start and typed slot-4 cast with identical state and Crescent events", () => {
+    const runner = createMatchRunner(header());
+    const events: SimEvent[] = [];
+    runner.send({ type: "loadout", seat: 0, ...REQUEST.loadout, slot4: CRESCENT });
+    runner.send({ type: "loadout", seat: 0, guard: "ward", tamPhap: "tich-kiem" });
+    runner.send({ type: "start" });
+    const world = runner.world;
+    let cast = false;
+    while (world.tick < 900) {
+      const word = slotEntry(world, 0, 4);
+      if (!cast && word?.state === "ready") {
+        for (const letter of word.text) {
+          runner.send({ type: "key", seat: 0, letter: letter.charCodeAt(0) - 97, ms: world.tick * 17, origin: { x: 0, z: 180000 }, aim: { x: 0, z: -720000 } });
+        }
+        cast = true;
+      }
+      runner.tick(); events.push(...runner.drain());
+    }
+    runner.stop();
+    const replay = JSON.parse(JSON.stringify(runner.replay())) as Replay;
+    expect(Object.keys(replay.header.loadout)).toEqual(["guard", "tamPhap"]);
+    expect(replay.body[0]).toMatchObject({ tick: 0, command: { type: "loadout", slot4: CRESCENT } });
+    expect(world.stats.castsResolved).toBe(1);
+    const crescents = (batch: readonly SimEvent[]) => batch.filter(e => e.type === "skill-fx" && e.skill === CRESCENT);
+    const original = crescents(events);
+    expect(original.filter(e => e.type === "skill-fx" && e.stage === "crescent-launch")).toHaveLength(20);
+    const copy = rebuild(replay.header, replay.body, world.tick, false);
+    expect(copy.hashes()).toEqual(runner.hashes());
+    expect(crescents(copy.drain())).toEqual(original);
+    const official = runLog(replay.header, replay.body, world.tick);
+    expect(hashWorldHex(official.world)).toBe(runner.hashes().world);
+    expect(hashLocalHex(official.local)).toBe(runner.hashes().local);
+    expect(replayCheck(runner)).toMatchObject({ same: true, official: { same: true } });
+  });
+});
