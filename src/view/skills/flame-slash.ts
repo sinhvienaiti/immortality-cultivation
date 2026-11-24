@@ -129,10 +129,13 @@ void main() {
   // Preserve the head's peak heat while the strip's leading edge burns away softly.
   float heatBehind = uHasStrip > 0.5 ? max(behind, headPulse) : behind;
   heat *= mix(0.82, 1.0, heatBehind);
-  // It cools (falls through the bands) and erodes from its thin tongues; it never turns see-through.
-  heat = heat * uFade - uErode * 0.55;
-  float edge = 0.12 + (n - 0.5) * 0.06 + uErode * 0.12;
-  float a = smoothstep(edge, edge + 0.04, heat);
+  // It cools a little and fades out as a whole, a soft dissolve across the whole crescent (owner 23/11/2026: never
+  // from its thin tips inward, as a rising heat threshold did).
+  heat = heat * uFade * (1.0 - 0.3 * uErode);
+  float edge = 0.12 + (n - 0.5) * 0.06;
+  float dn = fsNoise(vec2(s * 9.0, v * 2.5) + 17.0);
+  float whole = (1.0 - uErode) * (1.0 - smoothstep(dn - 0.25, dn + 0.25, uErode * 1.3 - 0.15) * 0.6);
+  float a = smoothstep(edge, edge + 0.04, heat) * whole;
   if (a <= 0.003) discard;
   float b2 = smoothstep(0.27, 0.4, heat);
   float c = smoothstep(0.8, 0.94, heat);

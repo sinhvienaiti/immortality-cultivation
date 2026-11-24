@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { SCHOOL_KIEM, TAM_PHAP, kiemSkill } from "../../src/content/data/school-kiem";
 import { CHAN_NGUYEN, DASH, SLOT3_DASH_COOLDOWN_MS, SLOTS, SLOWS } from "../../src/content/rules";
 import type { World } from "../../src/content/types";
-import { applyAuto, stepAutoHits } from "../../src/sim/combat";
+import { applyAuto, stepAutoHits, wordDamage } from "../../src/sim/combat";
 import { createPosture } from "../../src/sim/posture";
 import { hashWorldHex } from "../../src/sim/hash";
 import { resolveCast, stepSkills, tichKiemPmFor } from "../../src/sim/skills";
@@ -58,13 +58,13 @@ describe("resolveCast with no target changes nothing and answers false (the Cast
 });
 
 describe("cooldowns start on resolve (skills.seats[].cooldownUntil, read by words.ts)", () => {
-  it("ô 2 8 s, ô 3 Hộ thân 15 s or thân pháp 8 s, ô 4 12 s, ô 1 and ô 5 none", () => {
+  it("ô 2 6 s, ô 3 Hộ thân 15 s or thân pháp 8 s, ô 4 12 s, ô 1 and ô 5 none", () => {
     const { world } = makeWorld();
     addBeast(world, "nham-vien");
     world.tick = 100;
     const cd = world.skills.seats[0]!.cooldownUntil;
     expect(resolveCast(world, castOf(world, 2))).toBe(true);
-    expect(cd[2]).toBe(100 + 480);
+    expect(cd[2]).toBe(100 + 360);
     expect(resolveCast(world, castOf(world, 3))).toBe(true);
     expect(cd[3]).toBe(100 + 900);
     expect(resolveCast(world, castOf(world, 4))).toBe(true);
@@ -79,86 +79,177 @@ describe("cooldowns start on resolve (skills.seats[].cooldownUntil, read by word
   });
 });
 
-describe("ô 1 Ngự Kiếm Quyết", () => {
-  it("swords land at +6, +36, +66; the next band follows the one before", () => {
+describe("ô 1 Sword Command line volley", () => {
+  it("five swords launched together hit at +15…+19; two words cast together end at +38", () => {
     const { world, of } = makeWorld();
+    setTamNhan(world, false);
     addBeast(world, "nham-vien");
-    const t0 = world.tick;
-    expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    advance(world, 10, [stepSkills]);
-    expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    advance(world, 150, [stepSkills]);
-    expect(slot1Ticks(world, of).map((tick) => tick - t0)).toEqual([6, 36, 66, 72, 102, 132]);
-  });
-
-  it("at most 2 bands unfinished: the third word waits (held) until a band is done", () => {
-    const { world } = makeWorld();
-    addBeast(world, "thiet-boi-lang-vuong");
     expect(resolveCast(world, castOf(world, 1))).toBe(true);
     expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    const before = hashWorldHex(world);
-    expect(resolveCast(world, castOf(world, 1))).toBe(false);
-    expect(hashWorldHex(world)).toBe(before);
-    expect(world.skills.seats[0]!.bands).toBe(2);
-    let max = 0;
-    for (let n = 0; n < 200; n += 1) {
-      advance(world, 1, [stepSkills]);
-      max = Math.max(max, world.skills.seats[0]!.bands);
-      if (n === 66) expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    }
-    expect(max).toBeLessThanOrEqual(2);
+    expect(world.skills.seats[0]!.bandEnd).toBe(38);
+    advance(world, 63, [stepSkills]);
+    expect(slot1Ticks(world, of)).toEqual([15, 16, 17, 18, 19, 34, 35, 36, 37, 38]);
     expect(world.skills.seats[0]!.bands).toBe(0);
   });
 
-  it("goes for the soft target in range, else the beast nearest the heart in 12 m", () => {
+  it("holds the third band without mutation, then admits it when the first ends", () => {
+    const { world } = makeWorld();
+    addBeast(world, "nham-vien");
+    expect(resolveCast(world, castOf(world, 1))).toBe(true);
+    expect(resolveCast(world, castOf(world, 1))).toBe(true);
+    const third = castOf(world, 1);
+    const before = hashWorldHex(world);
+    expect(resolveCast(world, third)).toBe(false);
+    expect(hashWorldHex(world)).toBe(before);
+    expect(world.skills.seats[0]!.bands).toBe(2);
+    advance(world, 19, [stepSkills]);
+    expect(world.skills.seats[0]!.bands).toBe(2);
+    advance(world, 1, [stepSkills]);
+    expect(world.skills.seats[0]!.bands).toBe(1);
+    expect(resolveCast(world, third)).toBe(true);
+    expect(world.skills.seats[0]!.bandEnd).toBe(57);
+    advance(world, 62, [stepSkills]);
+    expect(world.skills.seats[0]!.bands).toBe(0);
+  });
+
+  it("aims at the soft target in 12 m, else nearest to the heart; never retargets after Cast", () => {
     const { world } = makeWorld();
     setTamNhan(world, false);
     const near = addBeast(world, "nham-vien", { z: -4 });
     const soft = addBeast(world, "nham-vien", { x: 6, z: -8 });
     expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    advance(world, 7, [stepSkills]);
-    expect(near.hp).toBe(near.hpMax - 30);
+    expect(world.skills.strikes.every(s => s.target === null && s.to.x === 0 && s.to.z === at(0, -20).z)).toBe(true);
+    advance(world, 32, [stepSkills]);
+    expect(near.hpMax - near.hp).toBe(90);
     world.seats[0]!.softTarget = { slot: soft.slot, serial: soft.serial };
-    world.skills.seats[0]!.bandEnd = -1;
     expect(resolveCast(world, castOf(world, 1))).toBe(true);
-    advance(world, 7, [stepSkills]);
-    expect(soft.hp).toBe(soft.hpMax - 30);
+    expect(world.skills.strikes.every(s => s.to.x === at(12, 0).x && s.to.z === at(0, -16).z)).toBe(true);
+    world.seats[0]!.softTarget = { slot: near.slot, serial: near.serial };
+    advance(world, 16, [stepSkills]);
+    expect(soft.hpMax - soft.hp).toBe(18);
+    expect(near.hpMax - near.hp).toBe(90);
   });
 
-  it("each sword pierces 1 small beast within reach at 50 %", () => {
-    const { world } = makeWorld();
+  it.each([
+    { falloffPct: 8, floorPct: 50, shares: [18, 17, 15, 14, 12, 11] },
+    { falloffPct: 12, floorPct: 40, shares: [18, 16, 14, 12, 9, 7] },
+  ])("every sword hits all six beasts in line order: $falloffPct % falloff, $floorPct % floor", ({ falloffPct, floorPct, shares }) => {
+    const effect = kiemSkill(1).effect;
+    if (effect.kind !== "line-volley") throw new Error("line volley required");
+    // Cover the original recipe (100/92/84/76/68/60 %) and its permitted CB3 tuning.
+    const saved = { ...effect };
+    Object.assign(effect, { falloffPct, floorPct });
+    try {
+      const { world, of } = makeWorld();
+      setTamNhan(world, false);
+      const line = [2, 4, 6, 8, 10, 13].map(z => addBeast(world, "nham-vien", { z: -z, elite: "thiet-bi" }));
+      for (const beast of line) beast.hp = beast.hpMax = 10_000;
+      const aside = addBeast(world, "nham-vien", { x: 1.26, z: -5 });
+      const beyond = addBeast(world, "nham-vien", { z: -20.1 });
+      const behind = addBeast(world, "nham-vien", { z: 1 });
+      world.seats[0]!.softTarget = { slot: line[0]!.slot, serial: line[0]!.serial };
+      const posture = line.map(b => b.posture?.value);
+      expect(posture).toEqual([40, 40, 40, 40, 40, 40]);
+      expect(resolveCast(world, castOf(world, 1, { quality: "ok" }))).toBe(true);
+      expect(world.skills.strikes.every(s => s.posture === 0)).toBe(true);
+      advance(world, 32, [stepSkills]);
+      const hits = of("hit").filter(h => h.source === "slot1");
+      expect(hits).toHaveLength(30);
+      for (const tick of [15, 16, 17, 18, 19]) {
+        expect(hits.filter(h => h.tick === tick).map(h => [h.beast.serial, h.amount])).toEqual(line.map((b, i) => [b.serial, shares[i]]));
+      }
+      expect(line.map(b => b.hpMax - b.hp)).toEqual(shares.map(d => d * 5));
+      expect(line.every(b => b.alive)).toBe(true);
+      // No skill posture: only the shared 1 Thế per whole W of typed damage applies.
+      expect(line.map(b => b.posture?.value)).toEqual([39, 40, 40, 40, 40, 40]);
+      expect([aside, beyond, behind].every(b => b.hp === b.hpMax)).toBe(true);
+    } finally { Object.assign(effect, saved); }
+  });
+
+  it("one word on one beast equals wordDamage, including grade, element and bucket exactly once", () => {
+    for (const quality of ["ok", "good", "flash"] as const) {
+      const { world, of } = makeWorld({ tamPhap: "tich-kiem" });
+      addBeast(world, "nham-vien");
+      const total = wordDamage(world, 0, quality, "tho");
+      expect(resolveCast(world, castOf(world, 1, { quality }))).toBe(true);
+      advance(world, 32, [stepSkills]);
+      expect(of("hit").filter(h => h.source === "slot1").reduce((n, h) => n + h.amount, 0)).toBe(total);
+    }
+  });
+
+  it("one word over five beasts deals less than one 2.5 W Cloudpiercer cast", () => {
+    const totals = [1, 2].map(slot => {
+      const { world, of } = makeWorld();
+      setTamNhan(world, false);
+      for (const z of [2, 4, 6, 8, 10]) {
+        const beast = addBeast(world, "nham-vien", { z: -z });
+        beast.hp = beast.hpMax = 10_000;
+      }
+      expect(resolveCast(world, castOf(world, slot as 1 | 2, { quality: "ok" }))).toBe(true);
+      advance(world, 32, [stepSkills]);
+      return of("hit").reduce((sum, h) => sum + h.amount, 0);
+    });
+    expect(totals[0]).toBeLessThan(totals[1]!);
+  });
+
+  it("launches once even after launchTick, hashes that flag, and completes an empty band", () => {
+    const { world, of } = makeWorld();
+    const beast = addBeast(world, "nham-vien");
+    expect(resolveCast(world, castOf(world, 1))).toBe(true);
+    beast.alive = false;
+    world.tick = 2; // No step ran at launchTick 0.
+    const first = world.skills.strikes[0]!;
+    const before = hashWorldHex(world);
+    first.launched = true;
+    expect(hashWorldHex(world)).not.toBe(before);
+    first.launched = false;
+    advance(world, 30, [stepSkills, stepSkills]);
+    expect(of("skill-fx").filter(f => f.stage === "volley").map(f => [f.tick, f.count, f.x, f.z, f.toX, f.toZ])).toEqual([2, 2, 2, 3, 4].map(t => [t, 1, 0, 0, 0, -20]));
+    expect(of("hit")).toHaveLength(0);
+    expect(first.target).toBeNull();
+    expect(world.skills.strikes).toHaveLength(0);
+    expect(world.skills.seats[0]!.bands).toBe(0);
+  });
+
+  it("uses the victims' positions at each hit tick, with a frozen Cast origin and direction", () => {
+    const { world, of } = makeWorld();
     setTamNhan(world, false);
-    const target = addBeast(world, "nham-vien", { z: -4 });
-    const wolf = addBeast(world, "phong-lang", { x: 1, z: -4.5 });
-    const big = addBeast(world, "nham-vien", { x: -1, z: -4 });
-    expect(resolveCast(world, castOf(world, 1, { quality: "ok" }))).toBe(true);
-    advance(world, 7, [stepSkills]);
-    expect(target.hpMax - target.hp).toBe(30);
-    expect(wolf.hpMax - wolf.hp).toBe(15);
-    expect(big.hp).toBe(big.hpMax);
+    const target = addBeast(world, "nham-vien");
+    const moving = addBeast(world, "nham-vien", { x: 2, z: -8 });
+    const origin = { x: 0, z: 0 };
+    const cast = castOf(world, 1, { origin });
+    expect(resolveCast(world, cast)).toBe(true);
+    origin.x = at(4, 0).x;
+    advance(world, 16, [stepSkills]);
+    expect(moving.hp).toBe(moving.hpMax);
+    moving.x = 0;
+    advance(world, 4, [stepSkills]);
+    expect(of("hit").filter(h => h.tick === 19).map(h => h.beast.serial)).toEqual([target.serial, moving.serial]);
+    expect(world.skills.strikes.every(s => s.at.x === 0 && s.to.x === 0 && s.target === null)).toBe(true);
   });
 
-  it("Kiếm Tâm: a Chớp word adds a sword of 1/3 of the word, at most once every 3 s", () => {
+  it("Kiếm Tâm adds 1/3 of a flash word alongside the fifth sword, once per 3 s", () => {
     const { world, of } = makeWorld({ tamPhap: "kiem-tam" });
     setTamNhan(world, false);
-    addBeast(world, "thiet-boi-lang-vuong");
+    const durable = addBeast(world, "nham-vien");
+    durable.hp = durable.hpMax = 10_000;
     expect(resolveCast(world, castOf(world, 1, { quality: "flash" }))).toBe(true);
-    advance(world, 70, [stepSkills]);
-    // 125 → 41, 41, 43 and an extra 42 (125 / 3 half up).
-    expect(of("hit").filter((hit) => hit.source === "slot1").map((hit) => hit.amount)).toEqual([41, 41, 43, 42]);
+    advance(world, 32, [stepSkills]);
+    expect(of("hit").map(h => [h.tick, h.amount])).toEqual([[15, 25], [16, 25], [17, 25], [18, 25], [19, 25], [19, 42]]);
+    expect(world.skills.seats[0]!.bands).toBe(0);
     expect(resolveCast(world, castOf(world, 1, { quality: "flash" }))).toBe(true);
-    advance(world, 70, [stepSkills]);
-    expect(of("hit").filter((hit) => hit.source === "slot1")).toHaveLength(7);
+    advance(world, 32, [stepSkills]);
+    expect(of("hit").filter(h => h.source === "slot1")).toHaveLength(11);
     const r = makeWorld({ tamPhap: "tich-kiem" });
-    addBeast(r.world, "thiet-boi-lang-vuong");
+    addBeast(r.world, "nham-vien");
     expect(resolveCast(r.world, castOf(r.world, 1, { quality: "flash" }))).toBe(true);
-    advance(r.world, 70, [stepSkills]);
-    expect(r.of("hit").filter((hit) => hit.source === "slot1")).toHaveLength(3);
+    advance(r.world, 32, [stepSkills]);
+    expect(r.of("hit").filter(h => h.source === "slot1")).toHaveLength(5);
   });
 });
 
 describe("ô 2 Nhất Tuyến Xuyên Vân", () => {
-  it("+12: 2.5 W on the first beast, −15 % each next, floor 40 %; Thế −20", () => {
+  it("+12: 8 W on the first beast (owner 23/11: stronger ô 2), −15 % each next, floor 40 %; Thế −20", () => {
     const { world, of } = makeWorld();
     setTamNhan(world, false);
     const line = [2, 4, 6, 8, 10, 12].map((m) => addBeast(world, "thiet-boi-lang-vuong", { z: -m }));
@@ -168,16 +259,17 @@ describe("ô 2 Nhất Tuyến Xuyên Vân", () => {
     expect(resolveCast(world, castOf(world, 2, { quality: "good" }))).toBe(true);
     advance(world, 13, [stepSkills]);
     expect(of("hit").every((hit) => hit.tick === t0 + 12)).toBe(true);
-    // P 225: 225, 191, 158, 124, 90, 90, then the elite at 90 (floor).
-    expect(line.map((beast) => beast.hpMax - beast.hp)).toEqual([225, 191, 158, 124, 90, 90]);
-    expect(elite.hpMax - elite.hp).toBe(90);
-    expect(elite.posture?.value).toBe(40 - 20 - 1);
+    // P 720: 720, 612, 504, 396, 288, 288, then the elite at 288 (floor).
+    expect(line.map((beast) => beast.hpMax - beast.hp)).toEqual([720, 612, 504, 396, 288, 288]);
+    expect(elite.hpMax - elite.hp).toBe(288);
+    // Thế −20 plus the shared 1 per whole W of typed damage (288 HP = 3 W).
+    expect(elite.posture?.value).toBe(40 - 20 - 3);
     expect(aside.hp).toBe(aside.hpMax);
   });
 });
 
 describe("ô 4 Lạc Kiếm Trận", () => {
-  it("opens +12, a beat every 30 ticks for 5 s, slows 20 %, at most 4 W a cast over all beasts", () => {
+  it("opens +12, a beat every 30 ticks for 5 s, slows 20 %, at most 16 W a cast over all beasts", () => {
     const { world, of } = makeWorld();
     setTamNhan(world, false);
     const many = Array.from({ length: 10 }, (_, k) => addBeast(world, "thiet-boi-lang-vuong", { x: (k % 5) * 0.5, z: -6 - Math.floor(k / 5) * 0.5 }));
@@ -186,8 +278,8 @@ describe("ô 4 Lạc Kiếm Trận", () => {
     advance(world, 400, [stepSkills]);
     const hits = of("hit").filter((hit) => hit.source === "slot4");
     const dealt = hits.reduce((sum, hit) => sum + hit.amount, 0);
-    // 4 W = 360 HP at K0; 0.15 W beats (14 HP) on 10 beasts: the cap binds in the 3rd beat.
-    expect(dealt).toBe(360);
+    // 16 W = 1 440 HP at K0; 0.55 W beats on 10 beasts: the cap binds before the zone closes.
+    expect(dealt).toBe(1440);
     expect(hits[0]!.tick - t0).toBe(12);
     expect(new Set(hits.map((hit) => (hit.tick - t0 - 12) % 30))).toEqual(new Set([0]));
     expect(of("skill-fx").filter((fx) => fx.stage === "zone-open")[0]!.tick - t0).toBe(12);
@@ -195,7 +287,7 @@ describe("ô 4 Lạc Kiếm Trận", () => {
     expect(many.every((beast) => beast.alive)).toBe(true);
   });
 
-  it("beats deal 0.15 W × M_q to each beast inside while under the cap; slows them while open", () => {
+  it("beats deal 0.55 W × M_q to each beast inside while under the cap; slows them while open", () => {
     const { world, of } = makeWorld();
     setTamNhan(world, false);
     const vuong = addBeast(world, "thiet-boi-lang-vuong", { z: -6 });
@@ -205,7 +297,7 @@ describe("ô 4 Lạc Kiếm Trận", () => {
     advance(world, 300, [stepSkills]);
     const hits = of("hit").filter((hit) => hit.source === "slot4");
     expect(hits).toHaveLength(10);
-    expect(hits.every((hit) => hit.amount === 14)).toBe(true);
+    expect(hits.every((hit) => hit.amount === 50)).toBe(true);
   });
 
   it("the key's aim on the field places it with no beast; off the field it takes the densest cluster, none: held", () => {

@@ -49,6 +49,14 @@ uniform vec3 uCyan;
 uniform vec3 uCyanLit;
 uniform vec3 uNavy;
 varying vec2 vP;
+// Whole-shape fade noise (owner 23/11/2026: the crescent fades out as a whole, never from its tips inward).
+float qsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float qsNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(qsHash(i), qsHash(i + vec2(1.0, 0.0)), f.x), mix(qsHash(i + vec2(0.0, 1.0)), qsHash(i + 1.0), f.x), f.y);
+}
 /** The crescent sheet unwrapped: s 0–1 along its arc (tip, through its thick middle, to the other tip), v across. */
 float m(float s, float v) {
   if (uHasMask < 0.5) {
@@ -67,17 +75,22 @@ void main() {
   float body = m(s, v);
   float inner = min(m(s, v - 0.1), m(s, v + 0.1));
   float outer = max(max(m(s, v - 0.3), m(s, v + 0.3)), max(m(s, v - 0.16), m(s, v + 0.16)));
-  float thr = 0.45 + 0.5 * uErode;
+  // Its shape is kept while it goes: a uniform fade with a soft dissolve across the whole crescent and a slight
+  // brightness drop (owner 23/11/2026), not a rising threshold that ate the thin horn tips first.
+  float thr = 0.45;
   float bodyA = smoothstep(thr - 0.08, thr + 0.08, body);
   float coreA = smoothstep(thr + 0.05, thr + 0.2, inner) * bodyA;
-  float glowA = smoothstep(0.15, 0.6, outer) * (1.0 - bodyA) * (1.0 - uErode);
+  float glowA = smoothstep(0.15, 0.6, outer) * (1.0 - bodyA);
   // The white head running from origin to tip; behind it the slash burns hotter for a moment.
   float head = exp(-abs(s - uHead) * 26.0) * step(s, uHead + 0.05);
   float burnt = step(s, uHead) * 0.35;
   vec3 deep = uNavy * 5.0 + uCyan * 0.3;
   vec3 col = deep * glowA * 0.7 + uCyanLit * 0.85 * bodyA * (1.0 - coreA) + uWhite * (4.5 + 2.0 * burnt) * coreA + uWhite * 3.0 * head * bodyA;
   float a = glowA * 0.5 + bodyA * 0.92;
-  gl_FragColor = vec4(col * uFade, a * uFade);
+  float dn = qsNoise(vec2(s * 14.0, v * 4.0));
+  float whole = (1.0 - uErode) * (1.0 - smoothstep(dn - 0.25, dn + 0.25, uErode * 1.3 - 0.15) * 0.6);
+  col *= 1.0 - 0.3 * uErode;
+  gl_FragColor = vec4(col * uFade * whole, a * uFade * whole);
 }`;
 
 export class QiSlash {

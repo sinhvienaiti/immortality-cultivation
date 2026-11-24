@@ -47,8 +47,8 @@ describe("Fire key 7 finisher strip", () => {
       "float head = headPulse * body;",
       "float heatBehind = uHasStrip > 0.5 ? max(behind, headPulse) : behind;",
       "heat *= mix(0.82, 1.0, heatBehind);",
-      "heat = heat * uFade - uErode * 0.55;",
-      "float edge = 0.12 + (n - 0.5) * 0.06 + uErode * 0.12;",
+      "heat = heat * uFade * (1.0 - 0.3 * uErode);",
+      "float edge = 0.12 + (n - 0.5) * 0.06;",
     ]) expect(fragment).toContain(line);
     expect(fragment).not.toMatch(/step\(s,\s*uHead/);
   });
