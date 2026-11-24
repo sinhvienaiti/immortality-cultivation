@@ -7,14 +7,24 @@
  * Lưu Quang Bộ glides over its unpushable window. Integer only.
  * Owner: Lane 2.
  */
-import { DASH, FIELD, PLAYER } from "../content/rules";
-import type { LocalState, PointU, StageDef } from "../content/types";
+import { DASH, FIELD, PLAYER, SURVIVAL } from "../content/rules";
+import type { LocalState, MatchMode, PointU, StageDef } from "../content/types";
 import { clamp, dist, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, stepTowards, unitPm } from "../sim/fixed";
 
-export function createLocal(seat: number, stage: StageDef, gPm: number): LocalState {
-  const hpMax = mulDiv(PLAYER.hp, gPm, 1000);
+/** The shared hero spawn in sim u; a stage without nodes starts at the origin. */
+export function heroStart(stage: StageDef, mode: MatchMode = "heart"): PointU {
+  // Survival: the open arena's centre (the Tâm nhãn sits by the south edge; the follow camera and the spawn ellipse need room all round).
+  if (mode === "survival") {
+    const f = stage.field;
+    return { x: mmToU(Math.trunc((f.minXMm + f.maxXMm) / 2)), z: mmToU(Math.trunc((f.minZMm + f.maxZMm) / 2)) };
+  }
   const node = stage.field.nodes[0];
-  const start = node ? { x: mmToU(node.at.xMm), z: mmToU(node.at.zMm) } : { x: 0, z: 0 };
+  return node ? { x: mmToU(node.at.xMm), z: mmToU(node.at.zMm) } : { x: 0, z: 0 };
+}
+
+export function createLocal(seat: number, stage: StageDef, gPm: number, mode: MatchMode = "heart"): LocalState {
+  const hpMax = mulDiv(mode === "survival" ? SURVIVAL.hero.hpBase : PLAYER.hp, gPm, 1000);
+  const start = heroStart(stage, mode);
   return {
     seat,
     tick: 0,
@@ -43,6 +53,7 @@ export function createLocal(seat: number, stage: StageDef, gPm: number): LocalSt
     autoNext: 0,
     lastStrikeSeen: -1,
     seenTick: -1,
+    ...(mode === "survival" ? { survival: { wave: 0, cleanWordHealPm: 0, cleanWordHealedHp: 0, healPerCleanWordPm: SURVIVAL.hero.cleanWordHealPm, breakHealPm: SURVIVAL.hero.breakHealPm } } : {}),
     outbox: [],
     events: [],
   };
@@ -70,11 +81,11 @@ const ARROW_DIRS: readonly (readonly [number, number])[] = (() => {
 })();
 
 /** Pushes a body centre out of the Trận Trụ and terrain and keeps it on the field. */
-export function resolveBody(stage: StageDef, x: number, z: number, out: { x: number; z: number }): void {
+export function resolveBody(stage: StageDef, x: number, z: number, out: { x: number; z: number }, ignorePillars = false): void {
   const f = stage.field;
   let px = x;
   let pz = z;
-  for (const pillar of f.pillars) {
+  for (const pillar of ignorePillars ? [] : f.pillars) {
     const cx = mmToU(pillar.at.xMm);
     const cz = mmToU(pillar.at.zMm);
     const reach = mmToU(pillar.radiusMm) + RADIUS_U;
@@ -116,8 +127,8 @@ const scratch = { x: 0, z: 0 };
 const dir = { x: 0, z: 0 };
 
 /** Moves the body by (dx, dz) u and settles it against obstacles. */
-export function moveBody(local: LocalState, stage: StageDef, dx: number, dz: number): void {
-  resolveBody(stage, local.x + dx, local.z + dz, scratch);
+export function moveBody(local: LocalState, stage: StageDef, dx: number, dz: number, ignorePillars = false): void {
+  resolveBody(stage, local.x + dx, local.z + dz, scratch, ignorePillars);
   local.x = scratch.x;
   local.z = scratch.z;
 }
@@ -133,12 +144,12 @@ export function startDash(local: LocalState): void {
 }
 
 /** One tick of movement: the glide, else arrows, else the right-click path. Nothing while down. */
-export function stepMove(local: LocalState, stage: StageDef): void {
+export function stepMove(local: LocalState, stage: StageDef, ignorePillars = false): void {
   if (local.down) return;
   if (local.dashLeft > 0) {
     const ticksLeft = local.dashUntil - local.tick;
     const step = ticksLeft <= 1 ? local.dashLeft : mulDivSym(local.dashLeft, 1, ticksLeft);
-    moveBody(local, stage, mulDivSym(local.dashX, step, 1000), mulDivSym(local.dashZ, step, 1000));
+    moveBody(local, stage, mulDivSym(local.dashX, step, 1000), mulDivSym(local.dashZ, step, 1000), ignorePillars);
     local.dashLeft -= step;
     return;
   }
@@ -146,7 +157,7 @@ export function stepMove(local: LocalState, stage: StageDef): void {
   if (ax !== 0 || az !== 0) {
     local.facingX = ax;
     local.facingZ = az;
-    moveBody(local, stage, mulDivSym(ax, WALK_U, 1000), mulDivSym(az, WALK_U, 1000));
+    moveBody(local, stage, mulDivSym(ax, WALK_U, 1000), mulDivSym(az, WALK_U, 1000), ignorePillars);
     return;
   }
   let left: number = WALK_U;
@@ -163,7 +174,7 @@ export function stepMove(local: LocalState, stage: StageDef): void {
     stepTowards(local.x, local.z, target.x, target.z, left, scratch);
     const wantX = scratch.x;
     const wantZ = scratch.z;
-    resolveBody(stage, wantX, wantZ, scratch);
+    resolveBody(stage, wantX, wantZ, scratch, ignorePillars);
     const pushed = scratch.x !== wantX || scratch.z !== wantZ;
     local.x = scratch.x;
     local.z = scratch.z;

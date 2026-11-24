@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { TT_BUDGETS, TT_LIMITS } from "../../src/content/rules";
 import type { Renderer3D } from "../../src/view/renderer";
-import { VAN_KIEM, bladeGeometry, createSwords, type SwordPool } from "../../src/view/swords";
+import { LINE_SWORD, VAN_KIEM, bladeGeometry, createSwords, type SwordPool } from "../../src/view/swords";
 import { TRAIL_SAMPLE_S, createTrails, stripGeometry } from "../../src/view/trails";
 import { SWORD_NOTCHES, swordsDown } from "../../src/view/bench/cases";
 
@@ -133,6 +133,72 @@ describe("vạn kiếm pool (canon §12.1, §20.2, §20.3)", () => {
     expect(swordsDown(300)).toBe(150);
     expect(swordsDown(150)).toBe(80);
     expect(swordsDown(80)).toBe(TT_LIMITS.swordsFloor);
+  });
+});
+
+describe("Sword Command flat pool", () => {
+  it("flies a straight 1.2 m-high line with no delay; all impacts land on the fifteenth tick", () => {
+    const renderer = fakeRenderer();
+    const pool = createSwords(renderer, 40);
+    const mesh = renderer.layers.fx.getObjectByName("swords") as THREE.InstancedMesh;
+    expect(pool.volley(5, 2, 3, 2, -11, true)).toBe(5);
+    pool.update(0.125);
+    const m = mesh.instanceMatrix.array;
+    for (let i = 0; i < 5; i++) {
+      expect(m[i * 16 + 12]).toBeCloseTo(2);
+      expect(m[i * 16 + 13]).toBeCloseTo(1.2);
+      expect(m[i * 16 + 14]).toBeCloseTo(-4);
+    }
+    expect(pool.impactCount).toBe(0);
+    pool.update(0.125 - 1 / 60);
+    expect(pool.impactCount).toBe(0);
+    pool.update(1 / 60);
+    expect(pool.impactCount).toBe(5);
+    expect(Array.from(pool.impactX.slice(0, 5))).toEqual([2, 2, 2, 2, 2]);
+    expect(Array.from(pool.impactZ.slice(0, 5))).toEqual([-11, -11, -11, -11, -11]);
+    // Owner 23/11: they fly on past the range at full speed (no hover), then vanish at 2.2 × the line.
+    expect(pool.live).toBe(5);
+    pool.update(0.25 * 1.2 + 0.01);
+    expect(pool.live).toBe(0);
+    expect(LINE_SWORD.flightS).toBe(0.25);
+    pool.dispose();
+  });
+
+  it("caps flat swords at 30 and reuses them without allocating or taking another slot's swords", () => {
+    const renderer = fakeRenderer();
+    const pool = createSwords(renderer, 80);
+    const before = inventory(renderer, pool);
+    expect(pool.volley(10, 0, 0, 0, -5)).toBe(10);
+    expect(pool.volley(30, 0, 0, 0, -14, true)).toBe(30);
+    pool.update(0.01);
+    for (let n = 0; n < 50; n++) {
+      expect(pool.volley(5, n, 0, n, -14, true)).toBe(5);
+      expect(pool.live).toBe(40);
+      pool.update(0.001);
+    }
+    expect(LINE_SWORD.maxLive).toBe(30);
+    const after = inventory(renderer, pool);
+    expect(after.length).toBe(before.length);
+    after.forEach((item, i) => expect(item).toBe(before[i]));
+    pool.dispose();
+  });
+
+  it("when full, reuses the flat sword with greatest age and preserves the newer one", () => {
+    const renderer = fakeRenderer();
+    const pool = createSwords(renderer, 3, { trails: false });
+    const mesh = renderer.layers.fx.getObjectByName("swords") as THREE.InstancedMesh;
+    pool.volley(1, 0, 0, 0, -14, true); // oldest: index 0
+    pool.update(0.02);
+    pool.volley(1, 5, 0, 5, -14, true); // newer: index 1
+    pool.volley(1, 0, 0, 0, -5); // other skill: index 2
+    pool.update(0.02);
+    expect(pool.volley(1, 10, 0, 10, -14, true)).toBe(1);
+    pool.update(0.01);
+    expect(pool.live).toBe(3);
+    expect(mesh.instanceMatrix.array[12]).toBeCloseTo(10);
+    expect(mesh.instanceMatrix.array[16 + 12]).toBeCloseTo(5);
+    expect(pool.volley(100, 0, 0, 0, -5)).toBe(0);
+    pool.dispose();
   });
 });
 

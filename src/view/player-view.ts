@@ -1,21 +1,25 @@
 /**
  * This machine's player and the Hộ thân rings (canon §9.1, §12.1, §21.1).
- * The player is a primitive placeholder (a capsule with a ground ring and a
- * facing mark; ink outline; ≥ 64 px tall at 1080p anywhere on the field)
+ * The player uses A3, with a capsule while loading or if loading fails,
+ * a ground ring and a facing mark (≥ 64 px tall at 1080p across the field),
  * read from the `local` layer (FrameInfo.local: position in u, facing in ‰,
  * Sinh lực, khiên, down), interpolated between ticks; it lies down while
  * down, shows a silver dome while a Kim Thân Phù shield holds, flashes on
  * `player-hit`, and marks its right-click goal. `ward` rings (r 2 m) are
  * drawn from `ward` events (start, block flash, end) with the world's list
- * as the truth for place, radius and charges left (3 pips). The real cultivator
- * walks through walker-rig at M0b (canon §21.2).
+ * as the truth for place, radius and charges left (3 pips).
  * Owner: Lane 6.
  */
 import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
+import { SCHOOL_ELEMENT } from "../content/data/school-kiem";
+import { matchMode } from "../content/rules";
 import type { LocalState, SimEvent, Ward, World } from "../content/types";
 import { uToM } from "../sim/fixed";
 import type { Renderer3D } from "./renderer";
+import { disposeHeroA3, HERO_A3_SLOT_CLIPS, heroA3SlotClip, loadHeroA3 } from "./hero-a3";
+import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "./presence-kit";
+import type { Walker } from "./walker-rig";
 
 /** The placeholder's size (metres): 1.8 m tall meets canon §21.1's 64 px at 1080p at the far edge (tests/view/actors-player.test.ts). */
 export const PLAYER_LOOK = { heightM: 1.8, radiusM: 0.42, colour: "#ece6d6", down: "#8d8a82", ring: "#dfe8f0", ink: "#1b1d24", shield: "#cfe3ff", ward: "#cfe3ff" } as const;
@@ -41,6 +45,8 @@ export interface PlayerView extends Presenter {
 export interface PlayerViewOptions {
   readonly seat?: number;
   readonly reduced?: () => boolean;
+  /** Keep the original ground ring when presence is disabled. */
+  readonly presence?: boolean;
 }
 
 interface WardRec {
@@ -71,6 +77,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   const hull = new THREE.Mesh(bodyGeometry, new THREE.MeshBasicMaterial({ color: look.ink, side: THREE.BackSide }));
   hull.scale.set(1.08, 1.03, 1.08);
   const figure = new THREE.Group();
+  figure.name = "player-fallback";
   figure.add(hull, body);
   // A facing mark: a flat triangle in front of the feet.
   const arrowGeometry = new THREE.BufferGeometry();
@@ -79,6 +86,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   const ringGeometry = new THREE.RingGeometry(0.62, 0.78, 40);
   ringGeometry.rotateX(-Math.PI / 2);
   const ring = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({ color: look.ring, transparent: true, opacity: 0.85, depthWrite: false }));
+  ring.name = "player-ground-ring";
   ring.position.y = 0.04;
   const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: look.shield, transparent: true, opacity: 0.22, depthWrite: false }));
   shieldDome.visible = false;
@@ -123,6 +131,34 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   let hitFlash = 0;
   let yaw = Math.PI;
   let drawnDown = false;
+  let walker: Walker | null = null;
+  let presence: PresenceKit | null = null;
+  // Reused by every frame; cast signals survive until the next rendered frame.
+  const presenceState: { -readonly [K in keyof PresenceState]: PresenceState[K] } = { typing01: 0, release: false, element: null, reduced: false };
+  let heroFloorY = 0;
+  let disposed = false;
+  // The same dt advances the mixer and this clock, including after a pause.
+  let nowS = 0;
+  let castEndS = 0;
+
+  void loadHeroA3(look.heightM).then((loaded) => {
+    if (disposed) {
+      disposeHeroA3(loaded);
+      return;
+    }
+    walker = loaded;
+    heroFloorY = loaded.root.position.y;
+    loaded.root.rotation.x = drawnDown ? -Math.PI / 2 : 0;
+    loaded.root.position.y = heroFloorY + (drawnDown ? look.radiusM : 0);
+    root.add(loaded.root);
+    figure.visible = false;
+    if (options.presence !== false) {
+      presence = new PresenceKit(root, presenceKitBaseUrl(), look.heightM);
+      ring.visible = false;
+    }
+  }).catch(() => {
+    if (!disposed) console.info("A3: model unavailable; keeping the player capsule.");
+  });
 
   const wardFor = (id: number): WardRec | null => {
     for (const rec of wardRecs) if (rec.active && rec.id === id) return rec;
@@ -145,8 +181,22 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       for (const rec of wardRecs) if (rec.active) count += 1;
       return count;
     },
-    onEvents(events: readonly SimEvent[], _world: World): void {
+    onEvents(events: readonly SimEvent[], world: World): void {
       for (const event of events) {
+        if (event.type === "cast" && event.seat === seat && event.state === "resolved") {
+          presenceState.release = true;
+          // Current loadouts are all Kiếm (Kim), including both guard and slot-4 choices.
+          presenceState.element = typeof event.slot === "number" && world.seats[seat]?.loadout ? SCHOOL_ELEMENT : null;
+        } else if (event.type === "skill-fx" && event.seat === seat && event.stage === "auto") {
+          presenceState.release = true;
+          presenceState.element = null; // Auto is elementless; later impact/volley events do not retrigger.
+        }
+        if (walker !== null && event.type === "cast" && event.seat === seat && event.state === "resolved") {
+          const clip = heroA3SlotClip(event.slot, world.seats[seat]!.loadout.guard);
+          if (clip !== null) castEndS = nowS + walker.play(clip, 0.08);
+        } else if (walker !== null && event.type === "skill-fx" && event.seat === seat && event.stage === "auto" && nowS >= castEndS) {
+          walker.play(HERO_A3_SLOT_CLIPS.auto, 0.08);
+        }
         if (event.type === "player-hit" && event.seat === seat) hitFlash = event.blocked ? 0.5 : 1;
         else if (event.type === "ward" && event.seat === seat) {
           let rec = wardFor(event.wardId);
@@ -164,6 +214,11 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       }
     },
     frame(world: World, info: FrameInfo): void {
+      nowS += info.dt;
+      if (walker !== null) {
+        walker.setLocomotion("idle");
+        walker.update(info.dt);
+      }
       const local = info.local;
       const x = uToM(local.x);
       const z = uToM(local.z);
@@ -186,11 +241,25 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       while (delta < -Math.PI) delta += Math.PI * 2;
       yaw += Math.abs(delta) < info.dt * 12 ? delta : Math.sign(delta) * info.dt * 12;
       root.rotation.y = yaw;
+      if (presence !== null) {
+        const locked = world.words?.seats[seat]?.locked ?? -1;
+        const word = locked >= 0 ? world.words.live[locked] : undefined;
+        presenceState.typing01 = !local.down && word?.seat === seat && word.state === "typing" && word.text.length > 0 ? word.typed / word.text.length : 0;
+        if (presenceState.typing01 > 0) presenceState.element = word?.slot != null && world.seats[seat]?.loadout ? SCHOOL_ELEMENT : null;
+        presenceState.reduced = reduced();
+        presenceState.arena = matchMode(world.header ?? {}) === "survival";
+        presence.update(info.dt, presenceState);
+      }
+      presenceState.release = false;
       // Down: lying on the ground, dim, no facing mark.
       if (local.down !== drawnDown) {
         drawnDown = local.down;
         figure.rotation.x = drawnDown ? -Math.PI / 2 : 0;
         figure.position.y = drawnDown ? look.radiusM : 0;
+        if (walker !== null) {
+          walker.root.rotation.x = drawnDown ? -Math.PI / 2 : 0;
+          walker.root.position.y = heroFloorY + (drawnDown ? look.radiusM : 0);
+        }
         arrow.visible = !drawnDown;
         bodyMaterial.color.set(drawnDown ? look.down : look.colour);
       }
@@ -241,6 +310,13 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       }
     },
     dispose(): void {
+      disposed = true;
+      presence?.dispose();
+      presence = null;
+      if (walker !== null) {
+        disposeHeroA3(walker);
+        walker = null;
+      }
       root.removeFromParent();
       goal.removeFromParent();
       wardGroup.removeFromParent();

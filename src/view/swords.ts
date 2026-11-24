@@ -14,6 +14,10 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { HERO_ASSETS } from "../content/hero-assets";
+import { kiemSkill } from "../content/data/school-kiem";
+import { SIM } from "../content/rules";
+import { bladeFromObject, loadWeaponModel } from "./skills/blades";
 import { RANDOM_MASK, randomTable } from "./hitfx";
 import type { Renderer3D } from "./renderer";
 import { createTrails, type Trails } from "./trails";
@@ -37,6 +41,17 @@ export const VAN_KIEM = {
   trailSamples: 16,
 } as const;
 
+const slot1 = kiemSkill(1).effect;
+export const LINE_SWORD = {
+  maxLive: 30,
+  flightS: (slot1.kind === "line-volley" ? slot1.firstHitTick : 6) / SIM.tickHz,
+  heightM: 1.2,
+  /** The view flight runs on to 2.2 × the 20 m line (44 m) at the same speed (owner 23/11: swords never stop). */
+  overrun: 2.2,
+  /** Ô 1 blades 2.4× so they read at the game's play camera (blind judges 23/11, round 3: "tiny faint dots"). */
+  scale: 2.4,
+} as const;
+
 export interface SwordOptions {
   /** Trails and glows (default true). */
   readonly trails?: boolean;
@@ -45,13 +60,15 @@ export interface SwordOptions {
   readonly vfxShare?: number;
   readonly zoneM?: number;
   readonly seed?: number;
+  /** Ô 1's flat swords are drawn elsewhere (line-volley-fx.ts, the real sword): the pool keeps their flight and impacts only. */
+  readonly hideFlat?: boolean;
 }
 
 export interface SwordPool {
   readonly capacity: number;
   readonly live: number;
   /** A volley of up to `count` swords from (x, z) to (toX, toZ) in metres; returns how many it took. */
-  volley(count: number, x: number, z: number, toX: number, toZ: number): number;
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat?: boolean): number;
   /** A whole "vạn kiếm": 3 volleys of `share` of the pool (allies 0.4–0.6); returns the swords it will take. */
   cast(x: number, z: number, toX: number, toZ: number, share?: number): number;
   /** Ground points struck this frame (m). */
@@ -102,6 +119,9 @@ class SwordPoolImpl implements SwordPool {
   private readonly mesh: THREE.InstancedMesh;
   private readonly trails: Trails | null;
   private readonly phase: Uint8Array;
+  private readonly flat: Uint8Array;
+  private flatLive = 0;
+  private disposed = false;
   private readonly t: Float32Array;
   private readonly delay: Float32Array;
   private readonly dur: Float32Array;
@@ -116,6 +136,7 @@ class SwordPoolImpl implements SwordPool {
   private high = 0;
   private liveCount = 0;
   private readonly zoneM: number;
+  private readonly hideFlat: boolean;
   private readonly samples: number;
   /** View-only draws (hitfx.ts randomTable) and their cursor. */
   private readonly rand: Float32Array;
@@ -140,8 +161,10 @@ class SwordPoolImpl implements SwordPool {
     this.capacity = Math.max(1, Math.floor(capacity));
     const n = this.capacity;
     this.zoneM = options.zoneM ?? VAN_KIEM.zoneM;
+    this.hideFlat = options.hideFlat === true;
     this.rand = randomTable(options.seed ?? 12_345);
     this.phase = new Uint8Array(n);
+    this.flat = new Uint8Array(n);
     this.t = new Float32Array(n);
     this.delay = new Float32Array(n);
     this.dur = new Float32Array(n);
@@ -165,6 +188,27 @@ class SwordPoolImpl implements SwordPool {
     this.trails = options.trails === false ? null : createTrails(renderer, n, this.samples);
     this.setVfxShare(options.vfxShare ?? 1);
     this.warm();
+    // The pool shares the approved GLB and its PBR maps; no new blade shape.
+    if (typeof document !== "undefined") void this.loadBlade();
+  }
+
+  private async loadBlade(): Promise<void> {
+    const gltf = await loadWeaponModel(HERO_ASSETS.sword);
+    if (gltf === null || this.disposed) return;
+    const geometry = bladeFromObject(gltf.scene, {}, { keepUv: true });
+    if (geometry === null) return;
+    let material: THREE.Material | null = null;
+    gltf.scene.traverse(o => {
+      if (material !== null || !(o instanceof THREE.Mesh)) return;
+      const source = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (source) material = source.clone();
+    });
+    if (material === null) { geometry.dispose(); return; }
+    geometry.scale(VAN_KIEM.lengthM, VAN_KIEM.lengthM, VAN_KIEM.lengthM);
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.geometry = geometry;
+    this.mesh.material = material;
   }
 
   /**
@@ -196,12 +240,28 @@ class SwordPoolImpl implements SwordPool {
     this.trails.setGlowShare(share);
   }
 
-  volley(count: number, x: number, z: number, toX: number, toZ: number): number {
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false): number {
     // Only the order is kept here; the flight is drawn up in step() on the sword's first frame,
     // inside the per-frame loop V8 has optimised (an event function may run unoptimised and box).
     let taken = 0;
-    for (; taken < count && this.freeCount > 0; taken += 1) {
-      const i = this.free[--this.freeCount]!;
+    for (; taken < count; taken += 1) {
+      let i = -1;
+      if (flat && (this.flatLive >= LINE_SWORD.maxLive || this.freeCount === 0)) {
+        // Reuse the oldest flat sword only; other slots keep their live blades.
+        let oldest = -1;
+        for (let k = 0; k < this.high; k += 1) {
+          if (this.flat[k] && this.phase[k] !== Phase.Free && this.t[k]! > oldest) {
+            oldest = this.t[k]!;
+            i = k;
+          }
+        }
+      } else if (this.freeCount > 0) {
+        i = this.free[--this.freeCount]!;
+        this.liveCount += 1;
+        if (flat) this.flatLive += 1;
+      }
+      if (i < 0) break;
+      this.flat[i] = flat ? 1 : 0;
       this.order[i * 4] = x;
       this.order[i * 4 + 1] = z;
       this.order[i * 4 + 2] = toX;
@@ -209,13 +269,18 @@ class SwordPoolImpl implements SwordPool {
       this.phase[i] = Phase.Launch;
       this.t[i] = 0;
       if (i + 1 > this.high) this.high = i + 1;
-      this.liveCount += 1;
     }
     return taken;
   }
 
   /** Sword i's flight from its order: 4 control points, its stagger and flight time (first frame, in step()). */
   private launch(i: number): void {
+    if (this.flat[i]) {
+      this.phase[i] = Phase.Flying;
+      this.dur[i] = LINE_SWORD.flightS;
+      this.trails?.reset(i);
+      return;
+    }
     const o = i * 4;
     const x = this.order[o]!;
     const z = this.order[o + 1]!;
@@ -276,6 +341,8 @@ class SwordPoolImpl implements SwordPool {
 
   private release(i: number): void {
     this.phase[i] = Phase.Free;
+    if (this.flat[i]) this.flatLive -= 1;
+    this.flat[i] = 0;
     this.free[this.freeCount++] = i;
     this.liveCount -= 1;
     while (this.high > 0 && this.phase[this.high - 1] === Phase.Free) this.high -= 1;
@@ -349,7 +416,8 @@ class SwordPoolImpl implements SwordPool {
       h[i * 4] = this.px + fx * tip;
       h[i * 4 + 1] = this.py + fy * tip;
       h[i * 4 + 2] = this.pz + fz * tip;
-      h[i * 4 + 3] = s;
+      // Ô 1's flat swords keep a thin pale wake so the blade itself reads (judges 23/11: a cyan pillar).
+      h[i * 4 + 3] = this.flat[i] ? 1.2 : s;
     }
   }
 
@@ -398,10 +466,33 @@ class SwordPoolImpl implements SwordPool {
     }
     if (phase === Phase.Launch) {
       this.launch(i);
-      phase = Phase.Waiting;
+      phase = this.phase[i]!;
     }
     this.t[i] = this.t[i]! + this.dt;
     const t = this.t[i]!;
+    if (this.flat[i]) {
+      const o = i * 4;
+      // Owner 23/11: never stop at the range; fly on at full speed to LINE_SWORD.overrun × the line, then vanish off screen.
+      const u = t / LINE_SWORD.flightS;
+      const prev = (t - this.dt) / LINE_SWORD.flightS;
+      this.fx = this.order[o + 2]! - this.order[o]!;
+      this.fy = 0;
+      this.fz = this.order[o + 3]! - this.order[o + 1]!;
+      this.px = this.order[o]! + this.fx * u;
+      this.py = LINE_SWORD.heightM;
+      this.pz = this.order[o + 1]! + this.fz * u;
+      this.scale = LINE_SWORD.scale;
+      if (prev < 1 - 1e-7 && u + 1e-7 >= 1) {
+        this.impactX[this.impactCount] = this.order[o + 2]!;
+        this.impactZ[this.impactCount++] = this.order[o + 3]!;
+      }
+      if (u + 1e-7 >= LINE_SWORD.overrun) {
+        this.release(i);
+        this.hide(i);
+      } else if (this.hideFlat) this.hide(i);
+      else this.write(i);
+      return;
+    }
     if (phase === Phase.Waiting) {
       // Appears behind the caster, pointing up the climb.
       this.u = 0;
@@ -480,6 +571,7 @@ class SwordPoolImpl implements SwordPool {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();

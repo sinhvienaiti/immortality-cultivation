@@ -159,10 +159,13 @@ export interface SwordMaterialOptions {
   readonly bladeFrom: number;
   /** The jade's soft light (linear, ≤ 0.86); black: no jade glow. */
   readonly jade: readonly [number, number, number];
+  /** Optional ô 1 copy only: hilt/guard emission gain, capped at a quarter of the blade's gain. */
+  readonly hiltEmission?: number;
 }
 
 /** Patches a weapon's own material (cloned by the caller) into the skill swords' look. Load time only. */
 export function patchSwordMaterial(material: THREE.MeshStandardMaterial, opts: SwordMaterialOptions): THREE.MeshStandardMaterial {
+  const hilt = opts.hiltEmission === undefined ? undefined : Math.min(0.25, Math.max(0, opts.hiltEmission));
   const uniforms = {
     uSwEdge: SWORD_LOOK.edge,
     uSwMode: SWORD_LOOK.mode,
@@ -173,6 +176,7 @@ export function patchSwordMaterial(material: THREE.MeshStandardMaterial, opts: S
     uSwJade: { value: new THREE.Vector3(opts.jade[0], opts.jade[1], opts.jade[2]) },
     uSwLight: SWORD_LIGHT,
     uSwBladeFrom: { value: opts.bladeFrom },
+    ...(hilt === undefined ? {} : { uSwHiltEmission: { value: hilt } }),
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -180,14 +184,17 @@ export function patchSwordMaterial(material: THREE.MeshStandardMaterial, opts: S
     const frag = shader.fragmentShader
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n" + DISSOLVE)
       .replace("#include <color_fragment>", "#include <color_fragment>\n" + JADE)
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + EMIT)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + EMIT + (hilt === undefined ? "" : /* glsl */ `
+  // Only the slot-1 material opts in; this includes the GLB's own emission, rim, jade and hit flash.
+  totalEmissiveRadiance *= mix(uSwHiltEmission, 1.0, smoothstep(uSwBladeFrom, uSwBladeFrom + 0.04, vSwP.y));
+`))
       .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replace(POINT_LIGHT, POINT_LIGHT + "\n\t\tdirectLight.color /= uSwLight;"))
       .replace("vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;", OUTGOING);
     if (!frag.includes("uSwLight + totalEmissiveRadiance")) throw new Error("[sword-material] three's physical shader changed: the light gain hook is missing");
     if (!frag.includes("directLight.color /= uSwLight;")) throw new Error("[sword-material] three's light chunk changed: the point lights' gain hook is missing");
-    shader.fragmentShader = PARS_FRAGMENT + frag;
+    shader.fragmentShader = (hilt === undefined ? "" : "uniform float uSwHiltEmission;\n") + PARS_FRAGMENT + frag;
   };
-  material.customProgramCacheKey = () => "real-sword";
+  material.customProgramCacheKey = () => hilt === undefined ? "real-sword" : "real-sword-slot1-hilt";
   material.needsUpdate = true;
   return material;
 }
