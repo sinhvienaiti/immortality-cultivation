@@ -52,6 +52,7 @@ import {
   withVatIds,
   type VatAsset,
 } from "./vat";
+import { loadBeastModels, type BeastModel } from "./beast-models";
 import { IMPOSTOR, MODE_SWITCH, bakeImpostorAtlas, createImpostorMaterial, type ImpostorAtlas, type ImpostorSubject } from "./impostor";
 
 export type CrowdDrawMode = CrowdMode | "bones";
@@ -180,6 +181,8 @@ export interface CrowdOptions {
   impostorPx?: number;
   /** vat: beasts drawn as impostors (default none). */
   impostorRule?: ImpostorRule;
+  /** procedural: draw species with a reused model (beast-models.ts) once loaded (default true in a browser). */
+  models?: boolean;
 }
 
 export interface CrowdKindCounts {
@@ -582,7 +585,7 @@ interface Part {
   /** vat: aVatBlend (weight of the current clip). */
   readonly blend: THREE.InstancedBufferAttribute | null;
   readonly owner: (Rec | null)[];
-  readonly tris: number;
+  tris: number;
   count: number;
   dirty: boolean;
 }
@@ -591,9 +594,13 @@ interface Layer {
   readonly species: SpeciesId;
   readonly look: CrowdLook;
   /** Unit body → metres per axis (unit sources: the look's size; metric sources: one uniform factor). */
-  readonly sx: number;
-  readonly sy: number;
-  readonly sz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  /** Per-instance colour (the family colour, or a reused model's palette tint). */
+  colour: string;
+  /** The reused model drawn by this layer's procedural part (null: the stand-in primitive). */
+  model: BeastModel | null;
   /** Feet offset of a metric source, at size 1 (m). */
   readonly yOffset: number;
   /** Parts by KIND (null when this crowd never draws the kind). */
@@ -688,6 +695,9 @@ class CrowdImpl implements Crowd {
   private rings: readonly CrowdRing[] = [];
   private readonly ringColours = new Map<string, THREE.Color>();
   private phaseSeed: number;
+  /** Reused beast models once loaded (procedural crowds). */
+  private models: Map<SpeciesId, BeastModel> | null = null;
+  private disposed = false;
 
   constructor(
     private readonly renderer: Renderer3D,
@@ -701,6 +711,19 @@ class CrowdImpl implements Crowd {
     this.outlinesOn = options.outlines !== false;
     this.rule = mode === "vat" ? (options.impostorRule ?? { kind: "none" }) : { kind: "none" };
     this.phaseSeed = (options.seed ?? 7) >>> 0 || 7;
+    if (mode === "procedural" && options.lodTris === undefined && (options.models ?? typeof window !== "undefined")) {
+      loadBeastModels().then(
+        (models) => {
+          if (this.disposed) return;
+          this.models = models;
+          for (const layer of this.layerList) {
+            const model = models.get(layer.species);
+            if (model !== undefined && layer.model === null) this.swapToModel(layer, model);
+          }
+        },
+        () => undefined,
+      );
+    }
     this.far = new Float32Array(this.capacity * 8);
     // A flyer takes two marks (spot, tether); rings come on top.
     this.shadowCapacity = this.capacity * 2 + RING_CAPACITY;
@@ -876,8 +899,12 @@ class CrowdImpl implements Crowd {
       }
     }
     const clipS = vat !== null ? BEAST_CLIP_NAMES.map((_, k) => (vat!.data.clips[k] !== undefined ? clipSeconds(vat!.data.clips[k]!) : 1)) : placeholderClips(look.gait).map((c) => c.seconds);
-    const layer: Layer = { species, look, sx, sy, sz, yOffset, parts, vat, atlas, clipS, cycleS: atlas?.cycleS ?? clipS[CLIP.move] ?? 1, ownsVat, ownsAtlas: false };
-    if (this.mode === "procedural") parts[KIND.procedural] = this.proceduralPart(layer);
+    const layer: Layer = { species, look, sx, sy, sz, colour: look.colour, model: null, yOffset, parts, vat, atlas, clipS, cycleS: atlas?.cycleS ?? clipS[CLIP.move] ?? 1, ownsVat, ownsAtlas: false };
+    if (this.mode === "procedural") {
+      const model = this.models?.get(species) ?? null;
+      if (model !== null) this.fitModel(layer, model);
+      parts[KIND.procedural] = this.proceduralPart(layer);
+    }
     if (this.mode === "vat") parts[KIND.vat] = this.vatPart(layer);
     if (this.mode === "impostor") {
       if (layer.atlas === null) {
@@ -953,8 +980,9 @@ class CrowdImpl implements Crowd {
   };
 
   private proceduralPart(layer: Layer): Part {
-    const geometry = this.lodGeometry !== null ? this.lodGeometry.clone() : primitive(layer.look.shape);
-    const material = new THREE.MeshToonMaterial({ color: "#ffffff", gradientMap: this.ramp });
+    const model = layer.model;
+    const geometry = model !== null ? model.geometry.clone() : this.lodGeometry !== null ? this.lodGeometry.clone() : primitive(layer.look.shape);
+    const material = new THREE.MeshToonMaterial({ color: "#ffffff", gradientMap: this.ramp, map: model?.map ?? null });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
       shader.vertexShader =
@@ -972,13 +1000,63 @@ class CrowdImpl implements Crowd {
           .replace("#include <emissivemap_fragment>", CROWD_EMISSIVE);
     };
     material.customProgramCacheKey = () => "ic-crowd-v1";
-    const outlineMaterial = this.outlineMaterial("ic-crowd-outline-v1", (shader) => {
+    const outlineMaterial = this.proceduralOutline(model !== null);
+    return this.newPart(KIND.procedural, "crowd-" + layer.species, geometry, material, outlineMaterial, { colour: true, state: 4, anim: 4, look: true, blend: false });
+  }
+
+  /** The procedural hull: pushed from the centre for the blocks, along the normal for a reused model (thin legs, wings). */
+  private proceduralOutline(model: boolean): THREE.MeshBasicMaterial {
+    return this.outlineMaterial(model ? "ic-crowd-outline-model-v1" : "ic-crowd-outline-v1", (shader) => {
       shader.vertexShader =
         CROWD_VERTEX_HEAD +
         "attribute vec4 aAnim;\nuniform float uOutlineK;\nuniform vec3 uCenter;\n" +
-        shader.vertexShader.replace("#include <begin_vertex>", CROWD_BEGIN).replace("#include <project_vertex>", outlineProject(CROWD_BOB));
+        shader.vertexShader.replace("#include <begin_vertex>", CROWD_BEGIN).replace("#include <project_vertex>", outlineProject(CROWD_BOB, model ? "normal" : undefined));
     }, OUTLINE_CLIP);
-    return this.newPart(KIND.procedural, "crowd-" + layer.species, geometry, material, outlineMaterial, { colour: true, state: 4, anim: 4, look: true, blend: false });
+  }
+
+  /** A reused model keeps its proportions: the look's longest side on the model's longest side. */
+  private fitModel(layer: Layer, model: BeastModel): void {
+    const k = Math.max(layer.look.sizeM[0], layer.look.sizeM[1], layer.look.sizeM[2]);
+    layer.sx = model.aspect[0] * k;
+    layer.sy = model.aspect[1] * k;
+    layer.sz = model.aspect[2] * k;
+    layer.colour = model.tint;
+    layer.model = model;
+  }
+
+  /** A layer built before its model arrived: same instance buffers, the model's geometry, map and hull. */
+  private swapToModel(layer: Layer, model: BeastModel): void {
+    const part = layer.parts[KIND.procedural];
+    if (part === null || part === undefined) return;
+    this.fitModel(layer, model);
+    const old = part.mesh.geometry;
+    const geometry = model.geometry.clone();
+    for (const name of ["aColor", "aState", "aAnim", "aLook"]) {
+      const attr = old.getAttribute(name);
+      if (attr !== undefined) geometry.setAttribute(name, attr);
+    }
+    part.mesh.geometry = geometry;
+    const material = part.mesh.material as THREE.MeshToonMaterial;
+    material.map = model.map;
+    material.needsUpdate = true;
+    if (part.outline !== null) {
+      part.outline.geometry = geometry;
+      (part.outline.material as THREE.Material).dispose();
+      part.outline.material = this.proceduralOutline(true);
+    }
+    old.dispose();
+    part.tris = triangleCount(geometry);
+    if (part.colour !== null) {
+      const colour = this.colourScratch.set(layer.colour);
+      const c = part.colour.array as Float32Array;
+      for (let k = 0; k < part.count; k += 1) {
+        c[k * 3] = colour.r;
+        c[k * 3 + 1] = colour.g;
+        c[k * 3 + 2] = colour.b;
+      }
+      part.colour.needsUpdate = true;
+    }
+    part.dirty = true;
   }
 
   private outlineMaterial(cacheKey: string, vertex: (shader: THREE.WebGLProgramParametersWithUniforms) => void, clip: string, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.MeshBasicMaterial {
@@ -1195,7 +1273,7 @@ class CrowdImpl implements Crowd {
     rec.slot[part.kind] = index;
     const layer = rec.layer;
     if (part.colour !== null) {
-      const colour = this.colourScratch.set(layer.look.colour);
+      const colour = this.colourScratch.set(layer.colour);
       const c = part.colour.array as Float32Array;
       c[index * 3] = colour.r;
       c[index * 3 + 1] = colour.g;
@@ -1584,6 +1662,7 @@ class CrowdImpl implements Crowd {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const layer of this.layers.values()) {
       for (const part of layer.parts) {
         if (part === null) continue;

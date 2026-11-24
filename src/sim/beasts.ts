@@ -6,8 +6,9 @@
  * the strongest, ≤ 60 % in all, canon §7.2), the general's aura and Cuồng
  * (multiplied, canon §8.1: Cuồng in the aura 7.2 s), Nham Viên stops 11 m from
  * its target (PB-17), flyers fly straight and hover over their dive point,
- * the Vương walks to its phase's spot (data/boss.ts). Never chases or touches
- * a real player (D07): the world holds no player position.
+ * the Vương walks to its phase's spot (data/boss.ts). These are the legacy
+ * heart rules. Survival uses survival-seek.ts and the replayed hero positions;
+ * ordinary beast damage against heroes is a later step (S5).
  *
  * `speedPm` is u per tick × 1000 after every modifier; `fieldStep` moves a
  * ground beast `speedPm / 1000` u along its gate's field. A beast moved off
@@ -20,10 +21,11 @@
  */
 import { BOSSES } from "../content/data/boss";
 import { ELITE_TRAITS } from "../content/data/elites";
-import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM } from "../content/rules";
+import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastActDef, BeastState, BossId, EliteTraitId, GeneralDef, PointU, SpeciesId, World } from "../content/types";
 import { applyElite, maxHpOf, stepElites } from "./elites";
 import { fieldStep } from "./field";
+import { moveSurvivalBeast, nearestHero, prepareSurvivalSeek, separateSurvivalBeasts, survivalSpeedMm } from "./survival-seek";
 import { isqrt, mmToU, within } from "./fixed";
 import { createPosture, isBroken } from "./posture";
 import { actOf, aimNode, capturableNode, chooseTarget, speciesDef, speciesW100, straightDistance, targetPoint } from "./targeting";
@@ -134,13 +136,14 @@ const BARRIER = "barrier";
 export function slowFactorPm(world: World, beast: BeastState): number {
   const tick = world.tick;
   const slows = beast.slows;
+  const survival = matchMode(world.header) === "survival";
   // The Kết Giới first (its position and any "barrier" entry another lane adds), then the other sources in order.
   const barrierU = FORMATION.barrierRadiusMm * SIM.uPerMm;
-  let barrierPct = beast.x * beast.x + beast.z * beast.z <= barrierU * barrierU ? FORMATION.barrierSlowPct : 0;
+  let barrierPct = !survival && beast.x * beast.x + beast.z * beast.z <= barrierU * barrierU ? FORMATION.barrierSlowPct : 0;
   if (slows.length === 0) return barrierPct > 0 ? Math.round((1000 * (100 - barrierPct)) / 100) : 1000;
   for (let i = 0; i < slows.length; i += 1) {
     const slow = slows[i]!;
-    if (slow.source === BARRIER && slow.until > tick && slow.pct > barrierPct) barrierPct = slow.pct;
+    if (!survival && slow.source === BARRIER && slow.until > tick && slow.pct > barrierPct) barrierPct = slow.pct;
   }
   let factor = barrierPct > 0 ? Math.round((1000 * (100 - barrierPct)) / 100) : 1000;
   for (let i = 0; i < slows.length; i += 1) {
@@ -164,7 +167,8 @@ export function slowFactorPm(world: World, beast: BeastState): number {
 
 /** This tick's speed, u per tick × 1000: def × preset × Cuồng × aura × Vương phase × slows. */
 export function effectiveSpeedPm(world: World, beast: BeastState, generals: readonly BeastState[] = aurasOf(world)): number {
-  let speed = speciesDef(beast.species).speedMm * PRESETS[world.preset].speedPm;
+  const base = matchMode(world.header) === "survival" ? survivalSpeedMm(beast) : speciesDef(beast.species).speedMm;
+  let speed = base * PRESETS[world.preset].speedPm;
   if (beast.elite !== null) speed = Math.round((speed * (100 + ELITE_TRAITS[beast.elite].speedPct)) / 100);
   const aura = auraPct(beast, generals);
   if (aura > 0) speed = Math.round((speed * (100 + aura)) / 100);
@@ -248,11 +252,14 @@ function moveGround(world: World, beast: BeastState): void {
 }
 
 /** Keeps a point 1 m inside the field's edges (the Vương's straight retreat never leaves the field). */
-function insideField(world: World, x: number, z: number): PointU {
+export function insideField(world: World, x: number, z: number, out?: { x: number; z: number }): PointU {
   const f = world.stage.field;
   const margin = mmToU(FIELD.cellMm * 2);
   const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-  return { x: clamp(x, mmToU(f.minXMm) + margin, mmToU(f.maxXMm) - margin), z: clamp(z, mmToU(f.minZMm) + margin, mmToU(f.maxZMm) - margin) };
+  const point = out ?? { x: 0, z: 0 };
+  point.x = clamp(x, mmToU(f.minXMm) + margin, mmToU(f.maxXMm) - margin);
+  point.z = clamp(z, mmToU(f.minZMm) + margin, mmToU(f.maxZMm) - margin);
+  return point;
 }
 
 /**
@@ -301,6 +308,15 @@ function slideRoundPillars(world: World, beast: BeastState, next: PointU, stepU:
 function moveBoss(world: World, beast: BeastState): void {
   const act = BOSSES[beast.species as BossId].bossAct;
   if (act === undefined) return hold(beast, "hold");
+  if (matchMode(world.header) === "survival") {
+    const hero = world.heroes?.[nearestHero(world, beast)];
+    if (!hero) return hold(beast, "hold");
+    // S8: fixed 0.8 × hero speed, independent of preset, phase and the heart field.
+    beast.speedPm = SURVIVAL.hero.speedMmPerS * SURVIVAL.boss.chaseSpeedPm;
+    if (stepToward(beast, hero, stepOf(beast), mmToU(act.meleeMm))) return hold(beast, "hold");
+    beast.mode = "walk";
+    return;
+  }
   const step = stepOf(beast);
   if (world.boss.phase <= 1) {
     const node = aimNode(world);
@@ -339,6 +355,8 @@ export function stepBeasts(world: World): void {
   const tick = world.tick;
   const stats = world.stats;
   const generals = aurasOf(world);
+  const survival = matchMode(world.header) === "survival";
+  if (survival) prepareSurvivalSeek(world);
   for (const beast of world.beasts.list) {
     if (!beast.alive) continue;
     stats.foeTicks += 1;
@@ -366,11 +384,13 @@ export function stepBeasts(world: World): void {
       beast.speedPm = 0;
       continue;
     }
-    if (beast.target === null) beast.target = chooseTarget(world, beast);
+    if ((!survival || beast.boss) && beast.target === null) beast.target = chooseTarget(world, beast);
     beast.speedPm = effectiveSpeedPm(world, beast, generals);
     if (beast.boss) moveBoss(world, beast);
+    else if (survival) moveSurvivalBeast(world, beast, act);
     else if (speciesDef(beast.species).flying) moveFlyer(world, beast, act);
     else moveGround(world, beast);
   }
+  if (survival) separateSurvivalBeasts(world);
   stepElites(world);
 }

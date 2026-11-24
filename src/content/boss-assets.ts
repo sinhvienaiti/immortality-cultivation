@@ -1,0 +1,27 @@
+import type { BossId } from "./types";
+
+export type BossModelId = "taotie" | "xuanwu" | "ninetails" | "baihu" | "chiyou" | "zhulong";
+export interface BossAssetDef {
+  readonly id: BossModelId;
+  readonly url: string;
+  readonly extraUrls?: readonly string[];
+  /** Multiplier after fitting the source to heightMm. Chiyou stands upright, so 1.5 (3.75 m) reads as a boss next to the 2.5 m beasts. */
+  readonly scale: number;
+  readonly yawOffsetRad: number;
+  readonly heightMm: number;
+  readonly rig: "skinned" | "serpent-ftl" | "composite";
+  readonly clips: { readonly idle: string | null; readonly walk: string | null; readonly attack: string | null };
+}
+
+const BASE = "/assets/immortality-cultivation/beasts/kings/";
+export const BOSS_ASSETS: Record<BossModelId, BossAssetDef> = {
+  taotie: { id: "taotie", url: BASE + "taotie.rig-m2m.glb", scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "skinned", clips: { idle: "m2m_idle", walk: "m2m_trot", attack: "m2m_bite" } },
+  xuanwu: { id: "xuanwu", url: BASE + "xuanwu-turtle.rig-ours.glb", extraUrls: [BASE + "xuanwu-snake.runtime.glb"], scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "composite", clips: { idle: null, walk: "rigAction", attack: null } },
+  ninetails: { id: "ninetails", url: BASE + "ninetails-body.rig-m2m.glb", extraUrls: [BASE + "ninetails-tail.runtime.glb"], scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "composite", clips: { idle: "m2m_idle", walk: "m2m_trot", attack: "m2m_bite" } },
+  baihu: { id: "baihu", url: BASE + "baihu.rig-m2m.glb", scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "skinned", clips: { idle: "m2m_idle", walk: "m2m_trot", attack: "m2m_bite" } },
+  chiyou: { id: "chiyou", url: BASE + "chiyou.rig-m2m.glb", scale: 1.5, yawOffsetRad: 0, heightMm: 2500, rig: "skinned", clips: { idle: "Idle_A", walk: "Walk_Large", attack: "Attack_Ground_Pound" } },
+  zhulong: { id: "zhulong", url: BASE + "zhulong.runtime.glb", scale: 1, yawOffsetRad: -1.5707963267948966, heightMm: 2500, rig: "serpent-ftl", clips: { idle: null, walk: null, attack: null } },
+};
+
+/** Presentation only: the simulation continues to spawn its existing boss. */
+export const BOSS_MODEL_FOR: Record<BossId, BossModelId> = { "thiet-boi-lang-vuong": "taotie" };

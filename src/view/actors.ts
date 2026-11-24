@@ -10,8 +10,8 @@
  * ring; the thú tướng on its family's layer (canon §21.2: same model, other
  * size and material) × 1.4 (GENERAL.sizePm), aura tint and its 6 m aura
  * ring (≥ 80 px at 1080p, tests/view/actors.test.ts); the Thú Vương a large
- * placeholder (its SkinnedMesh path through walker-rig is measured at the
- * bench only; the real model is M0b). Swarm clusters get a ground ring in
+ * GLB through boss-model.ts, retaining its crowd placeholder while loading.
+ * Swarm clusters get a ground ring in
  * their family colour. Hit reactions (flash, fake knock-back, squash) from
  * kit/feedback Reactions with the game's profile; deaths dissolve into ink
  * where they fell. Flyers are drawn lower than the sim's flight height (a
@@ -22,14 +22,17 @@
  * Owner: Lane 6.
  */
 import type { FrameInfo, Presenter } from "../app/contracts";
+import { BOSS_MODEL_FOR, type BossModelId } from "../content/boss-assets";
+import { BOSSES } from "../content/data/boss";
 import { BEASTS, GENERALS } from "../content/data/beasts";
-import { CROWD_MODE, ELITES, FIELD, GENERAL } from "../content/rules";
-import type { BeastId, BeastMode, BeastState, SimEvent, SpeciesId, World } from "../content/types";
+import { CROWD_MODE, ELITES, FIELD, GENERAL, SIM } from "../content/rules";
+import type { BeastId, BeastMode, BeastState, BossId, SimEvent, SpeciesId, World } from "../content/types";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { Reactions } from "../kit/feedback/reaction";
 import { uToM } from "../sim/fixed";
 import { CLIP, CROWD_LOOKS, TINT, TINT_HEX, createCrowd, type Crowd, type CrowdDrawMode, type CrowdInstance, type CrowdLook, type CrowdRing } from "./crowd";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
+import { bossAttackFor, loadBossModel, type BossModel } from "./boss-model";
 import { createHealthBars } from "./health-bars";
 import { VIEW, type Renderer3D } from "./renderer";
 
@@ -148,6 +151,10 @@ export interface Point3 {
   z: number;
 }
 
+/** Ô 1 hit reactions: at most one per beast every 0.15 s, at 45 % flash. */
+const K1_FLASH_GAP_S = 0.15;
+const K1_FLASH = 0.45;
+
 interface BeastRec {
   serial: number;
   slot: number;
@@ -172,6 +179,11 @@ interface BeastRec {
   clipTime: number;
   /** Seconds since death (−1: alive). */
   dying: number;
+  /** Last ô 1 hit (view seconds): its blows flash softer and at most every K1_FLASH_GAP_S (owner 23/11: white blow-out). */
+  k1At: number;
+  bossModel: BossModel | null;
+  bossLoading: boolean;
+  crowdHidden: boolean;
   seen: number;
 }
 
@@ -192,6 +204,8 @@ export interface ActorsView extends Presenter {
   readonly drawn: number;
   /** The drawn position of beast {slot, serial} (metres); false when it is not drawn. */
   locate(slot: number, serial: number, anchor: BeastAnchor, out: Point3): boolean;
+  /** A URL override selected before the first frame; never touches the simulation. */
+  setBossModel(model: BossModelId | undefined): void;
 }
 
 export interface ActorsOptions {
@@ -202,6 +216,7 @@ export interface ActorsOptions {
   readonly profile?: FeedbackProfile;
   /** Draw mode (default by the renderer's tier, CROWD_MODE). */
   readonly mode?: CrowdDrawMode;
+  readonly loadBoss?: typeof loadBossModel;
 }
 
 const REACTION_SLOTS = 512;
@@ -236,6 +251,9 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   for (const species of LAYERS) crowd.prepare(species);
   const reactions = new Reactions(REACTION_SLOTS, options.profile ?? IC_FEEDBACK_PROFILE);
   const recs = new Map<number, BeastRec>();
+  const attacks = new Map<number, { id: number; strikeTick: number }>();
+  let bossOverride: BossModelId | undefined;
+  let disposed = false;
   /** The same records as an array (indexed loops: no iterator per frame). */
   const live: BeastRec[] = [];
   const pool: BeastRec[] = [];
@@ -277,6 +295,10 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.reach = Math.hypot(rec.look.sizeM[0], rec.look.sizeM[2]) / 2;
     rec.clipTime = 0;
     rec.dying = -1;
+    rec.k1At = -1;
+    rec.bossModel = null;
+    rec.bossLoading = false;
+    rec.crowdHidden = false;
     rec.seen = stamp;
     return rec;
   };
@@ -299,7 +321,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
 
   const writeInstance = (rec: BeastRec, flashOnly: boolean): void => {
     reactions.sample(rec.slot % REACTION_SLOTS, rec.serial, nowS, sample);
-    instance.flash = sample[0]!;
+    instance.flash = sample[0]! * (rec.k1At >= 0 && nowS - rec.k1At < 0.3 ? K1_FLASH : 1);
     if (flashOnly || reduced()) {
       instance.knockX = 0;
       instance.knockZ = 0;
@@ -313,6 +335,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
 
   const view: ActorsView = {
     crowd,
+    setBossModel(model): void { bossOverride = model; },
     get drawn(): number {
       return recs.size;
     },
@@ -320,7 +343,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     locate(slot: number, serial: number, anchor: BeastAnchor, out: Point3): boolean {
       const rec = recs.get(serial);
       if (rec === undefined || rec.slot !== slot) return false;
-      const h = rec.look.sizeM[1] * rec.size;
+      const h = (rec.bossModel?.heightM ?? rec.look.sizeM[1]) * rec.size;
       out.x = rec.x;
       out.z = rec.z;
       out.y = anchor === "base" ? 0 : rec.lift + (anchor === "center" ? h * 0.5 : h + 0.2);
@@ -329,8 +352,27 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
 
     onEvents(events: readonly SimEvent[], _world: World): void {
       for (const event of events) {
-        if (event.type === "hit") {
+        if (event.type === "telegraph" && event.source !== null) {
+          const beast = _world.beasts.list.find((b) => b.slot === event.source!.slot && b.serial === event.source!.serial);
+          if (beast && bossAttackFor(event, beast) !== null) {
+            attacks.set(beast.serial, { id: event.id, strikeTick: event.strikeTick });
+            const model = recs.get(beast.serial)?.bossModel;
+            if (model) model.attack(Math.max(0, (event.strikeTick - _world.tick) / SIM.tickHz));
+          } else if (event.stage === "cancel" && attacks.get(event.source.serial)?.id === event.id) {
+            attacks.delete(event.source.serial);
+            recs.get(event.source.serial)?.bossModel?.cancel();
+          }
+        } else if (event.type === "hit") {
           // A blow pushes outwards from the Trận Tâm (the hit has no attacker point); flash, kick, squash.
+          // Ô 1 sends five swords a word and hits every beast on its line: ivory flashes stacked under bloom blew the pack
+          // out to white (23/11), so its blows react at most every K1_FLASH_GAP_S and flash at K1_FLASH (local, no bloom change).
+          if (event.source === "slot1") {
+            const rec = recs.get(event.beast.serial);
+            if (rec !== undefined) {
+              if (rec.k1At >= 0 && nowS - rec.k1At < K1_FLASH_GAP_S) continue;
+              rec.k1At = nowS;
+            }
+          }
           reactions.hit(event.beast.slot % REACTION_SLOTS, event.beast.serial, event.tier, event.x, event.z, nowS);
         } else if (event.type === "death") {
           const rec = recs.get(event.beast.serial);
@@ -381,6 +423,16 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           rec.cz = z;
           rec.tick = tick;
         }
+        if (beast.boss && !rec.bossLoading) {
+          rec.bossLoading = true;
+          const bossId = beast.species as BossId;
+          const record = rec, serial = beast.serial;
+          void (options.loadBoss ?? loadBossModel)(bossOverride ?? BOSS_MODEL_FOR[bossId], BOSSES[bossId].placeholder.heightMm).then((model) => {
+            if (disposed || recs.get(serial) !== record || record.serial !== serial || record.dying >= 0) { model.dispose(); return; }
+            record.bossModel = model;
+            renderer.layers.actors.add(model.root);
+          }, (error: unknown) => { if (!disposed) console.warn("boss GLB not loaded; crowd placeholder kept", error); });
+        }
         rec.seen = stamp;
         rec.elite = beast.elite !== null;
         rec.size = drawSize(beast);
@@ -416,7 +468,17 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.stride = strideOf(beast.mode);
         instance.lift = rec.lift;
         instance.outline = rec.elite || beast.general || beast.boss || beast.species === "thiet-giap-tru" ? 1 : 0.75;
-        crowd.set(beast.serial, instance);
+        if (rec.bossModel !== null) {
+          if (!rec.crowdHidden) {
+            // Remove once, on the very frame the complete composite first gets its pose.
+            rec.crowdHidden = true;
+            crowd.remove(beast.serial);
+            const attack = attacks.get(beast.serial);
+            if (attack && attack.strikeTick > tick) rec.bossModel.attack((attack.strikeTick - tick) / SIM.tickHz);
+          }
+          const speed = Math.hypot(mx, mz) * SIM.tickHz;
+          rec.bossModel.pose(instance, info.worldDt, speed);
+        } else crowd.set(beast.serial, instance);
 
         // Ground rings: a swarm cluster's outline, an elite's aura, the general's 6 m aura.
         if (rec.cluster >= 0) {
@@ -476,6 +538,9 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         if (rec.dying < 0) rec.dying = 0;
         rec.dying += info.dt;
         if (rec.dying >= deathS) {
+          rec.bossModel?.dispose();
+          rec.bossModel = null;
+          attacks.delete(rec.serial);
           crowd.remove(rec.serial);
           recs.delete(rec.serial);
           live[k] = live[live.length - 1]!;
@@ -499,7 +564,11 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         // Flyers sink as they go.
         instance.lift = rec.lift * (1 - instance.dissolve);
         instance.outline = 0.75;
-        crowd.set(rec.serial, instance);
+        if (rec.bossModel !== null) {
+          if (!rec.crowdHidden) { rec.crowdHidden = true; crowd.remove(rec.serial); }
+          rec.bossModel.pose(instance, info.dt, 0);
+        }
+        else crowd.set(rec.serial, instance);
       }
       crowd.setRings(rings);
       crowd.update(info.dt);
@@ -507,6 +576,9 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     },
 
     dispose(): void {
+      disposed = true;
+      for (const rec of live) rec.bossModel?.dispose();
+      attacks.clear();
       healthBars.dispose();
       crowd.dispose();
       recs.clear();

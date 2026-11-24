@@ -23,13 +23,15 @@
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
 import { BEASTS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
-import { BOSS } from "../content/rules";
+import { BOSS, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastId, BeastState, BossDef, BossState, GateId, GeneralDef, PointU, WaveGroupDef, World, WorldInit } from "../content/types";
-import { mmToU, msToTicks, within } from "./fixed";
+import { clamp, mmToU, msToTicks, within } from "./fixed";
 import { damageFormation, hitPillar, pillarOnSegment } from "./formation";
 import { refillPosture } from "./posture";
 import { beastDamage, controlled, heartEdgeToward, lineImpact, wardHalves } from "./pressure";
 import { spawnGroup, liveRoom } from "./spawn";
+import { nearestHero } from "./survival-seek";
+import { survivalTelegraphDef } from "./survival-strike";
 import { aimNode, chooseTarget, speciesDef, straightDistance } from "./targeting";
 import { cancelSourceTelegraphs, cancelTelegraph, dueTelegraphs, findTelegraph, stepTelegraphs, strikeTelegraph, telegraph, telegraphDef } from "./telegraph";
 import { releaseWord } from "./words";
@@ -43,6 +45,24 @@ export function createBossState(_init: WorldInit): BossState {
 
 const ref = (beast: BeastState) => ({ slot: beast.slot, serial: beast.serial });
 const at = (beast: BeastState): PointU => ({ x: beast.x, z: beast.z });
+
+/** S8: extend the locked ray 3 m past the hero, clipping along that ray at the arena edge. */
+function survivalChargeEnd(world: World, beast: BeastState, hero: PointU): PointU {
+  let dx = hero.x - beast.x;
+  let dz = hero.z - beast.z;
+  let distance = straightDistance(beast.x, beast.z, hero.x, hero.z);
+  let reach = distance + mmToU(3000);
+  if (distance === 0) {
+    dz = 1;
+    distance = 1;
+  }
+  const field = world.stage.field;
+  if (dx > 0) reach = Math.min(reach, Math.floor((mmToU(field.maxXMm) - beast.x) * distance / dx));
+  if (dx < 0) reach = Math.min(reach, Math.floor((mmToU(field.minXMm) - beast.x) * distance / dx));
+  if (dz > 0) reach = Math.min(reach, Math.floor((mmToU(field.maxZMm) - beast.z) * distance / dz));
+  if (dz < 0) reach = Math.min(reach, Math.floor((mmToU(field.minZMm) - beast.z) * distance / dz));
+  return { x: beast.x + Math.round(dx * reach / distance), z: beast.z + Math.round(dz * reach / distance) };
+}
 
 /** The stage's Thú Vương def, or null. */
 export function stageBoss(world: World): BossDef | null {
@@ -181,6 +201,15 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
   state.chargeTelegraph = -1;
   const row = def.phases[state.phase - 1];
   state.nextCharge = row?.chargeEveryMs == null ? -1 : world.tick + msToTicks(row.chargeEveryMs);
+  if (matchMode(world.header) === "survival") {
+    // Only local tests the hero and spends a ward charge for this strike.
+    strikeTelegraph(world, t);
+    const field = world.stage.field;
+    beast.x = clamp(t.to.x, mmToU(field.minXMm), mmToU(field.maxXMm));
+    beast.z = clamp(t.to.z, mmToU(field.minZMm), mmToU(field.maxZMm));
+    beast.cell = -1;
+    return;
+  }
   const strike = telegraphDef(t.def).strike;
   const pillar = pillarOnSegment(world, t.from, t.to);
   if (pillar !== null && !pillar.cracked) {
@@ -241,12 +270,34 @@ function stepVuong(world: World): void {
     state.nextCharge = row.chargeEveryMs === null ? -1 : tick + msToTicks(row.chargeEveryMs);
   }
   if (controlled(world, beast)) return;
+  if (matchMode(world.header) === "survival" && beast.telegraph >= 0) return;
   if (row.summonEveryMs !== null && (state.summonTelegraph ?? -1) < 0 && tick >= state.nextSummon) {
     state.nextSummon = tick + msToTicks(row.summonEveryMs);
     // Not enough room or over 30 % W_Vương: the turn is skipped (no queue).
-    if (callFits(world, def)) state.summonTelegraph = telegraph(world, telegraphDef(act.summonCall), ref(beast), at(beast), at(beast)).id;
+    if (callFits(world, def)) {
+      state.summonTelegraph = telegraph(world, telegraphDef(act.summonCall), ref(beast), at(beast), at(beast)).id;
+      if (matchMode(world.header) === "survival") beast.telegraph = state.summonTelegraph;
+    }
   }
   if (beast.telegraph >= 0) return;
+  if (matchMode(world.header) === "survival") {
+    const hero = world.heroes?.[nearestHero(world, beast)];
+    if (!hero) return;
+    const voXe = survivalTelegraphDef(act.voXe);
+    if (row.attacks.includes(act.voXe) && tick >= beast.attackAt && within(beast.x, beast.z, hero.x, hero.z, mmToU(voXe.sizeMm.reach))) {
+      beast.telegraph = telegraph(world, voXe, ref(beast), at(beast), hero).id;
+      beast.attackAt = tick + msToTicks(act.voXeEveryMs);
+      return;
+    }
+    if (row.chargeEveryMs !== null && state.nextCharge >= 0 && tick >= state.nextCharge && within(beast.x, beast.z, hero.x, hero.z, mmToU(14_000))) {
+      const end = survivalChargeEnd(world, beast, hero);
+      const line = telegraph(world, survivalTelegraphDef(act.charge), ref(beast), at(beast), end);
+      beast.telegraph = line.id;
+      state.chargeTelegraph = line.id;
+      beast.mode = "ram";
+    }
+    return;
+  }
   if (row.attacks.includes(act.voXe) && tick >= beast.attackAt) {
     const node = aimNode(world);
     const point = node === null ? { x: 0, z: 0 } : node.at;
