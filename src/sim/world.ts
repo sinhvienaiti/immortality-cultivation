@@ -22,10 +22,11 @@
  * Owner: Lane 2.
  */
 import { STAGES } from "../content/data/stage-m0a";
-import { DEATH_TIER, PLAYER, gPm as gPmOf } from "../content/rules";
-import type { BeastRef, BeastState, LocalInput, LocalState, Phase, ReplayEntry, ReplayHeader, SeatState, SimCommand, StageDef, World, WorldInit } from "../content/types";
+import { DEATH_TIER, PLAYER, SURVIVAL, gPm as gPmOf, matchMode } from "../content/rules";
+import type { BeastRef, BeastState, LocalInput, LocalState, Phase, PointU, ReplayEntry, ReplayHeader, SeatState, SimCommand, StageDef, World, WorldInit } from "../content/types";
 import { createRng } from "../kit/platform/rng";
 import { createLocal, drainLocalCommands, drainLocalEvents, stepLocal } from "../local/index";
+import { heroStart } from "../local/player";
 import { stepBeasts } from "./beasts";
 import { createBossState, stepBoss } from "./boss";
 import { clearUltimate, createCastsState, releaseUltimate, stepCasts } from "./cast";
@@ -53,6 +54,8 @@ import { createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown,
 /** Keys hashWorld skips: static config, wall clock, events (M0A_PLAN §3.1). */
 export { HASH_SKIP } from "./hash";
 
+const SLOT4_IDS: ReadonlySet<string> = new Set(["lac-kiem-tran", "nguyet-nhan-lien-hoan"]);
+
 /** A new world at tick 0 from the stage, the seed and the replay header (canon §23.2), in prep. */
 export function createWorld(stage: StageDef, seed: number, header: ReplayHeader): World {
   if (header.stageId !== stage.id) throw new Error("world: header names stage " + header.stageId + ", got " + stage.id);
@@ -66,7 +69,11 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     human: index === 0,
     profile: { e: row.profile.e, a: row.profile.a, cv: row.profile.cv },
     kPm: row.kPm,
-    loadout: { guard: header.loadout.guard, tamPhap: header.loadout.tamPhap },
+    loadout: {
+      guard: header.loadout.guard,
+      tamPhap: header.loadout.tamPhap,
+      ...(header.loadout.slot4 !== undefined ? { slot4: header.loadout.slot4 } : {}),
+    },
     chanNguyenPm: 0,
     downUntil: -1,
     softTarget: null,
@@ -80,7 +87,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     preset: header.preset,
     realm,
     gPm: g,
-    liveCap: stage.liveCap,
+    liveCap: matchMode(header) === "survival" ? Math.min(stage.liveCap, SURVIVAL.cap.live[header.preset]) : stage.liveCap,
     newWordAllowance: header.newWordAllowance,
     rng,
     tick: 0,
@@ -103,6 +110,15 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     shares: createShareLedger(),
     telegraphs: createTelegraphsState(init),
     boss: createBossState(init),
+    ...(matchMode(header) === "survival" ? {
+      heroes: seats.map(() => heroStart(stage, "survival")),
+      survival: {
+        slots: seats.map(() => [-1, -1, -1, -1, -1, -1]),
+        biteAt: seats.map(() => [-1, -1, -1, -1, -1, -1]),
+        lastMeleeTick: seats.map(() => -1_000_000), heroDown: false,
+        claims: [], spawnWave: -1, spawnArcs: 0, portalCount: 0, portals: [],
+      },
+    } : {}),
     stats: {
       keys: 0, wrongKeys: 0, strayKeys: 0, words: 0, grades: [0, 0, 0, 0, 0], castsHeld: 0, castsResolved: 0, castsFizzled: 0, kills: 0, maxLive: 0,
       maxLiveWords: 0, firstLetterJams: 0, fallbackJams: 0, baseWordUses: [0, 0, 0, 0, 0, 0, 0, 0], foeTicks: 0, hardControlTicks: 0, heartLost: 0, downs: 0,
@@ -113,6 +129,13 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
   };
   openPrep(world);
   return world;
+}
+
+/** A survival hero's position by seat number (the array follows header order). */
+export function heroPos(world: World, seat: number): PointU | null {
+  if (!world.heroes) return null;
+  const index = world.seats.findIndex((row) => row.seat === seat);
+  return world.heroes[index] ?? null;
 }
 
 const finished = (phase: Phase): boolean => phase === "victory" || phase === "defeat";
@@ -178,7 +201,14 @@ function cleanup(world: World): void {
     store.free.push(beast.slot);
     store.live -= 1;
   }
-  if (world.formation.heart <= 0) {
+  if (world.survival?.heroDown) {
+    world.phase = "defeat";
+    world.phaseEndsAt = -1;
+    emit(world, { type: "phase", phase: "defeat", wave: world.waves.index, endsAtTick: -1 });
+    emit(world, { type: "defeat", wave: world.waves.index });
+    return;
+  }
+  if (!world.survival && world.formation.heart <= 0) {
     world.formation.heart = 0;
     world.phase = "defeat";
     world.phaseEndsAt = -1;
@@ -227,6 +257,10 @@ export function applyCommand(world: World, command: SimCommand): void {
     case "auto":
       return applyAuto(world, command);
     case "down": {
+      if (world.survival && world.seats.length === 1) {
+        world.survival.heroDown = true;
+        return;
+      }
       const seat = world.seats[command.seat]!;
       if (seat.downUntil > world.tick) return rejected(world, command, "down");
       seat.downUntil = world.tick + msToTicks(PLAYER.downMs);
@@ -247,7 +281,11 @@ export function applyCommand(world: World, command: SimCommand): void {
       return sell(world, command);
     case "loadout": {
       if (world.phase !== "prep") return rejected(world, command, "phase");
-      world.seats[command.seat]!.loadout = { guard: command.guard, tamPhap: command.tamPhap };
+      if (command.slot4 !== undefined && !SLOT4_IDS.has(command.slot4)) return rejected(world, command, "slot4");
+      const seat = world.seats[command.seat]!;
+      // Guard/tamPhap-only commands keep the prep choice without adding a default key.
+      const slot4 = command.slot4 !== undefined ? command.slot4 : seat.loadout.slot4;
+      seat.loadout = { guard: command.guard, tamPhap: command.tamPhap, ...(slot4 !== undefined ? { slot4 } : {}) };
       return;
     }
     case "start":
@@ -297,7 +335,7 @@ export function runLog(header: ReplayHeader, log: readonly ReplayEntry[], untilT
   const stage = STAGES[header.stageId];
   if (!stage) throw new Error("runLog: unknown stage " + header.stageId);
   const world = createWorld(stage, header.seed, header);
-  const local = createLocal(header.seats[0]!.seat, stage, world.gPm);
+  const local = createLocal(header.seats[0]!.seat, stage, world.gPm, matchMode(header));
   const commands: SimCommand[] = [];
   const inputs: LocalInput[] = [];
   let next = 0;

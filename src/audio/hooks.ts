@@ -35,6 +35,9 @@ const SKILL_SOUNDS: Readonly<Record<string, string | null>> = {
   "zone-open": "kiem-zone",
   "zone-close": null,
   ultimate: "kiem-ultimate",
+  "crescent-charge": "kiem-zone",
+  "crescent-launch": "kiem-line",
+  "crescent-hit": "kiem-volley",
 };
 
 /** The sound id an event asks for, for this machine's `seat` (null: none). Own actions only for key and skill sounds. */

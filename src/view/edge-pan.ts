@@ -82,6 +82,9 @@ export class EdgePan {
     this.win?.addEventListener("blur", this.leave);
   }
   reset(): void { this.state = resetPan(this.state); }
+  home(): void { this.state = panHome(); }
+  /** A follow camera owns the origin; the pointer never contributes velocity. */
+  follow(x: number, z: number): void { this.state = { ...this.state, x, z, vx: 0, vz: 0, dwell: 0, resetAge: EDGE_PAN.resetS }; }
   update(dt: number, status: PanStatus): void {
     const rect = this.canvas.getBoundingClientRect();
     const panel = this.doc.getElementById("ic-quyet");

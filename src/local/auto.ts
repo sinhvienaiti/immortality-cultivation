@@ -7,10 +7,10 @@
  * Owner: Lane 2.
  */
 import { SCHOOL_KIEM } from "../content/data/school-kiem";
-import { quantizeOrigin } from "../content/rules";
+import { matchMode, quantizeOrigin } from "../content/rules";
 import type { BeastState, LocalState, World } from "../content/types";
 import { mmToU, msToTicks, within } from "../sim/fixed";
-import { nearestToHeart } from "../sim/targeting";
+import { nearestToHeart, nearestToHero } from "../sim/targeting";
 
 /** The school's auto attack: every, range (the seat's school; Kiếm at M0a). */
 export function autoSkill(): { readonly everyMs: number; readonly rangeMm: number } | null {
@@ -30,7 +30,7 @@ export function stepAuto(local: LocalState, world: World): void {
     const beast = world.beasts.list[soft.slot];
     if (beast && beast.alive && beast.serial === soft.serial && within(beast.x, beast.z, origin.x, origin.z, range)) target = beast;
   }
-  target ??= nearestToHeart(world, origin, range);
+  target ??= matchMode(world.header) === "survival" ? nearestToHero(world, local.seat, origin, range) : nearestToHeart(world, origin, range);
   if (!target) return;
   local.outbox.push({ type: "auto", seat: local.seat, beast: { slot: target.slot, serial: target.serial }, origin });
   local.autoNext = local.tick + msToTicks(skill.everyMs);

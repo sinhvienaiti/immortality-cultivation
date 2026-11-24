@@ -8,10 +8,11 @@
  * each phase change, boss.ts). The Vương's roar is damage-immune (`damageImmune`).
  * Owner: Lane 5.
  */
-import { POSTURE, STRENGTH } from "../content/rules";
+import { POSTURE, STRENGTH, matchMode } from "../content/rules";
 import type { BeastState, HitSource, PostureState, World } from "../content/types";
 import { emit } from "./events";
 import { isqrt, msToTicks } from "./fixed";
+import { holdAllowance } from "./mechanisms";
 import { cancelSourceTelegraphs } from "./telegraph";
 
 // PostureState.typedHp (typed HP not yet turned into Thế) lives in content/types.ts.
@@ -50,7 +51,10 @@ export function postureHit(world: World, beast: BeastState, delta: number, _sour
   posture.value = Math.max(0, posture.value - delta);
   emit(world, { type: "posture", stage: "change", beast: ref(beast), value: posture.value, max: posture.max });
   if (posture.value > 0) return;
-  posture.brokenUntil = world.tick + msToTicks(POSTURE.brokenMs);
+  const want = msToTicks(POSTURE.brokenMs);
+  // Survival counts breaks as hard control too; the ×1.5 damage window shares this budget.
+  const duration = matchMode(world.header) === "survival" ? holdAllowance(world, beast, want) : want;
+  posture.brokenUntil = world.tick + duration;
   posture.immuneUntil = posture.brokenUntil + msToTicks(POSTURE.immuneMs);
   posture.typedHp = 0;
   beast.mode = "downed";

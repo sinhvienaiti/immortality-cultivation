@@ -15,9 +15,12 @@
 import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
-import { FIELD } from "../content/rules";
+import { FIELD, SURVIVAL, matchMode } from "../content/rules";
+import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import type { MechanismId, MechSlotDef, Phase, SimEvent, StageDef, World } from "../content/types";
 import { HEART_LOW_PCT, SEMANTIC } from "../ui/styles/palette";
+import { slotPoint as simSlotPoint } from "../sim/mechanisms";
+import { uToM } from "../sim/fixed";
 import { createActors, FLY_DRAW_M, type ActorsView } from "./actors";
 import { createFx, type FxDeps, type FxView } from "./fx";
 import { createGround } from "./ground";
@@ -25,6 +28,7 @@ import { createPickups, type PickupsView } from "./pickups";
 import { createPlayerView, type PlayerView } from "./player-view";
 import type { Renderer3D } from "./renderer";
 import { createTelegraphView, type TelegraphView } from "./telegraphs";
+import { createSpawnPortals, type SpawnPortalsView } from "./spawn-portals";
 
 export { HEART_LOW_PCT };
 
@@ -242,6 +246,9 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   // One shared mouth for an authored lane; old stages retain one gate per entry.
   const gateMaterial = toon(STAGE_COLOURS.gate);
   const drawnGates = field.lane ? [{ id: "lane", at: { xMm: 0, zMm: -43_500 }, ground: true }] : field.gates;
+  const gates = new THREE.Group();
+  gates.name = "gates";
+  group.add(gates);
   for (const gate of drawnGates) {
     if (!gate.ground) continue;
     const x = gate.at.xMm / 1000;
@@ -249,12 +256,12 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     for (const side of [-GATE_M.halfWidth, GATE_M.halfWidth]) {
       const post = inked(new THREE.BoxGeometry(0.6, GATE_M.postHeight, 0.6), gateMaterial, 1.06);
       post.position.set(x + side, GATE_M.postHeight / 2, z);
-      group.add(post);
+      gates.add(post);
     }
     const lintel = inked(new THREE.BoxGeometry(GATE_M.halfWidth * 2 + 1, GATE_M.lintel, 0.7), gateMaterial, 1.05);
     lintel.position.set(x, GATE_M.postHeight + GATE_M.lintel / 2 - 0.05, z);
     lintel.name = "gate-" + gate.id;
-    group.add(lintel);
+    gates.add(lintel);
   }
 
   // Sky route hint: dashed lines from the top corners at flight height, and their ground shadow.
@@ -314,6 +321,8 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   let highlighted = -1;
   let time = 0;
   let runeUrgent = false;
+  let lastWorld: World | null = null;
+  let survival = false;
   const runeMaterial = rune.material as THREE.MeshBasicMaterial;
 
   renderer.layers.ground.add(group);
@@ -329,12 +338,13 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
 
   const placeHighlight = (): void => {
     const slot = highlighted >= 0 ? field.mechSlots[highlighted] : undefined;
-    highlight.visible = slot !== undefined && marksShown;
+    highlight.visible = slot !== undefined && (survival ? marksVisible(lastWorld!.phase) && highlighted < SURVIVAL.escort.slots : marksShown);
     if (slot === undefined) return;
-    const strip = slot.kind === "strip";
+    const strip = !survival && slot.kind === "strip";
     highlight.scale.set(strip ? SLOT_MARK.stripWidth / 2 : SLOT_MARK.postRadius, 1, strip ? SLOT_MARK.stripLength / 2 : SLOT_MARK.postRadius);
     highlight.rotation.y = slotYaw(slot);
-    highlight.position.set(slot.at.xMm / 1000, 0.045, slot.at.zMm / 1000);
+    const at = survival && lastWorld ? simSlotPoint(lastWorld, highlighted) : null;
+    highlight.position.set(at ? uToM(at.x) : slot.at.xMm / 1000, 0.045, at ? uToM(at.z) : slot.at.zMm / 1000);
   };
 
   const syncMechs = (world: World, dt: number): void => {
@@ -356,7 +366,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
         rec.mech = mech;
         rec.level = level;
         if (mech !== null) {
-          const model = mechanismModel(mech, slot.kind);
+          const model = mechanismModel(mech, survival ? MECHANISM_DEFS[mech].slotKind : slot.kind);
           model.position.set(slot.at.xMm / 1000, 0, slot.at.zMm / 1000);
           model.rotation.y = slotYaw(slot);
           // Level 2 and 3 stand taller (view only).
@@ -368,6 +378,13 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
           });
           rec.group = model;
           group.add(model);
+        }
+      }
+      if (rec.group) {
+        rec.group.visible = !survival || index < SURVIVAL.escort.slots;
+        if (survival && index < SURVIVAL.escort.slots) {
+          const at = simSlotPoint(world, index);
+          rec.group.position.set(uToM(at.x), 0, uToM(at.z));
         }
       }
       if (rec.group && (rec.flash > 0 || rec.lit)) {
@@ -389,6 +406,11 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       placeHighlight();
     },
     slotPoint(index: number) {
+      if (survival && lastWorld) {
+        if (index < 0 || index >= SURVIVAL.escort.slots) return null;
+        const at = simSlotPoint(lastWorld, index);
+        return { x: uToM(at.x), z: uToM(at.z) };
+      }
       const slot = field.mechSlots[index];
       return slot ? { x: slot.at.xMm / 1000, z: slot.at.zMm / 1000 } : null;
     },
@@ -402,11 +424,22 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     },
     frame(world: World, info: FrameInfo): void {
       time += info.dt;
-      const show = marksVisible(world.phase);
+      lastWorld = world;
+      survival = matchMode(world.header ?? {}) === "survival";
+      heart.visible = heartStone.visible = rune.visible = barrier.visible = barrierFill.visible = !survival;
+      gates.visible = sky.visible = skyGround.visible = !survival;
+      for (const node of nodes) node.disc.visible = node.ring.visible = !survival;
+      for (const pillar of pillars) pillar.column.visible = !survival;
+      const show = !survival && marksVisible(world.phase);
       if (show !== marksShown) {
         marksShown = show;
-        marks.visible = show;
         placeHighlight();
+      }
+      marks.visible = show;
+      if (survival) {
+        placeHighlight();
+        syncMechs(world, info.dt);
+        return;
       }
       const formation = world.formation;
       // Tâm nhãn on/off (indexed loops: nothing allocates per frame).
@@ -473,6 +506,7 @@ export interface GreyBoxView {
   readonly telegraphs: TelegraphView;
   readonly fx: FxView;
   readonly pickups: PickupsView | null;
+  readonly spawnPortals: SpawnPortalsView;
   /** Every part in the order the app calls them (onEvents for all, then frame for all). */
   readonly presenters: readonly Presenter[];
   /** World seconds of a frame (the feedback profile's hit stop): the loop's world clock (FrameInfo.worldDt). */
@@ -495,8 +529,9 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const player = createPlayerView(renderer, { seat, reduced });
   const telegraphs = createTelegraphView(renderer, { locate, reduced });
   const fx = createFx(renderer, { locate, reduced, seat, ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
+  const spawnPortals = createSpawnPortals(renderer.layers.fx);
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
-  const presenters: Presenter[] = [stage, actors, player, telegraphs, fx];
+  const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];
   if (pickups !== null) presenters.push(pickups);
   return {
     stage,
@@ -505,6 +540,7 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
     telegraphs,
     fx,
     pickups,
+    spawnPortals,
     presenters,
     worldDt: (dt, nowMs) => fx.worldDt(dt, nowMs),
     dispose(): void {

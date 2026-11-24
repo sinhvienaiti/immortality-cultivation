@@ -85,6 +85,8 @@ export type SchoolId = "kiem";
 export type SlotId = 1 | 2 | 3 | 4 | 5;
 /** Ô 3: Hộ thân (`ward`) or thân pháp (dash), chosen before the match (canon §12.1). */
 export type GuardChoice = "ward" | "dash";
+/** Slot 4 keeps Swordfall Formation for headers written before Crescent Barrage. */
+export type Slot4Choice = "lac-kiem-tran" | "nguyet-nhan-lien-hoan";
 /** Tâm pháp S Kiếm Tâm, R Tích Kiếm (canon §12.1). */
 export type TamPhapId = "kiem-tam" | "tich-kiem";
 
@@ -233,6 +235,10 @@ export interface TelegraphStrike {
   readonly playerHp: number;
   /** Players inside are pushed this far (local), mm. */
   readonly knockMm: number;
+  /** Survival: damage as permille of the player's max HP, without scaling. */
+  readonly hpMaxPm?: number;
+  /** An own ward spends one charge and halves damage instead of blocking. */
+  readonly wardHalves?: boolean;
 }
 
 export interface TelegraphDef {
@@ -347,13 +353,41 @@ export type CastStyle = "move" | "short" | "ground";
 export type SkillEffect =
   | { readonly kind: "auto"; readonly everyMs: number; readonly w100: number; readonly rangeMm: number; readonly hitTick: number }
   | {
-      readonly kind: "volley";
+      readonly kind: "line-volley";
       readonly swords: number;
+      readonly staggerTicks: number;
+      readonly firstHitTick: number;
       readonly rangeMm: number;
-      readonly pierceSmall: number;
-      readonly piercePct: number;
+      readonly lengthMm: number;
+      readonly widthMm: number;
+      readonly falloffPct: number;
+      readonly floorPct: number;
+      /** The word's damage this skill deals, % (owner 23/11: CB3 ≤ 45 % of typed damage). */
+      readonly wordPct: number;
       readonly maxBands: number;
-      readonly hitTicks: readonly number[];
+    }
+  | {
+      readonly kind: "crescent-barrage";
+      readonly chargeTicks: number;
+      readonly flightTicks: number;
+      readonly waves: readonly {
+        readonly tick: number;
+        readonly gapMs: number;
+        readonly launchTicks: readonly number[];
+        readonly anglesMdeg: readonly number[];
+        readonly cross: boolean;
+        readonly heavy: boolean;
+      }[];
+      readonly rangeMm: number;
+      readonly widthMm: number;
+      readonly heavyWidthMm: number;
+      readonly pierce: number;
+      readonly falloffPct: number;
+      readonly floorPct: number;
+      readonly w100: number;
+      readonly heavyW100: number;
+      readonly castCapW100: number;
+      readonly beastCapW100: number;
     }
   | {
       readonly kind: "line";
@@ -481,9 +515,13 @@ export interface SeatHeader {
 }
 
 export interface Loadout {
+  readonly slot4?: Slot4Choice;
   readonly guard: GuardChoice;
   readonly tamPhap: TamPhapId;
 }
+
+/** Missing mode means "heart" for legacy replays (SURVIVAL_PIVOT §8). */
+export type MatchMode = "survival" | "heart";
 
 /** Replay header (canon §23.2): everything from outside the sim, written before tick 0. */
 export interface ReplayHeader {
@@ -500,6 +538,8 @@ export interface ReplayHeader {
   /** New words this match may bring (sổ cái `remaining` at load; ≤ 4 with > 80 due, canon §6.4). */
   readonly newWordAllowance: number;
   readonly loadout: Loadout;
+  /** Absent in legacy replays: "heart". */
+  readonly mode?: MatchMode;
 }
 
 // ── Commands (M0A_PLAN §3.3) ────────────────────────────────────────────────
@@ -534,7 +574,7 @@ export type SimCommand =
   | { readonly type: "upgrade"; readonly seat: number; readonly slot: number }
   | { readonly type: "sell"; readonly seat: number; readonly slot: number }
   /** Prep only: ô 3 and the tâm pháp. */
-  | { readonly type: "loadout"; readonly seat: number; readonly guard: GuardChoice; readonly tamPhap: TamPhapId }
+  | { readonly type: "loadout"; readonly slot4?: Slot4Choice; readonly seat: number; readonly guard: GuardChoice; readonly tamPhap: TamPhapId }
   /** Enter in prep: wave 1's warning starts. */
   | { readonly type: "start" }
   /** Enter in a break that waits for it (Thư giãn, Học). */
@@ -608,6 +648,16 @@ export type SimEvent = { readonly tick: number } & (
   | { readonly type: "victory"; readonly stars: 1 | 2 | 3 }
   | { readonly type: "defeat"; readonly wave: number }
   | {
+      readonly type: "spawn-portal";
+      readonly x: number;
+      readonly z: number;
+      readonly atTick: number;
+      readonly count: number;
+      readonly species: SpeciesId;
+      /** Locked beast positions in metres, in spawn order. */
+      readonly points: readonly { readonly x: number; readonly z: number }[];
+    }
+  | {
       readonly type: "spawn";
       readonly beast: BeastRef;
       readonly species: SpeciesId;
@@ -657,7 +707,19 @@ export type SimEvent = { readonly tick: number } & (
       readonly type: "skill-fx";
       readonly seat: number;
       readonly skill: string;
-      readonly stage: "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto";
+      readonly stage: "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end";
+      /** Authoritative Crescent Barrage choreography; view never finds victims. */
+      readonly crescent?: {
+        readonly castId: number;
+        readonly castTick: number;
+        readonly shot: number;
+        readonly wave: number;
+        readonly angleMdeg: number;
+        readonly launchTick: number;
+        readonly widthMm: number;
+        readonly beast?: BeastRef;
+        readonly pierce?: number;
+      };
       readonly x: number;
       readonly z: number;
       readonly toX: number;
@@ -749,6 +811,8 @@ export type SimEvent = { readonly tick: number } & (
   | { readonly type: "pace"; readonly lever: "spawn" | "elite" | "peak" | "lull" | "linh-dich"; readonly dir: 1 | -1; readonly amount: number; readonly spawnPm: number; readonly level: number }
   | { readonly type: "pace-update"; readonly seat: number; readonly kPm: number }
   | { readonly type: "rejected"; readonly command: SimCommandType; readonly reason: string }
+  /** Survival slot bite; scaled by the sim, paid by the matching local seat. */
+  | { readonly type: "hero-strike"; readonly seat: number; readonly hp: number; readonly source: BeastRef; readonly species: SpeciesId; readonly kind: "melee" }
   // From the `local` layer (its own event list, drained by the app with the world's).
   | { readonly type: "player-hit"; readonly seat: number; readonly amount: number; readonly blocked: boolean; readonly x: number; readonly z: number }
   | { readonly type: "player-down"; readonly seat: number; readonly x: number; readonly z: number }
@@ -1386,6 +1450,42 @@ export interface WallState {
   wordLastMs?: number[];
 }
 
+/** A hero position in integer sim u, mirrored from the local layer in survival. */
+export interface HeroPos {
+  x: number;
+  z: number;
+}
+
+/** Survival-only, replay-hashed ring ownership and reserved spawn portals. */
+export interface SurvivalState {
+  /** Recent ô 1 pushes: [beast serial, last tick], pruned at each sword hit. */
+  slot1Pushes?: [number, number][];
+  /** Last ward block per header seat index; only melee consults the gap. */
+  wardLastBlockTick?: number[];
+  /** Six cells per hero; a medium repeats its serial in two adjacent cells. */
+  slots: number[][];
+  /** Next bite per ring cell (−1: no settled owner). */
+  biteAt: number[][];
+  lastMeleeTick: number[];
+  /** Solo loss; unlike heart, down never costs formation HP. */
+  heroDown: boolean;
+  /** Shared swarm cells retain every member's serial, including after their representative dies. */
+  claims: { serial: number; hero: number; slot: number }[];
+  /** Drawn once per wave, lazily at its first placement (also supports immediate boss calls). */
+  spawnWave: number;
+  spawnArcs: number;
+  /** Beasts reserved by portals, included in the live cap. */
+  portalCount: number;
+  portals: {
+    atTick: number;
+    wave: number;
+    summoned: boolean;
+    group: WaveGroupDef;
+    cluster: number;
+    points: PointU[];
+  }[];
+}
+
 export interface World {
   // Static inputs: never hashed (sim/world.ts HASH_SKIP).
   readonly stage: StageDef;
@@ -1422,6 +1522,9 @@ export interface World {
   readonly shares: ShareLedger;
   readonly telegraphs: TelegraphsState;
   readonly boss: BossState;
+  /** Survival only; absent in heart so legacy hashes stay unchanged. Header seat order. */
+  heroes?: HeroPos[];
+  survival?: SurvivalState;
   readonly stats: RunStats;
   // Not hashed.
   readonly wall: WallState;
@@ -1477,6 +1580,15 @@ export interface LocalState {
   lastStrikeSeen: number;
   /** Highest world tick whose events this layer has read (never twice). */
   seenTick: number;
+  /** Survival only; absent in heart to preserve legacy local hashes. */
+  survival?: {
+    wave: number;
+    cleanWordHealPm: number;
+    cleanWordHealedHp: number;
+    /** Modifiers a card, item or skill may set (owner 24/11: no innate heal); start from SURVIVAL.hero (0). */
+    healPerCleanWordPm: number;
+    breakHealPm: number;
+  };
   /** Commands for the next world tick (drainLocalCommands). */
   readonly outbox: SimCommand[];
   /** player-hit, player-down, player-up for the app. */

@@ -176,7 +176,7 @@ describe("the whole grey-box view (integration wiring)", () => {
     const smoke = { puff: () => calls.push("puff"), update() {}, dispose() {} } as unknown as InkSmoke;
     const swords = { capacity: 500, live: 0, volley: () => 0, update() {}, dispose() {} } as unknown as SwordPool;
     const view = createGreyBoxView(renderer, { fxDeps: { hitFx: () => hitFx, damageNumbers: () => numbers, inkSmoke: () => smoke, swords: () => swords } });
-    expect(view.presenters).toEqual([view.stage, view.actors, view.player, view.telegraphs, view.fx]);
+    expect(view.presenters).toEqual([view.stage, view.actors, view.player, view.telegraphs, view.fx, view.spawnPortals]);
     expect(view.pickups).toBeNull();
     expect(view.fx.missing).toEqual([]);
     expect(view.worldDt(1 / 60, 1000)).toBeCloseTo(1 / 60, 9);

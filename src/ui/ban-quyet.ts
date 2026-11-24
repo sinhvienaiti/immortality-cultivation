@@ -21,6 +21,8 @@ import { WORD_FX_CSS } from "./styles/word-fx-css";
 import { WordFxEvents, type WordSignal } from "./word-fx-events";
 import { createWordFlight } from "./word-flight";
 import type { Rect } from "./screen-zones";
+import { kiemSkill } from "../content/data/school-kiem";
+import { SlotAura, type SlotEffect } from "./slot-aura";
 
 // ── View model (pure) ───────────────────────────────────────────────────────
 
@@ -44,6 +46,8 @@ export interface WordCellView {
   readonly fresh: boolean;
   /** Small line under the word: "Chờ đích" (held), "Đang chờ chỗ" (over the cap), ô 5's Chân Nguyên. */
   readonly note: string;
+  /** Equipped skill art; absent for Seal/Cleanse cells. */
+  readonly effect?: SlotEffect;
 }
 
 export interface ItemCellView {
@@ -73,11 +77,12 @@ const ticksOf = (ms: number): number => Math.round((ms * SIM.tickHz) / 1000);
 const clamp01 = (value: number): number => (value < 0 ? 0 : value > 1 ? 1 : value);
 
 export function slotLabel(world: World, seat: number, slot: SlotId): string {
+  if (slot === 4 && world.seats[seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan") return "Crescent Barrage";
   return slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? "Dash" : SLOT_NAMES[slot];
 }
 
 function cooldownTicks(world: World, seat: number, slot: SlotId): number {
-  const ms = slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? SLOT3_DASH_COOLDOWN_MS : SLOTS[slot].cooldownMs;
+  const ms = slot === 4 ? kiemSkill(4, "ward", world.seats[seat]?.loadout.slot4).cooldownMs : slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? SLOT3_DASH_COOLDOWN_MS : SLOTS[slot].cooldownMs;
   return Math.max(1, ticksOf(ms));
 }
 
@@ -112,7 +117,10 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
 /** What the bar shows for `seat` now (pure: reads the world, writes nothing). */
 export function banQuyetView(world: World, seat: number, gloss?: GlossOf): BanQuyetView {
   const live = isBanQuyetLive(world, seat) && world.words.awake?.[seat] !== false;
-  const slots = ([1, 2, 3, 4, 5] as const).map((slot) => cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss));
+  const slots = ([1, 2, 3, 4, 5] as const).map((slot) => ({
+    ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss),
+    effect: kiemSkill(slot, world.seats[seat]?.loadout.guard, world.seats[seat]?.loadout.slot4).effect.kind,
+  }));
   const words = world.words.seats[seat];
   const extras: WordCellView[] = [];
   (words?.seals ?? []).forEach((index, k) => extras.push(cellOf(world, seat, world.words.live[index] ?? null, "seal-" + k, "Seal", live, gloss)));
@@ -148,7 +156,7 @@ const CSS = `
 .ic-bq {
   position: fixed; left: 8px; right: 8px; bottom: 6px; z-index: 45;
   display: grid; grid-template-columns: repeat(var(--ic-word-count, 5), minmax(0, 1fr)) 90px; align-items: stretch; gap: 4px; box-sizing: border-box;
-  min-height: 78px; padding: 4px;
+  min-height: calc(78px + 54px * var(--ui, 1)); padding: 4px;
   background: rgba(14, 18, 24, 0.86); border: 1.5px solid rgba(242, 235, 221, 0.18); border-radius: calc(12px * var(--ui, 1));
   color: #F2EBDD; font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
   transform: none; animation: none; filter: none; pointer-events: auto;
@@ -221,7 +229,7 @@ interface CellNodes {
   key: string;
 }
 
-function makeCell(doc: Document, extraClass = ""): CellNodes {
+function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): CellNodes {
   const root = doc.createElement("div");
   root.className = "ic-bq__cell" + extraClass;
   const ring = doc.createElement("i");
@@ -237,7 +245,9 @@ function makeCell(doc: Document, extraClass = ""): CellNodes {
   word.className = "ic-bq__word";
   const note = doc.createElement("span");
   note.className = "ic-bq__note";
-  root.append(ring, badge, name, word, note);
+  root.append(ring, badge);
+  if (icon) root.append(icon);
+  root.append(name, word, note);
   return { root, name, word, note, ring, badge, key: "", fx: new WordFx(), letters: [], motes: [], generation: 0, lastAction: -1 };
 }
 
@@ -363,7 +373,8 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   root.append(wordsRow, extrasRow, itemsRow);
   host.append(root);
   const flight = createWordFlight(host);
-  const slotCells = [1, 2, 3, 4, 5].map(() => makeCell(doc));
+  const aura = new SlotAura(doc);
+  const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => makeCell(doc, "", aura.add(slot, kiemSkill(slot).effect.kind)));
   wordsRow.append(...slotCells.map((cell) => cell.root));
   const extraCells = new Map<string, CellNodes>();
   const itemCells = [1, 2, 3].map(() => makeCell(doc, " ic-bq__item"));
@@ -390,6 +401,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       const view = banQuyetView(world, seat, options.gloss);
       const now = info.now;
       const reduced = wordMotionReduced(doc.documentElement.dataset.motion, motionQuery?.matches ?? false);
+      aura.setReducedMotion(reduced);
       last = view;
       if (view.live !== live) {
         live = view.live;
@@ -429,7 +441,10 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
         const cell = cellsByKey.get(signal.key);
         if (cell) cell.generation += 1;
       }
-      view.slots.forEach((cell, k) => drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight));
+      view.slots.forEach((cell, k) => {
+        if (cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
+        drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight);
+      });
       for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight);
       flight.paint(now, reduced, () => options.keepouts?.(world) ?? []);
       eventFx.remember(world, view);
@@ -468,6 +483,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       }
     },
     dispose(): void {
+      aura.dispose();
       flight.dispose();
       root.remove();
     },

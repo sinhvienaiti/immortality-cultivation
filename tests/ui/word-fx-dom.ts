@@ -21,6 +21,7 @@ export class TestNode {
   private text = "";
   private readonly attributes = new Map<string, string>();
   readonly classList = {
+    contains: (name: string): boolean => this.className.split(" ").includes(name),
     toggle: (name: string, value: boolean): void => {
       const names = new Set(this.className.split(" ").filter(Boolean));
       if (value) names.add(name); else names.delete(name);

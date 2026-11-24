@@ -23,9 +23,12 @@ export interface NavGrid extends Grid {
 }
 
 const grids = new WeakMap<StageDef, NavGrid>();
+const openGrids = new WeakMap<StageDef, NavGrid>();
 
-export function createNavGrid(stage: StageDef): NavGrid {
-  const hit = grids.get(stage);
+/** `ignorePillars`: survival has no Trận Trụ, so right-click paths go straight through their old spots. */
+export function createNavGrid(stage: StageDef, ignorePillars = false): NavGrid {
+  const cache = ignorePillars ? openGrids : grids;
+  const hit = cache.get(stage);
   if (hit) return hit;
   const g = gridGeometry(stage);
   const r = mmToU(PLAYER.radiusMm);
@@ -36,13 +39,13 @@ export function createNavGrid(stage: StageDef): NavGrid {
     cellU: g.cellU,
     minXU: g.minXU,
     minZU: g.minZU,
-    blocked: blockedCells(stage, PLAYER.radiusMm, { lane: false }),
+    blocked: blockedCells(stage, PLAYER.radiusMm, { lane: false, pillars: !ignorePillars }),
     minX: mmToU(f.minXMm) + r,
     maxX: mmToU(f.maxXMm) - r,
     minZ: mmToU(f.minZMm) + r,
     maxZ: mmToU(f.maxZMm) - r,
   };
-  grids.set(stage, grid);
+  cache.set(stage, grid);
   return grid;
 }
 

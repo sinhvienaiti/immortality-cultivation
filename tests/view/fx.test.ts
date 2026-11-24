@@ -23,7 +23,7 @@ interface Log {
   sparks: number[][];
   numbers: number[][];
   puffs: number[][];
-  volleys: number[][];
+  volleys: (number | boolean)[][];
   pool: number;
 }
 
@@ -41,10 +41,10 @@ function fakeDeps(log: Log): FxDeps {
         get live() {
           return live;
         },
-        volley(count: number, ...rest: number[]) {
+        volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false) {
           const took = Math.min(count, pool - live);
           live += took;
-          log.volleys.push([count, ...rest]);
+          log.volleys.push([count, x, z, toX, toZ, flat]);
           return took;
         },
         update() {},
@@ -75,7 +75,7 @@ const hit = (over: Partial<Extract<SimEvent, { type: "hit" }>> = {}): SimEvent =
   ...over,
 });
 
-const skill = (stage: Extract<SimEvent, { type: "skill-fx" }>["stage"], seat = 0, count = 1): SimEvent => ({ tick: 100, type: "skill-fx", seat, skill: "kiem", stage, x: 0, z: 2, toX: 4, toZ: -8, count });
+const skill = (stage: Extract<SimEvent, { type: "skill-fx" }>["stage"], seat = 0, count = 1): Extract<SimEvent, { type: "skill-fx" }> => ({ tick: 100, type: "skill-fx", seat, skill: "kiem", stage, x: 0, z: 2, toX: 4, toZ: -8, count });
 
 describe("the feedback profile (canon §21.1, D44: local, numbers and timing only)", () => {
   it("overrides the combat label in the game profile for both motion settings without mutating the kit", () => {
@@ -125,6 +125,15 @@ describe("swords from the shared pool (canon §12.1, §20.2)", () => {
     expect(swordsFor("line", 1, "low")).toBe(3);
     expect(swordsFor("zone-open", 0, "low")).toBe(6);
     expect(swordsFor("zone-close", 0, "low")).toBe(0);
+  });
+
+  it("marks local and allied Sword Command as flat, and leaves other sword paths curved", () => {
+    const log = newLog();
+    const fx = createFx(fakeRenderer("medium"), { deps: fakeDeps(log), seat: 0 });
+    for (const seat of [0, 1]) fx.onEvents([{ ...skill("volley", seat), skill: "ngu-kiem-quyet" }], world());
+    fx.onEvents([skill("ultimate")], world());
+    expect(log.volleys.map(v => v[5])).toEqual([true, true, false]);
+    fx.dispose();
   });
 
   it("asks the pool per skill-fx beat; an ally's cast takes ALLY_SHARE; the ultimate's 3 beats fill the pool", () => {
@@ -258,5 +267,27 @@ describe("Linh Sa motes (canon §9.3, D34: visual only)", () => {
     moteAt(0.5, 100, 500, 20, 20, 60, out);
     expect(out.x).toBeLessThan(100);
     expect(out.x).toBeGreaterThan(20);
+  });
+});
+
+
+describe("Crescent Barrage feedback", () => {
+  it("keeps hits, posture breaks and kills moving without hit-stop; legacy Swordfall keeps its feedback", () => {
+    const sample = (slot4: string): number => {
+      const log = newLog();
+      const fx = createFx(fakeRenderer(), { deps: fakeDeps(log), shake: false });
+      const w = world({ seats: [{ loadout: { slot4 } }] });
+      const events: SimEvent[] = [
+        hit({ source: "slot4", tier: 5 }),
+        { type: "posture", tick: 100, stage: "break", beast: { slot: 3, serial: 42 }, value: 0, max: 40 },
+        { type: "death", tick: 100, beast: { slot: 3, serial: 42 }, species: "nham-vien", by: "slot4", x: 2, z: -6, cluster: -1, clusterDone: false, tier: 5 },
+      ];
+      fx.onEvents(events, w); fx.frame(w, frame(1000));
+      const dt = fx.worldDt(0.016, 1016);
+      fx.dispose();
+      return dt;
+    };
+    expect(sample("nguyet-nhan-lien-hoan")).toBeCloseTo(0.016, 9);
+    expect(sample("lac-kiem-tran")).toBeLessThan(0.016);
   });
 });

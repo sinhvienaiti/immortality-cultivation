@@ -117,10 +117,27 @@ export function nearestToHeart(world: World, from: PointU, rangeU: number): Beas
   return best;
 }
 
+/** Nearest to this seat's hero, among live beasts in range of the attack origin. */
+export function nearestToHero(world: World, seat: number, from: PointU, rangeU: number): BeastState | null {
+  const hero = world.heroes?.[world.seats.findIndex((item) => item.seat === seat)];
+  if (!hero) return null;
+  let best: BeastState | null = null;
+  let bestDist = 0;
+  for (const beast of world.beasts.list) {
+    if (!beast.alive || !within(beast.x, beast.z, from.x, from.z, rangeU)) continue;
+    const d = dist2(beast.x, beast.z, hero.x, hero.z);
+    if (nearer(beast, d, best, bestDist)) {
+      best = beast;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 /**
  * Centre of the densest cluster within `rangeU` of `from` for a skill of radius
  * `radiusU` (ô 4, ô 5, Lôi Hỏa Phù), or null: candidates are live beasts in
- * range; score = W inside the radius; ties: nearer the heart, then smaller beastId.
+ * range; score = W inside the radius; ties: nearer the heart (survival: `from`), then serial.
  */
 export function densestPoint(world: World, from: PointU, rangeU: number, radiusU: number): PointU | null {
   const live = world.beasts.list.filter((beast) => beast.alive);
@@ -131,7 +148,9 @@ export function densestPoint(world: World, from: PointU, rangeU: number, radiusU
     if (!within(candidate.x, candidate.z, from.x, from.z, rangeU)) continue;
     let score = 0;
     for (const other of live) if (within(other.x, other.z, candidate.x, candidate.z, radiusU)) score += speciesW100(other.species, other.elite);
-    const heart = straightDistance(candidate.x, candidate.z, 0, 0);
+    const heart = world.survival
+      ? dist2(candidate.x, candidate.z, from.x, from.z)
+      : straightDistance(candidate.x, candidate.z, 0, 0);
     const better = score > bestScore || (score === bestScore && (heart < bestHeart || (heart === bestHeart && best !== null && candidate.serial < best.serial)));
     if (better) {
       best = candidate;

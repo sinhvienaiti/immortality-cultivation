@@ -5,7 +5,7 @@
  */
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import type {
-  BeastState, Cast, EliteTraitId, EventSink, GuardChoice, Phase, PointU, Preset, ReplayHeader, SimEvent, SlotId, SpeciesId, StageDef, TamPhapId, World,
+  BeastState, Cast, EliteTraitId, EventSink, GuardChoice, MatchMode, Phase, PointU, Preset, ReplayHeader, SimEvent, SlotId, SpeciesId, StageDef, TamPhapId, World,
 } from "../../src/content/types";
 import { mToU } from "../../src/sim/fixed";
 import { spawnBeast } from "../../src/sim/spawn";
@@ -40,6 +40,7 @@ export class KeepSink implements EventSink {
 }
 
 export interface TestOptions {
+  mode?: MatchMode;
   preset?: Preset;
   realm?: number;
   seed?: number;
@@ -72,6 +73,7 @@ export function testHeader(options: TestOptions = {}): ReplayHeader {
     deck: coldDeck(),
     newWordAllowance: 8,
     loadout: { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam" },
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
   };
 }
 

@@ -34,7 +34,7 @@
  * key times (responseMs) live in `world.wall`, outside hashWorld.
  * Owner: Lane 3.
  */
-import { CHAN_NGUYEN, FLOW, NEW_WORDS, PACE, PRESETS, SIM, SLOT3_DASH_COOLDOWN_MS, SLOTS } from "../content/rules";
+import { CHAN_NGUYEN, FLOW, NEW_WORDS, PACE, PRESETS, SIM, SLOT3_DASH_COOLDOWN_MS, SLOTS, matchMode } from "../content/rules";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import type {
   BeastRef, BeastState, DeckUse, DeckWord, LiveWord, NodeId, Phase, SimCommand, SimEvent, SlotId, WordGroup, WordReleaseReason, WordSlotKind,
@@ -978,6 +978,7 @@ export function dealSeal(world: World, seat: number, beast: BeastRef): number {
 
 /** Tẩy on a captured node: its word index, or −1 when the seat already has one for another node. */
 export function dealCleanse(world: World, seat: number, node: NodeId): number {
+  if (matchMode(world.header) === "survival") return -1;
   const w = world.words;
   const words = w.seats[seat];
   if (words === undefined) return -1;

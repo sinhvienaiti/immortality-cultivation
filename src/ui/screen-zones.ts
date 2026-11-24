@@ -103,6 +103,24 @@ export interface ScreenZones {
   stamp: number;
 }
 
+export interface FieldZoneOptions {
+  readonly survival: boolean;
+  /** Current drawn hero position in metres. */
+  readonly hero: { readonly x: number; readonly z: number };
+}
+
+/** Conservative screen bounds around the hero's 3.5 m escort circle. */
+export function heroZone(project: Projector, hero: FieldZoneOptions["hero"]): Rect {
+  const point: ScreenPoint = { x: 0, y: 0, visible: false };
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const dx of [-3.5, 3.5]) for (const dz of [-3.5, 3.5]) {
+    project(hero.x + dx, 0.2, hero.z + dz, point);
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+  }
+  return { x: minX, y: minY, w: Math.max(16, maxX - minX), h: Math.max(16, maxY - minY) };
+}
+
 /** Ground size of a slot mark (metres, view/stage.ts) plus a margin; the heart disc and the node spot. */
 const SLOT_SIZE_M: Readonly<Record<MechSlotKind, number>> = { strip: 4.0, post: 1.6 };
 const SLOT_MARGIN_M = 0.6;
@@ -120,7 +138,7 @@ export function zonesFor(root: HTMLElement): ScreenZones | null {
 }
 
 /** Recomputes the zones of `root` from the stage and the projector (once a frame, by the card that needs them). */
-export function publishZones(root: HTMLElement, stage: StageDef, project: Projector): ScreenZones {
+export function publishZones(root: HTMLElement, stage: StageDef, project: Projector, options?: FieldZoneOptions): ScreenZones {
   let zones = registry.get(root);
   if (zones === undefined) {
     zones = { lanes: [], slots: [], stamp: 0 };
@@ -129,6 +147,11 @@ export function publishZones(root: HTMLElement, stage: StageDef, project: Projec
   const out = zones;
   out.lanes.length = 0;
   out.slots.length = 0;
+  if (options?.survival) {
+    out.slots.push(heroZone(project, options.hero));
+    out.stamp += 1;
+    return out;
+  }
   const a: ScreenPoint = { x: 0, y: 0, visible: false };
   const b: ScreenPoint = { x: 0, y: 0, visible: false };
   const c: ScreenPoint = { x: 0, y: 0, visible: false };

@@ -7,14 +7,10 @@
  * leaves open are marked "đề xuất" (docs/changelog/2026-10-25-m0a-lane-4.md).
  * Owner: Lane 4.
  */
-import type { Element, FeedbackTier, HitSource, SkillDef, TamPhapDef, TamPhapId } from "../types";
+import type { Element, FeedbackTier, HitSource, SkillDef, Slot4Choice, TamPhapDef, TamPhapId } from "../types";
 
 // Lane 4 fields on two content defs (reported for Lane 2 to fold into types.ts; in the defs so rulesHash covers them).
 declare module "../types" {
-  interface SkillDef {
-    /** Ô 1: a sword's pierce takes the nearest small beast within this of its target, mm (đề xuất: canon gives no reach). */
-    readonly pierceReachMm?: number;
-  }
   interface TamPhapDef {
     /** Kiếm Tâm: a Chớp word adds one sword at most every `extraEveryMs`, carrying 1 / `extraShareDiv` of the word. */
     readonly extraEveryMs?: number;
@@ -48,19 +44,18 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Sword Command",
     cooldownMs: 0,
     castStyle: "move",
-    // One word's damage once, split over 3 swords (rest on the last), 12 m, each pierces 1 small beast at 50 %; ≤ 2 bands.
-    effect: { kind: "volley", swords: 3, rangeMm: 12_000, pierceSmall: 1, piercePct: 50, maxBands: 2, hitTicks: [6, 36, 66] },
-    pierceReachMm: 1500,
+    // One word split over 5 swords side by side, launched together +15/+16/+17/+18/+19 (owner 23/11); 20 × 2.5 m line, −12 % per beast, floor 40 %; ≤ 2 bands (owner 23/11: wider, farther).
+    effect: { kind: "line-volley", swords: 5, staggerTicks: 1, firstHitTick: 15, rangeMm: 12_000, lengthMm: 20_000, widthMm: 2500, falloffPct: 12, floorPct: 40, wordPct: 100, maxBands: 2 },
   },
   {
     id: "nhat-tuyen-xuyen-van",
     school: "kiem",
     slot: 2,
     name: "Cloudpiercer",
-    cooldownMs: 8000,
+    cooldownMs: 6000,
     castStyle: "move",
     // 14 × 1.2 m line: 2.5 W on the first beast, −15 % each next (floor 40 %), Thế −20; lands +12.
-    effect: { kind: "line", lengthMm: 14_000, widthMm: 1200, w100: 250, falloffPct: 15, floorPct: 40, posture: 20, hitTick: 12 },
+    effect: { kind: "line", lengthMm: 14_000, widthMm: 1200, w100: 800, falloffPct: 15, floorPct: 40, posture: 20, hitTick: 12 },
   },
   {
     id: "hoi-kiem-ho-than",
@@ -90,7 +85,28 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     cooldownMs: 12_000,
     castStyle: "ground",
     // r 3 m for 5 s at the cursor or the densest cluster in 12 m: 0.3 W/s a beast (a beat of 0.15 W every 30 ticks), slow 20 %, ≤ 4 W a cast over all beasts; opens +12.
-    effect: { kind: "zone", radiusMm: 3000, durationMs: 5000, w100PerS: 30, slowPct: 20, capW100: 400, rangeMm: 12_000, openTick: 12, beatTicks: 30 },
+    effect: { kind: "zone", radiusMm: 3000, durationMs: 5000, w100PerS: 110, slowPct: 20, capW100: 1600, rangeMm: 12_000, openTick: 12, beatTicks: 30 },
+  },
+  {
+    id: "nguyet-nhan-lien-hoan",
+    school: "kiem",
+    slot: 4,
+    name: "Crescent Barrage",
+    cooldownMs: 11_000,
+    castStyle: "ground",
+    // Approved lab v13, owner 23/11/2026. Per-blade launch offsets round once at 60 Hz.
+    effect: {
+      kind: "crescent-barrage", chargeTicks: 15, flightTicks: 45,
+      waves: [
+        { tick: 0, gapMs: 45, launchTicks: [15, 18, 20, 23], anglesMdeg: [-71000, -38000, -9000, 24000], cross: false, heavy: false },
+        { tick: 18, gapMs: 40, launchTicks: [33, 35, 38, 40, 43], anglesMdeg: [75000, 47000, 18000, -15000, -52000], cross: false, heavy: false },
+        { tick: 34, gapMs: 35, launchTicks: [49, 51, 53, 55], anglesMdeg: [-62000, 70000, -27000, 33000], cross: true, heavy: false },
+        { tick: 49, gapMs: 38, launchTicks: [64, 66, 69, 71, 73, 76, 78], anglesMdeg: [0, -22000, 22000, -44000, 44000, -66000, 66000], cross: false, heavy: true },
+      ],
+      rangeMm: 18_000, widthMm: 2000, heavyWidthMm: 2200,
+      pierce: 4, falloffPct: 20, floorPct: 40, w100: 22, heavyW100: 32,
+      castCapW100: 360, beastCapW100: 120,
+    },
   },
   {
     id: "thien-ha-kiem-vu",
@@ -128,8 +144,8 @@ export const HIT_TIER: Readonly<Record<HitSource, FeedbackTier>> = {
 };
 
 /** The skill def of a slot (ô 3 by the loadout's guard), or of đánh nền. */
-export function kiemSkill(slot: SkillDef["slot"], guard: "ward" | "dash" = "ward"): SkillDef {
-  const def = SCHOOL_KIEM.find((skill) => skill.slot === slot && (slot !== 3 || skill.effect.kind === guard));
+export function kiemSkill(slot: SkillDef["slot"], guard: "ward" | "dash" = "ward", slot4: Slot4Choice = "lac-kiem-tran"): SkillDef {
+  const def = SCHOOL_KIEM.find((skill) => skill.slot === slot && (slot !== 3 || skill.effect.kind === guard) && (slot !== 4 || skill.id === slot4));
   if (def === undefined) throw new Error("school-kiem: no skill for slot " + String(slot));
   return def;
 }

@@ -1,0 +1,3566 @@
+{
+  "v": 1,
+  "cases": [
+    {
+      "options": {
+        "seed": 1,
+        "preset": "balanced",
+        "bot": "standard",
+        "policy": "stand"
+      },
+      "run": {
+        "seed": 1,
+        "preset": "balanced",
+        "bot": "standard",
+        "policy": "stand",
+        "header": {
+          "v": 1,
+          "gameId": "immortality-cultivation",
+          "rulesHash": "bec09b2c",
+          "seed": 1,
+          "stageId": "m0a-thanh-thach-ai",
+          "preset": "balanced",
+          "pacing": true,
+          "seats": [
+            {
+              "seat": 0,
+              "profile": {
+                "e": 35,
+                "a": 950,
+                "cv": 250
+              },
+              "kPm": 1000
+            }
+          ],
+          "deck": [
+            {
+              "wordId": "afraid",
+              "text": "afraid",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ear",
+              "text": "ear",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "house",
+              "text": "house",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "day",
+              "text": "day",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "example",
+              "text": "example",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "brother",
+              "text": "brother",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "crispy",
+              "text": "crispy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "attend",
+              "text": "attend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "company",
+              "text": "company",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "error",
+              "text": "error",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fail",
+              "text": "fail",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "east",
+              "text": "east",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "far",
+              "text": "far",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "artist",
+              "text": "artist",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "interest",
+              "text": "interest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cooking",
+              "text": "cooking",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "color",
+              "text": "color",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "garbage",
+              "text": "garbage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "child",
+              "text": "child",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "elephant",
+              "text": "elephant",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "camera",
+              "text": "camera",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "engine",
+              "text": "engine",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "art",
+              "text": "art",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "evening",
+              "text": "evening",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "excuse",
+              "text": "excuse",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cheap",
+              "text": "cheap",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "confirm",
+              "text": "confirm",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "customs",
+              "text": "customs",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "daughter",
+              "text": "daughter",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "charger",
+              "text": "charger",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "device",
+              "text": "device",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "arm",
+              "text": "arm",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "guest",
+              "text": "guest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fact",
+              "text": "fact",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "forest",
+              "text": "forest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "driver",
+              "text": "driver",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cause",
+              "text": "cause",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "employee",
+              "text": "employee",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bedroom",
+              "text": "bedroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "analyze",
+              "text": "analyze",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "back",
+              "text": "back",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "door",
+              "text": "door",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heater",
+              "text": "heater",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "climate",
+              "text": "climate",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cough",
+              "text": "cough",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "chair",
+              "text": "chair",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clothes",
+              "text": "clothes",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "carriage",
+              "text": "carriage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "insect",
+              "text": "insect",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "income",
+              "text": "income",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "emotion",
+              "text": "emotion",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "basket",
+              "text": "basket",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ask",
+              "text": "ask",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "honest",
+              "text": "honest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dust",
+              "text": "dust",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bottle",
+              "text": "bottle",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "folder",
+              "text": "folder",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bicycle",
+              "text": "bicycle",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "audience",
+              "text": "audience",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cycling",
+              "text": "cycling",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aircraft",
+              "text": "aircraft",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "disagree",
+              "text": "disagree",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "better",
+              "text": "better",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "allergy",
+              "text": "allergy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drink",
+              "text": "drink",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "course",
+              "text": "course",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "average",
+              "text": "average",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clean",
+              "text": "clean",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "deliver",
+              "text": "deliver",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hello",
+              "text": "hello",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "build",
+              "text": "build",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fridge",
+              "text": "fridge",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "friend",
+              "text": "friend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drive",
+              "text": "drive",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "doctor",
+              "text": "doctor",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "danger",
+              "text": "danger",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cut",
+              "text": "cut",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hotel",
+              "text": "hotel",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bathroom",
+              "text": "bathroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "calorie",
+              "text": "calorie",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aunt",
+              "text": "aunt",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "balcony",
+              "text": "balcony",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "headache",
+              "text": "headache",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "care",
+              "text": "care",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "coffee",
+              "text": "coffee",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "follow",
+              "text": "follow",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bake",
+              "text": "bake",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dessert",
+              "text": "dessert",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "car",
+              "text": "car",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heat",
+              "text": "heat",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "debit",
+              "text": "debit",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "air",
+              "text": "air",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "browser",
+              "text": "browser",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "database",
+              "text": "database",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "entry",
+              "text": "entry",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "discuss",
+              "text": "discuss",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cabinet",
+              "text": "cabinet",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "agenda",
+              "text": "agenda",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clever",
+              "text": "clever",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "choice",
+              "text": "choice",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            }
+          ],
+          "newWordAllowance": 8,
+          "loadout": {
+            "guard": "ward",
+            "tamPhap": "kiem-tam"
+          },
+          "mode": "survival"
+        },
+        "outcome": "victory",
+        "endTick": 35422,
+        "simulatedTicks": 35422,
+        "endWave": 6,
+        "endedThrough": 6,
+        "hp": 328,
+        "hpMax": 1000,
+        "waveHp": [
+          {
+            "wave": 1,
+            "tick": 2740,
+            "hp": 1000,
+            "hpMax": 1000,
+            "pct": 100
+          },
+          {
+            "wave": 2,
+            "tick": 7682,
+            "hp": 944,
+            "hpMax": 1000,
+            "pct": 94.4
+          },
+          {
+            "wave": 3,
+            "tick": 13510,
+            "hp": 880,
+            "hpMax": 1000,
+            "pct": 88
+          },
+          {
+            "wave": 4,
+            "tick": 19587,
+            "hp": 866,
+            "hpMax": 1000,
+            "pct": 86.6
+          },
+          {
+            "wave": 5,
+            "tick": 26034,
+            "hp": 848,
+            "hpMax": 1000,
+            "pct": 84.8
+          },
+          {
+            "wave": 6,
+            "tick": 35422,
+            "hp": 328,
+            "hpMax": 1000,
+            "pct": 32.8
+          }
+        ],
+        "damage": {
+          "typed": 27887,
+          "total": 36000,
+          "slot1": 10652,
+          "mechanism": 4007,
+          "consumable": 0,
+          "formation": 0,
+          "auto": 4106,
+          "typedBySlot": [
+            0,
+            10652,
+            8632,
+            0,
+            6573,
+            2030
+          ],
+          "seal": 0,
+          "cleanse": 0
+        },
+        "economy": {
+          "earned": 952,
+          "spent": 915,
+          "left": 237
+        },
+        "incoming": {
+          "bySpecies": {
+            "nham-vien": 720,
+            "thiet-giap-tru": 764,
+            "thach-thu": 96,
+            "phong-lang": 182,
+            "hoa-nha": 600,
+            "thiet-boi-lang-vuong": 60
+          },
+          "byDef": {
+            "nham-vien-throw-heart": 720,
+            "hero-strike:melee": 322,
+            "hoa-nha-dive-heart": 600,
+            "thiet-giap-tru-ram": 720,
+            "vuong-vo-xe": 60
+          },
+          "lethal": null
+        },
+        "control": {
+          "hardTicks": 1772,
+          "foeTicks": 142813,
+          "maxBeastPct": 34.98542274052478,
+          "worst": {
+            "tick": 24214,
+            "serial": 302,
+            "species": "nham-vien",
+            "age": 686,
+            "hardTicks": 240,
+            "mode": "downed"
+          }
+        },
+        "stats": {
+          "words": 186,
+          "keys": 989,
+          "wrongKeys": 52,
+          "strayKeys": 18,
+          "kills": 452,
+          "maxLive": 20,
+          "movedTicks": 0,
+          "releases": 10,
+          "ultimates": 8,
+          "rejected": {}
+        },
+        "checkpoints": [
+          {
+            "tick": 600,
+            "world": "f6727313",
+            "local": "216165ca"
+          },
+          {
+            "tick": 1200,
+            "world": "fcc76a6c",
+            "local": "5cac8455"
+          },
+          {
+            "tick": 1800,
+            "world": "23be6cf9",
+            "local": "b4505fe3"
+          },
+          {
+            "tick": 2400,
+            "world": "1ba7d2fb",
+            "local": "a8feb9a1"
+          },
+          {
+            "tick": 3000,
+            "world": "ce07d888",
+            "local": "6a8ee3eb"
+          },
+          {
+            "tick": 3600,
+            "world": "5cdf31e8",
+            "local": "3655edbb"
+          },
+          {
+            "tick": 4200,
+            "world": "c727fd88",
+            "local": "6b3d4f4b"
+          },
+          {
+            "tick": 4800,
+            "world": "a201d81b",
+            "local": "32285c5e"
+          },
+          {
+            "tick": 5400,
+            "world": "6c203cf2",
+            "local": "20ca4ba6"
+          },
+          {
+            "tick": 6000,
+            "world": "830c6d72",
+            "local": "5b2cf48a"
+          },
+          {
+            "tick": 6600,
+            "world": "a542555c",
+            "local": "20a18763"
+          },
+          {
+            "tick": 7200,
+            "world": "0dabacf3",
+            "local": "6d44a286"
+          },
+          {
+            "tick": 7800,
+            "world": "489b40b6",
+            "local": "093a34c1"
+          },
+          {
+            "tick": 8400,
+            "world": "cc3659c6",
+            "local": "de5c77f1"
+          },
+          {
+            "tick": 9000,
+            "world": "79ce5fb6",
+            "local": "6efc8ee1"
+          },
+          {
+            "tick": 9600,
+            "world": "e3f4eda4",
+            "local": "499b937e"
+          },
+          {
+            "tick": 10200,
+            "world": "3f271cc2",
+            "local": "5eb8d1eb"
+          },
+          {
+            "tick": 10800,
+            "world": "8ecfe0a0",
+            "local": "c4a26c56"
+          },
+          {
+            "tick": 11400,
+            "world": "d07c83bc",
+            "local": "5f059c7e"
+          },
+          {
+            "tick": 12000,
+            "world": "54f7c505",
+            "local": "3f6c47de"
+          },
+          {
+            "tick": 12600,
+            "world": "1611476a",
+            "local": "5f05a0fa"
+          },
+          {
+            "tick": 13200,
+            "world": "38f3fd3c",
+            "local": "68d5799a"
+          },
+          {
+            "tick": 13800,
+            "world": "e367184c",
+            "local": "1889c321"
+          },
+          {
+            "tick": 14400,
+            "world": "1327e36c",
+            "local": "11ab1bb1"
+          },
+          {
+            "tick": 15000,
+            "world": "e1ad87ec",
+            "local": "95da01a1"
+          },
+          {
+            "tick": 15600,
+            "world": "295eaca6",
+            "local": "2c413e33"
+          },
+          {
+            "tick": 16200,
+            "world": "716722f3",
+            "local": "06a2c326"
+          },
+          {
+            "tick": 16800,
+            "world": "6ec26dff",
+            "local": "97d17e1e"
+          },
+          {
+            "tick": 17400,
+            "world": "8cb9a7ad",
+            "local": "217ba719"
+          },
+          {
+            "tick": 18000,
+            "world": "ffbe1890",
+            "local": "e130aa5f"
+          },
+          {
+            "tick": 18600,
+            "world": "bb2b1021",
+            "local": "5ce58f95"
+          },
+          {
+            "tick": 19200,
+            "world": "ade0a3cf",
+            "local": "aab0b83c"
+          },
+          {
+            "tick": 19800,
+            "world": "deccda94",
+            "local": "a8f19252"
+          },
+          {
+            "tick": 20400,
+            "world": "3c9d4854",
+            "local": "fc490ce2"
+          },
+          {
+            "tick": 21000,
+            "world": "c649c414",
+            "local": "11c8a9b2"
+          },
+          {
+            "tick": 21600,
+            "world": "72f518c8",
+            "local": "50bb3b95"
+          },
+          {
+            "tick": 22200,
+            "world": "7e064392",
+            "local": "08cc001e"
+          },
+          {
+            "tick": 22800,
+            "world": "405ff194",
+            "local": "37116d60"
+          },
+          {
+            "tick": 23400,
+            "world": "2f26f908",
+            "local": "8eefae2e"
+          },
+          {
+            "tick": 24000,
+            "world": "575215bb",
+            "local": "fb7a6e53"
+          },
+          {
+            "tick": 24600,
+            "world": "2d46e0cc",
+            "local": "899ba82a"
+          },
+          {
+            "tick": 25200,
+            "world": "a28d9ad2",
+            "local": "97ff1a5a"
+          },
+          {
+            "tick": 25800,
+            "world": "f4d7ab30",
+            "local": "0abfa6ec"
+          },
+          {
+            "tick": 26400,
+            "world": "4e8e3648",
+            "local": "c8ecde07"
+          },
+          {
+            "tick": 27000,
+            "world": "758336d8",
+            "local": "46da82f7"
+          },
+          {
+            "tick": 27600,
+            "world": "f7258b08",
+            "local": "85eb5f47"
+          },
+          {
+            "tick": 28200,
+            "world": "4933bb42",
+            "local": "835f1e1f"
+          },
+          {
+            "tick": 28800,
+            "world": "e0697bd2",
+            "local": "a9df36c8"
+          },
+          {
+            "tick": 29400,
+            "world": "64c5fc33",
+            "local": "1493443c"
+          },
+          {
+            "tick": 30000,
+            "world": "66c61989",
+            "local": "7fb4db3b"
+          },
+          {
+            "tick": 30600,
+            "world": "cd3cc2df",
+            "local": "d67d9017"
+          },
+          {
+            "tick": 31200,
+            "world": "c8383d04",
+            "local": "cd320781"
+          },
+          {
+            "tick": 31800,
+            "world": "c77749f9",
+            "local": "c0e93aa0"
+          },
+          {
+            "tick": 32400,
+            "world": "10cf305c",
+            "local": "bdcf3370"
+          },
+          {
+            "tick": 33000,
+            "world": "2894ee85",
+            "local": "042df1fd"
+          },
+          {
+            "tick": 33600,
+            "world": "56bddf0f",
+            "local": "828ecd3f"
+          },
+          {
+            "tick": 34200,
+            "world": "5d52373b",
+            "local": "86b26d9f"
+          },
+          {
+            "tick": 34800,
+            "world": "840d084f",
+            "local": "48e8c4e0"
+          },
+          {
+            "tick": 35400,
+            "world": "ed491898",
+            "local": "f1216550"
+          },
+          {
+            "tick": 35422,
+            "world": "f5a7746b",
+            "local": "30356864"
+          }
+        ],
+        "timing": [
+          {
+            "wave": 0,
+            "maxLive": 0,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 1,
+            "maxLive": 8,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 2,
+            "maxLive": 11,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 3,
+            "maxLive": 20,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 4,
+            "maxLive": 15,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 5,
+            "maxLive": 19,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 6,
+            "maxLive": 19,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          }
+        ]
+      }
+    },
+    {
+      "options": {
+        "seed": 2,
+        "preset": "balanced",
+        "bot": "standard",
+        "policy": "mobile"
+      },
+      "run": {
+        "seed": 2,
+        "preset": "balanced",
+        "bot": "standard",
+        "policy": "mobile",
+        "header": {
+          "v": 1,
+          "gameId": "immortality-cultivation",
+          "rulesHash": "bec09b2c",
+          "seed": 2,
+          "stageId": "m0a-thanh-thach-ai",
+          "preset": "balanced",
+          "pacing": true,
+          "seats": [
+            {
+              "seat": 0,
+              "profile": {
+                "e": 35,
+                "a": 950,
+                "cv": 250
+              },
+              "kPm": 1000
+            }
+          ],
+          "deck": [
+            {
+              "wordId": "forest",
+              "text": "forest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "headache",
+              "text": "headache",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "disagree",
+              "text": "disagree",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "browser",
+              "text": "browser",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "basket",
+              "text": "basket",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cycling",
+              "text": "cycling",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "color",
+              "text": "color",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "allergy",
+              "text": "allergy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "day",
+              "text": "day",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "audience",
+              "text": "audience",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "emotion",
+              "text": "emotion",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fail",
+              "text": "fail",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "excuse",
+              "text": "excuse",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "climate",
+              "text": "climate",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heat",
+              "text": "heat",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "income",
+              "text": "income",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "evening",
+              "text": "evening",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "build",
+              "text": "build",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "driver",
+              "text": "driver",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "guest",
+              "text": "guest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "entry",
+              "text": "entry",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "error",
+              "text": "error",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aunt",
+              "text": "aunt",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "daughter",
+              "text": "daughter",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hotel",
+              "text": "hotel",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "house",
+              "text": "house",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "danger",
+              "text": "danger",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "friend",
+              "text": "friend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cooking",
+              "text": "cooking",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cause",
+              "text": "cause",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heater",
+              "text": "heater",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bicycle",
+              "text": "bicycle",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "honest",
+              "text": "honest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fact",
+              "text": "fact",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "interest",
+              "text": "interest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "discuss",
+              "text": "discuss",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cheap",
+              "text": "cheap",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "charger",
+              "text": "charger",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drive",
+              "text": "drive",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "employee",
+              "text": "employee",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clever",
+              "text": "clever",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "course",
+              "text": "course",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cough",
+              "text": "cough",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "choice",
+              "text": "choice",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cut",
+              "text": "cut",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "care",
+              "text": "care",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "camera",
+              "text": "camera",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "agenda",
+              "text": "agenda",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "garbage",
+              "text": "garbage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "better",
+              "text": "better",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "insect",
+              "text": "insect",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "customs",
+              "text": "customs",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dessert",
+              "text": "dessert",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "analyze",
+              "text": "analyze",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "afraid",
+              "text": "afraid",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "art",
+              "text": "art",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "car",
+              "text": "car",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "follow",
+              "text": "follow",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "engine",
+              "text": "engine",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drink",
+              "text": "drink",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "deliver",
+              "text": "deliver",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aircraft",
+              "text": "aircraft",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bake",
+              "text": "bake",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clothes",
+              "text": "clothes",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bottle",
+              "text": "bottle",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "attend",
+              "text": "attend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "coffee",
+              "text": "coffee",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "artist",
+              "text": "artist",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "carriage",
+              "text": "carriage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "company",
+              "text": "company",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ask",
+              "text": "ask",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "far",
+              "text": "far",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hello",
+              "text": "hello",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "child",
+              "text": "child",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fridge",
+              "text": "fridge",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "door",
+              "text": "door",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "debit",
+              "text": "debit",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ear",
+              "text": "ear",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "back",
+              "text": "back",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "average",
+              "text": "average",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "confirm",
+              "text": "confirm",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "crispy",
+              "text": "crispy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "brother",
+              "text": "brother",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "east",
+              "text": "east",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cabinet",
+              "text": "cabinet",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "elephant",
+              "text": "elephant",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "balcony",
+              "text": "balcony",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "folder",
+              "text": "folder",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bedroom",
+              "text": "bedroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clean",
+              "text": "clean",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "arm",
+              "text": "arm",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "database",
+              "text": "database",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dust",
+              "text": "dust",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "air",
+              "text": "air",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "calorie",
+              "text": "calorie",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "device",
+              "text": "device",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bathroom",
+              "text": "bathroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "example",
+              "text": "example",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "doctor",
+              "text": "doctor",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "chair",
+              "text": "chair",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            }
+          ],
+          "newWordAllowance": 8,
+          "loadout": {
+            "guard": "ward",
+            "tamPhap": "kiem-tam"
+          },
+          "mode": "survival"
+        },
+        "outcome": "victory",
+        "endTick": 33922,
+        "simulatedTicks": 33922,
+        "endWave": 6,
+        "endedThrough": 6,
+        "hp": 904,
+        "hpMax": 1000,
+        "waveHp": [
+          {
+            "wave": 1,
+            "tick": 2899,
+            "hp": 1000,
+            "hpMax": 1000,
+            "pct": 100
+          },
+          {
+            "wave": 2,
+            "tick": 7957,
+            "hp": 980,
+            "hpMax": 1000,
+            "pct": 98
+          },
+          {
+            "wave": 3,
+            "tick": 13245,
+            "hp": 980,
+            "hpMax": 1000,
+            "pct": 98
+          },
+          {
+            "wave": 4,
+            "tick": 19107,
+            "hp": 976,
+            "hpMax": 1000,
+            "pct": 97.6
+          },
+          {
+            "wave": 5,
+            "tick": 25579,
+            "hp": 968,
+            "hpMax": 1000,
+            "pct": 96.8
+          },
+          {
+            "wave": 6,
+            "tick": 32378,
+            "hp": 904,
+            "hpMax": 1000,
+            "pct": 90.4
+          }
+        ],
+        "damage": {
+          "typed": 29725,
+          "total": 35892,
+          "slot1": 11585,
+          "mechanism": 2596,
+          "consumable": 0,
+          "formation": 0,
+          "auto": 3571,
+          "typedBySlot": [
+            0,
+            11585,
+            7511,
+            0,
+            7970,
+            2659
+          ],
+          "seal": 0,
+          "cleanse": 0
+        },
+        "economy": {
+          "earned": 949,
+          "spent": 795,
+          "left": 354
+        },
+        "incoming": {
+          "bySpecies": {
+            "phong-lang": 14,
+            "thach-thu": 6,
+            "thiet-giap-tru": 76
+          },
+          "byDef": {
+            "hero-strike:melee": 36,
+            "thiet-giap-tru-ram": 60
+          },
+          "lethal": null
+        },
+        "control": {
+          "hardTicks": 1352,
+          "foeTicks": 120345,
+          "maxBeastPct": 34.9869451697128,
+          "worst": {
+            "tick": 29019,
+            "serial": 379,
+            "species": "lang-dau-dan",
+            "age": 383,
+            "hardTicks": 134,
+            "mode": "downed"
+          }
+        },
+        "stats": {
+          "words": 185,
+          "keys": 969,
+          "wrongKeys": 49,
+          "strayKeys": 6,
+          "kills": 452,
+          "maxLive": 23,
+          "movedTicks": 3540,
+          "releases": 12,
+          "ultimates": 7,
+          "rejected": {}
+        },
+        "checkpoints": [
+          {
+            "tick": 600,
+            "world": "08edd827",
+            "local": "93b07f08"
+          },
+          {
+            "tick": 1200,
+            "world": "b5b2ae1e",
+            "local": "2feae6b7"
+          },
+          {
+            "tick": 1800,
+            "world": "015375a2",
+            "local": "c3d17733"
+          },
+          {
+            "tick": 2400,
+            "world": "4eae1469",
+            "local": "22831a8a"
+          },
+          {
+            "tick": 3000,
+            "world": "0f47c0e4",
+            "local": "4c9ed96e"
+          },
+          {
+            "tick": 3600,
+            "world": "fe41bf75",
+            "local": "f48a95ee"
+          },
+          {
+            "tick": 4200,
+            "world": "886dd645",
+            "local": "0ea1b2ee"
+          },
+          {
+            "tick": 4800,
+            "world": "ff9415bd",
+            "local": "d5c05acb"
+          },
+          {
+            "tick": 5400,
+            "world": "d99abbfb",
+            "local": "10302760"
+          },
+          {
+            "tick": 6000,
+            "world": "0bed96e9",
+            "local": "778f06ea"
+          },
+          {
+            "tick": 6600,
+            "world": "0af2c560",
+            "local": "9ffcb680"
+          },
+          {
+            "tick": 7200,
+            "world": "c1933a6a",
+            "local": "73928a26"
+          },
+          {
+            "tick": 7800,
+            "world": "1f61e36e",
+            "local": "cfe21f49"
+          },
+          {
+            "tick": 8400,
+            "world": "02d51ef7",
+            "local": "669aa9d9"
+          },
+          {
+            "tick": 9000,
+            "world": "d9adccb7",
+            "local": "8cbf5379"
+          },
+          {
+            "tick": 9600,
+            "world": "7d483017",
+            "local": "ac1f31b9"
+          },
+          {
+            "tick": 10200,
+            "world": "16f83f82",
+            "local": "3fa76caf"
+          },
+          {
+            "tick": 10800,
+            "world": "8e8f2e37",
+            "local": "6d04cf9b"
+          },
+          {
+            "tick": 11400,
+            "world": "b4b63d63",
+            "local": "5a27ab75"
+          },
+          {
+            "tick": 12000,
+            "world": "459a195e",
+            "local": "a7b09f69"
+          },
+          {
+            "tick": 12600,
+            "world": "76eaa1de",
+            "local": "d967cc30"
+          },
+          {
+            "tick": 13200,
+            "world": "d2c21f8b",
+            "local": "07530279"
+          },
+          {
+            "tick": 13800,
+            "world": "260645e2",
+            "local": "8b6b3d51"
+          },
+          {
+            "tick": 14400,
+            "world": "cefc1b42",
+            "local": "46836171"
+          },
+          {
+            "tick": 15000,
+            "world": "7325286f",
+            "local": "3e330eec"
+          },
+          {
+            "tick": 15600,
+            "world": "e09de2d0",
+            "local": "6c16b54c"
+          },
+          {
+            "tick": 16200,
+            "world": "3ce1e84f",
+            "local": "9f2d737c"
+          },
+          {
+            "tick": 16800,
+            "world": "d4adf8ad",
+            "local": "110f0161"
+          },
+          {
+            "tick": 17400,
+            "world": "a3de22ba",
+            "local": "6d7921d9"
+          },
+          {
+            "tick": 18000,
+            "world": "eb10b1b2",
+            "local": "846616c1"
+          },
+          {
+            "tick": 18600,
+            "world": "91f69b67",
+            "local": "0682434a"
+          },
+          {
+            "tick": 19200,
+            "world": "16519f9f",
+            "local": "1e2023a4"
+          },
+          {
+            "tick": 19800,
+            "world": "b78d650c",
+            "local": "aa49ec14"
+          },
+          {
+            "tick": 20400,
+            "world": "fb95c24c",
+            "local": "9cbbad24"
+          },
+          {
+            "tick": 21000,
+            "world": "b9c36d69",
+            "local": "5ce34c9f"
+          },
+          {
+            "tick": 21600,
+            "world": "1be12c3b",
+            "local": "24c95dc7"
+          },
+          {
+            "tick": 22200,
+            "world": "47ba9913",
+            "local": "e0262d73"
+          },
+          {
+            "tick": 22800,
+            "world": "1e8e6fab",
+            "local": "6e4afe05"
+          },
+          {
+            "tick": 23400,
+            "world": "ce59cb8d",
+            "local": "8705bd3c"
+          },
+          {
+            "tick": 24000,
+            "world": "47ec72eb",
+            "local": "50bb08ca"
+          },
+          {
+            "tick": 24600,
+            "world": "60f44a79",
+            "local": "49b22b95"
+          },
+          {
+            "tick": 25200,
+            "world": "c798dd91",
+            "local": "915f9e64"
+          },
+          {
+            "tick": 25800,
+            "world": "d7329f78",
+            "local": "008b7f97"
+          },
+          {
+            "tick": 26400,
+            "world": "84eb94c8",
+            "local": "cd4a0827"
+          },
+          {
+            "tick": 27000,
+            "world": "2413c318",
+            "local": "5c1c2897"
+          },
+          {
+            "tick": 27600,
+            "world": "1c19c773",
+            "local": "1499a9aa"
+          },
+          {
+            "tick": 28200,
+            "world": "e2e0a572",
+            "local": "e74fc928"
+          },
+          {
+            "tick": 28800,
+            "world": "68ec9e1d",
+            "local": "d93bf318"
+          },
+          {
+            "tick": 29400,
+            "world": "61fddc64",
+            "local": "ccf6d483"
+          },
+          {
+            "tick": 30000,
+            "world": "a998474a",
+            "local": "ac042069"
+          },
+          {
+            "tick": 30600,
+            "world": "75d2f328",
+            "local": "3dc0ea7a"
+          },
+          {
+            "tick": 31200,
+            "world": "370561b3",
+            "local": "7242c64d"
+          },
+          {
+            "tick": 31800,
+            "world": "132a06bf",
+            "local": "aefbc5c2"
+          },
+          {
+            "tick": 32400,
+            "world": "7b425810",
+            "local": "f1a97988"
+          },
+          {
+            "tick": 33000,
+            "world": "408c5690",
+            "local": "d9ea1566"
+          },
+          {
+            "tick": 33600,
+            "world": "31efc9ef",
+            "local": "2d308802"
+          },
+          {
+            "tick": 33922,
+            "world": "32c9e7d1",
+            "local": "05b28b88"
+          }
+        ],
+        "timing": [
+          {
+            "wave": 0,
+            "maxLive": 0,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 1,
+            "maxLive": 8,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 2,
+            "maxLive": 14,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 3,
+            "maxLive": 11,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 4,
+            "maxLive": 17,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 5,
+            "maxLive": 19,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 6,
+            "maxLive": 23,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          }
+        ]
+      }
+    },
+    {
+      "options": {
+        "seed": 3,
+        "preset": "balanced",
+        "bot": "no-type",
+        "policy": "no-type"
+      },
+      "run": {
+        "seed": 3,
+        "preset": "balanced",
+        "bot": "no-type",
+        "policy": "no-type",
+        "header": {
+          "v": 1,
+          "gameId": "immortality-cultivation",
+          "rulesHash": "bec09b2c",
+          "seed": 3,
+          "stageId": "m0a-thanh-thach-ai",
+          "preset": "balanced",
+          "pacing": true,
+          "seats": [
+            {
+              "seat": 0,
+              "profile": {
+                "e": 35,
+                "a": 950,
+                "cv": 250
+              },
+              "kPm": 1000
+            }
+          ],
+          "deck": [
+            {
+              "wordId": "elephant",
+              "text": "elephant",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "agenda",
+              "text": "agenda",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bedroom",
+              "text": "bedroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cause",
+              "text": "cause",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "course",
+              "text": "course",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "company",
+              "text": "company",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "forest",
+              "text": "forest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "guest",
+              "text": "guest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "child",
+              "text": "child",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cheap",
+              "text": "cheap",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "employee",
+              "text": "employee",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "driver",
+              "text": "driver",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "back",
+              "text": "back",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "debit",
+              "text": "debit",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cabinet",
+              "text": "cabinet",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "brother",
+              "text": "brother",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "car",
+              "text": "car",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "chair",
+              "text": "chair",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "danger",
+              "text": "danger",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "camera",
+              "text": "camera",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bottle",
+              "text": "bottle",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "choice",
+              "text": "choice",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "insect",
+              "text": "insect",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "arm",
+              "text": "arm",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drive",
+              "text": "drive",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clothes",
+              "text": "clothes",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "better",
+              "text": "better",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "device",
+              "text": "device",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cut",
+              "text": "cut",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hello",
+              "text": "hello",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "database",
+              "text": "database",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "daughter",
+              "text": "daughter",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "evening",
+              "text": "evening",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "carriage",
+              "text": "carriage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "excuse",
+              "text": "excuse",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "allergy",
+              "text": "allergy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "confirm",
+              "text": "confirm",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "analyze",
+              "text": "analyze",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "disagree",
+              "text": "disagree",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "average",
+              "text": "average",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "house",
+              "text": "house",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cycling",
+              "text": "cycling",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bathroom",
+              "text": "bathroom",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "air",
+              "text": "air",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "drink",
+              "text": "drink",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "balcony",
+              "text": "balcony",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "garbage",
+              "text": "garbage",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "engine",
+              "text": "engine",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ask",
+              "text": "ask",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "door",
+              "text": "door",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "headache",
+              "text": "headache",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "example",
+              "text": "example",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bake",
+              "text": "bake",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "art",
+              "text": "art",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "east",
+              "text": "east",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "customs",
+              "text": "customs",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "charger",
+              "text": "charger",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cooking",
+              "text": "cooking",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "honest",
+              "text": "honest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heater",
+              "text": "heater",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fridge",
+              "text": "fridge",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dust",
+              "text": "dust",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "day",
+              "text": "day",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "doctor",
+              "text": "doctor",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "hotel",
+              "text": "hotel",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "calorie",
+              "text": "calorie",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fact",
+              "text": "fact",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "artist",
+              "text": "artist",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "coffee",
+              "text": "coffee",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "heat",
+              "text": "heat",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "attend",
+              "text": "attend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "crispy",
+              "text": "crispy",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "build",
+              "text": "build",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "cough",
+              "text": "cough",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clean",
+              "text": "clean",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "audience",
+              "text": "audience",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "income",
+              "text": "income",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "friend",
+              "text": "friend",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "fail",
+              "text": "fail",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "follow",
+              "text": "follow",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "browser",
+              "text": "browser",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "ear",
+              "text": "ear",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "color",
+              "text": "color",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "interest",
+              "text": "interest",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "emotion",
+              "text": "emotion",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "folder",
+              "text": "folder",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aunt",
+              "text": "aunt",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "bicycle",
+              "text": "bicycle",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "discuss",
+              "text": "discuss",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "far",
+              "text": "far",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "clever",
+              "text": "clever",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "climate",
+              "text": "climate",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "afraid",
+              "text": "afraid",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "basket",
+              "text": "basket",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "error",
+              "text": "error",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "deliver",
+              "text": "deliver",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "dessert",
+              "text": "dessert",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "entry",
+              "text": "entry",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "care",
+              "text": "care",
+              "group": "known",
+              "mastery": 80,
+              "recalls": 0,
+              "assumed": false
+            },
+            {
+              "wordId": "aircraft",
+              "text": "aircraft",
+              "group": "due",
+              "mastery": 45,
+              "recalls": 0,
+              "assumed": false
+            }
+          ],
+          "newWordAllowance": 8,
+          "loadout": {
+            "guard": "ward",
+            "tamPhap": "kiem-tam"
+          },
+          "mode": "survival"
+        },
+        "outcome": "defeat",
+        "endTick": 2804,
+        "simulatedTicks": 3600,
+        "endWave": 1,
+        "endedThrough": 0,
+        "hp": 0,
+        "hpMax": 1000,
+        "waveHp": [],
+        "damage": {
+          "typed": 0,
+          "total": 715,
+          "slot1": 0,
+          "mechanism": 0,
+          "consumable": 0,
+          "formation": 0,
+          "auto": 715,
+          "typedBySlot": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "seal": 0,
+          "cleanse": 0
+        },
+        "economy": {
+          "earned": 12,
+          "spent": 0,
+          "left": 212
+        },
+        "incoming": {
+          "bySpecies": {
+            "phong-lang": 812,
+            "thach-thu": 84,
+            "nham-vien": 110
+          },
+          "byDef": {
+            "hero-strike:melee": 896,
+            "nham-vien-throw-heart": 110
+          },
+          "lethal": {
+            "species": "phong-lang",
+            "def": "hero-strike:melee",
+            "tick": 2803
+          }
+        },
+        "control": {
+          "hardTicks": 0,
+          "foeTicks": 51524,
+          "maxBeastPct": 0,
+          "worst": null
+        },
+        "stats": {
+          "words": 0,
+          "keys": 0,
+          "wrongKeys": 0,
+          "strayKeys": 0,
+          "kills": 8,
+          "maxLive": 38,
+          "movedTicks": 0,
+          "releases": 0,
+          "ultimates": 0,
+          "rejected": {}
+        },
+        "checkpoints": [
+          {
+            "tick": 600,
+            "world": "a75ceed7",
+            "local": "870b6e80"
+          },
+          {
+            "tick": 1200,
+            "world": "501e1f18",
+            "local": "99398502"
+          },
+          {
+            "tick": 1800,
+            "world": "49ed38ed",
+            "local": "67c38b25"
+          },
+          {
+            "tick": 2400,
+            "world": "29a81bcf",
+            "local": "82b03d99"
+          },
+          {
+            "tick": 3000,
+            "world": "57ba8b11",
+            "local": "358de76b"
+          },
+          {
+            "tick": 3600,
+            "world": "c786b379",
+            "local": "0c943c9b"
+          }
+        ],
+        "timing": [
+          {
+            "wave": 0,
+            "maxLive": 0,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          },
+          {
+            "wave": 1,
+            "maxLive": 38,
+            "samples": 0,
+            "meanMs": 0,
+            "p95Ms": 0
+          }
+        ]
+      }
+    }
+  ]
+}

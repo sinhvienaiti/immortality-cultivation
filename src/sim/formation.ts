@@ -13,7 +13,7 @@
  * `formation` `linh-dich` event); applying it again would heal twice (LANES.md).
  * Owner: Lane 4.
  */
-import { FORMATION, SIM } from "../content/rules";
+import { FORMATION, SIM, matchMode } from "../content/rules";
 import type { BeastState, FormationState, NodeId, NodeState, PillarState, PointU, SimCommand, World, WorldInit } from "../content/types";
 import { beastByRef, tamNhanOn } from "./combat";
 import { emit } from "./events";
@@ -46,7 +46,7 @@ export function createFormationState(init: WorldInit): FormationState {
     heart,
     heartMax: heart,
     nodes: field.nodes.map((node) => ({ id: node.id, at: { x: mmToU(node.at.xMm), z: mmToU(node.at.zMm) }, on: true, capturedBy: null, captureFrom: -1, relightAt: -1, cleanse: -1 })),
-    pillars: field.pillars.map((pillar) => ({ id: pillar.id, at: { x: mmToU(pillar.at.xMm), z: mmToU(pillar.at.zMm) }, radiusU: mmToU(pillar.radiusMm), rams: 0, cracked: false })),
+    pillars: matchMode(init.header) === "survival" ? [] : field.pillars.map((pillar) => ({ id: pillar.id, at: { x: mmToU(pillar.at.xMm), z: mmToU(pillar.at.zMm) }, radiusU: mmToU(pillar.radiusMm), rams: 0, cracked: false })),
     duongHealed: 0,
     lastHeartHitTick: -1,
     defenceCarryPm: 0,
@@ -79,6 +79,7 @@ function loseHeart(world: World, loss: number): number {
  * Returns what was lost; 0 → defeat at cleanup.
  */
 export function damageFormation(world: World, amount: number, _source: string): number {
+  if (matchMode(world.header) === "survival") return 0;
   if (amount <= 0 || finished(world)) return 0;
   const formation = world.formation;
   let loss = amount;
@@ -198,6 +199,7 @@ function duongSeat(world: World): boolean {
 }
 
 function stepDuong(world: World): void {
+  if (matchMode(world.header) === "survival") return;
   const formation = world.formation;
   if (world.tick % SIM.tickHz !== 0 || !tamNhanOn(world) || !duongSeat(world)) return;
   const cap = pct(formation.heartMax, FORMATION.tamNhan.regenCapPct);

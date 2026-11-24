@@ -375,9 +375,10 @@ describe("new words (canon §6.3, §6.4; HC1, HC8)", () => {
     schedule(fx.world);
     // Wave 2 (45 s) + break 20 + warning 5 + wave 3 (50 s) + break 20 + warning 5 = 145 s at k 1.
     expect(ticksToMeetDeadline(fx.world, 0)).toBe(145 * 60);
-    fx.world.tick = waveStart(2) + 40 * 60;
+    // ô 2 cools in 6 s (owner 23/11), so two meetings need 2 × (45 + 6) = 102 s: 101 s left no longer fits.
+    fx.world.tick = waveStart(2) + 44 * 60;
     schedule(fx.world);
-    expect(ticksToMeetDeadline(fx.world, 0)).toBe(105 * 60);
+    expect(ticksToMeetDeadline(fx.world, 0)).toBe(101 * 60);
     stepWords(fx.world);
     expect(slotEntry(fx.world, 0, 4)!.group).not.toBe("new");
     expect(fx.of("word-first-seen")).toHaveLength(0);

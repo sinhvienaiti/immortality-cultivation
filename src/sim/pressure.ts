@@ -13,16 +13,19 @@
  * Owner: Lane 5.
  */
 import { SUMMON_TELEGRAPHS } from "../content/data/telegraphs";
-import { PRESETS, PRESSURE, SIM } from "../content/rules";
+import { PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastState, PointU, TelegraphDef, World } from "../content/types";
 import { atHeartEdge, attackPoint } from "./beasts";
 import { isqrt, mmToU, msToTicks, within } from "./fixed";
+import { emit } from "./events";
 import { damageFormation, occupyNode, pillarOnSegment } from "./formation";
 import { isBroken } from "./posture";
 import { actOf, capturableNode, speciesDef, straightDistance } from "./targeting";
 import { cancelTelegraph, dueTelegraphs, strikeTelegraph, telegraph, telegraphDef, touchesHeart } from "./telegraph";
-import { useWard, wardAt, wardCrosses } from "./wards";
+import { blockHeroMelee, useWard, wardAt, wardCrosses } from "./wards";
 import { beastAt } from "./world";
+import { nearestHero } from "./survival-seek";
+import { survivalTelegraphDef } from "./survival-strike";
 
 /** Beast damage on the heart and on players × g(K) × preset (canon §10.8, §13.4), half up after each factor. */
 export function beastDamage(world: World, base: number): number {
@@ -108,6 +111,16 @@ function resolveRam(world: World, t: ActiveTelegraph, beast: BeastState, def: Te
 }
 
 function resolveBeastAttack(world: World, t: ActiveTelegraph, beast: BeastState): void {
+  if (world.survival) {
+    if (controlled(world, beast)) return cancelTelegraph(world, t.id);
+    strikeTelegraph(world, t);
+    if (survivalTelegraphDef(t.def).shape === "line") {
+      beast.x = t.to.x;
+      beast.z = t.to.z;
+      beast.cell = -1;
+    }
+    return;
+  }
   const act = actOf(beast.species);
   if (controlled(world, beast)) return cancelTelegraph(world, t.id);
   const def = telegraphDef(t.def);
@@ -138,6 +151,7 @@ function bite(world: World, beast: BeastState): void {
 
 /** Starts a throw, dive or ram when in range and ready; the next may start `everyMs` after this one started. */
 function startAttack(world: World, beast: BeastState): void {
+  if (world.survival) return startSurvivalAttack(world, beast);
   const act = actOf(beast.species);
   const target = beast.target;
   if (target === null || (act.heartAttack === null && act.nodeAttack === null)) return;
@@ -162,6 +176,70 @@ function startAttack(world: World, beast: BeastState): void {
   beast.attackAt = world.tick + msToTicks(act.everyMs);
 }
 
+/** Snapshot the nearest hero when the warning starts; the active shape never follows them. */
+function startSurvivalAttack(world: World, beast: BeastState): void {
+  if (controlled(world, beast) || (beast.attackAt >= 0 && world.tick < beast.attackAt)) return;
+  const act = actOf(beast.species);
+  const id = act.heartAttack;
+  const hero = world.heroes?.[nearestHero(world, beast)];
+  if (id === null || !hero) return;
+  const ape = beast.species === "nham-vien";
+  if (ape) {
+    const rule = SURVIVAL.beasts.nhamVien;
+    if (beast.mode !== "throw" || !within(beast.x, beast.z, hero.x, hero.z, mmToU(rule.keepMaxMm))
+      || within(beast.x, beast.z, hero.x, hero.z, mmToU(rule.keepMinMm) - 1)) return;
+  } else if (!within(beast.x, beast.z, hero.x, hero.z, mmToU(act.rangeMm))) return;
+  const def = survivalTelegraphDef(id);
+  const ref = { slot: beast.slot, serial: beast.serial };
+  if (def.shape === "line") {
+    const from = { x: beast.x, z: beast.z };
+    const dx = hero.x - from.x;
+    const dz = hero.z - from.z;
+    const len = isqrt(dx * dx + dz * dz);
+    // Keep the full ram reach, extending beyond the locked hero point.
+    const reach = Math.max(mmToU(def.sizeMm.reach), len + mmToU(def.sizeMm.width));
+    const to = len > 0 ? { x: from.x + Math.round((dx * reach) / len), z: from.z + Math.round((dz * reach) / len) }
+      : { x: from.x, z: from.z + reach };
+    beast.telegraph = telegraph(world, def, ref, from, to).id;
+    beast.mode = "ram";
+  } else {
+    beast.telegraph = telegraph(world, def, ref, hero, hero).id;
+    beast.mode = ape ? "throw" : "dive";
+  }
+  beast.attackAt = world.tick + msToTicks(ape ? SURVIVAL.beasts.nhamVien.throwMs : act.everyMs);
+}
+
+/** Ring cells own their cadence, including shared swarm members and lost gap hits. */
+function biteHeroes(world: World): void {
+  const state = world.survival!;
+  const gap = msToTicks(SURVIVAL.hero.meleeGapMs);
+  for (let h = 0; h < state.slots.length; h += 1) {
+    const slots = state.slots[h]!;
+    const times = state.biteAt[h]!;
+    for (let s = 0; s < slots.length; s += 1) {
+      const serial = slots[s]!;
+      const beast = serial < 0 ? undefined : world.beasts.list.find((b) => b.alive && b.serial === serial);
+      if (!beast || beast.boss || beast.mode !== "bite" || controlled(world, beast) || beast.telegraph >= 0) {
+        times[s] = -1;
+        continue;
+      }
+      const rule = beast.species === "thach-thu" ? SURVIVAL.beasts.thachThu
+        : beast.species === "phong-lang" ? SURVIVAL.beasts.phongLang : null;
+      const hp = rule ? rule.biteHp : speciesDef(beast.species).bitePerS;
+      if (hp <= 0 || speciesDef(beast.species).flying) continue;
+      const interval = rule ? msToTicks(rule.biteMs) : SIM.tickHz;
+      if (times[s]! < 0) times[s] = world.tick + interval;
+      if (world.tick < times[s]!) continue;
+      times[s] = world.tick + interval;
+      if (world.tick - state.lastMeleeTick[h]! < gap) continue;
+      if (blockHeroMelee(world, world.seats[h]!.seat)) continue;
+      state.lastMeleeTick[h] = world.tick;
+      emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, hp),
+        source: { slot: beast.slot, serial: beast.serial }, species: beast.species, kind: "melee" });
+    }
+  }
+}
+
 /** A capturer standing on the node point keeps it occupied (formation.ts times the 3 s); taken by another beast: back to the heart. */
 function capture(world: World, beast: BeastState): void {
   if (beast.mode !== "capture" || beast.target === null || beast.target.kind !== "node") return;
@@ -183,11 +261,15 @@ export function stepBeastAttacks(world: World): void {
     if (beast === null || beast.boss) continue;
     resolveBeastAttack(world, t, beast);
   }
+  const survival = matchMode(world.header) === "survival";
+  if (survival) biteHeroes(world);
   for (const beast of world.beasts.list) {
     if (!beast.alive || beast.boss || controlled(world, beast) || beast.telegraph >= 0) continue;
     if (beast.mode === "roar" && beast.modeUntil > world.tick) continue;
-    bite(world, beast);
-    capture(world, beast);
+    if (!survival) {
+      bite(world, beast);
+      capture(world, beast);
+    }
     startAttack(world, beast);
   }
 }

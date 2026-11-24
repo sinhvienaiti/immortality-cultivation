@@ -11,7 +11,7 @@
  */
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
-import { CONSUMABLES, MECHANISMS } from "../content/rules";
+import { CONSUMABLES, MECHANISMS, SURVIVAL, matchMode } from "../content/rules";
 import type { MechSlotState, ShopState, SimCommand, SimCommandType, World, WorldInit } from "../content/types";
 import { earn, spend } from "./economy";
 import { emit } from "./events";
@@ -75,12 +75,14 @@ export function buy(world: World, command: Extract<SimCommand, { type: "buy" }>)
 
 export function place(world: World, command: Extract<SimCommand, { type: "place" }>): void {
   if (!shopOpen(world)) return reject(world, "place", "phase");
+  const survival = matchMode(world.header) === "survival";
+  if (survival && (command.slot < 0 || command.slot >= SURVIVAL.escort.slots)) return reject(world, "place", "slot");
   const slot = world.mechanisms.slots.find((item) => item.index === command.slot);
   const kind = world.stage.field.mechSlots.find((item) => item.index === command.slot)?.kind;
   const def = MECHANISM_DEFS[command.mech];
-  if (slot === undefined || kind === undefined || def === undefined) return reject(world, "place", "slot");
+  if (slot === undefined || (!survival && kind === undefined) || def === undefined) return reject(world, "place", "slot");
   if (slot.mech !== null) return reject(world, "place", "taken");
-  if (def.slotKind !== kind) return reject(world, "place", "kind");
+  if (!survival && def.slotKind !== kind) return reject(world, "place", "kind");
   if (!spend(world, command.seat, def.price, "build")) return reject(world, "place", "linh-sa");
   slot.mech = command.mech;
   slot.level = 1;

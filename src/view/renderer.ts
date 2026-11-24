@@ -16,7 +16,7 @@
 import * as THREE from "three";
 import { Stage3D, type StageLights } from "../kit/three/stage";
 import type { Projector, Quality, ScreenPoint } from "../app/contracts";
-import { CAMERA, DYNAMIC_RES, FIELD, TT_DYNAMIC_RES, TT_MSAA, TT_TIERS } from "../content/rules";
+import { CAMERA, DYNAMIC_RES, FIELD, SURVIVAL, TT_DYNAMIC_RES, TT_MSAA, TT_TIERS } from "../content/rules";
 import { EdgePan, bindEdgePan, type PanStatus } from "./edge-pan";
 import { DynamicResolution } from "./dynamic-resolution";
 
@@ -56,7 +56,7 @@ export interface Renderer3D {
   /** The last frame's counts; the same object every call (read it, do not keep it). */
   info(): RenderInfo;
   /** Updates view-only edge pan before projecting DOM or applying close zoom. */
-  updateCamera(dt: number, status: PanStatus): void;
+  updateCamera(dt: number, status: FollowStatus): void;
   /** Camera before DOM projection (M0A_PLAN §6.9 frame order), then draw. */
   render(dt: number): void;
   resize(): void;
@@ -98,6 +98,45 @@ export interface CameraFit {
   readonly fovDeg: number;
   readonly distanceM: number;
   readonly targetZ: number;
+}
+
+export interface FollowPoint { readonly x: number; readonly z: number }
+export interface FollowBounds { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number }
+export interface FollowStatus extends PanStatus {
+  readonly follow?: FollowPoint | null;
+  readonly followReset?: boolean;
+  /** Field edges in metres. */
+  readonly bounds?: FollowBounds;
+}
+
+const clampFollow = (v: number, min: number, max: number): number => min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v));
+
+/** Pure dead-zone follow in metres; bounds are the allowed look-at range. */
+export function followTarget(prev: FollowPoint | null, hero: FollowPoint, dt: number, deadZone: FollowPoint, bounds: FollowBounds): FollowPoint {
+  if (prev === null) return { x: clampFollow(hero.x, bounds.minX, bounds.maxX), z: clampFollow(hero.z, bounds.minZ, bounds.maxZ) };
+  const targetX = hero.x > prev.x + deadZone.x / 2 ? hero.x - deadZone.x / 2 : hero.x < prev.x - deadZone.x / 2 ? hero.x + deadZone.x / 2 : prev.x;
+  const targetZ = hero.z > prev.z + deadZone.z / 2 ? hero.z - deadZone.z / 2 : hero.z < prev.z - deadZone.z / 2 ? hero.z + deadZone.z / 2 : prev.z;
+  const seconds = Math.max(0, dt);
+  const damp = 1 - Math.exp(-seconds / 0.06);
+  const dx = (clampFollow(targetX, bounds.minX, bounds.maxX) - prev.x) * damp;
+  const dz = (clampFollow(targetZ, bounds.minZ, bounds.maxZ) - prev.z) * damp;
+  const length = Math.hypot(dx, dz);
+  const scale = length > 0 ? Math.min(1, 60 * seconds / length) : 0;
+  return { x: clampFollow(prev.x + dx * scale, bounds.minX, bounds.maxX), z: clampFollow(prev.z + dz * scale, bounds.minZ, bounds.maxZ) };
+}
+
+/** Ground-plane footprint relative to the target, including perspective at the far corners. */
+export function followCameraBounds(fit: CameraFit, aspect: number, field: FollowBounds): FollowBounds {
+  const tilt = THREE.MathUtils.degToRad(fit.tiltDeg);
+  const half = Math.tan(THREE.MathUtils.degToRad(fit.fovDeg) / 2);
+  const height = Math.sin(tilt) * fit.distanceM;
+  const offsetZ = Math.cos(tilt) * fit.distanceM;
+  const farT = height / (Math.sin(tilt) - half * Math.cos(tilt));
+  const nearT = height / (Math.sin(tilt) + half * Math.cos(tilt));
+  const halfWidth = farT * half * aspect;
+  const north = offsetZ - farT * (Math.cos(tilt) + half * Math.sin(tilt));
+  const south = offsetZ + nearT * (-Math.cos(tilt) + half * Math.sin(tilt));
+  return { minX: field.minX - 2 + halfWidth, maxX: field.maxX + 2 - halfWidth, minZ: field.minZ - 2 - north, maxZ: field.maxZ + 2 - south };
 }
 
 const fitScratch = { target: new THREE.Vector3() };
@@ -228,6 +267,8 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
   let height = 1;
   let insets: ViewInsets = { top: 0, bottom: 0 };
   let lastFit: CameraFit = { tiltDeg: VIEW.tiltDeg, fovDeg: VIEW.fovDeg, distanceM: 1, targetZ: 0 };
+  let follow: FollowPoint | null = null;
+  const deadZone = { x: SURVIVAL.arena.cameraDeadZoneMm.x / 1000, z: SURVIVAL.arena.cameraDeadZoneMm.z / 1000 };
 
   const refit = (): void => {
     const fit = fitCamera(stage.camera, width / height, { insetTop: insets.top / height, insetBottom: insets.bottom / height });
@@ -285,7 +326,15 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
       return lastFit;
     },
     updateCamera: (dt, status) => {
-      edgePan.update(dt, status);
+      if (status.follow && status.bounds) {
+        follow = followTarget(status.followReset ? null : follow, status.follow, dt, deadZone, followCameraBounds(lastFit, width / height, status.bounds));
+        // CameraZoom shares this origin, including when returning from its close view.
+        edgePan.follow(follow.x, follow.z);
+      } else {
+        if (follow !== null) edgePan.home();
+        follow = null;
+        edgePan.update(dt, status);
+      }
       placeCamera(stage.camera, lastFit.tiltDeg, lastFit.distanceM, edgePan.state.x, edgePan.state.z);
     },
     info: () => {

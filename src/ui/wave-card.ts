@@ -15,7 +15,8 @@
 import type { FrameInfo, Presenter, Projector } from "../app/contracts";
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
-import { PRESETS, SIM } from "../content/rules";
+import { PRESETS, SIM, matchMode } from "../content/rules";
+import { uToM } from "../sim/fixed";
 import type { BeastDef, GateId, Gait, Phase, SimEvent, SpeciesId, StageDef, World } from "../content/types";
 import { speciesName } from "./hud";
 import { CROWD_LOOKS } from "../view/crowd";
@@ -254,7 +255,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     setShown(strip, next.n > 0);
   };
 
-  const place = (world: World): void => {
+  const place = (world: World, info: FrameInfo): void => {
     const view = doc.defaultView;
     const width = view?.innerWidth ?? 1280;
     const height = view?.innerHeight ?? 720;
@@ -278,7 +279,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     if (!spots.length) return;
     let choice = 0;
     if (options.project) {
-      const zones = publishZones(host, options.stage ?? world.stage, options.project);
+      const zones = publishZones(host, options.stage ?? world.stage, options.project, { survival: matchMode(world.header ?? {}) === "survival", hero: { x: uToM(info.local.x), z: uToM(info.local.z) } });
       choice = chooseSpot(spots, zones, keepoutRects(host, card), { w: width, h: height - zone("quyet").height }, spot);
     }
     spot = choice;
@@ -294,7 +295,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     onEvents(_events: readonly SimEvent[], _world: World): void {
       // Drawn from the world's phase each frame.
     },
-    frame(world: World, _info: FrameInfo): void {
+    frame(world: World, info: FrameInfo): void {
       const n = cardWave(world.phase, world.waves.index, world.stage.waves.length);
       // Summaries are built only when the card changes wave (no allocation per frame).
       if (n !== shownWave || world.stage.id !== shownStage) {
@@ -311,7 +312,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
       setText(when, foot.when);
       setText(enter, foot.enter);
       // The spot is checked a few times a second (layout reads are not free).
-      if (spot < 0 || frames % 12 === 0) place(world);
+      if (spot < 0 || frames % 12 === 0 || matchMode(world.header ?? {}) === "survival") place(world, info);
       frames += 1;
     },
     dispose(): void {

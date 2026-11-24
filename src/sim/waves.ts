@@ -18,7 +18,7 @@
  */
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { ELITE_TRAITS } from "../content/data/elites";
-import { ELITES, FLOW, PRESETS, REF_OUTPUT } from "../content/rules";
+import { ELITES, FLOW, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, Phase, SpeciesId, WaveDef, WaveGroupDef, WaveState, World, WorldInit } from "../content/types";
 import { directorWaveStart } from "./director";
 import { onBreakStart } from "./shop";
@@ -62,6 +62,10 @@ const warn = (world: World): void => setPhase(world, "warning", world.tick + msT
 export function breakTicks(world: World): number {
   const row = PRESETS[world.preset].breakMs;
   if (row === "enter") return msToTicks(FLOW.breakAutoMs);
+  if (matchMode(world.header) === "survival") {
+    const base = world.stage.kind === "grand" && world.preset === "balanced" ? FLOW.grandBreakMs : row;
+    return msToTicks(base + SURVIVAL.breakExtraMs);
+  }
   if (world.stage.kind === "grand" && world.preset === "balanced") return msToTicks(FLOW.grandBreakMs);
   return msToTicks(row);
 }
@@ -97,7 +101,11 @@ export function spawnMs(world: World, ms: number): number {
 export function scheduleWave(world: World, wave: number): void {
   const def = world.stage.waves[wave - 1];
   if (!def) throw new Error("waves: stage " + world.stage.id + " has no wave " + wave);
-  for (const group of def.groups) enqueueGroup(world, group, wave, world.tick + msToTicks(spawnMs(world, group.atMs)));
+  for (const group of def.groups) {
+    const ms = spawnMs(world, group.atMs);
+    const ticks = msToTicks(matchMode(world.header) === "survival" ? mulDiv(ms, SURVIVAL.spawn.durationStretchPm, 1000) : ms);
+    enqueueGroup(world, group, wave, world.tick + ticks);
+  }
 }
 
 function beginWave(world: World): void {

@@ -17,7 +17,7 @@
  * Owner: integration (LANES.md).
  */
 import { STAGES } from "../content/data/stage-m0a";
-import { SIM } from "../content/rules";
+import { SIM, matchMode } from "../content/rules";
 import type { LocalInput, LocalState, Replay, ReplayEntry, ReplayHashes, ReplayHeader, SimCommand, SimCommandType, SimEvent, StageDef, World } from "../content/types";
 import { createLocal, drainLocalCommands, drainLocalEvents, stepLocal } from "../local/index";
 import { hashLocal, hashWorld, hex32 } from "../sim/hash";
@@ -68,7 +68,7 @@ export function stageOf(header: ReplayHeader): StageDef {
 
 export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageOf(header)): MatchRunner {
   const world = createWorld(stage, header.seed, header);
-  const local = createLocal(header.seats[0]!.seat, stage, world.gPm);
+  const local = createLocal(header.seats[0]!.seat, stage, world.gPm, matchMode(header));
   const log: ReplayEntry[] = [];
   const tail: ReplayHashes[] = [];
   const inputs: LocalInput[] = [];

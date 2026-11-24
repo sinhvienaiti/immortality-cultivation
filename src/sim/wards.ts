@@ -12,9 +12,11 @@
  * Owner: Lane 4.
  */
 import { kiemSkill } from "../content/data/school-kiem";
+import { SURVIVAL } from "../content/rules";
 import type { PointU, SimCommand, Ward, WardsState, World, WorldInit } from "../content/types";
 import { emit } from "./events";
 import { isqrt, mmToU, msToTicks, within } from "./fixed";
+import { pushBeast } from "./survival-seek";
 
 export function createWardsState(_init: WorldInit): WardsState {
   return { list: [], nextId: 1 };
@@ -36,17 +38,25 @@ function liveWard(world: World, seat: number): Ward | null {
 export function createWard(world: World, seat: number, origin: PointU): Ward {
   const def = kiemSkill(3, "ward");
   const effect = def.effect.kind === "ward" ? def.effect : { radiusMm: 0, durationMs: 0, charges: 0 };
+  const rule = world.survival ? SURVIVAL.ward : null;
   const ward: Ward = {
     id: world.wards.nextId,
     seat,
     originU: { x: origin.x, z: origin.z },
-    radiusU: mmToU(effect.radiusMm),
-    untilTick: world.tick + msToTicks(effect.durationMs),
-    charges: effect.charges,
+    radiusU: mmToU(rule?.radiusMm ?? effect.radiusMm),
+    untilTick: world.tick + msToTicks(rule?.durationMs ?? effect.durationMs),
+    charges: rule?.blocks ?? effect.charges,
   };
   world.wards.nextId += 1;
   world.wards.list.push(ward);
   emit(world, { type: "ward", stage: "start", wardId: ward.id, seat, origin: ward.originU, charges: ward.charges });
+  if (rule) for (const beast of world.beasts.list) {
+    if (!beast.alive || !within(beast.x, beast.z, origin.x, origin.z, ward.radiusU)) continue;
+    const dx = beast.x - origin.x;
+    const dz = beast.z - origin.z;
+    const d = isqrt(dx * dx + dz * dz);
+    pushBeast(world, beast, origin, Math.max(0, mmToU(rule.pushMm) - d));
+  }
   return ward;
 }
 
@@ -88,8 +98,23 @@ export function wardCovering(world: World, point: PointU): Ward | null {
 function takeCharge(world: World, ward: Ward): boolean {
   if (ward.charges <= 0) return false;
   ward.charges -= 1;
+  if (world.survival) {
+    const index = world.seats.findIndex((seat) => seat.seat === ward.seat);
+    if (index >= 0) (world.survival.wardLastBlockTick ??= world.seats.map(() => -msToTicks(SURVIVAL.ward.blockGapMs)))[index] = world.tick;
+  }
   emit(world, { type: "ward", stage: "block", wardId: ward.id, seat: ward.seat, origin: ward.originU, charges: ward.charges });
   return true;
+}
+
+/** Survival melee alone respects the ward block gap; local ward-use always spends a charge. */
+export function blockHeroMelee(world: World, seat: number): boolean {
+  const state = world.survival;
+  if (!state) return false;
+  const index = world.seats.findIndex((item) => item.seat === seat);
+  const last = state.wardLastBlockTick?.[index];
+  if (last !== undefined && world.tick - last < msToTicks(SURVIVAL.ward.blockGapMs)) return false;
+  const ward = liveWard(world, seat);
+  return ward !== null && takeCharge(world, ward);
 }
 
 /** A strike on `point` (a bot, a node point) inside a live ward is blocked: one charge less; true when blocked. */
@@ -114,6 +139,12 @@ export function stepWards(world: World): void {
   let keep = 0;
   for (let index = 0; index < list.length; index += 1) {
     const ward = list[index]!;
+    const hero = world.survival && world.heroes?.[world.seats.findIndex((seat) => seat.seat === ward.seat)];
+    if (hero) {
+      const origin = ward.originU as { x: number; z: number };
+      origin.x = hero.x;
+      origin.z = hero.z;
+    }
     if (world.tick >= ward.untilTick || ward.charges <= 0) {
       emit(world, { type: "ward", stage: "end", wardId: ward.id, seat: ward.seat, origin: ward.originU, charges: ward.charges });
       continue;

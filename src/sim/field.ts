@@ -66,7 +66,7 @@ export function laneDistanceSqMm(x: number, z: number, points: readonly PointMm[
 }
 
 /** Which cells a body of `clearanceMm` may not stand in (terrain rectangles and pillars, grown by the clearance). */
-export function blockedCells(stage: StageDef, clearanceMm: number, options: { lane: boolean }): Uint8Array {
+export function blockedCells(stage: StageDef, clearanceMm: number, options: { lane: boolean; pillars?: boolean }): Uint8Array {
   const f = stage.field;
   const { cols, rows, cellMm } = geometry(stage);
   const out = new Uint8Array(cols * rows);
@@ -84,7 +84,7 @@ export function blockedCells(stage: StageDef, clearanceMm: number, options: { la
         const z1 = Math.max(rect.from.zMm, rect.to.zMm) + clearanceMm;
         if (cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1) blocked = true;
       }
-      for (const pillar of f.pillars) {
+      for (const pillar of options.pillars === false ? [] : f.pillars) {
         const r = pillar.radiusMm + clearanceMm;
         const dx = cx - pillar.at.xMm;
         const dz = cz - pillar.at.zMm;

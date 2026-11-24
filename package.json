@@ -13,6 +13,8 @@
     "ic:balance": "tsx scripts/balance/run.ts",
     "ic:golden:update": "tsx scripts/balance/golden.ts --update",
     "ic:calibrate": "tsx scripts/balance/calibrate.ts",
+    "ic:survival:gates": "tsx scripts/balance/survival-gates.ts",
+    "ic:survival:golden": "tsx scripts/balance/survival-golden.ts",
     "tt:bots": "tsx scripts/tinh-tu/bots.ts",
     "visual": "node src/kit/tools/cdp-run.mjs"
   },

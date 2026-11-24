@@ -15,8 +15,8 @@
 import type { FrameInfo, Presenter } from "../app/contracts";
 import type { KeyPanel } from "../app/input-router";
 import type { MatchWord, WordBookEntry } from "../app/learning";
-import { FLOW, THU_HACH, type KeyAction } from "../content/rules";
-import type { SimEvent, World } from "../content/types";
+import { FLOW, THU_HACH, matchMode, type KeyAction } from "../content/rules";
+import type { LocalState, SimEvent, World } from "../content/types";
 import { renderWordBook } from "./word-book";
 import { el, setShown, setText, viNumber } from "./skin";
 
@@ -55,7 +55,8 @@ export function wavesHeld(world: World): number {
 }
 
 /** Thu Hoạch for `seat` (pure). `stars` from the `victory` event when there was one. */
-export function harvestView(world: World, seat: number, outcome: Outcome, stars: 0 | 1 | 2 | 3, learning: LearningHarvest | null): HarvestView {
+export function harvestView(world: World, seat: number, outcome: Outcome, stars: 0 | 1 | 2 | 3, learning: LearningHarvest | null, local?: Pick<LocalState, "hp" | "hpMax">): HarvestView {
+  const survival = matchMode(world.header ?? {}) === "survival";
   const formation = world.formation;
   const heart = formation?.heart ?? 0;
   const heartMax = formation?.heartMax ?? 0;
@@ -63,8 +64,10 @@ export function harvestView(world: World, seat: number, outcome: Outcome, stars:
   const thuHach = wallet?.thuHach ?? 0;
   const kept = outcome === "victory" ? thuHach : Math.floor((thuHach * THU_HACH.defeatKeepPct) / 100);
   const pct = heartMax > 0 ? Math.round((heart * 100) / heartMax) : 0;
+  const hp = outcome === "defeat" ? 0 : local?.hp ?? 0;
+  const hpMax = local?.hpMax ?? 0;
   const rpg: HarvestLine[] = [
-    { label: "Core remaining", value: pct + " %" },
+    { label: survival ? "Health remaining" : "Core remaining", value: survival ? viNumber(hp) + " / " + viNumber(hpMax) : pct + " %" },
     { label: "Waves held", value: wavesHeld(world) + " / " + world.stage.waves.length },
     { label: "Beasts slain", value: viNumber(world.stats?.kills ?? 0) },
     { label: outcome === "victory" ? "Beast Cores" : "Beast Cores (keep " + THU_HACH.defeatKeepPct + " %)", value: viNumber(kept) },
@@ -77,8 +80,8 @@ export function harvestView(world: World, seat: number, outcome: Outcome, stars:
     lines.push({ label: "New words seen", value: viNumber(learning.words.filter((word) => word.isNew).length) });
     lines.push({ label: "Mistyped words", value: viNumber(learning.words.filter((word) => word.errors > 0 || word.sloppy).length) });
   }
-  const title = outcome === "victory" ? "Results · Pass defended" : outcome === "defeat" ? "Results · Pass fallen" : "Results · Retreated";
-  return { outcome, title, stars: outcome === "victory" ? stars : 0, rpg, learning: lines };
+  const title = outcome === "victory" ? survival ? "Results · Survived" : "Results · Pass defended" : outcome === "defeat" ? survival ? "Results · You fell" : "Results · Pass fallen" : "Results · Retreated";
+  return { outcome, title, stars: outcome === "victory" ? survival ? starsFor(hp, hpMax) : stars : 0, rpg, learning: lines };
 }
 
 /** "★★☆" for 2 stars. */
@@ -136,9 +139,9 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
     }));
   };
 
-  const render = (world: World, outcome: Outcome): void => {
+  const render = (world: World, outcome: Outcome, local: LocalState): void => {
     const learning = options.learning?.() ?? null;
-    view = harvestView(world, seat, outcome, pendingStars, learning);
+    view = harvestView(world, seat, outcome, pendingStars, learning, local);
     setText(title, view.title);
     setText(stars, view.outcome === "victory" ? starText(view.stars) : "");
     setShown(stars, view.outcome === "victory");
@@ -180,11 +183,11 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
         } else if (event.type === "defeat") pending = "defeat";
       }
     },
-    frame(world: World, _info: FrameInfo): void {
+    frame(world: World, info: FrameInfo): void {
       if (pending === null) return;
       const outcome = pending;
       pending = null;
-      render(world, outcome);
+      render(world, outcome, info.local);
     },
     dispose(): void {
       root.remove();

@@ -8,7 +8,7 @@
 import type { LocalInput, LocalState, StageDef } from "../content/types";
 import { createNavGrid, findPath } from "./nav";
 
-export function applyLocalInput(local: LocalState, input: LocalInput, stage: StageDef): void {
+export function applyLocalInput(local: LocalState, input: LocalInput, stage: StageDef, ignorePillars = false): void {
   switch (input.type) {
     case "arrows":
       local.arrows = input.mask & 15;
@@ -20,7 +20,7 @@ export function applyLocalInput(local: LocalState, input: LocalInput, stage: Sta
       return;
     case "move-to": {
       if (local.down) return;
-      const path = findPath(createNavGrid(stage), { x: local.x, z: local.z }, input.point);
+      const path = findPath(createNavGrid(stage, ignorePillars), { x: local.x, z: local.z }, input.point);
       local.path.length = 0;
       for (const point of path) local.path.push(point);
       local.moveTarget = path.length > 0 ? { x: input.point.x, z: input.point.z } : null;

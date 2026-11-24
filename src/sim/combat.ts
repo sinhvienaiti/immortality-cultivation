@@ -15,7 +15,7 @@
  * Owner: Lane 4.
  */
 import { HIT_TIER, SCHOOL_ELEMENT, kiemSkill } from "../content/data/school-kiem";
-import { DAMAGE, ELEMENT, FORMATION, GRADE, STRENGTH } from "../content/rules";
+import { DAMAGE, ELEMENT, FORMATION, GRADE, STRENGTH, matchMode } from "../content/rules";
 import type { BeastRef, BeastState, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, World } from "../content/types";
 import { emit } from "./events";
 import { dist2, mmToU, msToTicks, mulDiv, uToM, within } from "./fixed";
@@ -83,6 +83,7 @@ export function elementPm(attack: Element | null, target: Element | null): numbe
 
 /** The solo Tâm nhãn is lit (not captured): Công, Thủ and Dưỡng work (canon §8.2). */
 export function tamNhanOn(world: World): boolean {
+  if (matchMode(world.header) === "survival") return true;
   const node = world.formation.nodes[0];
   return node !== undefined && node.on;
 }

@@ -87,7 +87,7 @@ describe("the flag off leaves today's key 2", () => {
     expect(world.skills.strikes.map((s) => s.kind)).toEqual(["line"]);
   });
 
-  it("with the flag key 2 goes to the grey box (no line strike), keeps the 8 s cooldown, and holds on an empty field", () => {
+  it("with the flag key 2 goes to the grey box (no line strike), keeps the 6 s cooldown, and holds on an empty field", () => {
     const { world } = twinWorld();
     expect(Object.keys(world.skills)).toEqual(["seats", "strikes", "zones", "nextId", "twinPearl"]);
     const before = hashWorldHex(world);
@@ -98,8 +98,8 @@ describe("the flag off leaves today's key 2", () => {
     expect(resolveCast(world, castOf(world, 2, { origin: at(0, 3) }))).toBe(true);
     expect(world.skills.strikes).toHaveLength(0);
     expect(world.skills.twinPearl!.casts).toHaveLength(1);
-    expect(world.skills.seats[0]!.cooldownUntil[2]).toBe(100 + 480);
-    expect(kiemSkill(2).cooldownMs).toBe(8000);
+    expect(world.skills.seats[0]!.cooldownUntil[2]).toBe(100 + 360);
+    expect(kiemSkill(2).cooldownMs).toBe(6000);
   });
 });
 
@@ -475,10 +475,11 @@ describe("unchanged damage rules", () => {
     const beast = addBeast(world, "lang-dau-dan", { x: -2.4, z: -10.1 }); durable([beast]);
     const cast = castNow(world, { quality: "good" }); cast.pool.fill(10 ** 9);
     advance(world, 110, [stepSkills]);
-    const p = wHpOf(world, 250);
+    const p = wHpOf(world, 800);
     expect(slot2Hits(of, beast).map((h) => [h.tick - cast.startTick, h.amount])).toEqual([[1, mulDiv(p, 15, 100)], [34, mulDiv(p, 45, 100)], [57, mulDiv(p, 40, 100)]]);
     const after = (t: number) => of("posture").filter((e) => e.tick === cast.startTick + t && e.beast.slot === beast.slot).at(-1)?.value;
-    expect([after(1), after(34), after(57)]).toEqual([57, 47, 38]);
+    // 8 W key 2 (owner 23/11): the shared 1 Thế per whole W of typed damage grows with it.
+    expect([after(1), after(34), after(57)]).toEqual([56, 44, 32]);
     expect(cast.book[0]).toMatchObject({ hits: 3, kinds: 7 });
   });
 
@@ -669,10 +670,10 @@ describe("the flag off: world hashes deliberately rebased for 387a geometry and 
     return out;
   }
 
-  it("default headers match the 387c golden, tick for tick", () => {
-    // Rebased for 394: the deterministic cast state now includes prepared ultimates.
-    expect(scripted(5)).toEqual(["895a0612@23", "f6506a3f@35", "08ec44e5@55", "4e0a1bfe@43"]);
-    expect(scripted(9)).toEqual(["2b63e2a8@21", "36d400b1@34", "31a15576@52", "19f191dd@35"]);
+  it("default headers match the 515 line-volley golden, tick for tick", () => {
+    // Rebased for 515 (frozen line swords, five-hit bands, hashed launch flag), then 23/11 owner notes: 20 × 2.5 m row launched together (+15…+19), ô 2 8 W / 6 s, ô 4 1.1 W/s cap 16 W.
+    expect(scripted(5)).toEqual(["c225db34@21", "dadf0f7d@27", "ea3e2b90@36", "9c6fab95@12"]);
+    expect(scripted(9)).toEqual(["4ea9db12@17", "6179b1ec@22", "c971e9c9@26", "1f5a1296@9"]);
     // The script does reach key 2: with the flag on, the same fight differs.
     expect(scripted(5, true)).not.toEqual(scripted(5));
   });

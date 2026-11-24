@@ -18,7 +18,7 @@ import type { ShopModePanel } from "../app/input-router";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { SHOP_ITEMS } from "../content/data/economy";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
-import { CONSUMABLES, MECHANISMS, SHOP_MODE, type KeyAction } from "../content/rules";
+import { CONSUMABLES, MECHANISMS, SHOP_MODE, SURVIVAL, matchMode, type KeyAction } from "../content/rules";
 import type { ConsumableId, MechanismId, MechSlotKind, Phase, SimCommand, SimEvent, World } from "../content/types";
 import { el, keyCap, setClass, setShown, setText, viNumber } from "./skin";
 
@@ -66,6 +66,10 @@ export function slotKindFor(mech: MechanismId): MechSlotKind {
   return MECHANISM_DEFS[mech]?.slotKind ?? FITS[mech];
 }
 
+export function slotAccepts(mech: MechanismId, kind: MechSlotKind | null, survival = false): boolean {
+  return survival || kind === null || slotKindFor(mech) === kind;
+}
+
 /** Highest mechanism level (canon §8.3: levels 1–3). */
 export const MAX_LEVEL = MECHANISMS.upgrades.length + 1;
 
@@ -88,6 +92,7 @@ export function canShop(phase: Phase): boolean {
 }
 
 export interface ShopRow {
+  readonly escort?: boolean;
   readonly kind: "mech" | "item";
   /** Mechanism slot 0–5 or đan phù slot 0–2. */
   readonly index: number;
@@ -105,12 +110,15 @@ export function shopRows(world: World, seat: number): ShopRow[] {
   const rows: ShopRow[] = [];
   const states = world.mechanisms?.slots ?? [];
   const breakId = world.shop?.breakId ?? 0;
+  const survival = matchMode(world.header ?? {}) === "survival";
   world.stage.field.mechSlots.forEach((slot, index) => {
+    if (survival && index >= SURVIVAL.escort.slots) return;
     const state = states[index];
     rows.push({
       kind: "mech",
       index,
-      slotKind: slot.kind,
+      slotKind: survival ? null : slot.kind,
+      ...(survival ? { escort: true } : {}),
       mech: state?.mech ?? null,
       level: state?.level ?? 0,
       paid: state?.paid ?? 0,
@@ -119,6 +127,7 @@ export function shopRows(world: World, seat: number): ShopRow[] {
       count: 0,
     });
   });
+  if (survival) return rows;
   const store = world.consumables?.seats?.[seat];
   for (let index = 0; index < CONSUMABLES.slots; index += 1) {
     const held = store?.slots[index];
@@ -134,6 +143,7 @@ export function linhSaOf(world: World, seat: number): number {
 /** A row's short label: "Ô 3 · Thunder pillar cấp 2", "Ô 5 · post trống", "Đan 1 · Healing pill × 2". */
 export function rowLabel(row: ShopRow): string {
   if (row.kind === "item") return "Item " + (row.index + 1) + " · " + (row.item === null || row.count <= 0 ? "empty" : itemName(row.item) + " × " + row.count);
+  if (row.escort) return "Escort " + (row.index + 1) + " · " + (row.mech === null ? "empty" : itemName(row.mech) + " level " + row.level);
   if (row.mech === null) return "Slot " + (row.index + 1) + " · " + SLOT_KIND_NAMES[row.slotKind ?? "post"] + " empty";
   return "Slot " + (row.index + 1) + " · " + itemName(row.mech) + " level " + row.level;
 }
@@ -282,8 +292,8 @@ export class ShopModeModel implements ShopModePanel {
       this.message = "Slot " + (row.index + 1) + " contains " + itemName(row.mech) + ": = upgrade, - sell";
       return;
     }
-    if (row.slotKind !== null && slotKindFor(id) !== row.slotKind) {
-      this.message = itemName(id) + " requires " + SLOT_KIND_NAMES[slotKindFor(id)] + ", slot " + (row.index + 1) + " is " + SLOT_KIND_NAMES[row.slotKind];
+    if (!slotAccepts(id, row.slotKind, matchMode(this.world?.header ?? {}) === "survival")) {
+      this.message = itemName(id) + " requires " + SLOT_KIND_NAMES[slotKindFor(id)] + ", slot " + (row.index + 1) + " is " + SLOT_KIND_NAMES[row.slotKind ?? "post"];
       return;
     }
     this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1));

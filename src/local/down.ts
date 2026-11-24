@@ -13,6 +13,7 @@ import { localEmit } from "./events";
 
 export function stepDown(local: LocalState): void {
   if (local.down) {
+    if (local.survival) return;
     if (local.tick < local.downUntil) return;
     local.down = false;
     local.downUntil = -1;

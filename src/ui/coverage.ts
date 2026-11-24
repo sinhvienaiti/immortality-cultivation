@@ -2,7 +2,7 @@ import type { Projector } from "../app/contracts";
 import type { StageDef, World } from "../content/types";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { uToM } from "../sim/fixed";
-import { overlapArea, type Rect } from "./screen-zones";
+import { heroZone, overlapArea, type FieldZoneOptions, type Rect } from "./screen-zones";
 
 export interface LandmarkRect extends Rect { readonly name: string }
 
@@ -43,8 +43,8 @@ export function rectUnionArea(rects: readonly Rect[]): number {
 }
 
 /** Shared by the measurement and the word canvas's hard clipping mask. */
-export function protectedFieldRects(world: World, project: Projector): LandmarkRect[] {
-  const critical = fieldLandmarks(world.stage, project);
+export function protectedFieldRects(world: World, project: Projector, options?: FieldZoneOptions): LandmarkRect[] {
+  const critical: LandmarkRect[] = options?.survival ? [{ name: "hero", ...heroZone(project, options.hero) }] : fieldLandmarks(world.stage, project);
   const at = { x: 0, y: 0, visible: false };
   // Conservative projected AABBs of active ground warnings, including their width.
   for (const warning of world.telegraphs.active) {
@@ -67,7 +67,7 @@ export function protectedFieldRects(world: World, project: Projector): LandmarkR
 }
 
 /** Debug-only DOM measurement; gameplay never reads this report. */
-export function measureUiCoverage(doc: Document, world: World, project: Projector) {
+export function measureUiCoverage(doc: Document, world: World, project: Projector, options?: FieldZoneOptions) {
   const width = doc.defaultView?.innerWidth ?? 1280;
   const height = doc.defaultView?.innerHeight ?? 720;
   const surfaces = [...doc.querySelectorAll<HTMLElement>(".ic-panel, .ic-bq, .ic-lpanel, .kit-learning-frame, [data-keepout]")].flatMap(node => {
@@ -78,7 +78,7 @@ export function measureUiCoverage(doc: Document, world: World, project: Projecto
     const w = Math.max(0, Math.min(width, box.right) - x), h = Math.max(0, Math.min(height, box.bottom) - y);
     return w > 0 && h > 0 ? [{ name: node.className, x, y, w, h }] : [];
   });
-  const critical = protectedFieldRects(world, project);
+  const critical = protectedFieldRects(world, project, options);
   const overlaps = critical.flatMap(keep => surfaces.flatMap(surface => overlapArea(keep, surface) > 0 ? [{ landmark: keep.name, surface: surface.name, area: overlapArea(keep, surface) }] : []));
   const area = rectUnionArea(surfaces);
   const wordSizes = [...doc.querySelectorAll<HTMLElement>(".ic-bq__words .ic-bq__word, .ic-bq__extras .ic-bq__word")].map(node => parseFloat(doc.defaultView?.getComputedStyle(node).fontSize ?? "0"));

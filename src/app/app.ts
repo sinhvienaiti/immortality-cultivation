@@ -20,14 +20,15 @@
  * 3-2-1 after a pause in a live phase.
  *
  * URL flags: ?q=low|medium|high, ?seed=, ?preset=, ?wpm=, ?motion=,
- * ?review=0, ?speech=0, ?guard=ward|dash, ?tam=kiem-tam|tich-kiem,
- * ?speed=N (dev builds only; rules unchanged), ?debug=1 → window.__ic.
+ * ?review=0, ?speech=0, ?guard=ward (the dash was removed 23/11), ?tam=kiem-tam|tich-kiem,
+ * ?mode=survival, ?speed=N (dev builds only; rules unchanged), ?debug=1 → window.__ic.
  * Owner: step 0 / integration (LANES.md).
  */
 import { Vector3, type InstancedMesh } from "three";
 import { createSoundHooks, type SoundHooks } from "../audio/hooks";
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
+import { BOSS_ASSETS, type BossModelId } from "../content/boss-assets";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { SHOP_ITEMS } from "../content/data/economy";
 import { ELITE_TRAITS } from "../content/data/elites";
@@ -36,13 +37,14 @@ import { SCHOOL_KIEM, TAM_PHAP } from "../content/data/school-kiem";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { TWIN_PEARL, type SwordKey2 } from "../content/data/twin-pearl";
-import { AUDIO, DEFAULT_TIER, GAME_ID, NEW_WORDS, PRESETS, RULES, SIM, TT_BUDGETS, contentHash, type KeyAction } from "../content/rules";
+import { AUDIO, DEFAULT_TIER, GAME_ID, NEW_WORDS, PRESETS, RULES, SIM, SURVIVAL, TT_BUDGETS, contentHash, matchMode, type KeyAction } from "../content/rules";
 import type {
   BeastRef,
   DeckWord,
   GuardChoice,
   Loadout,
   LocalState,
+  MatchMode,
   PointU,
   Preset,
   Quality,
@@ -76,6 +78,7 @@ import { createReviewCard, type ReviewCardPanel } from "../ui/review-card";
 import { quyetBand, viewInsets } from "../ui/screen-zones";
 import { createShopMode, type ShopModePresenter } from "../ui/shop-mode";
 import { createShopStrip } from "../ui/shop-strip";
+import { createSlot4Choice } from "../ui/slot4-choice";
 import { applySkin, el, watchMotion } from "../ui/skin";
 import { createWaveCard } from "../ui/wave-card";
 import type { Renderer3D } from "../view/renderer";
@@ -96,6 +99,7 @@ import { PaceMeter, finishMatch, flashFloorFor, paceUpdateAfterWave1, readPaceMe
 
 /** Everything a match needs from outside the sim. */
 export interface MatchRequest {
+  readonly mode?: MatchMode;
   readonly seed: number;
   readonly stage: StageDef;
   readonly preset: Preset;
@@ -121,7 +125,7 @@ export interface MatchDeps {
   readonly ledger: () => NewWordLedger;
   readonly buildDeck: typeof buildDeck;
   readonly kPm: (profile: SeatProfile) => number;
-  readonly rulesHash: (stage: StageDef, variant?: { readonly swordKey2?: SwordKey2 }) => string;
+  readonly rulesHash: (stage: StageDef, variant?: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode }) => string;
 }
 
 export interface LoadedMatch {
@@ -139,13 +143,14 @@ export function newWordAllowance(remaining: number, dueCount: number): number {
 /**
  * Hash of every rule and data table a replay depends on: rules.ts, the stage
  * (with its waves) and each data file. A replay whose hash differs was made
- * under other rules. A header with a trial variant (`swordKey2`) adds that
+ * under other rules. A header with a trial variant (`swordKey2`, `mode`) adds that
  * variant's table, so its replays are covered too; without one the parts and
  * the hash are what they were.
  */
-export function matchRulesHash(stage: StageDef, variant: { readonly swordKey2?: SwordKey2 } = {}): string {
+export function matchRulesHash(stage: StageDef, variant: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode } = {}): string {
   const parts: unknown[] = [RULES, stage, BEASTS, GENERALS, ELITE_TRAITS, BOSSES, TELEGRAPHS, SCHOOL_KIEM, TAM_PHAP, MECHANISM_DEFS, CONSUMABLE_DEFS, SHOP_ITEMS];
   if (variant.swordKey2 === "twin-pearl") parts.push(TWIN_PEARL);
+  if (variant.mode === "survival") parts.push(SURVIVAL);
   return contentHash(parts);
 }
 
@@ -163,7 +168,12 @@ export function createReplayHeader(request: MatchRequest, deck: readonly DeckWor
     seats: [request.flashEX1000 === undefined ? { seat: 0, profile, kPm } : { seat: 0, profile, kPm, flashEX1000: request.flashEX1000 }],
     deck: deck.map((word) => ({ wordId: word.wordId, text: word.text, group: word.group, mastery: word.mastery, recalls: word.recalls, assumed: word.assumed })),
     newWordAllowance: allowance,
-    loadout: { guard: request.loadout.guard, tamPhap: request.loadout.tamPhap },
+    loadout: {
+      guard: request.loadout.guard,
+      tamPhap: request.loadout.tamPhap,
+      ...(request.loadout.slot4 !== undefined ? { slot4: request.loadout.slot4 } : {}),
+    },
+    ...(request.mode === "survival" ? { mode: request.mode } : {}),
   };
 }
 
@@ -185,13 +195,15 @@ export function loadMatch(request: MatchRequest, deps: MatchDeps = defaultMatchD
   const allowance = newWordAllowance(ledger.remaining(request.nowMs), request.dueCount);
   const rng = createRng((request.seed ^ DECK_SEED_SALT) >>> 0);
   const deck = deps.buildDeck(request.records, request.level, allowance, rng.words);
-  const header = createReplayHeader(request, deck, allowance, deps.kPm(request.profile), deps.rulesHash(request.stage));
+  const header = createReplayHeader(request, deck, allowance, deps.kPm(request.profile), deps.rulesHash(request.stage, { mode: request.mode }));
   return { header, ledger };
 }
 
 // ── Options (URL flags) and the default tier ────────────────────────────────
 
 export interface AppOptions {
+  /** ?mode=survival: opt in; absent keeps legacy heart mode. */
+  readonly mode?: MatchMode;
   /** ?q=: the tier; else the settings' one; else by GPU (canon §20.1). */
   readonly quality?: Exclude<Quality, "ultra">;
   readonly seed?: number;
@@ -206,11 +218,14 @@ export interface AppOptions {
   readonly speed?: number;
   /** ?debug=1: window.__ic. */
   readonly debug?: boolean;
+  /** ?boss=: explicit presentation override, also available in a built review host. */
+  readonly boss?: BossModelId;
 }
 
 const TIERS: readonly Exclude<Quality, "ultra">[] = ["low", "medium", "high"];
 const PRESET_IDS: readonly Preset[] = ["relax", "balanced", "challenge", "learn"];
-const GUARDS: readonly GuardChoice[] = ["ward", "dash"];
+// Owner 23/11: the dash (Radiant Step) is removed from the game; its sim code stays unused.
+const GUARDS: readonly GuardChoice[] = ["ward"];
 const TAM_PHAPS: readonly TamPhapId[] = ["kiem-tam", "tich-kiem"];
 
 /** The URL's flags (`?wpm=` and `?motion=` are read where they are used: typing-pace.ts, ui/skin.ts). */
@@ -230,6 +245,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
   const speed = number("speed");
   return {
     quality: pick("q", TIERS),
+    mode: params.get("mode") === "survival" ? "survival" : undefined,
     seed: seed === undefined || seed < 0 ? undefined : Math.floor(seed) >>> 0,
     preset: pick("preset", PRESET_IDS),
     review: params.get("review") !== "0",
@@ -238,6 +254,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
     tamPhap: pick("tam", TAM_PHAPS),
     speed: dev && speed !== undefined && speed > 0 ? Math.min(16, Math.max(0.25, speed)) : undefined,
     debug: params.get("debug") === "1",
+    boss: pick("boss", Object.keys(BOSS_ASSETS) as BossModelId[]),
   };
 }
 
@@ -660,6 +677,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     disposeMatch();
     const loadout: Loadout = { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam" };
     const loaded = loadMatch({
+      mode: options.mode,
       seed: options.seed ?? randomSeed(),
       stage,
       preset,
@@ -677,8 +695,9 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const learning = createLearning({ dryRun: false, ledger, now: () => Date.now(), gloss, onLedgerChange: (taken) => saveNewWords(taken.snapshot()) });
     let hudRef: HudPresenter | null = null;
     const scene = createGreyBoxView(renderer, { stage, seat: SEAT, reduced, overlay: overlay!, moteTarget: () => hudRef?.linhSaAnchor() ?? null });
+    scene.actors.setBossModel(options.boss);
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
-    const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss, keepouts: world => protectedFieldRects(world, renderer.project) });
+    const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss, keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });
     const hud = createHud(overlay!, SEAT);
     const foeBadges = createFoeBadges(renderer.layers.actors, {
       project: renderer.project, locate: scene.actors.locate,
@@ -687,11 +706,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     hudRef = hud;
     const waveCard = createWaveCard(overlay!, { stage, project: renderer.project });
     const shopMode = createShopMode(overlay!, send, SEAT, { onCursor: highlight });
+    const slot4Choice = createSlot4Choice(overlay!, send, SEAT);
     const shopStrip = createShopStrip(overlay!, send, SEAT, { mode: shopMode, onCursor: highlight });
     const review = createReviewCard(overlay!, send, SEAT, { learning, speak });
     const results = createResults(overlay!, { seat: SEAT, learning: () => ({ words: learning.matchWords(), book: learning.wordBook() }), speak, onAgain: () => again() });
     const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices });
-    const ui: Presenter[] = [sound, foeBadges, banQuyet, hud, waveCard, shopStrip, shopMode, review, results];
+    const ui: Presenter[] = [sound, foeBadges, banQuyet, hud, waveCard, shopStrip, shopMode, slot4Choice, review, results];
     match = {
       runner,
       profile: choice.profile,
@@ -845,6 +865,9 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── The frame ──
   const info = { dt: 0, worldDt: 0, alpha: 0, now: 0, local: null as unknown as LocalState };
   const frameInfo = info as FrameInfo;
+  let cameraMatch: Match | null = null;
+  let cameraTick = -1;
+  let cameraPrevX = 0, cameraPrevZ = 0, cameraX = 0, cameraZ = 0;
 
   function frame(timing: LoopTiming): void {
     const started = view!.performance.now();
@@ -864,7 +887,29 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     if (!m.paceSent) m.wave1.onEvents(events);
     follow(m, events, timing.now);
     openReview(m, timing.now);
-    renderer.updateCamera(timing.dt, { enabled: !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished, reducedMotion: reduced() });
+    const survival = matchMode(w.header) === "survival";
+    const cameraReset = cameraMatch !== m;
+    const local = m.runner.local;
+    const x = uToM(local.x), z = uToM(local.z);
+    // Match PlayerView's tick interpolation before any DOM projection this frame.
+    if (cameraReset || w.tick - cameraTick > 1) {
+      cameraPrevX = cameraX = x;
+      cameraPrevZ = cameraZ = z;
+    } else if (w.tick !== cameraTick) {
+      cameraPrevX = cameraX; cameraPrevZ = cameraZ;
+      cameraX = x; cameraZ = z;
+    }
+    cameraMatch = m;
+    cameraTick = w.tick;
+    const alpha = Math.max(0, Math.min(1, timing.alpha));
+    const field = w.stage.field;
+    renderer.updateCamera(timing.dt, {
+      enabled: !survival && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished,
+      reducedMotion: reduced(),
+      follow: survival ? { x: cameraPrevX + (cameraX - cameraPrevX) * alpha, z: cameraPrevZ + (cameraZ - cameraPrevZ) * alpha } : null,
+      followReset: cameraReset,
+      bounds: { minX: field.minXMm / 1000, maxX: field.maxXMm / 1000, minZ: field.minZMm / 1000, maxZ: field.maxZMm / 1000 },
+    });
     const live = match === m;
     for (const presenter of m.presenters) presenter.onEvents(events, w);
     info.dt = timing.dt;
@@ -1010,7 +1055,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     replayCheck: () => (match ? replayCheck(match.runner) : null),
     replay: () => match?.runner.replay() ?? null,
     hash: () => (match ? { world: hex32(hashWorld(match.runner.world)), local: hex32(hashLocal(match.runner.local)) } : null),
-    layout: () => match ? measureUiCoverage(doc, match.runner.world, renderer.project) : null,
+    layout: () => match ? measureUiCoverage(doc, match.runner.world, renderer.project, { survival: matchMode(match.runner.world.header) === "survival", hero: { x: match.scene.player.position.x, z: match.scene.player.position.z } }) : null,
     healthBars: () => {
       if (!match) return null;
       const mesh = renderer.layers.actors.getObjectByName("damaged-beast-health") as InstancedMesh | undefined;

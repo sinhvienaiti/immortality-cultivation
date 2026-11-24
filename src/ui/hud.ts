@@ -18,7 +18,7 @@
  * Owner: Lane 6.
  */
 import type { FrameInfo, Presenter } from "../app/contracts";
-import { CHAN_NGUYEN, PLAYER, SIM } from "../content/rules";
+import { CHAN_NGUYEN, PLAYER, SIM, matchMode } from "../content/rules";
 import type { BeastState, LocalState, SimCommandType, SimEvent, SpeciesId, World } from "../content/types";
 import { el, setClass, setShown, setText, setVar, viNumber } from "./skin";
 import { HEART_LOW_PCT, PALETTE } from "./styles/palette";
@@ -36,6 +36,9 @@ export interface PostureView {
 }
 
 export interface HudView {
+  readonly coreHidden: boolean;
+  readonly healthPrimary: boolean;
+  readonly healthLow: boolean;
   readonly hp: number;
   readonly hpMax: number;
   readonly shield: number;
@@ -98,7 +101,11 @@ export function hudView(world: World, local: LocalState, seat: number): HudView 
   const heartMax = formation?.heartMax ?? 0;
   const target = postureTarget(world, seat);
   const posture = target?.posture ?? null;
+  const survival = matchMode(world.header ?? {}) === "survival";
   return {
+    coreHidden: survival,
+    healthPrimary: survival,
+    healthLow: survival && local.hpMax > 0 && local.hp * 100 < local.hpMax * 25,
     hp: local.hp,
     hpMax: local.hpMax,
     shield: local.shield,
@@ -107,7 +114,7 @@ export function hudView(world: World, local: LocalState, seat: number): HudView 
     chanNguyen: Math.floor((world.seats[seat]?.chanNguyenPm ?? 0) / 1000),
     heart,
     heartMax,
-    heartLow: heartMax > 0 && heart * 100 < heartMax * HEART_LOW_PCT,
+    heartLow: !survival && heartMax > 0 && heart * 100 < heartMax * HEART_LOW_PCT,
     posture:
       target !== null && posture !== null
         ? { name: postureName(target), value: posture.value, max: posture.max, broken: posture.brokenUntil > world.tick, immune: posture.immuneUntil > world.tick, boss: target.boss }
@@ -121,6 +128,11 @@ export type NoticeKind = "info" | "warn" | "good" | "soft";
 export interface NoticeText {
   readonly text: string;
   readonly kind: NoticeKind;
+}
+
+/** One warning on the falling edge, rearmed after health recovers. */
+export function lowHealthNotice(view: Pick<HudView, "healthPrimary" | "healthLow">, wasLow: boolean): NoticeText | null {
+  return view.healthPrimary && view.healthLow && !wasLow ? { text: "Health below 25 %", kind: "warn" } : null;
 }
 
 /** Commands whose rejection the player should hear about (the rest are routine, e.g. đánh nền out of range). */
@@ -182,6 +194,7 @@ export interface HudPresenter extends Presenter {
 
 interface Bar {
   readonly root: HTMLElement;
+  readonly track: HTMLElement;
   readonly fill: HTMLElement;
   readonly over: HTMLElement | null;
   readonly num: HTMLElement;
@@ -201,7 +214,7 @@ function bar(doc: Document, label: string, colour: string, over = false): Bar {
   }
   const num = el(doc, "span", "ic-hud__num");
   root.append(name, track, num);
-  return { root, fill, over: overNode, num };
+  return { root, track, fill, over: overNode, num };
 }
 
 const ratio = (value: number, max: number): string => (max > 0 ? Math.max(0, Math.min(1, value / max)) : 0).toFixed(3);
@@ -236,6 +249,10 @@ export function createHud(host: HTMLElement, seat: number): HudPresenter {
   heartFill.style.setProperty("--c", PALETTE.heart);
   heartTrack.append(heartFill);
   heartPanel.append(heartHead, heartTrack);
+  const healthPanel = el(doc, "section", "ic-panel ic-hud__heart");
+  healthPanel.dataset.keepout = "";
+  healthPanel.setAttribute("aria-label", "Health");
+  healthPanel.hidden = true;
   const posturePanel = el(doc, "section", "ic-panel ic-hud__posture");
   posturePanel.hidden = true;
   const postureHead = el(doc, "div", "ic-hud__head");
@@ -250,7 +267,7 @@ export function createHud(host: HTMLElement, seat: number): HudPresenter {
   const notices = el(doc, "div", "ic-notices");
   notices.setAttribute("role", "status");
   notices.setAttribute("aria-live", "polite");
-  top.append(heartPanel, posturePanel, notices);
+  top.append(heartPanel, healthPanel, posturePanel, notices);
   const wave = el(doc, "div", "ic-panel ic-hud__wave");
   wave.dataset.keepout = "";
   root.append(left, top, wave);
@@ -259,6 +276,9 @@ export function createHud(host: HTMLElement, seat: number): HudPresenter {
   let last: HudView | null = null;
   let nowS = 0;
   let wasLow = false;
+  let wasHealthLow = false;
+  let healthPrimary = false;
+  let healthUrgency = 0;
   let lastMoney = -1;
   let pulse = 0;
   const live: { node: HTMLElement; until: number }[] = [];
@@ -300,6 +320,21 @@ export function createHud(host: HTMLElement, seat: number): HudPresenter {
       nowS = info.now / 1000;
       const view = hudView(world, info.local, seat);
       last = view;
+      if (healthPrimary !== view.healthPrimary) {
+        healthPrimary = view.healthPrimary;
+        if (healthPrimary) healthPanel.append(life.root);
+        else self.replaceChildren(life.root, chan.root, down);
+        life.root.style.setProperty("font-size", healthPrimary ? "13px" : "");
+        life.track.style.setProperty("height", healthPrimary ? "10px" : "");
+      }
+      setShown(heartPanel, !view.coreHidden);
+      setShown(healthPanel, view.healthPrimary);
+      const healthNotice = lowHealthNotice(view, wasHealthLow);
+      if (healthNotice) push(healthNotice.text, healthNotice.kind);
+      wasHealthLow = view.healthLow;
+      healthUrgency += ((view.healthLow ? 1 : 0) - healthUrgency) * (1 - Math.exp(-Math.max(0, info.dt) / 0.12));
+      life.fill.style.setProperty("opacity", String(1 - healthUrgency * (0.18 + 0.18 * Math.sin(nowS * 4))));
+      setVar(life.fill, "--c", view.healthPrimary ? PALETTE.heartLow : PALETTE.life);
       setText(wave, world.phase === "boss" ? "Boss" : "Wave " + Math.max(1, world.waves.index) + "/" + world.waves.total);
       setVar(life.fill, "--v", ratio(view.hp, view.hpMax));
       if (life.over) setVar(life.over, "--s", ratio(view.shield, view.hpMax));

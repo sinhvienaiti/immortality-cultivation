@@ -37,22 +37,34 @@ import { Trauma } from "../kit/feedback/trauma";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
+import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
+import { FlipbookPlayer } from "./skills/flipbook";
+import { Rand } from "./skills/fxkit";
+import { createLineVolleyFx } from "./line-volley-fx";
 import { createDamageNumbers, createHitFx, createInkSmoke, type DamageNumbers, type HitFx, type InkSmoke } from "./hitfx";
 import type { Renderer3D } from "./renderer";
-import { createSwords, type SwordPool } from "./swords";
+import { createSwords, LINE_SWORD, type SwordOptions, type SwordPool } from "./swords";
 
 /** Lane 1's factories (view/hitfx.ts, view/swords.ts); tests and the preview pass their own. */
 export interface FxDeps {
   hitFx(renderer: Renderer3D): HitFx;
   damageNumbers(renderer: Renderer3D, capacity: number): DamageNumbers;
   inkSmoke(renderer: Renderer3D): InkSmoke;
-  swords(renderer: Renderer3D, pool: number): SwordPool;
+  swords(renderer: Renderer3D, pool: number, options?: SwordOptions): SwordPool;
 }
 
 export const LANE1_FX: FxDeps = { hitFx: createHitFx, damageNumbers: createDamageNumbers, inkSmoke: createInkSmoke, swords: createSwords };
 
 /** Ink smoke size (metres) by death tier T0–T5 (view only). */
 export const SMOKE_M: readonly number[] = [0.6, 0.8, 1.1, 1.5, 2.2, 3.6];
+
+/** Ô 1 row: five lanes over 2.5 m (school-kiem.ts widthMm), owner 23/11/2026. */
+const LINE_LANES = 5;
+/** Drawn beast positions for ô 1's hit-through flashes (fixed size). */
+const BEAST_XS = new Float32Array(256);
+const BEAST_YS = new Float32Array(256);
+const BEAST_ZS = new Float32Array(256);
+const LINE_ROW_M = 2.5;
 
 /** Thiên Hà Kiếm Vũ's volleys (canon §12.1: 3 in 2 s); a beat more than this long after the last starts a new cast. */
 // WANT EVENT: skill-fx "ultimate" carrying its volley index 0–2 (Lane 4 skills.ts strike.part), so the view need not count beats by time.
@@ -139,6 +151,7 @@ export interface FxView extends Presenter {
   worldDt(dt: number, nowMs: number): number;
   /** Swords asked for and taken from the pool so far (tests, scenarios). */
   readonly swordStats: { asked: number; taken: number };
+  readonly crescent: CrescentBarrage | null;
 }
 
 export interface FxOptions {
@@ -179,7 +192,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const hitFx = lane1("createHitFx", () => deps.hitFx(renderer), NULL_HIT, missing);
   const numbers = lane1("createDamageNumbers", () => deps.damageNumbers(renderer, budget.numbers), NULL_NUMBERS, missing);
   const smoke = lane1("createInkSmoke", () => deps.inkSmoke(renderer), NULL_SMOKE, missing);
-  const swords = lane1("createSwords", () => deps.swords(renderer, budget.swords), nullSwords(budget.swords), missing);
+  const swords = lane1("createSwords", () => deps.swords(renderer, budget.swords, { hideFlat: typeof document !== "undefined" }), nullSwords(budget.swords), missing);
   const stopFull = new HitStop(profile);
   const stopReduced = new HitStop(reducedProfile(profile));
   const trauma = new Trauma(profile, () => 0.37);
@@ -197,6 +210,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const ultimateAt: number[] = [];
   let nowMs = 0;
   let pendingKills = 0;
+  const crescentHitSerials = new Int32Array(256).fill(-1);
   let shaken = false;
 
   // Our zones (Lạc Kiếm Trận) and Xuyên Vân streaks: pale steel, never the enemy's red.
@@ -234,10 +248,38 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     return point;
   };
 
-  const volley = (count: number, x: number, z: number, toX: number, toZ: number): void => {
+  /** Per seat: the last ô 1 lane (0–4), so a band's five swords take five lanes side by side. */
+  const lineLane: number[] = [];
+  /** Per seat: the last ô 1 line's direction (its hits' slash flashes run along it). */
+  const lineDirX: number[] = [];
+  const lineDirZ: number[] = [];
+  // Ô 1's layers (spawn, sheath, glints, glitter, slash-flash impacts, aftermath), ported from the lab (owner 23/11).
+  const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, { camera: renderer.camera, gl: renderer.stage.renderer });
+  const flipbooks = typeof document === "undefined" ? null : new FlipbookPlayer("/assets/immortality-cultivation/fx/");
+  const crescentHost: CrescentHost | null = flipbooks === null ? null : { flipbooks, layer: group, camera: renderer.camera, rand: new Rand(530), time: 0,
+    // Upload each crescent atlas and compile its material in prep, so the first cast does not stall (217 ms before).
+    warm: (object, texture) => {
+      const gl = renderer.stage.renderer;
+      if (texture !== undefined) gl.initTexture(texture);
+      const camera = renderer.camera;
+      if (camera === undefined || camera === null) return;
+      const shown = object.visible;
+      object.visible = true;
+      gl.compile(object, camera, renderer.stage.scene);
+      object.visible = shown;
+    } };
+  if (flipbooks !== null) group.add(flipbooks.group);
+  let crescent: CrescentBarrage | null = null;
+  const prepareCrescents = (world: World): void => {
+    if (crescent === null && crescentHost !== null && world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) crescent = new CrescentBarrage(crescentHost);
+  };
+  let lastWorld: World | null = null;
+  let lastTick = -1;
+  const clearCrescents = (): void => { crescent?.clear(); flipbooks?.clear(); crescentHitSerials.fill(-1); };
+  const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false): void => {
     if (count <= 0) return;
     swordStats.asked += count;
-    swordStats.taken += swords.volley(count, x, z, toX, toZ);
+    swordStats.taken += swords.volley(count, x, z, toX, toZ, flat);
   };
 
   const streak = (x: number, z: number, toX: number, toZ: number): void => {
@@ -279,26 +321,39 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     swords,
     missing,
     swordStats,
+    get crescent() { return crescent; },
     worldDt(dt: number, nowMs: number): number {
       return (reduced() ? stopReduced : stopFull).worldDt(dt, nowMs);
     },
     onEvents(events: readonly SimEvent[], world: World): void {
       trauma.reduced = reduced();
+      if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") clearCrescents();
+      lastWorld = world;
+      lastTick = world.tick;
+      prepareCrescents(world);
       for (const event of events) {
         switch (event.type) {
           case "hit": {
             const p = at(event.beast.slot, event.beast.serial, event.x, event.z);
-            hitFx.spark(p.x, p.y, p.z, event.tier);
+            const crescentHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
+            if (event.source === "slot1" && lineFx !== null && event.seat === seat) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
+            else if (!crescentHit) hitFx.spark(p.x, p.y, p.z, event.tier);
             if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null) show(event.beast.serial, event.amount, p.x, p.y + 0.6, p.z, event.tier, numberStyle(event));
-            blow(event.tier);
+            crescentHitSerials[event.beast.slot] = crescentHit ? event.beast.serial : -1;
+            if (!crescentHit) blow(event.tier);
             break;
           }
           case "death":
-            smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
-            pendingKills += 1;
-            if (event.tier >= 3) blow(event.tier);
+            // Ô 1 kills leave pale motes, not ink smoke (owner 23/11: no debris on the spam skill).
+            if (event.by === "slot1" && lineFx !== null) lineFx.kill(event.x, 0.8, event.z);
+            else if (crescentHitSerials[event.beast.slot] !== event.beast.serial) smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
+            if (crescentHitSerials[event.beast.slot] !== event.beast.serial) {
+              pendingKills += 1;
+              if (event.tier >= 3) blow(event.tier);
+            }
             break;
           case "skill-fx": {
+            if (event.skill === "nguyet-nhan-lien-hoan") { crescent?.onEvent(event); break; }
             let beat = 0;
             if (event.stage === "ultimate") {
               const last = ultimateBeat[event.seat];
@@ -307,7 +362,21 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
               ultimateAt[event.seat] = nowMs;
             }
             const count = swordsFor(event.stage, event.count, quality, beat);
-            volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ);
+            if (event.skill === "ngu-kiem-quyet") {
+              // Owner 23/11: the band flies side by side, a parallel row LINE_ROW_M wide (the sim's 2.5 m strip), not single file.
+              const lane = (lineLane[event.seat] = ((lineLane[event.seat] ?? -1) + 1) % LINE_LANES);
+              const dx = event.toX - event.x;
+              const dz = event.toZ - event.z;
+              const len = Math.hypot(dx, dz) || 1;
+              const off = (lane - (LINE_LANES - 1) / 2) * (LINE_ROW_M / LINE_LANES);
+              const ox = (-dz / len) * off;
+              const oz = (dx / len) * off;
+              volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x + ox, event.z + oz, event.toX + ox, event.toZ + oz, true);
+              lineDirX[event.seat] = dx / len;
+              lineDirZ[event.seat] = dz / len;
+              if (event.seat === seat && lane === 0) lineFx?.release(event.x, event.z, dx, dz);
+              lineFx?.launch(event.x + ox, event.z + oz, event.toX + ox, event.toZ + oz, LINE_SWORD.flightS, LINE_SWORD.overrun);
+            } else volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ);
             if (event.stage === "line") streak(event.x, event.z, event.toX, event.toZ);
             // The last volley of Thiên Hà Kiếm Vũ is a T5 blow (feedback-profile.ts); its hits bring their own tiers.
             if (event.stage === "ultimate" && beat === ULTIMATE_VOLLEYS - 1) blow(5);
@@ -321,7 +390,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             }
             break;
           case "posture":
-            if (event.stage === "break") {
+            if (event.stage === "break" && crescentHitSerials[event.beast.slot] !== event.beast.serial) {
               const beast = world.beasts.list[event.beast.slot];
               const p = at(event.beast.slot, event.beast.serial, beast ? uToM(beast.x) : 0, beast ? uToM(beast.z) : 0);
               hitFx.spark(p.x, p.y, p.z, 4);
@@ -352,6 +421,16 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     },
     frame(world: World, info: FrameInfo): void {
       nowMs = info.now;
+      if (lineFx !== null) {
+        // The drawn beasts, for ô 1's hit-through flashes (fixed arrays, no allocation).
+        let n = 0;
+        for (const beast of world.beasts.list) {
+          if (!beast.alive || n >= BEAST_XS.length) continue;
+          const p = at(beast.slot, beast.serial, uToM(beast.x), uToM(beast.z));
+          BEAST_XS[n] = p.x; BEAST_YS[n] = p.y; BEAST_ZS[n] = p.z; n += 1;
+        }
+        lineFx.setBeasts(BEAST_XS, BEAST_YS, BEAST_ZS, n);
+      }
       // The setting may have changed since the last frame: the shake follows it before any blow adds to it.
       trauma.reduced = reduced();
       const stop = reduced() ? stopReduced : stopFull;
@@ -389,6 +468,13 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       numbers.update(info.dt);
       smoke.update(info.worldDt);
       swords.update(info.worldDt);
+      // Like the lab's k1, the spam blades keep flying through hit-stop.
+      lineFx?.update(info.dt);
+      if (crescentHost !== null && world.phase !== "victory" && world.phase !== "defeat") {
+        crescentHost.time = (world.tick + info.alpha) / 60;
+        crescent?.update(info.worldDt);
+        flipbooks?.update(info.worldDt);
+      }
       applyShake(info.dt);
     },
     dispose(): void {
@@ -396,6 +482,13 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       numbers.dispose();
       smoke.dispose();
       swords.dispose();
+      lineFx?.dispose();
+      crescent?.dispose();
+      if (flipbooks !== null) {
+        const metal = crescent === null ? null : flipbooks.library("metal");
+        flipbooks.dispose();
+        if (metal !== null) void metal.load().then(() => metal.reset());
+      }
       group.removeFromParent();
       zoneGeometry.dispose();
       streakGeometry.dispose();

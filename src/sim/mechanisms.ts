@@ -18,15 +18,16 @@
  * Owner: Lane 4.
  */
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
-import { DAMAGE, MECHANISMS, POSTURE, SIM } from "../content/rules";
+import { DAMAGE, MECHANISMS, POSTURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, MechSlotState, MechanismDef, MechanismsState, PointU, World, WorldInit } from "../content/types";
 import { isAirborne } from "./beasts";
 import { addSlow, createAreaHit, damageBeast, wHpOf } from "./combat";
 import { emit } from "./events";
 import { heartDistance } from "./field";
-import { mmToU, msToTicks, mulDiv, unitPm, uToM, within } from "./fixed";
+import { dist2, mmToU, msToTicks, mulDiv, mulDivSym, unitPm, uToM, within } from "./fixed";
 import { damageImmune, isBroken, postureHit } from "./posture";
 import { speciesW100 } from "./targeting";
+import { sinPm } from "./survival-spawn";
 
 // Lane 4 field on its own state (reported for Lane 2 to fold into types.ts).
 declare module "../content/types" {
@@ -49,8 +50,14 @@ export function levelPm(level: number): number {
   return pm;
 }
 
-/** The slot's point, u. */
+/** The slot's point, u; survival escorts use fixed angles around seat 0's current position. */
 export function slotPoint(world: World, index: number): PointU {
+  if (matchMode(world.header) === "survival" && index >= 0 && index < SURVIVAL.escort.slots) {
+    const hero = world.heroes![0]!;
+    const angle = index * SURVIVAL.escort.angleDeg;
+    const radius = mmToU(SURVIVAL.escort.radiusMm);
+    return { x: hero.x + mulDivSym(radius, sinPm(angle), 1000), z: hero.z - mulDivSym(radius, sinPm(angle + 90), 1000) };
+  }
   const slot = world.stage.field.mechSlots.find((item) => item.index === index);
   return slot === undefined ? { x: 0, z: 0 } : { x: mmToU(slot.at.xMm), z: mmToU(slot.at.zMm) };
 }
@@ -70,7 +77,7 @@ export function inStrip(at: PointU, lengthU: number, widthU: number, x: number, 
 export function holdAllowance(world: World, beast: BeastState, want: number): number {
   const age = world.tick - beast.bornAt;
   // hardTicks + h ≤ 35 % × (age + h)  ⇔  h ≤ (35 age − 100 hardTicks) / 65.
-  const cap = DAMAGE.hardControlCapPct;
+  const cap = matchMode(world.header) === "survival" ? SURVIVAL.escort.hardControlMaxPct : DAMAGE.hardControlCapPct;
   const room = Math.floor((cap * age - 100 * beast.hardTicks) / (100 - cap));
   if (room <= 0) return 0;
   return room < want ? room : want;
@@ -83,6 +90,8 @@ function trigger(world: World, slot: MechSlotState, at: PointU): void {
 function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: PointU): void {
   const effect = def.effect;
   if (effect.kind !== "strip") return;
+  const hero = world.heroes?.[0];
+  const radiusU = mmToU(SURVIVAL.escort.kiemThung.radiusMm);
   const lengthU = mmToU(effect.lengthMm);
   const widthU = mmToU(effect.widthMm);
   const pulse = world.tick >= slot.nextFire;
@@ -95,8 +104,9 @@ function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   const axisPm = authored ?? axis;
   let hit = false;
   for (const beast of world.beasts.list) {
-    if (!beast.alive || isAirborne(beast) || !inStrip(at, lengthU, widthU, beast.x, beast.z, axisPm)) continue;
-    addSlow(world, beast, def.id, effect.slowPct);
+    if (!beast.alive || isAirborne(beast)) continue;
+    if (hero ? !within(beast.x, beast.z, hero.x, hero.z, radiusU) : !inStrip(at, lengthU, widthU, beast.x, beast.z, axisPm)) continue;
+    addSlow(world, beast, def.id, hero ? SURVIVAL.escort.kiemThung.slowPct : effect.slowPct);
     if (area === null) continue;
     damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area });
     hit = true;
@@ -104,12 +114,13 @@ function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   if (hit) trigger(world, slot, at);
 }
 
-/** Up to `count` ground beasts within `rangeU` of `at`, nearest the heart first (ties: smaller beastId). */
+/** Up to `count` ground beasts in range, nearest the heart (survival: hero) first, then serial. */
 function nearestHeartIn(world: World, at: PointU, rangeU: number, count: number): BeastState[] {
   const picked: { beast: BeastState; d: number }[] = [];
+  const hero = world.heroes?.[0];
   for (const beast of world.beasts.list) {
     if (!beast.alive || isAirborne(beast) || !within(beast.x, beast.z, at.x, at.z, rangeU)) continue;
-    picked.push({ beast, d: heartDistance(world, beast) });
+    picked.push({ beast, d: hero ? dist2(beast.x, beast.z, hero.x, hero.z) : heartDistance(world, beast) });
   }
   picked.sort((a, b) => a.d - b.d || a.beast.serial - b.beast.serial);
   return picked.slice(0, count).map((item) => item.beast);
@@ -118,9 +129,11 @@ function nearestHeartIn(world: World, at: PointU, rangeU: number, count: number)
 function stepChain(world: World, slot: MechSlotState, def: MechanismDef, at: PointU): void {
   const effect = def.effect;
   if (effect.kind !== "chain" || world.tick < slot.nextFire) return;
-  const targets = nearestHeartIn(world, at, mmToU(effect.rangeMm), effect.targets);
+  const rule = world.heroes === undefined ? effect : SURVIVAL.escort.loiPhu;
+  const count = world.heroes === undefined ? effect.targets : SURVIVAL.escort.loiPhu.chains;
+  const targets = nearestHeartIn(world, world.heroes?.[0] ?? at, mmToU(rule.rangeMm), count);
   if (targets.length === 0) return;
-  slot.nextFire = world.tick + msToTicks(effect.everyMs);
+  slot.nextFire = world.tick + msToTicks(rule.everyMs);
   const amount = mulDiv(wHpOf(world, effect.w100), levelPm(slot.level), 1000);
   const area = createAreaHit();
   for (const beast of targets) damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area });
@@ -133,13 +146,14 @@ function snareTarget(world: World, at: PointU, rangeU: number, want: number): { 
   let bestW = 0;
   let bestD = 0;
   let bestHold = 0;
+  const hero = world.heroes?.[0];
   for (const beast of world.beasts.list) {
     if (!beast.alive || !within(beast.x, beast.z, at.x, at.z, rangeU)) continue;
     if (beast.hardUntil > world.tick || isBroken(world, beast) || damageImmune(world, beast)) continue;
     const hold = holdAllowance(world, beast, want);
     if (hold <= 0) continue;
     const w = speciesW100(beast.species, beast.elite);
-    const d = heartDistance(world, beast);
+    const d = hero ? dist2(beast.x, beast.z, hero.x, hero.z) : heartDistance(world, beast);
     if (best === null || w > bestW || (w === bestW && (d < bestD || (d === bestD && beast.serial < best.serial)))) {
       best = beast;
       bestW = w;
@@ -153,13 +167,15 @@ function snareTarget(world: World, at: PointU, rangeU: number, want: number): { 
 function stepSnare(world: World, slot: MechSlotState, def: MechanismDef, at: PointU): void {
   const effect = def.effect;
   if (effect.kind !== "snare" || world.tick < slot.nextFire) return;
-  const want = mulDiv(msToTicks(effect.holdMs), levelPm(slot.level), 1000);
-  const pick = snareTarget(world, at, mmToU(effect.rangeMm), want);
+  const rule = world.heroes === undefined ? effect : SURVIVAL.escort.phongAn;
+  const want = mulDiv(msToTicks(rule.holdMs), levelPm(slot.level), 1000);
+  const pick = snareTarget(world, world.heroes?.[0] ?? at, mmToU(rule.rangeMm), want);
   if (pick === null) return;
-  slot.nextFire = world.tick + msToTicks(effect.everyMs);
+  slot.nextFire = world.tick + msToTicks(rule.everyMs);
   // Held from the next tick on (the beast's own step counts it); a flyer is pulled down there.
   pick.beast.hardUntil = world.tick + 1 + pick.hold;
-  postureHit(world, pick.beast, effect.posture > 0 ? effect.posture : POSTURE.phongAn, "mechanism");
+  const posture = world.heroes === undefined ? (effect.posture > 0 ? effect.posture : POSTURE.phongAn) : -SURVIVAL.escort.phongAn.postureDelta;
+  postureHit(world, pick.beast, posture, "mechanism");
   trigger(world, slot, at);
 }
 

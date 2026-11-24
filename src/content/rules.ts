@@ -8,7 +8,7 @@
  * Pure and deterministic: no Math.pow, trig or **; integers in ms, mm, %, ‰, w100.
  * Owner: step 0 wrote it; Lane 2 owns it from now on (LANES.md).
  */
-import type { BeastTier, FeedbackTier, GateId, Grade, Preset, Quality, SlotId, StageKind, WordGroup } from "./types";
+import type { BeastTier, FeedbackTier, GateId, Grade, MatchMode, Preset, Quality, SlotId, StageKind, WordGroup } from "./types";
 
 // ── Identity, units, save (canon §0, §6.1, §7.1, §23.1) ─────────────────────
 
@@ -103,7 +103,7 @@ export interface SlotRule {
 /** canon §6.3 slot table. */
 export const SLOTS: Readonly<Record<SlotId, SlotRule>> = {
   1: { cooldownMs: 0, groups: ["known", "due"], minLen: 3, maxLen: 5, folded: true },
-  2: { cooldownMs: 8000, groups: ["learning", "due"], minLen: 4, maxLen: 7, folded: false },
+  2: { cooldownMs: 6000, groups: ["learning", "due"], minLen: 4, maxLen: 7, folded: false },
   3: { cooldownMs: 15_000, groups: ["known"], minLen: 3, maxLen: 5, folded: true },
   4: { cooldownMs: 12_000, groups: ["new", "learning"], minLen: 4, maxLen: 7, folded: false },
   5: { cooldownMs: 0, groups: ["due", "weak"], minLen: 5, maxLen: 8, folded: true },
@@ -861,6 +861,172 @@ export const RULES = {
   DAMAGE, ELEMENT, SLOWS, SHARES, REF_OUTPUT, PACE, FIELD, FORMATION, MECHANISMS, PLAYER, DASH, BEAST_TIERS, ELITES, GENERAL, BOSS, TELEGRAPH, POSTURE,
   PRESSURE, CONSUMABLES, FLOW, LOAD, DIRECTOR, STAGE_M0A, PRESETS, LINH_SA, THU_HACH, TINH_TU, GATES, SIM_BUDGET, DEATH_TIER, KEYS,
 } as const;
+
+// ── Survival trial numbers (docs/games/tu-tien/SURVIVAL_PIVOT.md) ──────────
+
+/** Kept outside RULES so legacy heart replays retain their rulesHash (§8). */
+export const SURVIVAL = {
+  hero: {
+    hpBase: 1000, // SURVIVAL_PIVOT §1: at K0, × g(K).
+    speedMmPerS: 5000, // SURVIVAL_PIVOT §2.1.
+    // Owner 24/11: no heal from typing or breaks by default; a card, item or skill turns these on (LocalState.survival modifiers).
+    cleanWordHealPm: 0, // Base heal per clean word (was 0.5 %); modifier slot.
+    cleanWordHealCapPerWavePm: 100, // 10 % per wave when a modifier grants the clean-word heal.
+    breakHealPm: 0, // Base break heal (was 30 %); modifier slot.
+    meleeGapMs: 300, // SURVIVAL_PIVOT §1.
+  },
+  seek: {
+    separationMm: {
+      swarm: 350, // SURVIVAL_PIVOT §2.1.
+      small: 500, // SURVIVAL_PIVOT §2.1.
+      medium: 800, // SURVIVAL_PIVOT §2.1.
+    },
+    maxNeighbours: 8, // SURVIVAL_PIVOT §2.1.
+    gridCellMm: 2000, // SURVIVAL_PIVOT §2.1.
+    innerRingMm: 1400, // SURVIVAL_PIVOT §2.1.
+    innerSlots: 6, // SURVIVAL_PIVOT §2.1.
+    mediumSlots: 2, // SURVIVAL_PIVOT §2.1.
+    swarmSharedSlots: 2, // SURVIVAL_PIVOT §2.1.
+    outerRingMm: 2600, // SURVIVAL_PIVOT §2.1.
+  },
+  beasts: {
+    thachThu: {
+      speedMmPerS: 2400, // SURVIVAL_PIVOT §2.1.
+      biteHp: 6, // SURVIVAL_PIVOT §2.1.
+      biteMs: 1000, // SURVIVAL_PIVOT §2.1.
+    },
+    phongLang: {
+      speedMmPerS: 3200, // SURVIVAL_PIVOT §2.1.
+      frenzySpeedMmPerS: 3800, // SURVIVAL_PIVOT §2.1.
+      biteHp: 14, // SURVIVAL_PIVOT §2.1.
+      biteMs: 1200, // SURVIVAL_PIVOT §2.1.
+    },
+    hoaNha: {
+      speedMmPerS: 3000, // SURVIVAL_PIVOT §2.1.
+      radiusMm: 1500, // SURVIVAL_PIVOT §2.1.
+      warnMs: 1500, // SURVIVAL_PIVOT §2.1.
+      hp: 30, // SURVIVAL_PIVOT §2.1.
+    },
+    nhamVien: {
+      speedMmPerS: 1800, // SURVIVAL_PIVOT §2.1.
+      keepMinMm: 9000, // SURVIVAL_PIVOT §2.1.
+      keepMaxMm: 11_000, // SURVIVAL_PIVOT §2.1.
+      throwMs: 3000, // SURVIVAL_PIVOT §2.1.
+      warnMs: 1600, // SURVIVAL_PIVOT §2.1.
+      radiusMm: 2000, // SURVIVAL_PIVOT §2.1.
+      hp: 10, // Ticket 560: repeated lethal rock traces; survival only, heart stays 40.
+      retreatUnderMm: 6000, // SURVIVAL_PIVOT §2.1.
+      retreatMs: 1000, // SURVIVAL_PIVOT §2.1.
+    },
+    thietGiapTru: {
+      speedMmPerS: 1600, // SURVIVAL_PIVOT §2.1.
+      chargeSpeedMmPerS: 7000, // SURVIVAL_PIVOT §2.1.
+      warnMs: 1200, // SURVIVAL_PIVOT §2.1.
+      hp: 60, // SURVIVAL_PIVOT §2.1.
+      knockMm: 3000, // SURVIVAL_PIVOT §2.1.
+    },
+  },
+  spawn: {
+    ellipse: {
+      rxMinMm: 16_000, // SURVIVAL_PIVOT §2.2.
+      rxMaxMm: 19_000, // SURVIVAL_PIVOT §2.2.
+      rzMinMm: 10_000, // SURVIVAL_PIVOT §2.2.
+      rzMaxMm: 12_000, // SURVIVAL_PIVOT §2.2.
+    },
+    minDistMm: 10_000, // SURVIVAL_PIVOT §2.2.
+    frameMarginMm: 1500, // SURVIVAL_PIVOT §2.2.
+    hudSouthLimitMm: 7000, // SURVIVAL_PIVOT §2.2, §5: keep spawns above the bottom HUD.
+    arcsMin: 3, // SURVIVAL_PIVOT §2.2.
+    arcsMax: 5, // SURVIVAL_PIVOT §2.2.
+    warnMs: 800, // SURVIVAL_PIVOT §2.2.
+    durationStretchPm: 1100, // SURVIVAL_PIVOT §2.3: 10 % longer.
+  },
+  cap: {
+    live: {
+      balanced: 60, // SURVIVAL_PIVOT §2.3.
+      challenge: 60, // SURVIVAL_PIVOT §2.3.
+      relax: 40, // SURVIVAL_PIVOT §2.3.
+      learn: 40, // SURVIVAL_PIVOT §2.3.
+    },
+  },
+  ward: {
+    radiusMm: 2500, // SURVIVAL_PIVOT §3.
+    durationMs: 5000, // SURVIVAL_PIVOT §3.
+    blocks: 4, // SURVIVAL_PIVOT §3.
+    blockGapMs: 300, // SURVIVAL_PIVOT §3.
+    pushMm: 2500, // SURVIVAL_PIVOT §3.
+    cooldownMs: 8000, // Ticket 560: a ward can answer the Vương's 8 s pounce cadence.
+  },
+  // PB-05 / ticket 560: strengthen the other typed damage slots before narrowing ô 1.
+  skillDamagePm: { slot2: 1500, slot4: 2000, crescent: 5000 }, // Ticket 561: blades and both Crescent budgets.
+  slot1HitWidthMm: 1800, // Ticket 560: collision only; five swords, paths, art and per-sword damage stay intact.
+  breakExtraMs: 8000, // Ticket 560 / CB9: lengthen timed breaks without changing heart presets or healing.
+  pushes: {
+    slot1: {
+      pushMm: 600, // SURVIVAL_PIVOT §3.
+      perBeastGapMs: 500, // SURVIVAL_PIVOT §3.
+      clusterRangeMm: 12_000, // SURVIVAL_PIVOT §3, §6.
+    },
+    slot2: {
+      pushMm: 3000, // SURVIVAL_PIVOT §3, §6.
+    },
+    slot4: {
+      clusterRangeMm: 10_000, // SURVIVAL_PIVOT §6.
+    },
+    ultimate: {
+      clusterRangeMm: 14_000, // SURVIVAL_PIVOT §6.
+      pushWithinMm: 4000, // SURVIVAL_PIVOT §6.
+      pushMm: 3000, // SURVIVAL_PIVOT §6.
+    },
+  },
+  escort: {
+    slots: 3, // SURVIVAL_PIVOT §4.
+    angleDeg: 120, // SURVIVAL_PIVOT §4.
+    radiusMm: 3500, // SURVIVAL_PIVOT §4.
+    kiemThung: {
+      slowPct: 25, // SURVIVAL_PIVOT §4.
+      radiusMm: 3500, // SURVIVAL_PIVOT §4.
+    },
+    loiPhu: {
+      everyMs: 4000, // SURVIVAL_PIVOT §4.
+      chains: 3, // SURVIVAL_PIVOT §4.
+      rangeMm: 7000, // SURVIVAL_PIVOT §4.
+    },
+    phongAn: {
+      everyMs: 10_000, // SURVIVAL_PIVOT §4.
+      holdMs: 3000, // SURVIVAL_PIVOT §4.
+      rangeMm: 7000, // SURVIVAL_PIVOT §4.
+      postureDelta: -15, // SURVIVAL_PIVOT §4: integer posture points.
+    },
+    hardControlMaxPct: 35, // SURVIVAL_PIVOT §4.
+    damageShareMaxPct: 25, // SURVIVAL_PIVOT §4.
+  },
+  boss: {
+    chaseSpeedPm: 800, // SURVIVAL_PIVOT §7: × hero speed.
+    unsolvedHpPm: 250, // SURVIVAL_PIVOT §7: 25 %.
+    knockMm: 3000, // SURVIVAL_PIVOT §7.
+  },
+  arena: {
+    widthMm: 48_000, // SURVIVAL_PIVOT §5.
+    depthMm: 36_000, // SURVIVAL_PIVOT §5.
+    cameraDeadZoneMm: {
+      x: 4000, // SURVIVAL_PIVOT §5.
+      z: 3000, // SURVIVAL_PIVOT §5.
+    },
+  },
+  gates: {
+    cb1NoTypeDieBeforeWave: 3, // SURVIVAL_PIVOT §6.
+    cb4WinGapMaxPct: 15, // SURVIVAL_PIVOT §6: percentage points.
+    cb10MinHpPerWavePct: 35, // SURVIVAL_PIVOT §6.
+    cb10WinMinPct: 60, // SURVIVAL_PIVOT §6.
+    cb10WinMaxPct: 80, // SURVIVAL_PIVOT §6.
+  },
+} as const;
+
+/** SURVIVAL_PIVOT §8: headers without mode keep the legacy heart rules. */
+export function matchMode(header: { readonly mode?: MatchMode }): MatchMode {
+  return header.mode ?? "heart";
+}
 
 /** FNV-1a 32-bit over the JSON of `parts`, 8 hex digits (stable: object literals keep their key order). */
 export function contentHash(parts: readonly unknown[]): string {

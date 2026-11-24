@@ -11,13 +11,14 @@
  * whole call fits; `spawnGroup` never passes the cap.
  * Owner: Lane 2.
  */
-import { FIELD, LOAD } from "../content/rules";
-import type { BeastState, EliteTraitId, GateId, PendingGroup, SpawnState, SpeciesId, WaveGroupDef, World, WorldInit } from "../content/types";
+import { FIELD, LOAD, SURVIVAL, matchMode } from "../content/rules";
+import type { BeastState, EliteTraitId, GateId, PendingGroup, PointU, SpawnState, SpeciesId, WaveGroupDef, World, WorldInit } from "../content/types";
 import { initBeast } from "./beasts";
 import { emit } from "./events";
 import { cellAt, gatePoint } from "./field";
 import { clamp, mmToU, msToTicks, uToM } from "./fixed";
 import { allocBeast } from "./world";
+import { selectSurvivalSpawn } from "./survival-spawn";
 
 /** Index of a gate in SpawnState.gateReadyAt. */
 export const GATE_INDEX: Readonly<Record<GateId, number>> = { A: 0, B: 1, sky: 2 };
@@ -55,6 +56,15 @@ export function enqueueGroup(world: World, group: WaveGroupDef, wave: number, ti
 export function stepSpawn(world: World): void {
   const spawn = world.spawn;
   const now = world.tick;
+  const survival = matchMode(world.header) === "survival" ? world.survival! : null;
+  if (survival) {
+    while (survival.portals.length > 0 && survival.portals[0]!.atTick <= now) {
+      const portal = survival.portals.shift()!;
+      survival.portalCount -= portal.points.length;
+      releasePlacedGroup(world, portal.group, portal.wave, portal.summoned, portal.cluster, portal.points);
+      if (!portal.summoned && portal.wave === world.waves.index) world.waves.groupsSpawned += 1;
+    }
+  }
   const gateGap = msToTicks(LOAD.gateGapMs);
   const pairGap = msToTicks(LOAD.gatePairGapMs);
   const pending = spawn.pending;
@@ -70,36 +80,67 @@ export function stepSpawn(world: World): void {
       continue;
     }
     // Live cap (canon §13.3): the group waits at its gate and later groups wait behind it.
-    if (world.beasts.live + entry.group.count > world.liveCap) {
+    if (occupiedCount(world) + entry.group.count > world.liveCap) {
       capped = true;
       break;
     }
     pending.splice(index, 1);
-    releaseGroup(world, entry.group, entry.wave, entry.summoned);
+    if (survival) {
+      const placed = placeGroup(world, entry.group);
+      const atTick = now + msToTicks(SURVIVAL.spawn.warnMs);
+      survival.portals.push({ atTick, wave: entry.wave, summoned: entry.summoned, group: entry.group, cluster: placed.cluster, points: placed.points });
+      survival.portalCount += placed.points.length;
+      emit(world, {
+        type: "spawn-portal", x: uToM(placed.x), z: uToM(placed.z), atTick,
+        count: placed.points.length, species: entry.group.species,
+        points: placed.points.map((p) => ({ x: uToM(p.x), z: uToM(p.z) })),
+      });
+    } else {
+      releaseGroup(world, entry.group, entry.wave, entry.summoned);
+      if (!entry.summoned && entry.wave === world.waves.index) world.waves.groupsSpawned += 1;
+    }
     spawn.gateReadyAt[gate] = now + gateGap;
     spawn.lastReleaseAt = now;
-    if (!entry.summoned && entry.wave === world.waves.index) world.waves.groupsSpawned += 1;
   }
   if (capped) spawn.capWaitTicks += 1;
 }
 
 /** Spawns a group now, skipping the gate queue but never the live cap: all of it or none (summoners check `liveRoom` first). */
 export function spawnGroup(world: World, group: WaveGroupDef, options: { readonly wave: number; readonly summoned: boolean }): BeastState[] {
-  if (world.beasts.live + group.count > world.liveCap) return [];
+  if (occupiedCount(world) + group.count > world.liveCap) return [];
   return releaseGroup(world, group, options.wave, options.summoned);
 }
 
 function releaseGroup(world: World, group: WaveGroupDef, wave: number, summoned: boolean): BeastState[] {
+  const placed = placeGroup(world, group);
+  return releasePlacedGroup(world, group, wave, summoned, placed.cluster, placed.points);
+}
+
+/** The immediate boss path and queued portals share one placement, in integer u. */
+function placeGroup(world: World, group: WaveGroupDef): { x: number; z: number; cluster: number; points: PointU[] } {
+  if (matchMode(world.header) === "survival") {
+    const placed = selectSurvivalSpawn(world, group);
+    return { x: placed.x, z: placed.z, cluster: group.cluster === true ? world.beasts.nextCluster++ : -1, points: placed.points };
+  }
   const rng = world.rng.spawn;
   const entry = group.gate === "sky" ? rng.int(0, 1) : 0;
   const at = gatePoint(world.stage, group.gate, entry);
   const cluster = group.cluster === true ? world.beasts.nextCluster++ : -1;
   const spread = mmToU(group.cluster === true ? FIELD.clusterSpreadMm : FIELD.packSpreadMm);
-  const out: BeastState[] = [];
+  const points: PointU[] = [];
   for (let k = 0; k < group.count; k += 1) {
     // One beast alone stands on the gate; a group fans out across it and a little inwards (south).
     const x = group.count > 1 ? at.x + rng.int(-spread, spread) : at.x;
     const z = group.count > 1 ? at.z + rng.int(0, spread) : at.z;
+    points.push({ x, z });
+  }
+  return { x: at.x, z: at.z, cluster, points };
+}
+
+function releasePlacedGroup(world: World, group: WaveGroupDef, wave: number, summoned: boolean, cluster: number, points: readonly PointU[]): BeastState[] {
+  const out: BeastState[] = [];
+  for (let k = 0; k < points.length; k += 1) {
+    const { x, z } = points[k]!;
     out.push(
       spawnBeast(world, group.species, group.gate, {
         wave,
@@ -134,7 +175,11 @@ export interface SpawnBeastOptions {
  */
 export function spawnBeast(world: World, species: SpeciesId, gate: GateId, options: SpawnBeastOptions): BeastState {
   const field = world.stage.field;
-  const at = options.x === undefined || options.z === undefined ? gatePoint(world.stage, gate) : null;
+  const at = options.x === undefined || options.z === undefined
+    ? matchMode(world.header) === "survival"
+      ? selectSurvivalSpawn(world, { species, gate, count: 1 }).points[0]!
+      : gatePoint(world.stage, gate)
+    : null;
   const beast = allocBeast(world);
   beast.species = species;
   beast.wave = options.wave;
@@ -172,9 +217,14 @@ export function liveCount(world: World): number {
   return world.beasts.live;
 }
 
+/** A portal reserves every beast before the warning, so boss calls cannot take its capacity. */
+function occupiedCount(world: World): number {
+  return world.beasts.live + (matchMode(world.header) === "survival" ? world.survival!.portalCount : 0);
+}
+
 /** Free places under the live cap (summoners call only when their whole call fits, else skip). */
 export function liveRoom(world: World): number {
-  const room = world.liveCap - world.beasts.live;
+  const room = world.liveCap - occupiedCount(world);
   return room > 0 ? room : 0;
 }
 

@@ -16,6 +16,7 @@ import { TELEGRAPHS } from "../content/data/telegraphs";
 import { FORMATION, PRESETS } from "../content/rules";
 import type { EventOf, LocalState, SimEvent, World } from "../content/types";
 import { clamp, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, unitPm, within } from "../sim/fixed";
+import { survivalTelegraphDef } from "../sim/survival-strike";
 import { localEmit } from "./events";
 import { moveBody } from "./player";
 
@@ -87,6 +88,16 @@ export function insideShape(event: EventOf<"telegraph">, pxMm: number, pzMm: num
 
 const away = { x: 0, z: 0 };
 
+/** Both survival bites and telegraphs pay shields first; only heart uses Kết Giới reduction. */
+export function damagePlayer(local: LocalState, base: number): void {
+  if (local.down) return;
+  const amount = mulDiv(base, 1000 - (local.survival ? 0 : barrierReductionPm(local)), 1000);
+  const absorbed = clamp(amount, 0, local.shield);
+  local.shield -= absorbed;
+  local.hp = clamp(local.hp - (amount - absorbed), 0, local.hpMax);
+  localEmit(local, { type: "player-hit", seat: local.seat, amount, blocked: false, x: local.x / 60_000, z: local.z / 60_000 });
+}
+
 /** Knock-back away from the shape (a line pushes sideways, the rest away from the centre or apex). */
 function knock(local: LocalState, world: World, event: EventOf<"telegraph">, distanceMm: number): void {
   const px = Math.round(local.x / 60);
@@ -103,7 +114,7 @@ function knock(local: LocalState, world: World, event: EventOf<"telegraph">, dis
     if (away.x === 0 && away.z === 0) away.z = 1000;
   }
   const push = mmToU(distanceMm);
-  moveBody(local, world.stage, mulDivSym(away.x, push, 1000), mulDivSym(away.z, push, 1000));
+  moveBody(local, world.stage, mulDivSym(away.x, push, 1000), mulDivSym(away.z, push, 1000), world.heroes !== undefined);
 }
 
 /** Pays the strikes of the world's last tick on this player (before this tick's move). */
@@ -118,33 +129,35 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
   for (const event of events) {
     if (event.type !== "telegraph" || event.stage !== "strike" || event.id <= local.lastStrikeSeen) continue;
     local.lastStrikeSeen = event.id;
-    const def = TELEGRAPHS[event.def];
+    const def = local.survival ? survivalTelegraphDef(event.def) : TELEGRAPHS[event.def];
     if (!def || !insideShape(event, px, pz)) continue;
     const strike = def.strike;
-    if (strike.playerHp <= 0 && strike.knockMm <= 0) continue;
+    if (strike.playerHp <= 0 && (strike.hpMaxPm ?? 0) <= 0 && strike.knockMm <= 0) continue;
     // Own ward with a charge (canon §9.1: the player stands inside its ring at the strike tick).
     let blockedBy = -1;
+    let halved = false;
     for (const ward of world.wards.list) {
       if (ward.seat !== local.seat || ward.untilTick < event.strikeTick) continue;
       if (!within(local.x, local.z, ward.originU.x, ward.originU.z, ward.radiusU)) continue;
       const used = spent.get(ward.id) ?? 0;
       if (ward.charges - used > 0 || (ward.charges === 0 && used === 0 && worldBlocks.has(ward.id))) {
         blockedBy = ward.id;
+        halved = strike.wardHalves === true;
         spent.set(ward.id, used + 1);
         break;
       }
     }
     if (blockedBy >= 0) {
       local.outbox.push({ type: "ward-use", seat: local.seat, wardId: blockedBy });
-      localEmit(local, { type: "player-hit", seat: local.seat, amount: 0, blocked: true, x: local.x / 60_000, z: local.z / 60_000 });
-      continue;
+      if (!halved) {
+        localEmit(local, { type: "player-hit", seat: local.seat, amount: 0, blocked: true, x: local.x / 60_000, z: local.z / 60_000 });
+        continue;
+      }
     }
-    const base = mulDiv(mulDiv(strike.playerHp, world.gPm, 1000), PRESETS[world.preset].damagePm, 1000);
-    const amount = mulDiv(base, 1000 - barrierReductionPm(local), 1000);
-    const absorbed = clamp(amount, 0, local.shield);
-    local.shield -= absorbed;
-    local.hp = clamp(local.hp - (amount - absorbed), 0, local.hpMax);
-    localEmit(local, { type: "player-hit", seat: local.seat, amount, blocked: false, x: local.x / 60_000, z: local.z / 60_000 });
+    let base = strike.hpMaxPm !== undefined ? mulDiv(local.hpMax, strike.hpMaxPm, 1000)
+      : mulDiv(mulDiv(strike.playerHp, world.gPm, 1000), PRESETS[world.preset].damagePm, 1000);
+    if (halved) base = mulDiv(base, 1, 2);
+    damagePlayer(local, base);
     if (strike.knockMm > 0 && local.tick >= local.dashUntil) knock(local, world, event, strike.knockMm);
   }
 }
