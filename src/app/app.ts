@@ -34,7 +34,7 @@ import { BEASTS, GENERALS } from "../content/data/beasts";
 import { BOSSES, OPEN_FRONT_BOSS } from "../content/data/boss";
 import { CARDS } from "../content/data/cards";
 import { TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS } from "../content/data/talisman-cards";
-import { BOSS_ASSETS, CODE_BOSSES, type BossPresentationId } from "../content/boss-assets";
+import { BOSS_ASSETS, BOSS_MODEL_FOR, CODE_BOSSES, type BossPresentationId } from "../content/boss-assets";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { SHOP_ITEMS } from "../content/data/economy";
 import { ELITE_TRAITS } from "../content/data/elites";
@@ -93,10 +93,12 @@ import { createWaveCard } from "../ui/wave-card";
 import { createRunCards, type RunCardsPanel } from "../ui/run-cards";
 import type { Renderer3D } from "../view/renderer";
 import { createRenderer } from "../view/renderer";
-import { createGreyBoxView, type GreyBoxView } from "../view/stage";
+import type { GreyBoxView } from "../view/stage";
+import { beginSceneWarmup } from "../view/prewarm";
 import type { FrameInfo, Presenter } from "./contracts";
-import { foeSizes, frameReport, mean, percentile, pushCapped, type FoeSize, type FrameReport } from "./debug";
-import { createRealmOfInsight, loadRealmAssets, type RealmOfInsight } from "../ui/realm-of-insight";
+import { mean, percentile, pushCapped } from "./metrics";
+import type { FoeSize, FrameReport } from "./debug";
+import type { RealmOfInsight } from "../ui/realm-of-insight";
 import { createRealmTimeout } from "./realm-timeout";
 import { buildTrial, type TrialSheet } from "./trial-build";
 import { createTrialLearning, type TrialLearning, type TrialRecord } from "./trial-learning";
@@ -474,6 +476,11 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const arena = options.arena ?? (options.mode === "survival" ? "open" : undefined);
   const stage = THANH_THACH_AI;
   const preset: Preset = options.preset ?? "balanced";
+  // Fetch selected code alongside renderer setup and words, before the existing battle warmup.
+  const sceneCode = import("../view/stage");
+  const firstBoss = options.mode === "survival" && arena === "open" && options.spawn !== "ring" ? OPEN_FRONT_BOSS.boss : stage.boss;
+  const bossPresentation = options.boss ?? (firstBoss ? BOSS_MODEL_FOR[firstBoss] : undefined);
+  const bossCode = bossPresentation === "xiangliu" ? import("../view/xiangliu-boss") : Promise.resolve();
   let settings: SettingsV1 = loadSettings();
   let speed = options.speed ?? 1;
 
@@ -515,8 +522,11 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   let source: DeckSource | null = null;
   let trialSources: TrialSources | null = null;
   let realmView: RealmOfInsight | null = null;
+  let createGreyBoxView: typeof import("../view/stage").createGreyBoxView | null = null;
+  let debugTools: typeof import("./debug") | null = null;
   let gloss: GlossOf = () => null;
   let match: Match | null = null;
+  let assetsReady = true;
   let disposed = false;
   let paceOpen = false;
   /** Focus veil: "focus" stops the sim; "soft" is the first-load hint. */
@@ -542,12 +552,29 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     return w !== null && !finished() && !w.talismans?.realm && LIVE_PHASES.has(w.phase);
   };
 
+  const prepareBattle = (runner: Match["runner"], warm: () => Promise<void>): void => {
+    assetsReady = false;
+    boot.textContent = "Preparing battle…";
+    overlay.append(boot);
+    void warm().catch((error: unknown) => console.warn("Battle prewarm failed", error)).finally(() => {
+      if (match?.runner !== runner || disposed) return;
+      assetsReady = true;
+      boot.remove();
+    });
+  };
+
   // ── Commands: into the world at once, logged with their tick (match.ts) ──
   const send = (command: SimCommand): void => {
     const m = match;
-    if (!m) return;
+    if (!m || !assetsReady) return;
     const castBefore = command.type === "key" ? (m.runner.world.casts.lastAction[SEAT] ?? -1) : 0;
     if (!m.runner.send(command)) return;
+    if (command.type === "loadout" && m.runner.world.phase === "prep") {
+      const warm = beginSceneWarmup(renderer);
+      if (warm) prepareBattle(m.runner, () => Promise.all([
+        m.scene.actors.preloadBoss?.(m.runner.world), m.scene.fx.preload?.(m.runner.world),
+      ]).catch((error: unknown) => console.warn("Battle assets preload failed", error)).then(warm));
+    }
     if (command.type !== "key") return;
     keysToSim += 1;
     const at = router.stats.lastLetterAt > 0 ? router.stats.lastLetterAt : view.performance.now();
@@ -722,7 +749,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const pausedNow = (now: number): boolean => {
     const m = match;
     if (!m) return true;
-    return menu.isOpen || paceOpen || veilMode === "focus" || countdownUntil > now || m.review.isOpen || m.results.isOpen;
+    return !assetsReady || menu.isOpen || paceOpen || veilMode === "focus" || countdownUntil > now || m.review.isOpen || m.results.isOpen;
   };
   const onBlur = (): void => {
     if (!match || finished()) return;
@@ -750,7 +777,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
 
   // ── A match ──
   function newMatch(choice: PaceCardChoice): void {
-    if (disposed || source === null) return;
+    if (disposed || source === null || createGreyBoxView === null) return;
     disposeMatch();
     const loadout: Loadout = { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam" };
     const loaded = loadMatch({
@@ -777,8 +804,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const trialLearning = trialSources ? createTrialLearning({ runner, learning, localSeat: SEAT, versions: trialSources.versions }) : null;
     let hudRef: HudPresenter | null = null;
     // Start the match arena's texture loads now, before its first render frame.
+    const warm = beginSceneWarmup(renderer);
+    assetsReady = warm === null;
     const scene = createGreyBoxView(renderer, { stage: runner.stage, seat: SEAT, reduced, overlay: overlay!, moteTarget: () => hudRef?.linhSaAnchor() ?? null });
     scene.actors.setBossModel(options.boss);
+    const bossReady = warm ? scene.actors.preloadBoss?.(runner.world).catch((error: unknown) => console.warn("Boss preload failed", error)) : undefined;
+    const fxReady = warm ? scene.fx.preload?.(runner.world) : undefined;
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
     const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss,
       typingFx: () => settings.typingFx,
@@ -830,6 +861,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     };
     countdownUntil = 0;
     playMs = 0;
+    if (warm) prepareBattle(runner, () => Promise.all([bossReady, fxReady])
+      .catch((error: unknown) => console.warn("Battle assets preload failed", error)).then(warm));
   }
 
   function disposeMatch(): void {
@@ -1064,7 +1097,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   }
 
   const loop = createLoop({
-    step: () => match?.runner.tick(),
+    step: () => { if (assetsReady) match?.runner.tick(); },
     frame,
     worldDt: (dt, now) => match ? (realmWorldDt(match.runner, dt) ?? match.scene.worldDt(dt, now)) : dt,
     speed: () => speed,
@@ -1077,13 +1110,19 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   void Promise.all([
     loadDeckSource(VOCAB_LEVEL),
     options.skillMode === "talisman" ? loadTrialSources([Math.max(1, VOCAB_LEVEL - 1), VOCAB_LEVEL, VOCAB_LEVEL + 1]) : Promise.resolve(null),
-    options.skillMode === "talisman" ? loadRealmAssets() : Promise.resolve(null),
-  ]).then(([loadedSource, loadedTrialSources, realmAssets]) => {
+    options.skillMode === "talisman" ? import("../ui/realm-of-insight").then(async module => ({
+      assets: await module.loadRealmAssets(), create: module.createRealmOfInsight,
+    })) : Promise.resolve(null),
+    dev || options.debug === true ? import("./debug").then(module => { debugTools = module; }) : Promise.resolve(),
+    sceneCode,
+    bossCode,
+  ]).then(([loadedSource, loadedTrialSources, realmModule, , sceneModule]) => {
     if (disposed) return;
     source = loadedSource;
+    createGreyBoxView = sceneModule.createGreyBoxView;
     trialSources = loadedTrialSources;
-    if (realmAssets) realmView = createRealmOfInsight(overlay, {
-      assets: realmAssets, now: () => view.performance.now(), reduced, submit: record => submitTrial(record), voiceFromEvents: true,
+    if (realmModule) realmView = realmModule.create(overlay, {
+      assets: realmModule.assets, now: () => view.performance.now(), reduced, submit: record => submitTrial(record), voiceFromEvents: true,
       sound: {
         playTrialKey: () => match?.sound.playTrialKey(),
         playTrialError: () => match?.sound.playTrialError(),
@@ -1132,12 +1171,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── window.__ic (dev builds, or ?debug=1) ──
   const handle: IcHandle = {
     get ready() {
-      return match !== null;
+      return match !== null && assetsReady;
     },
     state: () => {
       const m = match;
       const now = view.performance.now();
-      const base = { ready: m !== null, paceCard: paceOpen, quality, gpu: renderer.info().gpu, qualityHint, deck: source === null ? "loading" : source.fallback ? "fallback" : "vocabulary" };
+      const base = { ready: m !== null && assetsReady, paceCard: paceOpen, quality, gpu: renderer.info().gpu, qualityHint, deck: source === null ? "loading" : source.fallback ? "fallback" : "vocabulary" };
       if (!m) return base;
       const w = m.runner.world;
       const local = m.runner.local;
@@ -1241,14 +1280,14 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       const roles = mesh.geometry.getAttribute("badgeRole");
       return { count: mesh.count, visible: mesh.visible, roles: Array.from({ length: mesh.count }, (_, i) => roles.getX(i)), sizes: [FOE_BADGE_PX.elite, FOE_BADGE_PX.boss] };
     },
-    foeSizes: () => (match ? foeSizes(renderer, match.scene.actors, match.runner.world, match.runner.local) : []),
+    foeSizes: () => (match && debugTools ? debugTools.foeSizes(renderer, match.scene.actors, match.runner.world, match.runner.local) : []),
     frame: () => {
       const m = match;
-      if (!m) return null;
+      if (!m || !debugTools) return null;
       const width = view.innerWidth;
       const height = view.innerHeight;
       const band = height - quyetBand(width, height, settings.textScale);
-      const report = frameReport(renderer, m.scene.actors, m.runner.world, width, height, band);
+      const report = debugTools.frameReport(renderer, m.scene.actors, m.runner.world, width, height, band);
       if (m.runner.world.arena !== "open") return report;
       const project = (x: number, z: number): { x: number; y: number } => {
         const out = { x: 0, y: 0, visible: false };

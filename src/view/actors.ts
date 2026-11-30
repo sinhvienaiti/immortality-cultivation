@@ -36,7 +36,7 @@ import { CLIP, CROWD_LOOKS, TINT, TINT_HEX, createCrowd, type Crowd, type CrowdD
 import { createBeastMotes } from "./beast-motes";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
 import { bossAttackFor, loadBossModel, type BossModel } from "./boss-model";
-import { loadXiangliuModel, type XiangliuModel } from "./xiangliu-boss";
+import type { XiangliuModel } from "./xiangliu-boss";
 import { createHealthBars } from "./health-bars";
 import { VIEW, type Renderer3D } from "./renderer";
 
@@ -290,6 +290,8 @@ export interface ActorsView extends Presenter {
   locate(slot: number, serial: number, anchor: BeastAnchor, out: Point3): boolean;
   /** A URL override selected before the first frame; never touches the simulation. */
   setBossModel(model: BossPresentationId | undefined): void;
+  /** Prepare only this match's selected boss, hidden, before the battle starts. */
+  preloadBoss?(world: World): Promise<void>;
 }
 
 export interface ActorsOptions {
@@ -355,9 +357,14 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   const attacks = new Map<number, { id: number; strikeTick: number; def: string; toX?: number; toZ?: number }>();
   let bossOverride: BossPresentationId | undefined;
   let disposed = false;
-  /** Xiangliu is built from ~187 MB of heads, necks and flipbooks: it starts loading in the last wave, so the boss
-   * rises from its pit without the crowd placeholder standing in for seconds. Consumed by the first boss record. */
-  let xiangliuPreload: Promise<XiangliuModel> | null = null;
+  const bossPreloads = new Map<string, Promise<BossModel>>();
+  const bossKey = (id: BossId): string => `${id}:${bossOverride ?? BOSS_MODEL_FOR[id]}`;
+  const loadBoss = (id: BossId): Promise<BossModel> => {
+    const presentation = bossOverride ?? BOSS_MODEL_FOR[id];
+    // The prep gate awaits both the module and its existing model/GPU warmup.
+    return presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer))
+      : (options.loadBoss ?? loadBossModel)(presentation, BOSSES[id].placeholder.heightMm);
+  };
   /** The same records as an array (indexed loops: no iterator per frame). */
   const live: BeastRec[] = [];
   const pool: BeastRec[] = [];
@@ -486,6 +493,24 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   const view: ActorsView = {
     crowd,
     setBossModel(model): void { bossOverride = model; },
+    async preloadBoss(world): Promise<void> {
+      const id = world.stage.boss;
+      if (!id || options.loadBoss || typeof document === "undefined") return;
+      const key = bossKey(id);
+      for (const [other, pending] of bossPreloads) if (other !== key) {
+        bossPreloads.delete(other);
+        void pending.then(model => model.dispose(), () => {});
+      }
+      let loading = bossPreloads.get(key);
+      if (!loading) {
+        loading = loadBoss(id);
+        bossPreloads.set(key, loading);
+      }
+      const model = await loading;
+      if (disposed || bossPreloads.get(key) !== loading) return;
+      model.root.visible = false;
+      renderer.layers.actors.add(model.root);
+    },
     get drawn(): number {
       return recs.size;
     },
@@ -590,13 +615,6 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       const alpha = info.alpha < 0 ? 0 : info.alpha > 1 ? 1 : info.alpha;
       const tick = world.tick;
       const turn = info.dt * 9;
-      const stageBoss = world.stage?.boss ?? null;
-      const waves = world.waves as World["waves"] | undefined;
-      if (xiangliuPreload === null && stageBoss !== null && waves !== undefined && !waves.bossStarted && waves.total > 0 && waves.index >= waves.total
-        && (bossOverride ?? BOSS_MODEL_FOR[stageBoss]) === "xiangliu" && !options.loadBoss) {
-        xiangliuPreload = loadXiangliuModel(renderer);
-        xiangliuPreload.catch((error: unknown) => { console.warn("Xiangliu preload failed", error); });
-      }
       const list = world.beasts.list;
       for (let index = 0; index < list.length; index += 1) {
         const beast = list[index]!;
@@ -626,10 +644,10 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           rec.bossLoading = true;
           const bossId = beast.species as BossId;
           const record = rec, serial = beast.serial;
-          const presentation = bossOverride ?? BOSS_MODEL_FOR[bossId];
           // Xiangliu is assembled in code from heads, necks and the pit (xiangliu-boss.ts); the others are one GLB each.
-          const loading = presentation === "xiangliu" ? (xiangliuPreload ?? loadXiangliuModel(renderer)) : (options.loadBoss ?? loadBossModel)(presentation, BOSSES[bossId].placeholder.heightMm);
-          if (presentation === "xiangliu") xiangliuPreload = null;
+          const key = bossKey(bossId);
+          const loading = bossPreloads.get(key) ?? loadBoss(bossId);
+          bossPreloads.delete(key);
           void loading.then((model) => {
             if (disposed || recs.get(serial) !== record || record.serial !== serial || record.dying >= 0) { model.dispose(); return; }
             record.bossModel = model;
@@ -806,8 +824,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
 
     dispose(): void {
       disposed = true;
-      void xiangliuPreload?.then((model) => model.dispose(), () => {});
-      xiangliuPreload = null;
+      for (const loading of bossPreloads.values()) void loading.then(model => model.dispose(), () => {});
+      bossPreloads.clear();
       for (const rec of live) rec.bossModel?.dispose();
       attacks.clear();
       healthBars.dispose();

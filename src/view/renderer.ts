@@ -74,11 +74,14 @@ export interface Renderer3D {
    * calls count in info().
    */
   addOverlay(overlay: Overlay): () => void;
+  /** Prepare separate screen-space scenes before the first combat number. */
+  prewarmOverlays?(): Promise<void>;
   dispose(): void;
 }
 
 /** A screen-space pass over the frame: `width` × `height` CSS px. */
 export interface Overlay {
+  warm?(gl: THREE.WebGLRenderer): Promise<void>;
   draw(renderer: THREE.WebGLRenderer, width: number, height: number): void;
 }
 
@@ -404,6 +407,7 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
       // Plain loop: no iterator object per frame.
       for (let k = 0; k < overlays.length; k += 1) overlays[k]!.draw(stage.renderer, width, height);
     },
+    prewarmOverlays: async () => { for (const overlay of overlays) await overlay.warm?.(stage.renderer); },
     addOverlay: (overlay) => {
       overlays.push(overlay);
       return () => {

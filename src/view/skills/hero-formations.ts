@@ -80,5 +80,9 @@ export class HeroFormations {
   clear(): void {
     for (const f of this.pool) { f.fx.close(-1, 0.1); f.fx.sample(0); f.key = f.skill = ""; f.charging = false; f.closeAt = Infinity; f.beats.length = 0; f.beat = 0; }
   }
+  async preload(renderer: THREE.WebGLRenderer): Promise<void> {
+    await this.ready;
+    for (const item of this.pool) item.fx.warm(renderer);
+  }
   dispose(): void { for (const f of this.pool) f.fx.dispose(); }
 }

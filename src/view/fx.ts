@@ -38,8 +38,8 @@ import { DEATH_S, DEATH_REDUCED_S } from "./actors";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
-import { FrostLance } from "./skills/frost-lance";
-import { HeroFormationView } from "./skills/hero-formation-view";
+import type { FrostLance } from "./skills/frost-lance";
+import type { HeroFormationView } from "./skills/hero-formation-view";
 import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
 import { FlipbookPlayer } from "./skills/flipbook";
 import { Rand } from "./skills/fxkit";
@@ -145,6 +145,7 @@ function lane1<T>(name: string, make: () => T, standIn: T, missing: string[]): T
 }
 
 export interface FxView extends Presenter {
+  preload?(world: World): Promise<void>;
   readonly hitStop: HitStop;
   readonly trauma: Trauma;
   readonly swords: SwordPool;
@@ -221,7 +222,17 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const group = new THREE.Group();
   group.name = "fx-ours";
   renderer.layers.fx.add(group);
-  const heroFormations = typeof document === "undefined" ? null : new HeroFormationView(group, seat, renderer.layers.actors, renderer.layers.ground);
+  let heroFormations: HeroFormationView | null = null;
+  let formationsLoading: Promise<void> | null = null;
+  let disposed = false;
+  const prepareFormations = (): Promise<void> | undefined => {
+    if (typeof document === "undefined" || disposed) return;
+    return formationsLoading ??= import("./skills/hero-formation-view").then(async ({ HeroFormationView }) => {
+      if (disposed) return;
+      heroFormations = new HeroFormationView(group, seat, renderer.layers.actors, renderer.layers.ground);
+      await heroFormations.preload(renderer.stage.renderer);
+    }).catch(error => { formationsLoading = null; throw error; });
+  };
   const zoneGeometry = new THREE.RingGeometry(0.9, 1, 64);
   zoneGeometry.rotateX(-Math.PI / 2);
   const zones: ZoneMark[] = [];
@@ -276,13 +287,21 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   if (flipbooks !== null) group.add(flipbooks.group);
   let crescent: CrescentBarrage | null = null;
   let frost: FrostLance | null = null;
-  const prepareFrost = (world: World): void => {
+  let frostLoading: Promise<void> | null = null;
+  const prepareFrost = (world: World): Promise<void> | undefined => {
     const seats = world.seats?.flatMap((s, i) => s.loadout.slot4 === "frost-lance" ? [i] : []) ?? [];
-    if (typeof document !== "undefined" && seats.length && frost === null) frost = new FrostLance(renderer, (ref, out) => {
-      if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
-      out.set(point.x, point.y, point.z); return true;
-    });
-    frost?.prepare(seats);
+    if (typeof document === "undefined" || disposed) return;
+    if (frost !== null) { frost.prepare(seats); return; }
+    if (!seats.length) return;
+    return frostLoading ??= import("./skills/frost-lance").then(async ({ FrostLance }) => {
+      if (disposed) return;
+      frost = new FrostLance(renderer, (ref, out) => {
+        if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
+        out.set(point.x, point.y, point.z); return true;
+      });
+      frost.prepare(seats);
+      await frost.ready();
+    }).catch(error => { frostLoading = null; throw error; });
   };
   const prepareCrescents = (world: World): void => {
     if (crescent === null && crescentHost !== null && world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) crescent = new CrescentBarrage(crescentHost);
@@ -328,6 +347,12 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   };
 
   return {
+    async preload(world): Promise<void> {
+      prepareCrescents(world);
+      await Promise.all([
+        crescent?.ready, Promise.resolve(prepareFrost(world)).then(() => frost?.ready()), prepareFormations(),
+      ]);
+    },
     get hitStop() {
       return reduced() ? stopReduced : stopFull;
     },
@@ -345,7 +370,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       lastWorld = world;
       lastTick = world.tick;
       prepareCrescents(world);
-      prepareFrost(world);
+      void prepareFrost(world)?.catch(error => console.warn("Frost preload failed", error));
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
       for (const event of events) {
         switch (event.type) {
@@ -542,6 +567,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       swords.dispose();
       lineFx?.dispose();
       crescent?.dispose();
+      disposed = true;
       frost?.dispose();
       heroFormations?.dispose();
       if (flipbooks !== null) {

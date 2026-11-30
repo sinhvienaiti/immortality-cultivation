@@ -110,11 +110,13 @@ export class CrescentBarrage {
   private readonly v = new THREE.Vector3();
   private readonly unwatch: () => void;
   readonly audit = { drawn: 0, recycled: 0, peakBodies: 0, peakTrails: 0 };
+  readonly ready: Promise<void>;
 
   constructor(private readonly stage: CrescentHost) {
     for (let i = 0; i < CRESCENT_POOL.bodies; i += 1) this.shots.push({ live: false, t0: 0, ox: 0, oz: 0, hx: 0, hz: -1, curve: 0, speed: 24, width: 2, bright: 1, frameOff: 0, heavy: false, look: 1, thick: 1, dist: 0, trail: i, spawned: false, bodyFade: 0, trailFade: 0 });
     const lib = stage.flipbooks.library(FOLDER);
     this.unwatch = lib.watch(id => this.adopt(id));
+    this.ready = lib.load?.() ?? Promise.resolve();
   }
 
   private adopt(id: string): void {

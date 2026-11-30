@@ -8,7 +8,7 @@ import { clamp01, createImpactPostPass, easeOutCubic, resetImpactPostUniforms, s
 type Event = Extract<SimEvent,{type:"skill-fx"}>;
 type Meta = NonNullable<Event["frost"]>;
 interface Victim {ref:BeastRef;tick:number;until:number;block:number;deathTick:number|null;bodySize:number;draw:RainVictim}
-interface Channel {group:THREE.Group;parts:ReturnType<typeof createFrostRain>;cast:Meta|null;victims:Victim[];draw:RainVictim[];order:number;warmed:boolean}
+interface Channel {group:THREE.Group;parts:ReturnType<typeof createFrostRain>;cast:Meta|null;victims:Victim[];draw:RainVictim[];order:number;warmed:boolean;warming:Promise<void>|null}
 const SHELL_DEAD_S=1.6;
 const lastImpact=(m:Meta):number=>Math.max(...(m.blocks??[]).map(b=>b.impactTick),m.impactTick);
 /** All choreography, freezes and optics use world ticks + interpolation; no private clock or sim mutations. */
@@ -26,10 +26,11 @@ export class FrostLance {
  prepare(seats:readonly number[]):void {
   for(const seat of seats) {
    const c=this.channel(seat);if(c.warmed)continue;c.warmed=true;
-   void c.parts.ready.then(()=>{if(!this.disposed)c.parts.warm();});
+   c.warming=c.parts.ready.then(()=>{if(!this.disposed)c.parts.warm();});
   }
   if(seats.length&&this.postTier&&!this.pass)this.ensurePass();
  }
+ async ready():Promise<void> {await Promise.all(Array.from(this.channels.values(),c=>c.warming));}
  private ensurePass():ReturnType<typeof createImpactPostPass> {
   if(!this.pass){const s=this.renderer.stage;this.pass=createImpactPostPass(s.size.width/s.size.height);resetImpactPostUniforms(this.pass);s.composer.insertPass(this.pass,Math.max(0,s.composer.passes.length-1));this.warm=2;
    const gl=s.renderer;
@@ -43,7 +44,7 @@ export class FrostLance {
  private channel(seat:number):Channel {
   let c=this.channels.get(seat);if(c)return c;
   const group=new THREE.Group();group.name="frost-rain";group.visible=false;this.renderer.layers.fx.add(group);
-  c={group,parts:createFrostRain(this.renderer,group,this.lights),cast:null,victims:[],draw:[],order:0,warmed:false};this.channels.set(seat,c);return c;
+  c={group,parts:createFrostRain(this.renderer,group,this.lights),cast:null,victims:[],draw:[],order:0,warmed:false,warming:null};this.channels.set(seat,c);return c;
  }
  onEvent(event:Event,world:World):void {
   if(event.skill!=="frost-lance"||!event.frost||event.stage==="frost-launch")return;

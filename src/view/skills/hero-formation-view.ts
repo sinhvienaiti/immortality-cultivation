@@ -41,6 +41,7 @@ export class HeroFormationView {
   private floorOpacity = 1;
   private floorEmission = 0;
   constructor(layer: THREE.Object3D, private readonly seat: number, private readonly actors?: THREE.Object3D, private readonly ground?: THREE.Object3D) { this.fx = new HeroFormations(layer); }
+  preload(renderer: THREE.WebGLRenderer): Promise<void> { return this.fx.preload(renderer); }
   onEvents(events: readonly SimEvent[], world: World): void {
     for (const event of events) {
       if (event.type !== "cast" || event.seat !== this.seat || typeof event.slot !== "number") continue;

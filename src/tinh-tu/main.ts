@@ -9,6 +9,4 @@
 import "@fontsource/be-vietnam-pro/400.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "@fontsource/noto-sans/400.css";
-import { startTinhTu } from "./ui/page";
-
-startTinhTu(document);
+void import("./ui/page").then(({ startTinhTu }) => startTinhTu(document));

@@ -53,8 +53,16 @@ export default defineConfig({
         bench: join(root, "bench.html"),
         "tinh-tu": join(root, "tinh-tu.html"),
       },
-      // three.js in its own chunk: cached across game updates, and no chunk over the 500 kB warning.
-      output: { manualChunks: { three: ["three"] } },
+      // Keep engine code cacheable without pulling application dependencies into vendor chunks.
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes("/node_modules/three/examples/")) {
+            return id.includes("/meshopt_decoder") ? "meshopt" : "three-addons";
+          }
+          if (id.includes("/node_modules/three/")) return "three";
+        },
+      },
     },
     // three.js alone is ~560 kB minified (140 kB gzip).
     chunkSizeWarningLimit: 600,
