@@ -3,6 +3,7 @@
  * distances baked from the sim's authored lane points. View only.
  */
 import * as THREE from "three";
+import { createOpenGround } from "./open-ground";
 import { FIELD } from "../content/rules";
 import type { StageDef } from "../content/types";
 import { corridorHalfM } from "../ui/screen-zones";
@@ -259,6 +260,7 @@ export interface GroundOptions {
 
 /** Authored tiles cover field and skirt in one draw; the ink border stays. */
 export function createGround(stage: StageDef, options: GroundOptions = {}): THREE.Object3D {
+  if (stage.arena === "open") return createOpenGround(stage, options);
   const group = new THREE.Group();
   group.name = "ground";
   group.add(groundPlane(stage, options), border(stage));

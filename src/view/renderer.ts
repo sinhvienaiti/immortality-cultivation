@@ -14,10 +14,12 @@
  * Owner: Lane 1 (milestone 1a).
  */
 import * as THREE from "three";
+import { OPEN_ARENA } from "../content/open-arena";
+import { FRONT_APPROACH_PM } from "../sim/survival-spawn";
 import { Stage3D, type StageLights } from "../kit/three/stage";
 import type { Projector, Quality, ScreenPoint } from "../app/contracts";
 import { CAMERA, DYNAMIC_RES, FIELD, SURVIVAL, TT_DYNAMIC_RES, TT_MSAA, TT_TIERS } from "../content/rules";
-import { EdgePan, bindEdgePan, type PanStatus } from "./edge-pan";
+import { type PanLimits, EdgePan, bindEdgePan, type PanStatus } from "./edge-pan";
 import { DynamicResolution } from "./dynamic-resolution";
 
 export interface RenderInfo {
@@ -103,6 +105,7 @@ export interface CameraFit {
 export interface FollowPoint { readonly x: number; readonly z: number }
 export interface FollowBounds { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number }
 export interface FollowStatus extends PanStatus {
+  readonly arena?: "open";
   readonly follow?: FollowPoint | null;
   readonly followReset?: boolean;
   /** Field edges in metres. */
@@ -110,6 +113,35 @@ export interface FollowStatus extends PanStatus {
 }
 
 const clampFollow = (v: number, min: number, max: number): number => min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v));
+
+function frontCameraFit(originZ: number): CameraFit {
+  return { tiltDeg: OPEN_ARENA.camera.tiltDeg, fovDeg: OPEN_ARENA.camera.fovDeg,
+    distanceM: OPEN_ARENA.camera.distanceMm * FRONT_APPROACH_PM / 1_000_000,
+    targetZ: originZ - OPEN_ARENA.camera.lookAheadMm * FRONT_APPROACH_PM / 1_000_000 };
+}
+
+/** The defended point is 72.5% down a top-origin viewport, including at the world origin. */
+export function placeFrontCamera(camera: THREE.PerspectiveCamera, origin: FollowPoint = { x: 0, z: 0 }, offset: FollowPoint = { x: 0, z: 0 }): void {
+  const fit = frontCameraFit(origin.z);
+  camera.fov = OPEN_ARENA.camera.fovDeg;
+  camera.updateProjectionMatrix();
+  placeCamera(camera, fit.tiltDeg, fit.distanceM, origin.x + offset.x, fit.targetZ + offset.z);
+}
+
+/** The open arena translates the same front camera to its authored formation. */
+export function placeOpenArenaCamera(camera: THREE.PerspectiveCamera, offset: FollowPoint = { x: 0, z: 0 }): void {
+  placeFrontCamera(camera, { x: OPEN_ARENA.hero.xMm / 1000, z: OPEN_ARENA.hero.zMm / 1000 }, offset);
+}
+
+/** Ground footprint at the fixed open tilt/FOV; Z is asymmetric about the look point. */
+export function openArenaPanLimits(aspect = 16 / 9): PanLimits {
+  const v = OPEN_ARENA.play.vertices, hero = OPEN_ARENA.hero;
+  const fit = frontCameraFit(hero.zMm / 1000);
+  const homeZ = fit.targetZ;
+  const limits = followCameraBounds(fit, aspect,
+  { minX: v[0].xMm / 1000, maxX: v[1].xMm / 1000, minZ: v[0].zMm / 1000, maxZ: v[2].zMm / 1000 }, 0);
+  return { homeX: hero.xMm / 1000, homeZ, ...limits, stopOnRelease: true };
+}
 
 /** Pure dead-zone follow in metres; bounds are the allowed look-at range. */
 export function followTarget(prev: FollowPoint | null, hero: FollowPoint, dt: number, deadZone: FollowPoint, bounds: FollowBounds): FollowPoint {
@@ -126,7 +158,7 @@ export function followTarget(prev: FollowPoint | null, hero: FollowPoint, dt: nu
 }
 
 /** Ground-plane footprint relative to the target, including perspective at the far corners. */
-export function followCameraBounds(fit: CameraFit, aspect: number, field: FollowBounds): FollowBounds {
+export function followCameraBounds(fit: CameraFit, aspect: number, field: FollowBounds, marginM = 2): FollowBounds {
   const tilt = THREE.MathUtils.degToRad(fit.tiltDeg);
   const half = Math.tan(THREE.MathUtils.degToRad(fit.fovDeg) / 2);
   const height = Math.sin(tilt) * fit.distanceM;
@@ -136,7 +168,7 @@ export function followCameraBounds(fit: CameraFit, aspect: number, field: Follow
   const halfWidth = farT * half * aspect;
   const north = offsetZ - farT * (Math.cos(tilt) + half * Math.sin(tilt));
   const south = offsetZ + nearT * (-Math.cos(tilt) + half * Math.sin(tilt));
-  return { minX: field.minX - 2 + halfWidth, maxX: field.maxX + 2 - halfWidth, minZ: field.minZ - 2 - north, maxZ: field.maxZ + 2 - south };
+  return { minX: field.minX - marginM + halfWidth, maxX: field.maxX + marginM - halfWidth, minZ: field.minZ - marginM - north, maxZ: field.maxZ + marginM - south };
 }
 
 const fitScratch = { target: new THREE.Vector3() };
@@ -268,10 +300,18 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
   let insets: ViewInsets = { top: 0, bottom: 0 };
   let lastFit: CameraFit = { tiltDeg: VIEW.tiltDeg, fovDeg: VIEW.fovDeg, distanceM: 1, targetZ: 0 };
   let follow: FollowPoint | null = null;
+  let openPan = false;
   const deadZone = { x: SURVIVAL.arena.cameraDeadZoneMm.x / 1000, z: SURVIVAL.arena.cameraDeadZoneMm.z / 1000 };
 
+  const refitOpen = (): CameraFit => {
+    const limits = openArenaPanLimits(width / height);
+    placeOpenArenaCamera(stage.camera, { x: edgePan.state.x - limits.homeX, z: edgePan.state.z - limits.homeZ });
+    return frontCameraFit(OPEN_ARENA.hero.zMm / 1000);
+  };
+
   const refit = (): void => {
-    const fit = fitCamera(stage.camera, width / height, { insetTop: insets.top / height, insetBottom: insets.bottom / height });
+    stage.camera.aspect = width / height;
+    const fit = openPan ? refitOpen() : fitCamera(stage.camera, width / height, { insetTop: insets.top / height, insetBottom: insets.bottom / height });
     // Mist from just past the target to well beyond the far edge.
     fog.near = fit.distanceM + 6;
     fog.far = fit.distanceM + 140;
@@ -326,6 +366,17 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
       return lastFit;
     },
     updateCamera: (dt, status) => {
+      if (status.arena === "open") {
+        const limits = openArenaPanLimits(width / height);
+        if (!openPan || status.followReset) edgePan.home(limits);
+        openPan = true;
+        edgePan.update(dt, status, limits);
+        lastFit = refitOpen();
+        fog.near = lastFit.distanceM + 6;
+        fog.far = lastFit.distanceM + 140;
+        return;
+      }
+      if (openPan) { edgePan.home(); follow = null; openPan = false; refit(); }
       if (status.follow && status.bounds) {
         follow = followTarget(status.followReset ? null : follow, status.follow, dt, deadZone, followCameraBounds(lastFit, width / height, status.bounds));
         // CameraZoom shares this origin, including when returning from its close view.

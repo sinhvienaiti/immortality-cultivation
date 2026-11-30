@@ -34,6 +34,7 @@ import { STYLE } from "../kit/feedback/numbers";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { tier as tierRow } from "../kit/feedback/tiers";
 import { Trauma } from "../kit/feedback/trauma";
+import { DEATH_S, DEATH_REDUCED_S } from "./actors";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
@@ -363,7 +364,25 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             if (!crescentHit && !frostHit) blow(event.tier);
             break;
           }
-          case "death":
+          case "death": {
+            // Rebase onto the drawn alpha ramp, preserving alpha without extending a number's life.
+            // The spare 10% expires it before the body, including the reduced-motion dissolve.
+            const field = numbers.field;
+            if (field != null) {
+              const fadeS = (reduced() ? DEATH_REDUCED_S : DEATH_S) * 0.9;
+              for (let i = 0; i < field.alive.length; i += 1) {
+                if (field.alive[i] === 0 || field.key[i] !== event.beast.serial) continue;
+                const life = field.life[i]!;
+                if (life <= 0 || field.age[i]! >= life) continue;
+                const alpha = Math.min(1, (1 - field.age[i]! / life) * 3.5);
+                field.life[i] = Math.min(life, fadeS * 3.5);
+                // Read back Float32 life before age: rounding must never brighten the number.
+                field.age[i] = field.life[i]! * (1 - alpha / 3.5);
+                if (Math.min(1, (1 - field.age[i]! / field.life[i]!) * 3.5) > alpha) {
+                  field.age[i] = field.age[i]! + field.life[i]! * 1e-7;
+                }
+              }
+            }
             // Ô 1 kills leave pale motes, not ink smoke (owner 23/11: no debris on the spam skill).
             if (event.by === "slot1" && lineFx !== null) lineFx.kill(event.x, 0.8, event.z);
             else if (crescentHitSerials[event.beast.slot] !== event.beast.serial) smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
@@ -372,6 +391,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
               if (event.tier >= 3) blow(event.tier);
             }
             break;
+          }
           case "skill-fx": {
             if (event.skill === "nguyet-nhan-lien-hoan") { crescent?.onEvent(event); break; }
             if (event.skill === "frost-lance") {

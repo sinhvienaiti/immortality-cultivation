@@ -15,7 +15,7 @@ export const bossLocomotion = (speed: number): "idle" | "walk" => speed > 0.025 
 export function bossAttackFor(event: SimEvent, beast: BeastState): number | null {
   if (!beast.boss || !beast.alive || event.type !== "telegraph" || event.stage !== "start" || event.source?.serial !== beast.serial || event.source.slot !== beast.slot) return null;
   const act = BOSSES[beast.species as BossId]?.bossAct;
-  if (!act || ![act.voXe, act.charge, act.summonCall].includes(event.def)) return null;
+  if (!act || ![act.voXe, act.charge, act.summonCall, act.spit?.telegraph].includes(event.def)) return null;
   return Math.max(0, (event.strikeTick - event.tick) / SIM.tickHz);
 }
 
@@ -128,7 +128,8 @@ export interface BossModel {
   readonly animator: BossAnimator;
   readonly heightM: number;
   readonly reachM: number;
-  attack(strikeInS: number): void;
+  /** `def`: the telegraph that started the strike (a model may play a different move per telegraph); `toX`, `toZ`: its target (m). */
+  attack(strikeInS: number, def?: string, toX?: number, toZ?: number, id?: number): void;
   cancel(): void;
   pose(instance: CrowdInstance, dt: number, speed: number): void;
   dispose(): void;

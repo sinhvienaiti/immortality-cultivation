@@ -21,17 +21,19 @@
  * frame after warm-up.
  * Owner: Lane 6.
  */
+import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { BOSS_MODEL_FOR, type BossPresentationId } from "../content/boss-assets";
 import { BOSSES } from "../content/data/boss";
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { FROST_LANCE } from "../content/data/frost-lance";
 import { CROWD_MODE, ELITES, FIELD, GENERAL, SIM } from "../content/rules";
-import type { BeastId, BeastMode, BeastState, BossId, SimEvent, SpeciesId, World } from "../content/types";
+import type { BeastId, BeastMode, BeastState, BossId, FeedbackTier, HitSource, SimEvent, SpeciesId, World } from "../content/types";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { Reactions } from "../kit/feedback/reaction";
 import { uToM } from "../sim/fixed";
 import { CLIP, CROWD_LOOKS, TINT, TINT_HEX, createCrowd, type Crowd, type CrowdDrawMode, type CrowdInstance, type CrowdLook, type CrowdRing } from "./crowd";
+import { createBeastMotes } from "./beast-motes";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
 import { bossAttackFor, loadBossModel, type BossModel } from "./boss-model";
 import { loadXiangliuModel, type XiangliuModel } from "./xiangliu-boss";
@@ -39,7 +41,7 @@ import { createHealthBars } from "./health-bars";
 import { VIEW, type Renderer3D } from "./renderer";
 
 /** Layers in use (generals draw on their family's layer). */
-const LAYERS: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "thiet-boi-lang-vuong"];
+const LAYERS: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "thiet-boi-lang-vuong", "tuong-lieu"];
 
 /** The sim's flight height (metres, view only: the rules never read it). */
 const FLY_SIM_M = FIELD.flyHeightMm / 1000;
@@ -139,10 +141,18 @@ const LAYER_OF: ReadonlyMap<SpeciesId, SpeciesId> = new Map(
   }),
 );
 
-/** Drawn scale on the layer's look: elites × ELITES.sizePm (canon §10.3), generals × GENERAL.sizePm (§10.4). */
-export function drawSize(beast: Pick<BeastState, "elite" | "general">): number {
+/** View only: the open arena's ordinary and elite silhouettes read larger on stone. */
+export const OPEN_BEAST_SCALE = { swarm: 1.7, ordinary: 1.4, elite: 1.25 } as const;
+
+/** Drawn scale; the open arena keeps generals and kings at their existing size. */
+export function drawSize(beast: Pick<BeastState, "elite" | "general"> & Partial<Pick<BeastState, "boss" | "species">>, openArena = false): number {
   if (beast.general) return GENERAL.sizePm / 1000;
-  return beast.elite !== null ? ELITES.sizePm / 1000 : 1;
+  const base = beast.elite !== null ? ELITES.sizePm / 1000 : 1;
+  if (!openArena || beast.boss || beast.species === "thiet-boi-lang-vuong") return base;
+  const scale = beast.elite !== null ? OPEN_BEAST_SCALE.elite
+    : beast.species !== undefined && CROWD_LOOKS[beast.species].gait === "swarm" ? OPEN_BEAST_SCALE.swarm
+    : OPEN_BEAST_SCALE.ordinary;
+  return base * scale;
 }
 
 /** Where on a drawn beast: its ground point, body centre, or just over its head. */
@@ -157,6 +167,18 @@ export interface Point3 {
 /** Ô 1 hit reactions: at most one per beast every 0.15 s, at 45 % flash. */
 const K1_FLASH_GAP_S = 0.15;
 const K1_FLASH = 0.45;
+export const HIT_FLASH_GAP_S = 0.12;
+export const HIT_FLASH_S = 0.18;
+export const HIT_FLASH_MAX = 0.8;
+export const HIT_ATTACK_S = 0.035;
+export const HIT_RETURN_S = 0.245;
+export const HIT_LEAN_MAX = Math.PI / 12;
+/** Fractions of drawn body height: even a 20 px body gets a readable ground kick. */
+const HIT_PUSH_HEIGHT = [0.74, 0.78, 0.84, 0.9, 0.96, 1] as const;
+const HIT_SQUASH = 0.28;
+const DEATH_COLLAPSE = 0.35;
+const DEATH_SQUASH = 0.32;
+const DEATH_LEAN = Math.PI * 0.38;
 // xa7 v4 (judges: knock-back could not be seen): a higher toss with a short hang, and the sim's 1.5 m push drawn as an
 // outward flight along it instead of a one-tick snap.
 const FROST_LIFT_S = 0.42;
@@ -177,6 +199,27 @@ function frostKnock(age: number): number {
   return (1 - age / FROST_LIFT_S) ** 2.2;
 }
 
+/** Linear RGB, below the owner's 0.9 ceiling; keyed by source, never damageType. */
+export const HIT_TINT: Record<HitSource, readonly [number, number, number]> = {
+  auto: [0.9, 0.871875, 0.7875],
+  slot1: [0.72, 0.84, 0.9],
+  slot2: [0.9, 0.51, 0.26],
+  slot4: [0.64, 0.52, 0.9],
+  slot5: [0.9, 0.76, 0.34],
+  seal: [0.36, 0.78, 0.9],
+  cleanse: [0.45, 0.9, 0.69],
+  mechanism: [0.79, 0.67, 0.44],
+  consumable: [0.52, 0.9, 0.53],
+  formation: [0.73, 0.58, 0.9],
+};
+
+/** Fast ease-out into one damped spring; absolute view seconds, no accumulated dt. */
+export function hitEnvelope(age: number): number {
+  if (age < 0 || age >= HIT_ATTACK_S + HIT_RETURN_S) return 0;
+  if (age < HIT_ATTACK_S) return 1 - (1 - age / HIT_ATTACK_S) ** 3;
+  const u = (age - HIT_ATTACK_S) / HIT_RETURN_S;
+  return Math.cos(u * Math.PI * 2) * Math.exp(-6 * u * u) * (1 - u * u) ** 2;
+}
 
 interface BeastRec {
   serial: number;
@@ -204,10 +247,24 @@ interface BeastRec {
   dying: number;
   /** Last ô 1 hit (view seconds): its blows flash softer and at most every K1_FLASH_GAP_S (owner 23/11: white blow-out). */
   k1At: number;
+  /** Non-slot1 gate is independent of the slot1 gate. */
+  colourAt: number;
+  hitAt: number;
   frostAt: number;
   /** xa7 v4: the sim's frost push (m, world x/z) still drawn back from the pushed position. */
   frostDX: number;
   frostDZ: number;
+  hitTier: FeedbackTier;
+  hitDirX: number;
+  hitDirZ: number;
+  tintR: number;
+  tintG: number;
+  tintB: number;
+  boss: boolean;
+  /** Death starts from the sampled hit pose rather than snapping upright. */
+  deathKick: number;
+  deathLean: number;
+  deathSquash: number;
   bossModel: BossModel | null;
   bossLoading: boolean;
   crowdHidden: boolean;
@@ -236,8 +293,14 @@ export interface ActorsView extends Presenter {
 }
 
 export interface ActorsOptions {
+  /** Stage frame supplies the current match arena; absent retains the legacy view. */
+  readonly openArena?: () => boolean;
   /** Crowd capacity per species layer (default 320: the 60 of the rules, dying ones, summons, and the bench's 300). */
   readonly capacity?: number;
+  /** False retains the previous reactions and death path, for the CPU/visual control. */
+  readonly hitReactions?: boolean;
+  /** Injected by node tests; the game loads the existing Kenney CC0 sprite. */
+  readonly moteTexture?: THREE.Texture;
   /** Reduced motion (canon §24): no fake knock-back or squash, shorter dissolve. */
   readonly reduced?: () => boolean;
   readonly profile?: FeedbackProfile;
@@ -272,8 +335,19 @@ function turnToward(from: number, to: number, step: number): number {
 export function createActors(renderer: Renderer3D, options: ActorsOptions = {}): ActorsView {
   const capacity = options.capacity ?? 320;
   const healthBars = createHealthBars(renderer.layers.actors, capacity * LAYERS.length);
+  const hitReactions = options.hitReactions !== false;
+  const ownsMoteTexture = hitReactions && options.moteTexture === undefined;
+  const moteTexture = hitReactions ? options.moteTexture ?? (typeof document === "undefined"
+    ? new THREE.Texture()
+    : new THREE.TextureLoader().load("/assets/immortality-cultivation/fx/k1/star_07.png")) : null;
+  const haloTexture = !hitReactions ? null : typeof document === "undefined" ? new THREE.Texture()
+    : new THREE.TextureLoader().load("/assets/immortality-cultivation/fx/k1/circle_05.png");
+  const motes = moteTexture === null ? null : createBeastMotes({ texture: moteTexture, haloTexture: haloTexture! });
+  if (motes !== null) renderer.layers.actors.add(motes.object3d);
+  const hitRgb: [number, number, number] = [0.9, 0.871875, 0.7875];
   const reduced = options.reduced ?? (() => false);
-  const crowd = createCrowd(renderer, options.mode ?? crowdModeFor(renderer.quality ?? "high"), { capacity });
+  const openArena = options.openArena ?? (() => false);
+  const crowd = createCrowd(renderer, options.mode ?? crowdModeFor(renderer.quality ?? "high"), { capacity, openArena });
   // Every layer exists from the start, so a warm-up compile covers it (no stall at the first beast of a kind).
   for (const species of LAYERS) crowd.prepare(species);
   const reactions = new Reactions(REACTION_SLOTS, options.profile ?? IC_FEEDBACK_PROFILE);
@@ -288,7 +362,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   const live: BeastRec[] = [];
   const pool: BeastRec[] = [];
   const sample = new Float32Array(5);
-  const instance: CrowdInstance = { x: 0, y: 0, z: 0, heading: 0, clip: CLIP.move, clipTime: 0, flash: 0, squash: 1, dissolve: 0, tint: 0, size: 1, tintMix: 0, stride: 1, lift: 0, knockX: 0, knockZ: 0, outline: 1 };
+  const instance: CrowdInstance = { x: 0, y: 0, z: 0, heading: 0, clip: CLIP.move, clipTime: 0, flash: 0, hitTint: undefined, lean: 0, squash: 1, dissolve: 0, tint: 0, size: 1, tintMix: 0, stride: 1, lift: 0, knockX: 0, knockZ: 0, outline: 1 };
   const rings: CrowdRing[] = [];
   const ringPool: CrowdRing[] = [];
   for (let k = 0; k < RING_POOL; k += 1) ringPool.push({ x: 0, y: 0, z: 0, radius: 1, colour: "#ffffff", alpha: 0.9 });
@@ -321,13 +395,24 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.tick = tick;
     rec.lift = 0;
     rec.heading = Math.atan2(-x, -z);
-    rec.size = drawSize(beast);
+    rec.size = drawSize(beast, openArena());
     rec.reach = Math.hypot(rec.look.sizeM[0], rec.look.sizeM[2]) / 2;
     rec.clipTime = 0;
     rec.dying = -1;
     rec.k1At = -1;
+    rec.colourAt = rec.hitAt = -1e9;
     rec.frostAt = -1e9;
     rec.frostDX = rec.frostDZ = 0;
+    rec.hitTier = 0;
+    const length = Math.hypot(x, z) || 1;
+    rec.hitDirX = x / length;
+    rec.hitDirZ = z / length;
+    rec.tintR = HIT_TINT.auto[0];
+    rec.tintG = HIT_TINT.auto[1];
+    rec.tintB = HIT_TINT.auto[2];
+    rec.boss = beast.boss;
+    rec.deathKick = rec.deathLean = 0;
+    rec.deathSquash = 1;
     rec.bossModel = null;
     rec.bossLoading = false;
     rec.crowdHidden = false;
@@ -353,6 +438,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
 
   const writeInstance = (rec: BeastRec, flashOnly: boolean): void => {
     reactions.sample(rec.slot % REACTION_SLOTS, rec.serial, nowS, sample);
+    instance.lean = 0;
+    instance.hitTint = undefined;
     instance.flash = sample[0]! * (rec.k1At >= 0 && nowS - rec.k1At < 0.3 ? K1_FLASH : 1);
     if (flashOnly || reduced()) {
       instance.knockX = 0;
@@ -362,6 +449,37 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       instance.knockX = sample[1]!;
       instance.knockZ = sample[2]!;
       instance.squash = sample[3]!;
+    }
+    if (!hitReactions) return;
+    hitRgb[0] = rec.tintR;
+    hitRgb[1] = rec.tintG;
+    hitRgb[2] = rec.tintB;
+    instance.hitTint = hitRgb;
+    const age = nowS - rec.hitAt;
+    const colourAge = nowS - rec.colourAt;
+    const k1Age = rec.k1At < 0 ? HIT_FLASH_S : nowS - rec.k1At;
+    // Independent source envelopes overlap by max, never addition or a weaker restart.
+    instance.flash = Math.max(
+      colourAge >= 0 && colourAge < HIT_FLASH_S ? HIT_FLASH_MAX * (1 - colourAge / HIT_FLASH_S) : 0,
+      k1Age >= 0 && k1Age < HIT_FLASH_S ? HIT_FLASH_MAX * K1_FLASH * (1 - k1Age / HIT_FLASH_S) : 0,
+    );
+    if (reduced()) return;
+    const weight = rec.boss || rec.general || rec.elite ? 0.5 : 1;
+    if (flashOnly) {
+      const u = Math.min(1, rec.dying / (DEATH_S * DEATH_COLLAPSE));
+      const collapse = u * u;
+      instance.squash = rec.deathSquash + (DEATH_SQUASH - rec.deathSquash) * collapse;
+      const kick = rec.deathKick + (rec.look.sizeM[1] * rec.size * 0.4 * weight - rec.deathKick) * collapse;
+      instance.knockX = rec.hitDirX * kick;
+      instance.knockZ = rec.hitDirZ * kick;
+      instance.lean = rec.deathLean + (DEATH_LEAN * weight - rec.deathLean) * collapse;
+    } else {
+      const spring = hitEnvelope(age) * weight;
+      const kick = rec.look.sizeM[1] * rec.size * HIT_PUSH_HEIGHT[rec.hitTier] * spring;
+      instance.knockX = rec.hitDirX * kick;
+      instance.knockZ = rec.hitDirZ * kick;
+      instance.lean = HIT_LEAN_MAX * ((rec.hitTier + 1) / 6) * spring;
+      instance.squash = 1 - HIT_SQUASH * spring;
     }
   };
 
@@ -398,12 +516,26 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           // A blow pushes outwards from the Trận Tâm (the hit has no attacker point); flash, kick, squash.
           // Ô 1 sends five swords a word and hits every beast on its line: ivory flashes stacked under bloom blew the pack
           // out to white (23/11), so its blows react at most every K1_FLASH_GAP_S and flash at K1_FLASH (local, no bloom change).
+          const rec = recs.get(event.beast.serial);
           if (event.source === "slot1") {
-            const rec = recs.get(event.beast.serial);
             if (rec !== undefined) {
               if (rec.k1At >= 0 && nowS - rec.k1At < K1_FLASH_GAP_S) continue;
               rec.k1At = nowS;
             }
+          }
+          // The slot1 continue above drops the entire reaction. Other sources still reach the kit.
+          if (hitReactions && rec !== undefined && (event.source === "slot1" || nowS - rec.colourAt >= HIT_FLASH_GAP_S - 1e-9)) {
+            if (event.source !== "slot1") rec.colourAt = nowS;
+            rec.hitAt = nowS;
+            rec.hitTier = event.tier;
+            const length = Math.hypot(event.x, event.z) || 1;
+            rec.hitDirX = event.x / length;
+            rec.hitDirZ = event.z / length;
+            const tintScale = event.source === "slot1" ? K1_FLASH : 1;
+            const rgb = HIT_TINT[event.source] ?? HIT_TINT.auto;
+            rec.tintR = rgb[0] * tintScale;
+            rec.tintG = rgb[1] * tintScale;
+            rec.tintB = rgb[2] * tintScale;
           }
           reactions.hit(event.beast.slot % REACTION_SLOTS, event.beast.serial, event.tier, event.x, event.z, nowS);
         } else if (event.type === "skill-fx" && event.stage === "frost-hit" && event.frost?.beast !== undefined) {
@@ -422,6 +554,20 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         } else if (event.type === "death") {
           const rec = recs.get(event.beast.serial);
           if (rec !== undefined && rec.dying < 0) {
+            if (hitReactions && !reduced()) {
+              const spring = hitEnvelope(nowS - rec.hitAt) * (rec.boss || rec.general || rec.elite ? 0.5 : 1);
+              rec.deathKick = rec.look.sizeM[1] * rec.size * HIT_PUSH_HEIGHT[rec.hitTier] * spring;
+              rec.deathLean = HIT_LEAN_MAX * ((rec.hitTier + 1) / 6) * spring;
+              rec.deathSquash = 1 - HIT_SQUASH * spring;
+            }
+            if (motes !== null) {
+              const rgb = Object.hasOwn(HIT_TINT, event.by) ? HIT_TINT[event.by] : null;
+              if (rgb !== null) {
+                rec.tintR = rgb[0]; rec.tintG = rgb[1]; rec.tintB = rgb[2];
+              }
+              hitRgb[0] = rec.tintR; hitRgb[1] = rec.tintG; hitRgb[2] = rec.tintB;
+              motes.spawn(event.x, rec.lift + rec.look.sizeM[1] * rec.size * 0.4, event.z, hitRgb, reduced() ? 2 : 6 + Math.min(4, event.tier));
+            }
             rec.dying = 0;
             rec.cx = rec.px = rec.x = event.x;
             rec.cz = rec.pz = rec.z = event.z;
@@ -433,6 +579,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     frame(world: World, info: FrameInfo): void {
       stamp += 1;
       nowS = info.now / 1000;
+      motes?.update(nowS);
       const field = world.stage?.field ?? FIELD;
       minX = field.minXMm / 1000;
       maxX = field.maxXMm / 1000;
@@ -491,7 +638,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         }
         rec.seen = stamp;
         rec.elite = beast.elite !== null;
-        rec.size = drawSize(beast);
+        rec.size = drawSize(beast, openArena());
         // The sim's height (a snared flyer is pulled to the ground, canon §8.3), drawn lower (FLY_DRAW_M).
         rec.lift = drawnLift(uToM(beast.y));
         // A body entering at the far edge or a corner is drawn just inside the field, and a body taller
@@ -525,11 +672,12 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.lift = rec.lift + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
         if (!reduced()) { const fk = frostKnock(nowS - rec.frostAt); instance.knockX = (instance.knockX ?? 0) + rec.frostDX * fk; instance.knockZ = (instance.knockZ ?? 0) + rec.frostDZ * fk; }
         instance.outline = rec.elite || beast.general || beast.boss || beast.species === "thiet-giap-tru" ? 1 : 0.75;
+        instance.bodyHidden = false;
         if (rec.bossModel !== null) {
           if (!rec.crowdHidden) {
-            // Remove once, on the very frame the complete composite first gets its pose.
+            // Hand off the body once, on the first complete GLB pose.
             rec.crowdHidden = true;
-            crowd.remove(beast.serial);
+            if (!openArena()) crowd.remove(beast.serial);
             const attack = attacks.get(beast.serial);
             if (attack && attack.strikeTick > tick) {
               const remainingS = (attack.strikeTick - tick) / SIM.tickHz;
@@ -547,6 +695,12 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             aimed.target(uToM(best.x), uToM(best.z));
           }
           rec.bossModel.pose(instance, info.worldDt, speed);
+          // Keep the existing contact-shadow record underneath the full GLB.
+          if (openArena()) {
+            if (!crowd.has(beast.serial)) crowd.add(beast.serial, layerOf(beast.species));
+            instance.bodyHidden = true;
+            crowd.set(beast.serial, instance);
+          } else if (crowd.has(beast.serial)) crowd.remove(beast.serial);
         } else crowd.set(beast.serial, instance);
 
         // Ground rings: a swarm cluster's outline, an elite's aura, the general's 6 m aura.
@@ -623,11 +777,13 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.x = rec.x;
         instance.y = 0;
         instance.z = rec.z;
-        instance.heading = rec.heading;
+        instance.heading = hitReactions && !reduced()
+          ? turnToward(rec.heading, Math.atan2(-rec.hitDirX, -rec.hitDirZ), Math.PI * Math.min(1, rec.dying / (DEATH_S * DEATH_COLLAPSE)) ** 2)
+          : rec.heading;
         instance.clip = CLIP.death;
         instance.clipTime = rec.dying;
-        instance.dissolve = Math.min(1, rec.dying / deathS);
-        instance.flash = Math.max(instance.flash, 1 - rec.dying * 8);
+        instance.dissolve = Math.min(1, rec.dying / deathFor);
+        instance.flash = Math.max(instance.flash, (hitReactions ? HIT_FLASH_MAX : 1) * (1 - rec.dying * (hitReactions ? 1 / HIT_FLASH_S : 8)));
         instance.tint = TINT.none;
         instance.tintMix = 0;
         instance.size = rec.size;
@@ -635,8 +791,10 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         // Flyers sink as they go.
         instance.lift = rec.lift * (1 - instance.dissolve) + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
         instance.outline = 0.75;
+        instance.bodyHidden = false;
         if (rec.bossModel !== null) {
           if (!rec.crowdHidden) { rec.crowdHidden = true; crowd.remove(rec.serial); }
+          if (openArena() && crowd.has(rec.serial)) crowd.remove(rec.serial);
           rec.bossModel.pose(instance, info.dt, 0);
         }
         else crowd.set(rec.serial, instance);
@@ -653,6 +811,9 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       for (const rec of live) rec.bossModel?.dispose();
       attacks.clear();
       healthBars.dispose();
+      motes?.dispose();
+      haloTexture?.dispose();
+      if (ownsMoteTexture) moteTexture?.dispose();
       crowd.dispose();
       recs.clear();
       live.length = 0;

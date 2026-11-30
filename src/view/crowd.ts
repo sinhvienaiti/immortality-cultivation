@@ -32,6 +32,7 @@
  * Owner: Lane 1.
  */
 import * as THREE from "three";
+import { OPEN_ARENA } from "../content/open-arena";
 import type { CrowdMode } from "../content/rules";
 import type { Gait, PlaceholderDef, SpeciesId } from "../content/types";
 import type { Renderer3D } from "./renderer";
@@ -62,9 +63,19 @@ export type CrowdShape = "box" | "capsule" | "sphere" | "cone";
 export const CLIP = { idle: 0, move: 1, attack: 2, death: 3 } as const;
 
 /** Status tints (never a semantic colour of canon §21.1). */
-export const TINT = { none: 0, slow: 1, held: 2, broken: 3, aura: 4, elite: 5, seal: 6 } as const;
+export const TINT = { none: 0, slow: 1, held: 2, broken: 3, aura: 4, elite: 5, seal: 6, frost: 7 } as const;
 export type TintId = (typeof TINT)[keyof typeof TINT];
-export const TINT_HEX: readonly string[] = ["#ffffff", "#9cc3e0", "#8fd0b0", "#f1ead6", "#c9b3e6", "#d9c79a", "#b5d6f0"];
+/** frost (xa7 v4): a foe frozen by the Frost rain reads ice-blue for its freeze. */
+export const TINT_HEX: readonly string[] = ["#ffffff", "#9cc3e0", "#8fd0b0", "#f1ead6", "#c9b3e6", "#d9c79a", "#b5d6f0", "#a4dcff"];
+
+/** View-only contrast on the open arena; never changes the formation or collision. */
+export const OPEN_BEAST_CONTACT_ALPHA = 0.55;
+export const OPEN_BEAST_CONTACT_WIDTH = 1.3;
+export const OPEN_BEAST_DISC_ALPHA = 0.4;
+export const OPEN_BEAST_DISC_RADIUS_M = 5.5;
+export const OPEN_BEAST_DISC_URL = "/assets/immortality-cultivation/fx/k1/circle_05.png";
+const OPEN_DISC_X = OPEN_ARENA.hero.xMm / 1000;
+const OPEN_DISC_Z = OPEN_ARENA.hero.zMm / 1000;
 
 /** How a species reads on screen: gait, family colour, drawn size (metres, nose +z), hover. */
 export interface CrowdLook {
@@ -93,6 +104,7 @@ export const CROWD_LOOKS: Readonly<Record<SpeciesId, CrowdLook>> = {
   "thiet-giap-tru": { gait: "quadruped", colour: "#3f4047", sizeM: [1.25, 1.2, 2.0], hoverM: 0, shape: "box" },
   "lang-dau-dan": { gait: "quadruped", colour: "#2f4766", sizeM: [1.05, 1.35, 2.4], hoverM: 0, shape: "box" },
   "thiet-boi-lang-vuong": { gait: "quadruped", colour: "#3a3f52", sizeM: [2.6, 3.0, 5.2], hoverM: 0, shape: "box" },
+  "tuong-lieu": { gait: "quadruped", colour: "#2a2226", sizeM: [2.6, 3.0, 5.2], hoverM: 0, shape: "box" },
 };
 
 /** A look from a content placeholder (data/beasts.ts, Lane 5). */
@@ -108,6 +120,8 @@ export function lookFromPlaceholder(placeholder: PlaceholderDef): CrowdLook {
 }
 
 export interface CrowdInstance {
+  /** Retain a contact shadow when a separate GLB supplies the body. */
+  bodyHidden?: boolean;
   /** Ground point under the beast, metres (view only). */
   x: number;
   y: number;
@@ -119,6 +133,10 @@ export interface CrowdInstance {
   clipTime: number;
   /** 0–1 hit flash (ivory, blooms at High). */
   flash: number;
+  /** Linear RGB flash; omitted keeps the legacy ivory emission. */
+  hitTint?: readonly [number, number, number];
+  /** Backward body pitch in radians (impostors intentionally ignore it). */
+  lean?: number;
   /** Height scale 0.91 squash … 1.07 stretch (kit Reactions); the width takes 2 − squash. */
   squash: number;
   /** 0 whole … 1 gone (death: ink eats the body, ivory sparks on the edge). */
@@ -161,6 +179,8 @@ export interface CrowdRing {
 export type ImpostorRule = { readonly kind: "none" } | { readonly kind: "swarm" } | { readonly kind: "far"; readonly keep: number } | { readonly kind: "plain" };
 
 export interface CrowdOptions {
+  /** Current arena from the stage hook; absent keeps legacy presentation. */
+  openArena?: () => boolean;
   /** Instances per species layer (default 360: 300 for the bench plus room). */
   capacity?: number;
   /** Blob shadows (default true). */
@@ -212,6 +232,8 @@ export interface Crowd {
   update(dt: number): void;
   /** Draw calls the crowd costs now (layers in use, their outlines, the shadows). */
   drawCalls(): number;
+  /** CPU-side test probe: writes aHit (RGB and lean), without GPU readback. */
+  readHit(id: number, out: Float32Array): boolean;
   /** Triangles drawn now (bodies and outlines; 2 per impostor). */
   triangles(): number;
   /** Live instances of one species, or all. */
@@ -236,6 +258,8 @@ function hexVec(hex: string): string {
 const CROWD_VERTEX_HEAD = /* glsl */ `
 attribute vec3 aColor;
 attribute vec4 aState;
+attribute vec4 aHit;
+varying vec3 vHit;
 attribute vec4 aLook;
 uniform float uTime;
 varying vec3 vTint;
@@ -244,6 +268,13 @@ varying vec4 vLook;
 varying vec3 vLocal;
 varying vec3 vViewN;
 varying vec3 vColorCrowd;
+vec3 crowdLean(vec3 p) {
+  if (aHit.w == 0.0) return p;
+  vec3 axis = normalize(instanceMatrix[0].xyz);
+  float c = cos(aHit.w);
+  float s = -sin(aHit.w);
+  return p * c + cross(axis, p) * s + axis * dot(axis, p) * (1.0 - c);
+}
 vec3 crowdTint(float id) {
   if (id < 0.5) return vec3(1.0);
 ${TINT_HEX.slice(1)
@@ -256,6 +287,7 @@ ${TINT_HEX.slice(1)
 /** Shared by the bodies of every kind: the varyings from the instance attributes (rest position for the dissolve noise). */
 const CROWD_VARYINGS = /* glsl */ `
 vState = aState;
+vHit = aHit.rgb;
 vLook = aLook;
 vTint = crowdTint(aState.z);
 vLocal = position;
@@ -310,6 +342,7 @@ const CROWD_PROJECT = /* glsl */ `
 vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
 mvPosition = instanceMatrix * mvPosition;
+if (aHit.w != 0.0) mvPosition.xyz = instanceMatrix[3].xyz + crowdLean(mvPosition.xyz - instanceMatrix[3].xyz);
 #endif
 ${CROWD_BOB}
 mvPosition = modelViewMatrix * mvPosition;
@@ -330,8 +363,9 @@ function outlineProject(bob: string, out = "transformed - uCenter"): string {
 vec4 mvPosition = vec4( transformed, 1.0 );
 vec3 crowdOut = ${out};
 #ifdef USE_INSTANCING
-crowdOut = mat3(instanceMatrix) * crowdOut;
+crowdOut = crowdLean(mat3(instanceMatrix) * crowdOut);
 mvPosition = instanceMatrix * mvPosition;
+if (aHit.w != 0.0) mvPosition.xyz = instanceMatrix[3].xyz + crowdLean(mvPosition.xyz - instanceMatrix[3].xyz);
 #endif
 ${bob}
 vec4 crowdWorld = modelMatrix * mvPosition;
@@ -362,10 +396,21 @@ const OUTLINE_PX = 1.8;
 
 const CROWD_NORMAL = /* glsl */ `
 #include <defaultnormal_vertex>
+#ifdef USE_INSTANCING
+if (aHit.w != 0.0) {
+vec3 crowdAxisView = normalize(mat3(modelViewMatrix) * normalize(instanceMatrix[0].xyz));
+float crowdCos = cos(aHit.w);
+float crowdSin = -sin(aHit.w);
+transformedNormal = transformedNormal * crowdCos + cross(crowdAxisView, transformedNormal) * crowdSin
+  + crowdAxisView * dot(crowdAxisView, transformedNormal) * (1.0 - crowdCos);
+}
+#endif
 vViewN = normalize(transformedNormal);
 `;
 
 const CROWD_FRAGMENT_HEAD = /* glsl */ `
+uniform float uOpenArena;
+varying vec3 vHit;
 varying vec3 vTint;
 varying vec4 vState;
 varying vec4 vLook;
@@ -408,11 +453,16 @@ diffuseColor.rgb *= 1.0 - 0.8 * crowdInk;
 
 const CROWD_EMISSIVE = /* glsl */ `
 #include <emissivemap_fragment>
-float crowdRim = pow(1.0 - abs(vViewN.z), 2.2);
+float crowdHit = vHit.r < 0.0 ? 0.0 : clamp(vState.x, 0.0, 1.0);
+float crowdViewZ = mix(abs(vViewN.z), abs(normalize(vViewN).z), uOpenArena);
+float crowdRim = pow(max(0.0, 1.0 - crowdViewZ), mix(mix(2.2, 3.2, uOpenArena), 0.9, crowdHit));
 // A rim in the body's own colour lifted toward ivory, so every body reads against the ground on its shaded side.
-totalEmissiveRadiance += mix(vColorCrowd, vec3(1.0, 0.97, 0.88), 0.55) * vLook.y * crowdRim;
+float crowdIvory = mix(0.55, 0.9, uOpenArena * (1.0 - step(0.001, vState.w)));
+vec3 crowdRimTint = mix(vColorCrowd, vec3(1.0, 0.97, 0.88), crowdIvory);
+crowdRimTint = mix(crowdRimTint, min(crowdRimTint, vec3(0.9)), crowdHit);
+totalEmissiveRadiance += crowdRimTint * vLook.y * mix(1.0, 2.5, uOpenArena) * crowdRim;
 totalEmissiveRadiance += vTint * vState.w * 0.12;
-totalEmissiveRadiance += vec3(1.6, 1.55, 1.4) * vState.x;
+totalEmissiveRadiance += (vHit.r < 0.0 ? vec3(1.6, 1.55, 1.4) : vHit) * vState.x;
 if (vState.y > 0.001) {
   float edge = 1.0 - smoothstep(0.0, 0.05, crowdN - vState.y * 1.08);
   totalEmissiveRadiance += vec3(0.96, 0.93, 0.84) * edge * 1.8;
@@ -423,7 +473,8 @@ if (vState.y > 0.001) {
  * Ground marks, one instanced quad each (one draw call): kind 0 the contact
  * shadow; 1 a flyer's spot and ring; 2 the dashed tether up to the flyer (a
  * vertical quad turned to the camera); 3 a swarm cluster's ring in its family
- * colour. iData: x size (m), y alpha, z kind, w tether height (m).
+ * colour; 4 the supplied soft disc under beasts over the open formation.
+ * iData: x size (m), y alpha, z kind, w tether height (m).
  */
 const SHADOW_VERTEX = /* glsl */ `
 attribute vec3 iPos;
@@ -449,6 +500,8 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
 const SHADOW_FRAGMENT = /* glsl */ `
+uniform float uContactOpacity;
+uniform sampler2D uOpenDisc;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vKind;
@@ -458,7 +511,7 @@ void main() {
   vec4 c;
   if (vKind < 0.5) {
     float a = (1.0 - smoothstep(0.25, 1.0, d)) * 0.8 + (1.0 - smoothstep(0.0, 0.5, d)) * 0.2;
-    c = vec4(0.06, 0.065, 0.08, min(1.0, a) * vAlpha * 0.72);
+    c = vec4(0.06, 0.065, 0.08, min(1.0, a) * vAlpha * uContactOpacity);
   } else if (vKind < 1.5) {
     float spot = 1.0 - smoothstep(0.12, 0.5, d);
     float ring = smoothstep(0.7, 0.78, d) * (1.0 - smoothstep(0.88, 0.97, d));
@@ -467,12 +520,14 @@ void main() {
     float across = 1.0 - smoothstep(0.2, 0.5, abs(vUv.x - 0.5));
     float dash = step(0.4, fract(vUv.y * 6.0));
     c = vec4(0.07, 0.075, 0.09, across * dash * (1.0 - vUv.y * 0.55) * vAlpha);
-  } else {
+  } else if (vKind < 3.5) {
     float band = smoothstep(0.74, 0.79, d) * (1.0 - smoothstep(0.9, 0.94, d));
     float edge = max(smoothstep(0.68, 0.72, d) * (1.0 - smoothstep(0.74, 0.78, d)), smoothstep(0.9, 0.94, d) * (1.0 - smoothstep(0.98, 1.0, d)));
     float fill = (1.0 - smoothstep(0.5, 0.75, d)) * 0.16;
     vec3 col = mix(mix(vColor, vec3(1.0, 0.96, 0.88), 0.35), vec3(0.06, 0.06, 0.07), edge);
     c = vec4(col, max(max(band, edge * 0.8), fill) * vAlpha);
+  } else {
+    c = vec4(0.025, 0.03, 0.04, texture2D(uOpenDisc, vUv).a * vAlpha);
   }
   if (c.a < 0.004) discard;
   gl_FragColor = c;
@@ -578,6 +633,7 @@ interface Part {
   readonly outline: THREE.InstancedMesh | null;
   readonly colour: THREE.InstancedBufferAttribute | null;
   readonly state: THREE.InstancedBufferAttribute;
+  readonly hit: THREE.InstancedBufferAttribute;
   /** procedural aAnim (gait, phase, stride, clip time); vat aVatAnim (clip, time, previous clip, previous time); impostor aImp (phase, fade, 0, 0). */
   readonly anim: THREE.InstancedBufferAttribute;
   /** procedural, vat: aLook (outline, rim, clip, fade). */
@@ -663,6 +719,9 @@ class CrowdImpl implements Crowd {
   private readonly liveList: Rec[] = [];
   private readonly pool: Rec[] = [];
   private readonly time = new FloatUniform();
+  private readonly openArena = new FloatUniform();
+  private readonly contactOpacity = new FloatUniform(0.72);
+  private openDiscTexture: THREE.Texture | null = null;
   private readonly outlineK = new FloatUniform(0.0011);
   private readonly capacity: number;
   private readonly looks: (species: SpeciesId) => CrowdLook;
@@ -705,6 +764,8 @@ class CrowdImpl implements Crowd {
     private readonly options: CrowdOptions,
   ) {
     this.group.name = "crowd";
+    this.openArena.value = options.openArena?.() ? 1 : 0;
+    this.contactOpacity.value = this.openArena.value ? OPEN_BEAST_CONTACT_ALPHA : 0.72;
     this.capacity = Math.max(1, options.capacity ?? 360);
     this.looks = options.looks ?? ((species) => CROWD_LOOKS[species]);
     this.lodGeometry = options.lodTris !== undefined ? lodBlock(options.lodTris) : null;
@@ -725,8 +786,8 @@ class CrowdImpl implements Crowd {
       );
     }
     this.far = new Float32Array(this.capacity * 8);
-    // A flyer takes two marks (spot, tether); rings come on top.
-    this.shadowCapacity = this.capacity * 2 + RING_CAPACITY;
+    // An open flyer can take three marks (contact, tether, formation contrast).
+    this.shadowCapacity = this.capacity * 3 + RING_CAPACITY;
     this.shadowPos = new Float32Array(this.shadowCapacity * 3);
     this.shadowData = new Float32Array(this.shadowCapacity * 4);
     this.shadowColour = new Float32Array(this.shadowCapacity * 3);
@@ -743,6 +804,7 @@ class CrowdImpl implements Crowd {
       geometry.setAttribute("iColor", new THREE.InstancedBufferAttribute(this.shadowColour, 3).setUsage(THREE.DynamicDrawUsage));
       geometry.instanceCount = 0;
       const material = new THREE.ShaderMaterial({
+        uniforms: { uContactOpacity: this.contactOpacity, uOpenDisc: { value: null } },
         vertexShader: SHADOW_VERTEX,
         fragmentShader: SHADOW_FRAGMENT,
         transparent: true,
@@ -941,11 +1003,13 @@ class CrowdImpl implements Crowd {
     const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage);
     const colour = attrs.colour ? dyn(3) : null;
     const state = dyn(attrs.state);
+    const hit = dyn(4);
     const anim = dyn(attrs.anim);
     const look = attrs.look ? dyn(4) : null;
     const blend = attrs.blend ? dyn(1) : null;
     if (colour !== null) geometry.setAttribute("aColor", colour);
     geometry.setAttribute("aState", state);
+    geometry.setAttribute("aHit", hit);
     geometry.setAttribute(kind === KIND.procedural ? "aAnim" : kind === KIND.vat ? "aVatAnim" : "aImp", anim);
     if (look !== null) geometry.setAttribute("aLook", look);
     if (blend !== null) geometry.setAttribute("aVatBlend", blend);
@@ -966,7 +1030,7 @@ class CrowdImpl implements Crowd {
       outline.onBeforeRender = this.outlineWidth;
       this.group.add(outline);
     }
-    return { kind, mesh, outline, colour, state, anim, look, blend, owner: new Array<Rec | null>(capacity).fill(null), tris: kind === KIND.impostor ? 2 : triangleCount(geometry), count: 0, dirty: true };
+    return { kind, mesh, outline, colour, state, hit, anim, look, blend, owner: new Array<Rec | null>(capacity).fill(null), tris: kind === KIND.impostor ? 2 : triangleCount(geometry), count: 0, dirty: true };
   }
 
   /** About OUTLINE_PX at 1080p whatever the distance: width = k × distance (shared by every hull). */
@@ -985,6 +1049,7 @@ class CrowdImpl implements Crowd {
     const material = new THREE.MeshToonMaterial({ color: "#ffffff", gradientMap: this.ramp, map: model?.map ?? null });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
+      shader.uniforms.uOpenArena = this.openArena;
       shader.vertexShader =
         CROWD_VERTEX_HEAD +
         "attribute vec4 aAnim;\n" +
@@ -999,7 +1064,7 @@ class CrowdImpl implements Crowd {
           .replace("#include <color_fragment>", CROWD_COLOR)
           .replace("#include <emissivemap_fragment>", CROWD_EMISSIVE);
     };
-    material.customProgramCacheKey = () => "ic-crowd-v1";
+    material.customProgramCacheKey = () => "ic-crowd-v2";
     const outlineMaterial = this.proceduralOutline(model !== null);
     return this.newPart(KIND.procedural, "crowd-" + layer.species, geometry, material, outlineMaterial, { colour: true, state: 4, anim: 4, look: true, blend: false });
   }
@@ -1031,7 +1096,7 @@ class CrowdImpl implements Crowd {
     this.fitModel(layer, model);
     const old = part.mesh.geometry;
     const geometry = model.geometry.clone();
-    for (const name of ["aColor", "aState", "aAnim", "aLook"]) {
+    for (const name of ["aColor", "aState", "aHit", "aAnim", "aLook"]) {
       const attr = old.getAttribute(name);
       if (attr !== undefined) geometry.setAttribute(name, attr);
     }
@@ -1089,6 +1154,7 @@ class CrowdImpl implements Crowd {
         shader.vertexShader
           .replace("#include <beginnormal_vertex>", VAT_BEGIN_NORMAL)
           .replace("#include <begin_vertex>", VAT_BEGIN + CROWD_VARYINGS)
+          .replace("#include <project_vertex>", CROWD_PROJECT.replace(CROWD_BOB, ""))
           .replace("#include <defaultnormal_vertex>", CROWD_NORMAL);
       shader.fragmentShader =
         CROWD_FRAGMENT_HEAD +
@@ -1096,8 +1162,9 @@ class CrowdImpl implements Crowd {
           .replace("#include <clipping_planes_fragment>", CROWD_CLIP_FADE)
           .replace("#include <color_fragment>", CROWD_COLOR)
           .replace("#include <emissivemap_fragment>", CROWD_EMISSIVE);
+      shader.uniforms.uOpenArena = this.openArena;
     };
-    material.customProgramCacheKey = () => "ic-crowd-vat-v1";
+    material.customProgramCacheKey = () => "ic-crowd-vat-v2";
     // The hull pushes out from the body's middle (a metric model's middle in its own units).
     const middle = asset.data.space === "unit" ? 0.5 : (asset.data.min[1] + asset.data.max[1]) / 2;
     const outlineMaterial = this.outlineMaterial(
@@ -1127,6 +1194,9 @@ class CrowdImpl implements Crowd {
     // layer's scale). The instance origin already carries the feet offset, so the centre is measured from it.
     const unit = atlas.source === "in-page" ? 1 : layer.sy;
     const material = createImpostorMaterial(atlas, lookSize, this.tintColours, { sideM: atlas.frameM * unit, centreM: atlas.centreY * unit - layer.yOffset });
+    // Keep the shared impostor module untouched: only this crowd receives source-colour flashes.
+    material.vertexShader = "attribute vec4 aHit;\nvarying vec3 vHit;\n" + material.vertexShader.replace("vState = aState;", "vState = aState; vHit = aHit.rgb;");
+    material.fragmentShader = "varying vec3 vHit;\n" + material.fragmentShader.replace("vec3(1.6, 1.55, 1.4) * vState.x", "(vHit.r < 0.0 ? vec3(1.6, 1.55, 1.4) : vHit) * vState.x");
     return this.newPart(KIND.impostor, "crowd-imp-" + layer.species, geometry, material, null, { colour: false, state: 4, anim: 4, look: false, blend: false });
   }
 
@@ -1145,6 +1215,7 @@ class CrowdImpl implements Crowd {
     const colour = new THREE.Color(layer.look.colour);
     geometry.setAttribute("aColor", attr(3, [colour.r, colour.g, colour.b]));
     geometry.setAttribute("aState", attr(4, [0, 0, 0, 0]));
+    geometry.setAttribute("aHit", attr(4, [-1, -1, -1, 0]));
     const anim = attr(4, [CLIP.move, 0, CLIP.move, 0]);
     geometry.setAttribute("aVatAnim", anim);
     geometry.setAttribute("aVatBlend", attr(1, [1]));
@@ -1280,6 +1351,9 @@ class CrowdImpl implements Crowd {
       c[index * 3 + 2] = colour.b;
     }
     (part.state.array as Float32Array).fill(0, index * 4, index * 4 + 4);
+    const hit = part.hit.array as Float32Array;
+    hit[index * 4] = hit[index * 4 + 1] = hit[index * 4 + 2] = -1;
+    hit[index * 4 + 3] = 0;
     const a = part.anim.array as Float32Array;
     if (part.kind === KIND.procedural) {
       a[index * 4] = GAIT_ID[layer.look.gait];
@@ -1310,6 +1384,7 @@ class CrowdImpl implements Crowd {
       copyItem(part.mesh.instanceMatrix.array as Float32Array, 16, last, index);
       if (part.colour !== null) copyItem(part.colour.array as Float32Array, 3, last, index);
       copyItem(part.state.array as Float32Array, 4, last, index);
+      copyItem(part.hit.array as Float32Array, 4, last, index);
       copyItem(part.anim.array as Float32Array, 4, last, index);
       if (part.look !== null) copyItem(part.look.array as Float32Array, 4, last, index);
       if (part.blend !== null) copyItem(part.blend.array as Float32Array, 1, last, index);
@@ -1351,7 +1426,7 @@ class CrowdImpl implements Crowd {
     const squash = instance.squash > 0 ? instance.squash : 1;
     const widen = 2 - squash;
     const drawn = instance.size > 0 ? instance.size : 1;
-    const size = drawn * (1 - dissolve * 0.25);
+    const size = instance.bodyHidden ? 0 : drawn * (1 - dissolve * 0.25);
     const knockX = instance.knockX ?? 0;
     const knockZ = instance.knockZ ?? 0;
     const x = instance.x + knockX;
@@ -1400,6 +1475,11 @@ class CrowdImpl implements Crowd {
       const part = parts[p]!;
       (part.mesh.instanceMatrix.array as Float32Array).set(m, slot * 16);
       (part.state.array as Float32Array).set(s, slot * 4);
+      const hit = part.hit.array as Float32Array;
+      hit[slot * 4] = instance.hitTint?.[0] ?? -1;
+      hit[slot * 4 + 1] = instance.hitTint?.[1] ?? -1;
+      hit[slot * 4 + 2] = instance.hitTint?.[2] ?? -1;
+      hit[slot * 4 + 3] = part.kind === KIND.impostor ? 0 : instance.lean ?? 0;
       if (part.look !== null) {
         const o = part.look.array as Float32Array;
         o[slot * 4] = (look.outline ?? 1) * (instance.outline ?? 1);
@@ -1418,6 +1498,19 @@ class CrowdImpl implements Crowd {
     rec.lift = lift;
     rec.footprint = Math.max(look.sizeM[0], look.sizeM[2]) * drawn * 1.1;
     rec.dissolve = dissolve;
+  }
+
+  readHit(id: number, out: Float32Array): boolean {
+    const rec = this.recs.get(id);
+    if (rec === undefined) return false;
+    for (let p = 0; p < 3; p += 1) {
+      const slot = rec.slot[p]!;
+      if (slot < 0) continue;
+      const hit = rec.layer.parts[p]!.hit.array as Float32Array;
+      for (let k = 0; k < 4; k += 1) out[k] = hit[slot * 4 + k]!;
+      return true;
+    }
+    return false;
   }
 
   setRings(rings: readonly CrowdRing[]): void {
@@ -1497,6 +1590,8 @@ class CrowdImpl implements Crowd {
   }
 
   update(dt: number): void {
+    this.openArena.value = this.options.openArena?.() ? 1 : 0;
+    this.contactOpacity.value = this.openArena.value ? OPEN_BEAST_CONTACT_ALPHA : 0.72;
     this.time.value += Math.max(0, dt);
     this.dt = Math.max(0, dt);
     if (this.mode !== "procedural") this.stepKinds();
@@ -1512,6 +1607,7 @@ class CrowdImpl implements Crowd {
         part.mesh.instanceMatrix.needsUpdate = true;
         if (part.colour !== null) part.colour.needsUpdate = true;
         part.state.needsUpdate = true;
+        part.hit.needsUpdate = true;
         part.anim.needsUpdate = true;
         if (part.look !== null) part.look.needsUpdate = true;
         if (part.blend !== null) part.blend.needsUpdate = true;
@@ -1614,32 +1710,54 @@ class CrowdImpl implements Crowd {
     for (let k = 0; k < 16; k += 1) dst[slot * 16 + k] = src[other * 16 + k]!;
     const ds = part.state.array as Float32Array;
     const ss = from.state.array as Float32Array;
-    for (let k = 0; k < 4; k += 1) ds[slot * 4 + k] = ss[other * 4 + k]!;
+    const dh = part.hit.array as Float32Array;
+    const sh = from.hit.array as Float32Array;
+    for (let k = 0; k < 4; k += 1) {
+      ds[slot * 4 + k] = ss[other * 4 + k]!;
+      dh[slot * 4 + k] = k === 3 && part.kind === KIND.impostor ? 0 : sh[other * 4 + k]!;
+    }
   }
 
   private updateShadows(): void {
     if (this.shadows === null) return;
+    const open = this.openArena.value !== 0;
+    // Draw after the formation (1) and hero sigil (3); body depth still masks the marks.
+    this.shadows.renderOrder = open ? 4 : 1;
+    if (open && this.openDiscTexture === null) {
+      this.openDiscTexture = typeof document === "undefined" ? new THREE.Texture()
+        : new THREE.TextureLoader().load(OPEN_BEAST_DISC_URL);
+      this.shadows.material.uniforms.uOpenDisc!.value = this.openDiscTexture;
+    }
     let n = 0;
     const list = this.liveList;
     for (let k = 0; k < list.length; k += 1) {
       const rec = list[k]!;
+      if (open && rec.clip === CLIP.death) continue;
       const fade = 1 - rec.dissolve;
       this.mx = rec.gx;
       this.mz = rec.gz;
       this.mHeight = 0;
+      const footprint = rec.footprint * (open ? OPEN_BEAST_CONTACT_WIDTH / 1.1 : 1);
+      const dx = rec.gx - OPEN_DISC_X, dz = rec.gz - OPEN_DISC_Z;
+      if (open && dx * dx + dz * dz <= OPEN_BEAST_DISC_RADIUS_M * OPEN_BEAST_DISC_RADIUS_M) {
+        this.my = rec.gy + 0.035;
+        this.mSize = footprint * 2;
+        this.mAlpha = OPEN_BEAST_DISC_ALPHA * fade;
+        if (this.mark(n, 4, null)) n += 1;
+      }
       if (rec.layer.look.gait === "flyer" && rec.lift > 0.6) {
         // A flyer: the spot and ring right under it, and a dashed tether up to its belly.
         this.my = rec.gy + 0.05;
-        this.mSize = rec.footprint * 0.95;
+        this.mSize = footprint * 0.95;
         this.mAlpha = fade;
-        if (this.mark(n, 1, null)) n += 1;
+        if (this.mark(n, open ? 0 : 1, null)) n += 1;
         this.mSize = 0.12;
         this.mAlpha = 0.55 * fade;
         this.mHeight = rec.lift;
         if (this.mark(n, 2, null)) n += 1;
       } else {
         this.my = rec.gy + 0.04;
-        this.mSize = rec.footprint * ((1 / (1 + rec.lift * 0.35)) * 0.45 + 0.55);
+        this.mSize = footprint * ((1 / (1 + rec.lift * 0.35)) * 0.45 + 0.55);
         this.mAlpha = fade;
         if (this.mark(n, 0, null)) n += 1;
       }
@@ -1684,6 +1802,7 @@ class CrowdImpl implements Crowd {
     this.liveList.length = 0;
     this.lodGeometry?.dispose();
     this.ramp.dispose();
+    this.openDiscTexture?.dispose();
     if (this.shadows !== null) {
       this.shadows.geometry.dispose();
       this.shadows.material.dispose();

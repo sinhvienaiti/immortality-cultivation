@@ -13,7 +13,8 @@
  */
 import * as THREE from "three";
 import { NUMBER_ATLAS, NumberField, STYLE, digitCellWidth, type Rect } from "../kit/feedback/numbers";
-import { DRAGON, type FeedbackProfile } from "../kit/feedback/profiles";
+import type { FeedbackProfile } from "../kit/feedback/profiles";
+import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
 import { TIERS, tier as tierRow, type TierProfile } from "../kit/feedback/tiers";
 import type { ScreenPoint } from "../app/contracts";
 import type { Overlay, Renderer3D } from "./renderer";
@@ -24,7 +25,7 @@ export { STYLE } from "../kit/feedback/numbers";
  * The numbers' profile (canon §20.3: small numbers on one target merge every
  * 0.25 s): the kit's dragon profile (no gold, no random crits) with that window.
  */
-export const IC_NUMBERS: FeedbackProfile = { ...DRAGON, numbers: { ...DRAGON.numbers, mergeS: 0.25 } };
+export const IC_NUMBERS: FeedbackProfile = { ...IC_FEEDBACK_PROFILE, numbers: { ...IC_FEEDBACK_PROFILE.numbers, mergeS: 0.25 } };
 
 /** A float uniform with its own hidden class (crowd.ts: a `{ value }` literal boxes each write). */
 class FloatUniform {

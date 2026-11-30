@@ -14,6 +14,11 @@
  * flashes then fades, `cancel` fades. Reduced motion: stripes hold still, no
  * throb. A pool of meshes (each with an x-ray twin that shows the outline
  * through bodies); only live ones are drawn.
+ *
+ * Art telegraphs (owner 28/11, Xiangliu): a def listed in ART_TELEGRAPHS draws an owner-approved ground decal
+ * instead of the code shape, scaled to the same hit area: a soft dark under-layer so it reads on the grey ground,
+ * then the art added on top. It fades in over the charge with a slow pulse, brightens in the last 0.3 s, flashes
+ * and fades fast on the strike; a ring turns slowly and takes the striker's tint (telegraph-tint.ts).
  * Owner: Lane 6.
  */
 import * as THREE from "three";
@@ -24,6 +29,75 @@ import { SEMANTIC_COLORS } from "../kit/ui/tokens";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import type { Renderer3D } from "./renderer";
+import { TELEGRAPH_TINTS } from "./telegraph-tint";
+
+/** Owner-approved decals (Codex image_gen: fan xm9d, lock ring xm9b; copied by scripts/copy-xiangliu-assets.mjs). */
+const ART_ROOT = "/assets/immortality-cultivation/fx/xiangliu/telegraph/";
+type ArtKind = "fan" | "ring";
+export const ART_TELEGRAPHS: Readonly<Record<string, { readonly file: string; readonly kind: ArtKind }>> = {
+  "tuong-lieu-cuu-dau-kich": { file: "telegraph-fan.png", kind: "fan" },
+  "tuong-lieu-doc-cau": { file: "lock-ring-grey.png", kind: "ring" },
+};
+/**
+ * Fan art v2 (xm9d, 1024 × 2560, drawn at the cone's true 1 : 2.5), measured as fractions of its height (rows)
+ * and width: apex at 0.0625, the straight sides end at 0.8125 where the fan is 0.844 of the width, the rim arc's
+ * middle at 0.93. The apex maps to the boss, 0.93 to the cone's reach, and the width at 0.8125 to the cone's
+ * width there, so the decal covers the true hit area; at 15 m × 6 m the scale differs by only 12 % across.
+ */
+export const FAN_ART = { apex: 40 / 640, end: 595 / 640, wideRow: 520 / 640, wide: 216 / 256 } as const;
+/** The lock ring's formation border sits at 0.88 of the half side: that edge is the hit circle's radius. */
+export const RING_ART_EDGE = 0.88;
+/** A spit with no tint yet (or another boss) draws the ring in ember orange. */
+const RING_DEFAULT: readonly [number, number, number] = [1, 0.42, 0.16];
+const ART_FADE_S = 0.15;
+/**
+ * Owner 28/11 ("k cần thêm cảnh báo làm gì, tập trung vào vfx thôi"): Xiangliu's wind-up is its own charge-up VFX
+ * (xiangliu-boss.ts), so its strikes draw no ground shape at all; the art path above stays for reuse. The "!" badge
+ * is the shared one every telegraph source carries, so it stays.
+ */
+export const NO_GROUND_TELEGRAPH: ReadonlySet<string> = new Set(["tuong-lieu-cuu-dau-kich", "tuong-lieu-doc-cau"]);
+/** 29/11, same rule: Xiangliu's shared Gọi Đàn call (a summon-call ring round the hero) is drawn by its crowned head's
+ * own rear-and-call, so nothing it casts draws a ground shape. Other bosses keep theirs. */
+export const NO_GROUND_FROM: ReadonlySet<string> = new Set(["tuong-lieu"]);
+
+/** The fan decal's ground quad in the shape frame: across a ∈ [−w/2, w/2], along b ∈ [b0, b0 + length]. */
+export function fanQuad(reach: number, half: number): { w: number; b0: number; length: number } {
+  const span = FAN_ART.end - FAN_ART.apex;
+  const length = reach / span;
+  const atWide = (FAN_ART.wideRow - FAN_ART.apex) / span;
+  return { w: (2 * half * atWide) / FAN_ART.wide, b0: -FAN_ART.apex * length, length };
+}
+
+const ART_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const ART_FRAGMENT = /* glsl */ `
+uniform sampler2D uMap;
+uniform float uAlpha;
+uniform float uGain;
+uniform float uSpin;
+uniform vec3 uTint;
+varying vec2 vUv;
+void main() {
+  vec2 uv = vUv;
+  if (uSpin != 0.0) {
+    vec2 d = uv - 0.5;
+    float c = cos(uSpin), s = sin(uSpin);
+    uv = vec2(c * d.x - s * d.y, s * d.x + c * d.y) + 0.5;
+  }
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
+  vec3 col = texture2D(uMap, uv).rgb;
+  float lum = max(col.r, max(col.g, col.b));
+#ifdef SHADE
+  // Under-layer: darken the ground inside the decal so the danger reads on grey stone.
+  gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.03, 0.25, lum) * 0.6 * uAlpha);
+#else
+  gl_FragColor = vec4(col * uTint * uGain * uAlpha, 1.0);
+#endif
+}`;
 
 /** canon §21.1: enemy danger red only. */
 export const TELEGRAPH_COLOUR = SEMANTIC_COLORS.danger;
@@ -230,6 +304,10 @@ interface Slot {
   frame: ShapeFrame;
   centreX: number;
   centreZ: number;
+  /** The art decal (and its dark under-layer) when the def has one, else null. */
+  art: ArtKind | null;
+  decal: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null;
+  shade: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null;
 }
 
 /** The "!" badge: a red disc with a dark ring and a white mark (one shared texture). */
@@ -314,8 +392,58 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     mark.visible = false;
     mark.renderOrder = 12;
     group.add(mesh, xray, mark);
-    slots.push({ mesh, xray, mark, active: false, id: -1, startTick: 0, strikeTick: 0, strike: -1, fade: -1, source: null, frame: shapeFrame({ shape: "circle", x: 0, z: 0, toX: 0, toZ: 0, reachM: 1, widthM: 1 }), centreX: 0, centreZ: 0 });
+    slots.push({ mesh, xray, mark, active: false, id: -1, startTick: 0, strikeTick: 0, strike: -1, fade: -1, source: null, frame: shapeFrame({ shape: "circle", x: 0, z: 0, toX: 0, toZ: 0, reachM: 1, widthM: 1 }), centreX: 0, centreZ: 0, art: null, decal: null, shade: null });
   }
+  const artMaps = new Map<string, THREE.Texture>();
+  const artMap = (file: string): THREE.Texture => {
+    let map = artMaps.get(file);
+    if (!map) {
+      map = new THREE.TextureLoader().load(ART_ROOT + file);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      artMaps.set(file, map);
+    }
+    return map;
+  };
+  const artMesh = (shade: boolean): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      vertexShader: ART_VERTEX, fragmentShader: ART_FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      ...(shade ? { defines: { SHADE: 1 } } : {}), blending: shade ? THREE.NormalBlending : THREE.AdditiveBlending,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      uniforms: { uMap: { value: null }, uAlpha: { value: 0 }, uGain: { value: 1 }, uSpin: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) } },
+    }));
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    // Above the hero's own ground formation (presence sigil renderOrder 3, wisps 5), so the danger reads on top of it.
+    mesh.renderOrder = shade ? 6 : 7;
+    mesh.rotation.order = "YXZ";
+    group.add(mesh);
+    return mesh;
+  };
+  /** Lays the art decal flat over the slot's shape (fan: tip at the source, wide end at the target). */
+  const layoutArt = (slot: Slot, event: EventOf<"telegraph">, file: string): void => {
+    slot.decal ??= artMesh(false);
+    slot.shade ??= artMesh(true);
+    const f = slot.frame;
+    for (const mesh of [slot.shade, slot.decal]) {
+      mesh.material.uniforms.uMap!.value = artMap(file);
+      mesh.material.uniforms.uSpin!.value = 0;
+      if (slot.art === "fan") {
+        const q = fanQuad(f.reach, f.half);
+        const mid = q.b0 + q.length / 2;
+        mesh.position.set(f.ox + f.fx * mid, 0.07, f.oz + f.fz * mid);
+        // Flat (X −90°), then yawed so the image top (the apex) points back at the source and its wide end forward.
+        mesh.rotation.set(-Math.PI / 2, Math.atan2(f.fx, f.fz), 0);
+        mesh.scale.set(q.w, q.length, 1);
+      } else {
+        const side = (2 * event.reachM) / RING_ART_EDGE;
+        mesh.position.set(event.toX, 0.07, event.toZ);
+        mesh.rotation.set(-Math.PI / 2, 0, 0);
+        mesh.scale.set(side, side, 1);
+      }
+      mesh.visible = true;
+    }
+  };
 
   const layout = (slot: Slot): void => {
     const f = slot.frame;
@@ -334,7 +462,7 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     slot.centreZ = f.oz + f.fz * (f.bMin + f.bMax) * 0.5;
   };
 
-  const show = (event: EventOf<"telegraph">): void => {
+  const show = (event: EventOf<"telegraph">, world: World): void => {
     let slot = slots.find((item) => item.active && item.id === event.id) ?? slots.find((item) => !item.active);
     // Full: the oldest one gives way.
     slot ??= slots.reduce((oldest, item) => (item.startTick < oldest.startTick ? item : oldest));
@@ -354,8 +482,14 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     uniforms.uFill!.value = 0;
     uniforms.uAlpha!.value = 1;
     uniforms.uWave!.value = isSummonCall(event.def) ? 1 : 0;
-    slot.mesh.visible = true;
-    slot.xray.visible = true;
+    const from = event.source !== null ? world.beasts.list[event.source.slot] : undefined;
+    const hidden = NO_GROUND_TELEGRAPH.has(event.def) || (from !== undefined && from.serial === event.source!.serial && NO_GROUND_FROM.has(from.species));
+    const art = hidden ? undefined : ART_TELEGRAPHS[event.def];
+    slot.art = art?.kind ?? null;
+    if (art) layoutArt(slot, event, art.file);
+    else if (slot.decal && slot.shade) slot.decal.visible = slot.shade.visible = false;
+    slot.mesh.visible = art === undefined && !hidden;
+    slot.xray.visible = art === undefined && !hidden;
   };
 
   const find = (id: number): Slot | null => slots.find((item) => item.active && item.id === id) ?? null;
@@ -365,6 +499,8 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     slot.mesh.visible = false;
     slot.xray.visible = false;
     slot.mark.visible = false;
+    if (slot.decal && slot.shade) slot.decal.visible = slot.shade.visible = false;
+    TELEGRAPH_TINTS.delete(slot.id);
   };
 
   return {
@@ -378,10 +514,10 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     clear(): void {
       for (const slot of slots) hide(slot);
     },
-    onEvents(events: readonly SimEvent[], _world: World): void {
+    onEvents(events: readonly SimEvent[], world: World): void {
       for (const event of events) {
         if (event.type === "telegraph") {
-          if (event.stage === "start") show(event);
+          if (event.stage === "start") show(event, world);
           else {
             const slot = find(event.id);
             if (slot === null) continue;
@@ -414,11 +550,32 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
           if (slot.strike < 0) slot.fade = FADE_S;
         }
         if (slot.fade >= 0) {
-          slot.fade -= info.dt;
+          // Art decals leave fast once the attack lands.
+          slot.fade -= slot.art !== null ? info.dt * (FADE_S / ART_FADE_S) : info.dt;
           uniforms.uAlpha!.value = Math.max(0, slot.fade / FADE_S);
           if (slot.fade <= 0) {
             hide(slot);
             continue;
+          }
+        }
+        if (slot.art !== null && slot.decal && slot.shade) {
+          const fill = uniforms.uFill!.value as number;
+          const leftS = (slot.strikeTick - world.tick - info.alpha) / TICK_HZ;
+          const charging = slot.strike < 0 && slot.fade < 0;
+          // Fade in over the charge with a slow pulse; the last 0.3 s turn up the brightness; the strike flashes.
+          const due = charging ? 1 - Math.min(1, Math.max(0, leftS / 0.3)) : 0;
+          const pulse = motion === 0 ? 1 : 1 + 0.14 * Math.sin(time * 3.4);
+          const fadeIn = charging ? 0.3 + 0.7 * Math.min(1, fill / 0.6) : 1;
+          const alpha = (uniforms.uAlpha!.value as number) * fadeIn;
+          const gain = slot.strike >= 0 ? 2.4 : (1.35 + 0.9 * due) * pulse;
+          const tint = slot.art === "ring" ? TELEGRAPH_TINTS.get(slot.id) ?? RING_DEFAULT : null;
+          for (const mesh of [slot.decal, slot.shade]) {
+            const u = mesh.material.uniforms;
+            u.uAlpha!.value = Math.min(1, alpha);
+            u.uGain!.value = gain;
+            if (slot.art === "ring") u.uSpin!.value = motion === 0 ? 0 : time * 0.35;
+            if (tint) (u.uTint!.value as THREE.Vector3).set(tint[0] * 1.6, tint[1] * 1.6, tint[2] * 1.6);
+            else (u.uTint!.value as THREE.Vector3).set(1, 1, 1);
           }
         }
         // The "!" over the beast winding up (or over the shape), gone once it strikes.
@@ -457,6 +614,8 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
         slot.mesh.material.dispose();
         slot.xray.material.dispose();
       }
+      for (const slot of slots) for (const mesh of [slot.decal, slot.shade]) { mesh?.geometry.dispose(); mesh?.material.dispose(); }
+      for (const map of artMaps.values()) map.dispose();
       markMaterial.dispose();
       badge.dispose();
       group.removeFromParent();

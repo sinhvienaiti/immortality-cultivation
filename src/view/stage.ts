@@ -24,10 +24,14 @@ import { uToM } from "../sim/fixed";
 import { createActors, FLY_DRAW_M, type ActorsView } from "./actors";
 import { createFx, type FxDeps, type FxView } from "./fx";
 import { createGround } from "./ground";
+import { updateOpenGround } from "./open-ground";
+import { OPEN_CLOUD_BACKGROUND } from "./cliff-altar";
 import { createPickups, type PickupsView } from "./pickups";
 import { createPlayerView, type PlayerView } from "./player-view";
 import type { Renderer3D } from "./renderer";
 import { createTelegraphView, type TelegraphView } from "./telegraphs";
+import { createOffscreenFoeArrows } from "./offscreen-foe-arrows";
+import { edgePanFor } from "./edge-pan";
 import { createSpawnPortals, type SpawnPortalsView } from "./spawn-portals";
 
 export { HEART_LOW_PCT };
@@ -166,6 +170,8 @@ function mechanismModel(mech: MechanismId, kind: MechSlotDef["kind"]): THREE.Gro
 
 export interface StageView extends Presenter {
   readonly group: THREE.Group;
+  /** Current match arena, forwarded to actors before their frame. */
+  readonly openArena: boolean;
   /** The slot marks show (prep and breaks). */
   readonly marksShown: boolean;
   /** Highlights mechanism slot `index` (shop cursor; −1 none). */
@@ -197,7 +203,20 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   const field = stage.field;
   const group = new THREE.Group();
   group.name = "stage";
-  group.add(createGround(stage));
+  let ground = createGround(stage);
+  let groundArena = stage.arena;
+  let openArena = stage.arena === "open";
+  group.add(ground);
+  const scene = renderer.scene;
+  const previousBackground = scene?.background, previousFog = scene?.fog;
+  let openBackground: THREE.Color | undefined, openFog: THREE.Fog | undefined;
+  const applyOpenAtmosphere = () => {
+    if (!scene || openBackground) return;
+    openBackground = new THREE.Color(OPEN_CLOUD_BACKGROUND);
+    openFog = new THREE.Fog(OPEN_CLOUD_BACKGROUND, 70, 210);
+    scene.background = openBackground; scene.fog = openFog;
+  };
+  if (groundArena === "open") applyOpenAtmosphere();
 
   // Kết Giới (r 9 m): an ivory ring and a faint fill.
   const barrierM = field.barrierRadiusMm / 1000;
@@ -398,6 +417,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
 
   return {
     group,
+    get openArena() { return openArena; },
     get marksShown() {
       return marksShown;
     },
@@ -423,7 +443,19 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       }
     },
     frame(world: World, info: FrameInfo): void {
+      openArena = world.arena === "open";
+      // Compatibility for callers supplying the base stage: resolve the match's
+      // arena before any open-stage shaders are rendered.
+      if (world.arena === "open" && groundArena !== "open") {
+        group.remove(ground);
+        disposeGroup(ground);
+        ground = createGround({ ...stage, arena: "open" });
+        groundArena = "open";
+        group.add(ground);
+        applyOpenAtmosphere();
+      }
       time += info.dt;
+      if (groundArena === "open") updateOpenGround(ground, time, reduced(), world.seed);
       lastWorld = world;
       survival = matchMode(world.header ?? {}) === "survival";
       heart.visible = heartStone.visible = rune.visible = barrier.visible = barrierFill.visible = !survival;
@@ -476,6 +508,8 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       syncMechs(world, info.dt);
     },
     dispose(): void {
+      if (scene && openBackground && scene.background === openBackground) scene.background = previousBackground ?? null;
+      if (scene && openFog && scene.fog === openFog) scene.fog = previousFog ?? null;
       group.removeFromParent();
       disposeGroup(group);
       gateMaterial.dispose();
@@ -524,7 +558,7 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const reduced = options.reduced ?? (() => false);
   const seat = options.seat ?? 0;
   const stage = createStageView(renderer, options.stage ?? THANH_THACH_AI, { reduced });
-  const actors = createActors(renderer, { reduced });
+  const actors = createActors(renderer, { reduced, openArena: () => stage.openArena });
   const locate = actors.locate.bind(actors);
   const player = createPlayerView(renderer, { seat, reduced });
   const telegraphs = createTelegraphView(renderer, { locate, reduced });
@@ -533,6 +567,8 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
   const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];
   if (pickups !== null) presenters.push(pickups);
+  if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, renderer.project, seat,
+    (x, z) => edgePanFor(renderer.camera)?.panTo(x, z)));
   return {
     stage,
     actors,
