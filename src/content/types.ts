@@ -86,7 +86,7 @@ export type SlotId = 1 | 2 | 3 | 4 | 5;
 /** Ô 3: Hộ thân (`ward`) or thân pháp (dash), chosen before the match (canon §12.1). */
 export type GuardChoice = "ward" | "dash";
 /** Slot 4 keeps Swordfall Formation for headers written before Crescent Barrage. */
-export type Slot4Choice = "lac-kiem-tran" | "nguyet-nhan-lien-hoan";
+export type Slot4Choice = "lac-kiem-tran" | "nguyet-nhan-lien-hoan" | "frost-lance";
 /** Tâm pháp S Kiếm Tâm, R Tích Kiếm (canon §12.1). */
 export type TamPhapId = "kiem-tam" | "tich-kiem";
 
@@ -365,6 +365,25 @@ export type SkillEffect =
       /** The word's damage this skill deals, % (owner 23/11: CB3 ≤ 45 % of typed damage). */
       readonly wordPct: number;
       readonly maxBands: number;
+    }
+  | {
+      readonly kind: "frost-lance";
+      readonly chargeTicks: number;
+      readonly falls: number;
+      readonly fallTicks: number;
+      readonly staggerTicks: number;
+      readonly spacingMm: number;
+      readonly jitterMm: number;
+      readonly rangeMm: number;
+      readonly radiusMm: number;
+      readonly ringMm: readonly number[];
+      readonly w100: number;
+      readonly castCapW100: number;
+      readonly survivalDamagePm: number;
+      readonly freezeMs: number;
+      readonly slowPct: number;
+      readonly slowMs: number;
+      readonly pushMm: number;
     }
   | {
       readonly kind: "crescent-barrage";
@@ -707,7 +726,18 @@ export type SimEvent = { readonly tick: number } & (
       readonly type: "skill-fx";
       readonly seat: number;
       readonly skill: string;
-      readonly stage: "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end";
+      readonly stage: "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end" | "frost-charge" | "frost-launch" | "frost-fall" | "frost-impact" | "frost-hit" | "frost-end";
+      readonly frost?: {
+        readonly castId: number;
+        readonly castTick: number;
+        readonly launchTick: number;
+        readonly impactTick: number;
+        readonly radiusMm: number;
+        readonly blocks?: readonly { x: number; z: number; impactTick: number; radiusMm: number }[];
+        readonly block?: number;
+        readonly beast?: BeastRef;
+        readonly holdTicks?: number;
+      };
       /** Authoritative Crescent Barrage choreography; view never finds victims. */
       readonly crescent?: {
         readonly castId: number;

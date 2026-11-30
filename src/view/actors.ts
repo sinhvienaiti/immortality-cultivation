@@ -25,6 +25,7 @@ import type { FrameInfo, Presenter } from "../app/contracts";
 import { BOSS_MODEL_FOR, type BossModelId } from "../content/boss-assets";
 import { BOSSES } from "../content/data/boss";
 import { BEASTS, GENERALS } from "../content/data/beasts";
+import { FROST_LANCE } from "../content/data/frost-lance";
 import { CROWD_MODE, ELITES, FIELD, GENERAL, SIM } from "../content/rules";
 import type { BeastId, BeastMode, BeastState, BossId, SimEvent, SpeciesId, World } from "../content/types";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
@@ -102,6 +103,7 @@ export function strideOf(mode: BeastMode): number {
 export function tintOf(beast: BeastState, tick: number): number {
   if (beast.seal >= 0) return TINT.seal;
   if (beast.mode === "downed" || (beast.posture !== null && beast.posture.brokenUntil > tick)) return TINT.broken;
+  if (beast.hardUntil > tick && beast.slows.some((s) => s.source === "frost-lance" && s.until > tick)) return TINT.frost;
   if (beast.mode === "stunned" || beast.hardUntil > tick) return TINT.held;
   for (const slow of beast.slows) if (slow.until > tick && slow.pct > 0) return TINT.slow;
   if (beast.elite !== null) return TINT.elite;
@@ -154,6 +156,26 @@ export interface Point3 {
 /** Ô 1 hit reactions: at most one per beast every 0.15 s, at 45 % flash. */
 const K1_FLASH_GAP_S = 0.15;
 const K1_FLASH = 0.45;
+// xa7 v4 (judges: knock-back could not be seen): a higher toss with a short hang, and the sim's 1.5 m push drawn as an
+// outward flight along it instead of a one-tick snap.
+const FROST_LIFT_S = 0.42;
+const FROST_RISE_S = 0.12;
+const FROST_LIFT_M = 0.8;
+const FROST_PUSH_M = FROST_LANCE.effect.kind === "frost-lance" ? FROST_LANCE.effect.pushMm / 1000 : 0;
+
+/** Frost's view-only toss: an eased rise and return, including bodies killed by the same hit. */
+function frostLift(age: number): number {
+  if (age < 0 || age >= FROST_LIFT_S) return 0;
+  if (age < FROST_RISE_S) return FROST_LIFT_M * (1 - (1 - age / FROST_RISE_S) ** 3);
+  const u = (age - FROST_RISE_S) / (FROST_LIFT_S - FROST_RISE_S);
+  return FROST_LIFT_M * (1 - u * u * (3 - 2 * u));
+}
+/** Share of the frost push still to fly (1 at the hit, 0 on landing): the body eases out along the push. */
+function frostKnock(age: number): number {
+  if (age < 0 || age >= FROST_LIFT_S) return 0;
+  return (1 - age / FROST_LIFT_S) ** 2.2;
+}
+
 
 interface BeastRec {
   serial: number;
@@ -181,6 +203,10 @@ interface BeastRec {
   dying: number;
   /** Last ô 1 hit (view seconds): its blows flash softer and at most every K1_FLASH_GAP_S (owner 23/11: white blow-out). */
   k1At: number;
+  frostAt: number;
+  /** xa7 v4: the sim's frost push (m, world x/z) still drawn back from the pushed position. */
+  frostDX: number;
+  frostDZ: number;
   bossModel: BossModel | null;
   bossLoading: boolean;
   crowdHidden: boolean;
@@ -296,6 +322,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.clipTime = 0;
     rec.dying = -1;
     rec.k1At = -1;
+    rec.frostAt = -1e9;
+    rec.frostDX = rec.frostDZ = 0;
     rec.bossModel = null;
     rec.bossLoading = false;
     rec.crowdHidden = false;
@@ -374,6 +402,19 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             }
           }
           reactions.hit(event.beast.slot % REACTION_SLOTS, event.beast.serial, event.tier, event.x, event.z, nowS);
+        } else if (event.type === "skill-fx" && event.stage === "frost-hit" && event.frost?.beast !== undefined) {
+          const victim = event.frost.beast;
+          const rec = recs.get(victim.serial);
+          if (hitReactions && rec !== undefined && rec.slot === victim.slot) {
+            rec.frostAt = nowS;
+            // The sim pushed a live, non-boss foe 1.5 m away from the block centre (toX, toZ) on this tick.
+            const b = _world.beasts.list[victim.slot];
+            rec.frostDX = rec.frostDZ = 0;
+            if (b && b.serial === victim.serial && b.alive && !b.boss && b.tier !== "general") {
+              const dx = uToM(b.x) - event.toX, dz = uToM(b.z) - event.toZ, d = Math.hypot(dx, dz);
+              if (d > 1e-3) { rec.frostDX = -dx / d * FROST_PUSH_M; rec.frostDZ = -dz / d * FROST_PUSH_M; }
+            }
+          }
         } else if (event.type === "death") {
           const rec = recs.get(event.beast.serial);
           if (rec !== undefined && rec.dying < 0) {
@@ -466,7 +507,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.tintMix = tintMixOf(tint);
         instance.size = rec.size;
         instance.stride = strideOf(beast.mode);
-        instance.lift = rec.lift;
+        instance.lift = rec.lift + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
+        if (!reduced()) { const fk = frostKnock(nowS - rec.frostAt); instance.knockX = (instance.knockX ?? 0) + rec.frostDX * fk; instance.knockZ = (instance.knockZ ?? 0) + rec.frostDZ * fk; }
         instance.outline = rec.elite || beast.general || beast.boss || beast.species === "thiet-giap-tru" ? 1 : 0.75;
         if (rec.bossModel !== null) {
           if (!rec.crowdHidden) {
@@ -562,7 +604,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.size = rec.size;
         instance.stride = 0;
         // Flyers sink as they go.
-        instance.lift = rec.lift * (1 - instance.dissolve);
+        instance.lift = rec.lift * (1 - instance.dissolve) + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
         instance.outline = 0.75;
         if (rec.bossModel !== null) {
           if (!rec.crowdHidden) { rec.crowdHidden = true; crowd.remove(rec.serial); }

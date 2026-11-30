@@ -1,7 +1,8 @@
 import { WORD_FX } from "../word-fx";
+import { TYPING_FX_ART } from "../typing-fx-sprites";
 
 // Existing painted, straight-alpha ingredient from the game's ice kit; no new media.
-export const WORD_GLINT_URL = new URL("../../../art-src/lab/vfx/ice-ult/glint.png", import.meta.url).href;
+export const WORD_GLINT_URL = TYPING_FX_ART.glint;
 export const WORD_GLINT_COLOR = "rgb(229, 229, 206)";
 
 export const WORD_FX_CSS = `

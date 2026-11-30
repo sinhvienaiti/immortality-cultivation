@@ -36,7 +36,8 @@ import { tier as tierRow } from "../kit/feedback/tiers";
 import { Trauma } from "../kit/feedback/trauma";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
-import { IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
+import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
+import { FrostLance } from "./skills/frost-lance";
 import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
 import { FlipbookPlayer } from "./skills/flipbook";
 import { Rand } from "./skills/fxkit";
@@ -200,6 +201,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const point: Point3 = { x: 0, y: 0, z: 0 };
   /** The strongest blow of the frame's events (−1 none): one hit stop request and one shake a frame, so a storm of T3 hits never stacks shake. */
   let pendingTier = -1;
+  let pendingFrostShake = 0;
   const blow = (tier: number): void => {
     if (tier > pendingTier) pendingTier = tier;
   };
@@ -270,6 +272,15 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     } };
   if (flipbooks !== null) group.add(flipbooks.group);
   let crescent: CrescentBarrage | null = null;
+  let frost: FrostLance | null = null;
+  const prepareFrost = (world: World): void => {
+    const seats = world.seats?.flatMap((s, i) => s.loadout.slot4 === "frost-lance" ? [i] : []) ?? [];
+    if (typeof document !== "undefined" && seats.length && frost === null) frost = new FrostLance(renderer, (ref, out) => {
+      if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
+      out.set(point.x, point.y, point.z); return true;
+    });
+    frost?.prepare(seats);
+  };
   const prepareCrescents = (world: World): void => {
     if (crescent === null && crescentHost !== null && world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) crescent = new CrescentBarrage(crescentHost);
   };
@@ -327,20 +338,26 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     },
     onEvents(events: readonly SimEvent[], world: World): void {
       trauma.reduced = reduced();
-      if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") clearCrescents();
+      if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") { clearCrescents(); frost?.clear(); }
       lastWorld = world;
       lastTick = world.tick;
       prepareCrescents(world);
+      prepareFrost(world);
       for (const event of events) {
         switch (event.type) {
           case "hit": {
             const p = at(event.beast.slot, event.beast.serial, event.x, event.z);
             const crescentHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
+            const frostHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "frost-lance";
             if (event.source === "slot1" && lineFx !== null && event.seat === seat) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
-            else if (!crescentHit) hitFx.spark(p.x, p.y, p.z, event.tier);
-            if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null) show(event.beast.serial, event.amount, p.x, p.y + 0.6, p.z, event.tier, numberStyle(event));
+            else if (!crescentHit && !frostHit) hitFx.spark(p.x, p.y, p.z, event.tier);
+            if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null) {
+              const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + 0.6, nz = p.z, tier = event.tier, style = numberStyle(event);
+              const shown = (total = amount): void => { show(serial, total, nx, ny, nz, tier, style); };
+              shown();
+            }
             crescentHitSerials[event.beast.slot] = crescentHit ? event.beast.serial : -1;
-            if (!crescentHit) blow(event.tier);
+            if (!crescentHit && !frostHit) blow(event.tier);
             break;
           }
           case "death":
@@ -354,6 +371,21 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             break;
           case "skill-fx": {
             if (event.skill === "nguyet-nhan-lien-hoan") { crescent?.onEvent(event); break; }
+            if (event.skill === "frost-lance") {
+              frost?.onEvent(event, world);
+              if (event.stage === "frost-impact") {
+                blow(5);
+                const finale = event.frost?.block === 4;
+                const cam = renderer.camera;
+                if (cam) {
+                  const target = new THREE.Vector3(event.toX ?? event.x, 0, event.toZ ?? event.z);
+                  const depth = target.sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3()));
+                  const heightM = 2 * depth * Math.tan(cam.fov * Math.PI / 360);
+                  pendingFrostShake = Math.max(pendingFrostShake, worldShakeTrauma(finale ? FROST_IMPACT_SHAKE_M.finale : FROST_IMPACT_SHAKE_M.normal, heightM, profile));
+                }
+              }
+              break;
+            }
             let beat = 0;
             if (event.stage === "ultimate") {
               const last = ultimateBeat[event.seat];
@@ -436,7 +468,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       const stop = reduced() ? stopReduced : stopFull;
       if (pendingTier >= 0) {
         stop.request(pendingTier, info.now);
-        trauma.add(tierRow(pendingTier, stop.profile.tiers).trauma);
+        trauma.add(Math.max(tierRow(pendingTier, stop.profile.tiers).trauma, pendingFrostShake));
+        pendingFrostShake = 0;
         pendingTier = -1;
       }
       if (pendingKills > 0) stop.kill(pendingKills, info.now);
@@ -475,6 +508,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         crescent?.update(info.worldDt);
         flipbooks?.update(info.worldDt);
       }
+      frost?.update(world, info.alpha, info.now);
       applyShake(info.dt);
     },
     dispose(): void {
@@ -484,6 +518,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       swords.dispose();
       lineFx?.dispose();
       crescent?.dispose();
+      frost?.dispose();
       if (flipbooks !== null) {
         const metal = crescent === null ? null : flipbooks.library("metal");
         flipbooks.dispose();

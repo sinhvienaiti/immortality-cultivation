@@ -100,3 +100,10 @@ function rowOf(id: FeedbackTier): TierFeedback {
   const row = IC_FEEDBACK_PROFILE.tiers[id]!;
   return { hitStopMs: row.stopMs, shake: row.trauma, flash: row.flashFrames };
 }
+
+/** Frost rain's world-space shake requests use the same trauma/noise path as every other blow. */
+export const FROST_IMPACT_SHAKE_M = { normal: 0.06, finale: 0.12 } as const;
+export function worldShakeTrauma(metres: number, viewHeightM: number, profile: FeedbackProfile): number {
+  const px = metres * 1080 / Math.max(0.001, viewHeightM);
+  return Math.min(1, Math.sqrt(px / Math.max(0.001, profile.trauma.maxPx)));
+}
