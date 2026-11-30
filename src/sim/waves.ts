@@ -21,10 +21,14 @@ import { ELITE_TRAITS } from "../content/data/elites";
 import { ELITES, FLOW, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, Phase, SpeciesId, WaveDef, WaveGroupDef, WaveState, World, WorldInit } from "../content/types";
 import { directorWaveStart } from "./director";
+import { openCardOffer } from "./cards";
 import { onBreakStart } from "./shop";
 import { payWaveEnd } from "./economy";
 import { emit } from "./events";
-import { msToTicks, mulDiv } from "./fixed";
+import { clamp, mmToU, msToTicks, mulDiv } from "./fixed";
+import { BOSSES } from "../content/data/boss";
+import { arenaBounds, clampToArena } from "./arena";
+import { nearestHero } from "./survival-seek";
 import { worldKPm } from "./pace";
 import { enqueueGroup, liveRoom, spawnBeast } from "./spawn";
 
@@ -85,6 +89,10 @@ export function startMatch(world: World): void {
 
 /** `continue` in a break that waits for Enter (Thư giãn, Học). */
 export function continueBreak(world: World): void {
+  if (world.cardOffer) {
+    emit(world, { type: "rejected", command: "continue", reason: "card-offer" });
+    return;
+  }
   if (world.phase !== "break" || PRESETS[world.preset].breakMs !== "enter") {
     emit(world, { type: "rejected", command: "continue", reason: "phase" });
     return;
@@ -135,6 +143,11 @@ function win(world: World): void {
 
 /** Phase timers: prep, warning, break, lull, and the boss walking in when there is room. */
 export function stepWaves(world: World): void {
+  if (world.cardOffer) {
+    // World ticks still advance; moving the deadline preserves all remaining break/lull ticks.
+    if (world.phaseEndsAt >= 0) world.phaseEndsAt += 1;
+    return;
+  }
   const tick = world.tick;
   switch (world.phase) {
     case "prep":
@@ -163,7 +176,21 @@ function enterBoss(world: World): void {
   const boss = world.stage.boss;
   if (world.waves.bossStarted || boss === null || liveRoom(world) < 1) return;
   world.waves.bossStarted = true;
-  spawnBeast(world, boss, "A", { wave: 0 });
+  const beast = spawnBeast(world, boss, "A", { wave: 0 });
+  // A stationary summoned boss (Xiangliu) rises in front of the hero instead of walking in from the gate.
+  const act = BOSSES[boss]?.bossAct;
+  if (act?.stationary === true && act.aheadMm !== undefined) placeAheadOfHero(world, beast, act.aheadMm);
+}
+
+/** Puts `beast` `aheadMm` toward the enemy side (−z) of the nearest hero, inside the field (integer u). */
+export function placeAheadOfHero(world: World, beast: BeastState, aheadMm: number): void {
+  const hero = world.heroes?.[nearestHero(world, beast)];
+  if (!hero) return;
+  const field = arenaBounds(world.stage);
+  beast.x = clamp(hero.x, mmToU(field.minXMm), mmToU(field.maxXMm));
+  beast.z = clamp(hero.z - mmToU(aheadMm), mmToU(field.minZMm), mmToU(field.maxZMm));
+  if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
+  beast.cell = -1;
 }
 
 /**
@@ -180,6 +207,7 @@ export function checkWaves(world: World): void {
   if (world.phase === "wave" && w === waves.total && allOut && world.stage.boss !== null && !waves.lullStarted) {
     waves.lullStarted = true;
     setPhase(world, "lull", world.tick + msToTicks(FLOW.lullMs), w);
+    if (w === 6) openCardOffer(world);
   }
   if (waves.endedThrough < w && allOut && waves.liveByWave[w] === 0 && world.tick > waves.startedAt) endWave(world, w);
   if (world.phase === "boss" && waves.bossStarted && world.beasts.live === 0) win(world);
@@ -199,6 +227,7 @@ function endWave(world: World, wave: number): void {
   waves.breaks += 1;
   onBreakStart(world);
   setPhase(world, "break", world.tick + breakTicks(world), wave);
+  if (wave <= 5) openCardOffer(world);
 }
 
 /** Every group of `wave` spawned and 0 of its beasts alive (canon §4.1). */

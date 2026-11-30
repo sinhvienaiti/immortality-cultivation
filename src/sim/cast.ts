@@ -14,9 +14,10 @@
  * Events are pushed with the world tick, as sim/events.ts emit does.
  * Owner: Lane 3.
  */
-import { CAST, POSTURE, SIM } from "../content/rules";
+import { CAST, POSTURE, SIM, TALISMAN_RULES } from "../content/rules";
 import type { Cast, CastsState, SimCommand, SimEvent, World, WorldInit } from "../content/types";
 import { addChanNguyen } from "./chan-nguyen";
+import { addPity } from "./talismans";
 import type { EventBody } from "./events";
 import { postureHit } from "./posture";
 import { resolveCast } from "./skills";
@@ -80,6 +81,7 @@ function tryResolve(world: World, cast: Cast): boolean {
   const seat = world.seats[cast.seat];
   if (seat !== undefined) seat.lastResolvedTick = world.tick;
   addChanNguyen(world, cast.seat, cast.quality, cast.slot === "seal");
+  if (cast.quality === "flash" || cast.quality === "perfect") addPity(world, TALISMAN_RULES.pity.cleanWordHalfPoints);
   if (cast.slot === "seal" && cast.target !== null) {
     const beast = liveBeast(world, cast.target);
     if (beast !== null) postureHit(world, beast, sealPosture(world.seats.length), "seal");
@@ -91,6 +93,7 @@ function tryResolve(world: World, cast: Cast): boolean {
 
 /** Last correct letter: Lane 4's resolveCast looks for a target; none → held. */
 export function emitCast(world: World, cast: Cast): void {
+  if (world.talismans && typeof cast.slot === "number" && (cast.slot === 5 || !world.talismans.slotState[cast.seat]?.[cast.slot]?.unlocked)) return;
   const casts = world.casts;
   const n = cast.actionId - cast.seat * CAST.actionSeatStride;
   const last = casts.lastAction[cast.seat] ?? -1;
@@ -111,11 +114,13 @@ export function emitCast(world: World, cast: Cast): void {
 
 /** The word is scored now; only a later Space may resolve this cast. */
 export function prepareUltimate(world: World, cast: Cast): void {
+  if (world.talismans) return;
   if (world.casts.prepared[cast.seat] == null) world.casts.prepared[cast.seat] = cast;
 }
 
 /** No buffering and no held-target retry: each press makes exactly one attempt. */
 export function releaseUltimate(world: World, command: Extract<SimCommand, { type: "ultimate" }>): void {
+  if (world.talismans) return;
   const pending = world.casts.prepared[command.seat];
   if (!pending || !isBanQuyetLive(world, command.seat)) return;
   const cast: Cast = { ...pending, tick: world.tick, origin: command.origin, aim: command.aim };

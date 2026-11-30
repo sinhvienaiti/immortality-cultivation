@@ -5,6 +5,7 @@
  * The damage engine keeps per-side falloff and budgets, three spaced hit kinds,
  * one area cap and one boss cap per cast. Absent the header flag, no state is added.
  */
+import { clampToArena } from "./arena";
 import { kiemSkill } from "../content/data/school-kiem";
 import { TWIN_PEARL, TWIN_PEARL_END_TICK, type SwordKey2 } from "../content/data/twin-pearl";
 import type { BeastState, Cast, Grade, PointU, StageDef, World } from "../content/types";
@@ -66,6 +67,7 @@ export interface TwinDragon {
 export interface TwinDisc { on: number; x: number; z: number; sky: number }
 
 export interface TwinPearlCast {
+  readonly card?: import("../content/types").CardWordEffect;
   /** The Cast's actionId: the Vương's cap is per cast id. */
   readonly castId: number;
   readonly seat: number;
@@ -189,7 +191,7 @@ function sPath(path: readonly PointU[], firstSide: number, step: number): { sx: 
 }
 
 /** Sample an S path, clamp to the field, then time the clamped arc. */
-export function sampleRoute(nodes: readonly number[], sideSign: number, field: FieldBounds): { sx: number[]; sz: number[]; arc: number[]; pass: number[]; step: number } {
+export function sampleRoute(nodes: readonly number[], sideSign: number, field: FieldBounds, arena?: "fan" | "open"): { sx: number[]; sz: number[]; arc: number[]; pass: number[]; step: number } {
   const split = splitLong(nodes, U(TWIN_PEARL.heads.maxSegmentMm));
   const path: PointU[] = [];
   let length = 0;
@@ -200,8 +202,9 @@ export function sampleRoute(nodes: readonly number[], sideSign: number, field: F
   const step = Math.max(U(TWIN_PEARL.heads.sampleMm), Math.ceil(length / TWIN_PEARL.heads.maxSamples));
   const { sx, sz, arc } = sPath(path, sideSign, step);
   for (let i = 0; i < sx.length; i += 1) {
-    sx[i] = clamp(sx[i]!, U(field.minXMm), U(field.maxXMm));
-    sz[i] = clamp(sz[i]!, U(field.minZMm), U(field.maxZMm));
+    if (arena !== "open") sx[i] = clamp(sx[i]!, U(field.minXMm), U(field.maxXMm));
+    if (arena !== "open") sz[i] = clamp(sz[i]!, U(field.minZMm), U(field.maxZMm));
+    if (arena) { const p = clampToArena(sx[i]!, sz[i]!, undefined, arena); sx[i] = p.x; sz[i] = p.z; }
     arc[i] = i === 0 ? 0 : arc[i - 1]! + isqrt(dist2(sx[i - 1]!, sz[i - 1]!, sx[i]!, sz[i]!));
   }
   const total = arc[arc.length - 1]!;
@@ -210,7 +213,8 @@ export function sampleRoute(nodes: readonly number[], sideSign: number, field: F
   return { sx, sz, arc, pass, step };
 }
 
-function insetPoint(x: number, z: number, field: FieldBounds): PointU {
+function insetPoint(x: number, z: number, field: FieldBounds, arena?: "fan" | "open"): PointU {
+  if (arena) return clampToArena(x, z, undefined, arena);
   const inset = U(TWIN_PEARL.pearl.insetMm);
   const minX = U(field.minXMm), maxX = U(field.maxXMm);
   const minZ = U(field.minZMm), maxZ = U(field.maxZMm);
@@ -250,8 +254,9 @@ function orderedAnchors(anchors: readonly BeastState[], c: PointU, p: PointU): B
 
 /** Build solely from bounds, H, C and the damageable F0 snapshot. */
 export function buildCastGeometry(world: World, cast: Cast): CastGeometry {
-  const h = heartPoint();
-  const c = cast.origin;
+  const heart = heartPoint();
+  const h = world.arena === "open" ? clampToArena(heart.x, heart.z, undefined, "open") : heart;
+  const c = world.arena === "open" ? clampToArena(cast.origin.x, cast.origin.z, undefined, "open") : cast.origin;
   const field = world.stage.field;
   const f = { x: 0, z: 0 };
   unitPm(h.x - c.x, h.z - c.z, f);
@@ -292,7 +297,7 @@ export function buildCastGeometry(world: World, cast: Cast): CastGeometry {
     px += mulDivSym(fx, U(TWIN_PEARL.pearl.emptyMm), 1000);
     pz += mulDivSym(fz, U(TWIN_PEARL.pearl.emptyMm), 1000);
   }
-  const p = insetPoint(px, pz, field);
+  const p = insetPoint(px, pz, field, world.arena);
   const dragons: TwinDragon[] = [];
   for (let side = 0; side < 2; side += 1) {
     const options = ground.filter((b) => sideSlot[b.slot] === side + 1);
@@ -317,12 +322,12 @@ export function buildCastGeometry(world: World, cast: Cast): CastGeometry {
     if (anchors.length > 0) points.push(...orderedAnchors(anchors, c, p));
     else {
       const sign = side === 0 ? -1 : 1;
-      points.push(insetPoint(h.x + sign * mulDivSym(rx, U(TWIN_PEARL.wingMm), 1000), h.z + sign * mulDivSym(rz, U(TWIN_PEARL.wingMm), 1000), field));
+      points.push(insetPoint(h.x + sign * mulDivSym(rx, U(TWIN_PEARL.wingMm), 1000), h.z + sign * mulDivSym(rz, U(TWIN_PEARL.wingMm), 1000), field, world.arena));
     }
     points.push(p);
     const nodes: number[] = [];
     for (const a of points) if (nodes.length === 0 || nodes[nodes.length - 2] !== a.x || nodes[nodes.length - 1] !== a.z) nodes.push(a.x, a.z);
-    const { sx, sz, arc, pass } = sampleRoute(nodes, side === 0 ? 1 : -1, field);
+    const { sx, sz, arc, pass } = sampleRoute(nodes, side === 0 ? 1 : -1, field, world.arena);
     let petalFrom = 0;
     while (arc[arc.length - 1]! - arc[petalFrom]! > U(TWIN_PEARL.lotus.petalLengthMm)) petalFrom += 1;
     const sky: number[] = [];
@@ -491,6 +496,7 @@ export function resolveTwinPearl(world: World, cast: Cast): boolean {
   const geometry = buildCastGeometry(world, cast);
   state.casts.push({
     castId: cast.actionId,
+    ...(cast.card ? { card: cast.card } : {}),
     seat: cast.seat,
     startTick: world.tick,
     grade: cast.quality,
@@ -574,7 +580,7 @@ function hit(world: World, cast: TwinPearlCast, beast: BeastState, kind: TwinKin
   const factorPm = half ? mulDiv(entry.factorPm, TWIN_PEARL.lotus.outsidePm, 1000) : entry.factorPm;
   const bossLeft = cast.bossCap - cast.bossDealt;
   const limit = beast.boss && bossLeft < left ? bossLeft : left;
-  const dealt = damageBeast(world, beast, p, "typed", { seat: cast.seat, source: "slot2", grade: cast.grade, factorPm, area: cast.area, limit });
+  const dealt = damageBeast(world, beast, p, "typed", { seat: cast.seat, source: "slot2", grade: cast.grade, factorPm, area: cast.area, limit, card: cast.card });
   cast.pool[at] = left - dealt;
   cast.dealt += dealt;
   if (beast.boss) cast.bossDealt += dealt;

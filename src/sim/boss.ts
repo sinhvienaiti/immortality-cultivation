@@ -21,16 +21,17 @@
  * Owner: Lane 5.
  */
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
+import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
 import { BOSS, matchMode } from "../content/rules";
-import type { ActiveTelegraph, BeastId, BeastState, BossDef, BossState, GateId, GeneralDef, PointU, WaveGroupDef, World, WorldInit } from "../content/types";
+import type { ActiveTelegraph, BeastId, BeastState, BossDef, BossId, BossState, GateId, GeneralDef, PointU, WaveGroupDef, World, WorldInit } from "../content/types";
 import { clamp, mmToU, msToTicks, within } from "./fixed";
 import { damageFormation, hitPillar, pillarOnSegment } from "./formation";
 import { refillPosture } from "./posture";
 import { beastDamage, controlled, heartEdgeToward, lineImpact, wardHalves } from "./pressure";
 import { spawnGroup, liveRoom } from "./spawn";
-import { nearestHero } from "./survival-seek";
+import { nearestHero, pushBeast } from "./survival-seek";
 import { survivalTelegraphDef } from "./survival-strike";
 import { aimNode, chooseTarget, speciesDef, straightDistance } from "./targeting";
 import { cancelSourceTelegraphs, cancelTelegraph, dueTelegraphs, findTelegraph, stepTelegraphs, strikeTelegraph, telegraph, telegraphDef } from "./telegraph";
@@ -56,16 +57,20 @@ function survivalChargeEnd(world: World, beast: BeastState, hero: PointU): Point
     dz = 1;
     distance = 1;
   }
-  const field = world.stage.field;
+  const field = arenaBounds(world.stage);
   if (dx > 0) reach = Math.min(reach, Math.floor((mmToU(field.maxXMm) - beast.x) * distance / dx));
   if (dx < 0) reach = Math.min(reach, Math.floor((mmToU(field.minXMm) - beast.x) * distance / dx));
   if (dz > 0) reach = Math.min(reach, Math.floor((mmToU(field.maxZMm) - beast.z) * distance / dz));
   if (dz < 0) reach = Math.min(reach, Math.floor((mmToU(field.minZMm) - beast.z) * distance / dz));
-  return { x: beast.x + Math.round(dx * reach / distance), z: beast.z + Math.round(dz * reach / distance) };
+  const end = { x: beast.x + Math.round(dx * reach / distance), z: beast.z + Math.round(dz * reach / distance) };
+  return world.arena ? clampToArena(end.x, end.z, undefined, world.arena) : end;
 }
 
 /** The stage's Thú Vương def, or null. */
 export function stageBoss(world: World): BossDef | null {
+  // A boss of another kind on the field (the dev summon) is run by its own def; otherwise the stage's.
+  const live = world.beasts.list.find((beast) => beast.alive && beast.boss);
+  if (live !== undefined && Object.hasOwn(BOSSES, live.species)) return BOSSES[live.species as BossId];
   return world.stage.boss === null ? null : (BOSSES[world.stage.boss] ?? null);
 }
 
@@ -204,9 +209,10 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
   if (matchMode(world.header) === "survival") {
     // Only local tests the hero and spends a ward charge for this strike.
     strikeTelegraph(world, t);
-    const field = world.stage.field;
+    const field = arenaBounds(world.stage);
     beast.x = clamp(t.to.x, mmToU(field.minXMm), mmToU(field.maxXMm));
     beast.z = clamp(t.to.z, mmToU(field.minZMm), mmToU(field.maxZMm));
+    if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
     beast.cell = -1;
     return;
   }
@@ -218,6 +224,7 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
     hitPillar(world, pillar);
     beast.x = impact.x;
     beast.z = impact.z;
+    if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
     beast.cell = -1;
     // Stunned 2 s: not a break (canon §10.5 (b)).
     beast.hardUntil = Math.max(beast.hardUntil, world.tick + msToTicks(BOSS.pillarStunMs));
@@ -230,6 +237,7 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
   if (amount > 0) damageFormation(world, amount, "thiet-boi-xung");
   beast.x = t.to.x;
   beast.z = t.to.z;
+  if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
   beast.cell = -1;
 }
 
@@ -246,7 +254,17 @@ function stepVuong(world: World): void {
     state.beast = ref(vuong);
     state.phase = 1;
     state.nextSummon = tick + msToTicks(def.phases[0]!.summonEveryMs ?? 0);
-    vuong.attackAt = tick;
+    // A stationary summoned boss rises out of its pit first (owner 26/11): no strike in its first 3 s.
+    vuong.attackAt = def.bossAct?.stationary === true ? tick + msToTicks(3000) : tick;
+    // Owner 29/11 ("đẩy boss ra xa"): it rises off to the side of the hero, toward the field's centre line, so its orb
+    // crosses open ground in frame (one integer step on entry; it never moves after).
+    const side = def.bossAct?.stationary === true ? def.bossAct.sideMm ?? 0 : 0;
+    const near = side > 0 ? world.heroes?.[nearestHero(world, vuong)] : undefined;
+    if (near) {
+      const field = arenaBounds(world.stage);
+      vuong.x = clamp(near.x + (near.x < 0 ? mmToU(side) : -mmToU(side)), mmToU(field.minXMm), mmToU(field.maxXMm));
+      if (world.arena) clampToArena(vuong.x, vuong.z, vuong, world.arena);
+    }
     vuong.target = chooseTarget(world, vuong);
     return;
   }
@@ -284,10 +302,22 @@ function stepVuong(world: World): void {
     const hero = world.heroes?.[nearestHero(world, beast)];
     if (!hero) return;
     const voXe = survivalTelegraphDef(act.voXe);
-    if (row.attacks.includes(act.voXe) && tick >= beast.attackAt && within(beast.x, beast.z, hero.x, hero.z, mmToU(voXe.sizeMm.reach))) {
-      beast.telegraph = telegraph(world, voXe, ref(beast), at(beast), hero).id;
-      beast.attackAt = tick + msToTicks(act.voXeEveryMs);
-      return;
+    if (row.attacks.includes(act.voXe) && tick >= beast.attackAt) {
+      const bite = within(beast.x, beast.z, hero.x, hero.z, mmToU(voXe.sizeMm.reach));
+      const spit = act.spit;
+      const strikes = state.strikes ?? 0;
+      // Owner 28/11 (Tương Liễu): every `every`-th strike, or past the bite's reach, a head spits an orb at the hero.
+      const spitNow = spit !== undefined && within(beast.x, beast.z, hero.x, hero.z, mmToU(spit.reachMm))
+        && (!bite || strikes % spit.every === spit.every - 1);
+      if (bite || spitNow) {
+        // The spit's circle is locked where the hero stands now; the bite's cone is aimed at the hero.
+        beast.telegraph = spitNow
+          ? telegraph(world, survivalTelegraphDef(spit.telegraph), ref(beast), { x: hero.x, z: hero.z }, { x: hero.x, z: hero.z }).id
+          : telegraph(world, voXe, ref(beast), at(beast), hero).id;
+        beast.attackAt = tick + msToTicks(act.voXeEveryMs);
+        if (spit !== undefined) state.strikes = strikes + 1;
+        return;
+      }
     }
     if (row.chargeEveryMs !== null && state.nextCharge >= 0 && tick >= state.nextCharge && within(beast.x, beast.z, hero.x, hero.z, mmToU(14_000))) {
       const end = survivalChargeEnd(world, beast, hero);
@@ -328,7 +358,18 @@ function resolveDue(world: World): void {
     if (!beast.boss || def === null || def.bossAct === undefined) continue;
     if (t.def === def.bossAct.summonCall) resolveGoiDan(world, t, beast, def);
     else if (t.def === def.bossAct.charge) resolveCharge(world, t, beast, def);
-    // Vồ Xé strikes players only: the sweep below strikes it.
+    // Vồ Xé and a spit strike players only: the sweep below strikes them.
+    else if (t.def === def.bossAct.spit?.telegraph || (def.id === "tuong-lieu" && t.def === def.bossAct.voXe)) blastBeasts(world, t, t.def === def.bossAct.voXe);
+  }
+}
+
+/** Xiangliu v7 (blind judges: "the minions inside the wide blast do not react"): the orb's blast and the bite throw the
+ * beasts inside the hit 3.5 m outward (no damage; the boss never hurts its own pack). */
+function blastBeasts(world: World, t: ActiveTelegraph, bite: boolean): void {
+  if (t.cancelled) return;
+  const r = bite ? mmToU(6000) : t.reachU + mmToU(1500);
+  for (const beast of world.beasts.list) {
+    if (beast.alive && !beast.boss && within(beast.x, beast.z, t.to.x, t.to.z, r)) pushBeast(world, beast, t.to, mmToU(3500));
   }
 }
 

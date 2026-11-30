@@ -19,6 +19,7 @@
  * measured gate; the mechanisms lane keeps its own 35 % cap).
  * Owner: Lane 5.
  */
+import { clampToArena } from "./arena";
 import { BOSSES } from "../content/data/boss";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
@@ -26,7 +27,8 @@ import type { BeastActDef, BeastState, BossId, EliteTraitId, GeneralDef, PointU,
 import { applyElite, maxHpOf, stepElites } from "./elites";
 import { fieldStep } from "./field";
 import { moveSurvivalBeast, nearestHero, prepareSurvivalSeek, separateSurvivalBeasts, survivalSpeedMm } from "./survival-seek";
-import { isqrt, mmToU, within } from "./fixed";
+import { isqrt, mmToU, mulDiv, within } from "./fixed";
+import { cardParam } from "./card-effects";
 import { createPosture, isBroken } from "./posture";
 import { actOf, aimNode, capturableNode, chooseTarget, speciesDef, speciesW100, straightDistance, targetPoint } from "./targeting";
 
@@ -176,6 +178,9 @@ export function effectiveSpeedPm(world: World, beast: BeastState, generals: read
     const phase = BOSSES[beast.species as BossId].phases[world.boss.phase - 1];
     if (phase !== undefined && phase.speedPct > 0) speed = Math.round((speed * (100 + phase.speedPct)) / 100);
   }
+  if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) {
+    speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, mulDiv(speed, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
+  }
   return Math.round((speed * slowFactorPm(world, beast)) / 1000);
 }
 
@@ -253,6 +258,7 @@ function moveGround(world: World, beast: BeastState): void {
 
 /** Keeps a point 1 m inside the field's edges (the Vương's straight retreat never leaves the field). */
 export function insideField(world: World, x: number, z: number, out?: { x: number; z: number }): PointU {
+  if (world.arena) return clampToArena(x, z, out, world.arena);
   const f = world.stage.field;
   const margin = mmToU(FIELD.cellMm * 2);
   const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -308,11 +314,15 @@ function slideRoundPillars(world: World, beast: BeastState, next: PointU, stepU:
 function moveBoss(world: World, beast: BeastState): void {
   const act = BOSSES[beast.species as BossId].bossAct;
   if (act === undefined) return hold(beast, "hold");
+  // A stationary summoned boss (owner 26/11) never moves: no chase, no flow field.
+  if (act.stationary === true) return hold(beast, "hold");
   if (matchMode(world.header) === "survival") {
     const hero = world.heroes?.[nearestHero(world, beast)];
     if (!hero) return hold(beast, "hold");
     // S8: fixed 0.8 × hero speed, independent of preset, phase and the heart field.
     beast.speedPm = SURVIVAL.hero.speedMmPerS * SURVIVAL.boss.chaseSpeedPm;
+    if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) beast.speedPm = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000,
+      mulDiv(beast.speedPm, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
     if (stepToward(beast, hero, stepOf(beast), mmToU(act.meleeMm))) return hold(beast, "hold");
     beast.mode = "walk";
     return;

@@ -12,6 +12,7 @@
  * `local`'s part (D34): the strike event carries the shape.
  * Owner: Lane 5.
  */
+import { clampToArena } from "./arena";
 import { SUMMON_TELEGRAPHS } from "../content/data/telegraphs";
 import { PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastState, PointU, TelegraphDef, World } from "../content/types";
@@ -25,7 +26,7 @@ import { cancelTelegraph, dueTelegraphs, strikeTelegraph, telegraph, telegraphDe
 import { blockHeroMelee, useWard, wardAt, wardCrosses } from "./wards";
 import { beastAt } from "./world";
 import { nearestHero } from "./survival-seek";
-import { survivalTelegraphDef } from "./survival-strike";
+import { realmInvulnerable, survivalMeleeGap, survivalTelegraphDef } from "./survival-strike";
 
 /** Beast damage on the heart and on players × g(K) × preset (canon §10.8, §13.4), half up after each factor. */
 export function beastDamage(world: World, base: number): number {
@@ -86,6 +87,7 @@ export function heartEdgeToward(from: PointU): PointU {
   return { x: Math.round((from.x * edge) / d), z: Math.round((from.z * edge) / d) };
 }
 
+/** Heart only: survival line attacks resolve in resolveBeastAttack. */
 function resolveRam(world: World, t: ActiveTelegraph, beast: BeastState, def: TelegraphDef): void {
   const pillar = pillarOnSegment(world, t.from, t.to);
   if (pillar !== null && !pillar.cracked) {
@@ -117,6 +119,7 @@ function resolveBeastAttack(world: World, t: ActiveTelegraph, beast: BeastState)
     if (survivalTelegraphDef(t.def).shape === "line") {
       beast.x = t.to.x;
       beast.z = t.to.z;
+      if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
       beast.cell = -1;
     }
     return;
@@ -200,6 +203,7 @@ function startSurvivalAttack(world: World, beast: BeastState): void {
     const reach = Math.max(mmToU(def.sizeMm.reach), len + mmToU(def.sizeMm.width));
     const to = len > 0 ? { x: from.x + Math.round((dx * reach) / len), z: from.z + Math.round((dz * reach) / len) }
       : { x: from.x, z: from.z + reach };
+    if (world.arena) clampToArena(to.x, to.z, to, world.arena);
     beast.telegraph = telegraph(world, def, ref, from, to).id;
     beast.mode = "ram";
   } else {
@@ -212,7 +216,6 @@ function startSurvivalAttack(world: World, beast: BeastState): void {
 /** Ring cells own their cadence, including shared swarm members and lost gap hits. */
 function biteHeroes(world: World): void {
   const state = world.survival!;
-  const gap = msToTicks(SURVIVAL.hero.meleeGapMs);
   for (let h = 0; h < state.slots.length; h += 1) {
     const slots = state.slots[h]!;
     const times = state.biteAt[h]!;
@@ -231,7 +234,8 @@ function biteHeroes(world: World): void {
       if (times[s]! < 0) times[s] = world.tick + interval;
       if (world.tick < times[s]!) continue;
       times[s] = world.tick + interval;
-      if (world.tick - state.lastMeleeTick[h]! < gap) continue;
+      if (world.tick - state.lastMeleeTick[h]! < survivalMeleeGap(world, world.seats[h]!.seat)) continue;
+      if (realmInvulnerable(world, world.seats[h]!.seat)) continue;
       if (blockHeroMelee(world, world.seats[h]!.seat)) continue;
       state.lastMeleeTick[h] = world.tick;
       emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, hp),

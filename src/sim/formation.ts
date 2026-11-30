@@ -13,6 +13,7 @@
  * `formation` `linh-dich` event); applying it again would heal twice (LANES.md).
  * Owner: Lane 4.
  */
+import { arenaBounds, clampToArena } from "./arena";
 import { FORMATION, SIM, matchMode } from "../content/rules";
 import type { BeastState, FormationState, NodeId, NodeState, PillarState, PointU, SimCommand, World, WorldInit } from "../content/types";
 import { beastByRef, tamNhanOn } from "./combat";
@@ -45,7 +46,7 @@ export function createFormationState(init: WorldInit): FormationState {
   return {
     heart,
     heartMax: heart,
-    nodes: field.nodes.map((node) => ({ id: node.id, at: { x: mmToU(node.at.xMm), z: mmToU(node.at.zMm) }, on: true, capturedBy: null, captureFrom: -1, relightAt: -1, cleanse: -1 })),
+    nodes: field.nodes.map((node) => ({ id: node.id, at: init.stage.arena === "open" ? clampToArena(mmToU(node.at.xMm), mmToU(node.at.zMm), undefined, "open") : { x: mmToU(node.at.xMm), z: mmToU(node.at.zMm) }, on: true, capturedBy: null, captureFrom: -1, relightAt: -1, cleanse: -1 })),
     pillars: matchMode(init.header) === "survival" ? [] : field.pillars.map((pillar) => ({ id: pillar.id, at: { x: mmToU(pillar.at.xMm), z: mmToU(pillar.at.zMm) }, radiusU: mmToU(pillar.radiusMm), rams: 0, cracked: false })),
     duongHealed: 0,
     lastHeartHitTick: -1,
@@ -138,9 +139,10 @@ const away = { x: 0, z: 0 };
 function pushFrom(world: World, beast: BeastState, from: PointU, distanceU: number): void {
   unitPm(beast.x - from.x, beast.z - from.z, away);
   if (away.x === 0 && away.z === 0) away.z = -1000;
-  const field = world.stage.field;
+  const field = arenaBounds(world.stage);
   beast.x = clamp(beast.x + mulDivSym(away.x, distanceU, 1000), mmToU(field.minXMm), mmToU(field.maxXMm));
   beast.z = clamp(beast.z + mulDivSym(away.z, distanceU, 1000), mmToU(field.minZMm), mmToU(field.maxZMm));
+  if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
   beast.cell = -1;
 }
 

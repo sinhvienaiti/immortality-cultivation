@@ -9,12 +9,14 @@
  * beasts never block (the player walks through them, canon §9.1).
  * Owner: Lane 2.
  */
+import { arenaBounds, clampToArena } from "../sim/arena";
 import { PLAYER } from "../content/rules";
 import type { PointU, StageDef } from "../content/types";
 import { STEPS, blockedCells, cellAt, cellCenterX, cellCenterZ, clearLine, gridGeometry, type Grid } from "../sim/field";
 import { clamp, dist2, mmToU } from "../sim/fixed";
 
 export interface NavGrid extends Grid {
+  readonly arena?: "open";
   /** Where the player's centre may stand (the field less its radius), u. */
   readonly minX: number;
   readonly maxX: number;
@@ -31,15 +33,16 @@ export function createNavGrid(stage: StageDef, ignorePillars = false): NavGrid {
   const hit = cache.get(stage);
   if (hit) return hit;
   const g = gridGeometry(stage);
-  const r = mmToU(PLAYER.radiusMm);
-  const f = stage.field;
+  const r = stage.arena === "open" ? 0 : mmToU(PLAYER.radiusMm);
+  const f = arenaBounds(stage);
   const grid: NavGrid = {
+    ...(stage.arena === "open" ? { arena: stage.arena } : {}),
     cols: g.cols,
     rows: g.rows,
     cellU: g.cellU,
     minXU: g.minXU,
     minZU: g.minZU,
-    blocked: blockedCells(stage, PLAYER.radiusMm, { lane: false, pillars: !ignorePillars }),
+    blocked: blockedCells(stage, PLAYER.radiusMm, { lane: false, pillars: !ignorePillars, ...(stage.arena ? { arena: stage.arena } : {}) }),
     minX: mmToU(f.minXMm) + r,
     maxX: mmToU(f.maxXMm) - r,
     minZ: mmToU(f.minZMm) + r,
@@ -74,8 +77,8 @@ function estimate(cell: number, cols: number, col: number, row: number): number 
   return 10 * (dx + dz) - 6 * Math.min(dx, dz);
 }
 
-/** f, then h, then the cell, as one exact integer: f < 2^20, h < 2^11, cell < 2^14. */
-const key = (f: number, h: number, cell: number): number => (f * 2048 + h) * 16_384 + cell;
+/** Pack f, h and cell with the legacy cost radix and a grid-sized cell radix. */
+const key = (f: number, h: number, cell: number, cellRadix: number): number => (f * 2048 + h) * cellRadix + cell;
 
 /**
  * Writes the cells from `start` to `goal` into `out` and returns how many (0: no way). It searches from the
@@ -83,7 +86,12 @@ const key = (f: number, h: number, cell: number): number => (f * 2048 + h) * 16_
  */
 export function astar(grid: Grid, start: number, goal: number, out: Int32Array): number {
   const total = grid.cols * grid.rows;
-  if (total > 16_384) throw new Error("nav: heap keys hold 14 cell bits, " + total + " cells asked");
+  let cellRadix = 16_384;
+  if (total > cellRadix) while (cellRadix <= total) cellRadix *= 2;
+  // Keep the existing f < 2^20 bound; the farthest corner bounds h.
+  const fMax = 1_048_575;
+  const hMax = estimate(total - 1, grid.cols, 0, 0);
+  if (!((fMax * 2048 + hMax) * cellRadix + total - 1 < 9_007_199_254_740_992)) throw new Error("nav: heap keys exceed safe integer range for " + total + " cells");
   if (g.length !== total) {
     [g, parent, opened, closed] = [new Int32Array(total), new Int32Array(total), new Uint32Array(total), new Uint32Array(total)];
     heap = new Float64Array(total * 8 + 1);
@@ -96,9 +104,9 @@ export function astar(grid: Grid, start: number, goal: number, out: Int32Array):
   g[goal] = 0;
   parent[goal] = -1;
   opened[goal] = search;
-  heap[0] = key(estimate(goal, cols, col, row), estimate(goal, cols, col, row), goal);
+  heap[0] = key(estimate(goal, cols, col, row), estimate(goal, cols, col, row), goal, cellRadix);
   for (let n = 1; n > 0; ) {
-    const cell: number = heap[0]! % 16_384;
+    const cell: number = heap[0]! % cellRadix;
     const last = heap[--n]!;
     let hole = 0;
     for (let child = 1; child < n; hole = child, child = 2 * child + 1) {
@@ -122,7 +130,7 @@ export function astar(grid: Grid, start: number, goal: number, out: Int32Array):
       parent[next] = cell;
       opened[next] = search;
       const h = estimate(next, cols, col, row);
-      const value = key(cost + h, h, next);
+      const value = key(cost + h, h, next, cellRadix);
       let up = n++;
       for (; up > 0 && heap[(up - 1) >> 1]! > value; up = (up - 1) >> 1) heap[up] = heap[(up - 1) >> 1]!;
       heap[up] = value;
@@ -155,6 +163,7 @@ export function nearestOpen(grid: NavGrid, x: number, z: number): number {
 
 /** A point kept where the player's centre may stand. */
 export function inBounds(grid: NavGrid, point: PointU): PointU {
+  if (grid.arena === "open") return clampToArena(point.x, point.z, undefined, "open");
   return { x: clamp(point.x, grid.minX, grid.maxX), z: clamp(point.z, grid.minZ, grid.maxZ) };
 }
 

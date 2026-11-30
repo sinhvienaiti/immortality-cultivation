@@ -21,26 +21,34 @@
  *
  * URL flags: ?q=low|medium|high, ?seed=, ?preset=, ?wpm=, ?motion=,
  * ?review=0, ?speech=0, ?guard=ward (the dash was removed 23/11), ?tam=kiem-tam|tich-kiem,
- * ?mode=survival, ?speed=N (dev builds only; rules unchanged), ?debug=1 → window.__ic.
+ * ?mode=survival (open arena, front spawns), ?arena=fan|open, ?spawn=front|ring,
+ * ?mode=survival&skills=talisman (opt-in skill tables), ?speed=N (dev builds only;
+ * rules unchanged), ?debug=1 → window.__ic.
  * Owner: step 0 / integration (LANES.md).
  */
+import { OPEN_ARENA } from "../content/open-arena";
+import { FAN_ARENA } from "../content/fan-arena";
 import { Vector3, type InstancedMesh } from "three";
 import { createSoundHooks, type SoundHooks } from "../audio/hooks";
 import { BEASTS, GENERALS } from "../content/data/beasts";
-import { BOSSES } from "../content/data/boss";
-import { BOSS_ASSETS, type BossModelId } from "../content/boss-assets";
+import { BOSSES, OPEN_FRONT_BOSS } from "../content/data/boss";
+import { CARDS } from "../content/data/cards";
+import { TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS } from "../content/data/talisman-cards";
+import { BOSS_ASSETS, CODE_BOSSES, type BossPresentationId } from "../content/boss-assets";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { SHOP_ITEMS } from "../content/data/economy";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { SCHOOL_KIEM, TAM_PHAP } from "../content/data/school-kiem";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
-import { TELEGRAPHS } from "../content/data/telegraphs";
+import { SUMMONED_TELEGRAPHS, TELEGRAPHS } from "../content/data/telegraphs";
+import { GRADES, TALISMANS, TRIALS } from "../content/data/talismans";
 import { TWIN_PEARL, type SwordKey2 } from "../content/data/twin-pearl";
-import { AUDIO, DEFAULT_TIER, GAME_ID, NEW_WORDS, PRESETS, RULES, SIM, SURVIVAL, TT_BUDGETS, contentHash, matchMode, type KeyAction } from "../content/rules";
-import type {
+import { AUDIO, CARDS_RULES, DEFAULT_TIER, GAME_ID, NEW_WORDS, PRESETS, RULES, SIM, SURVIVAL, TALISMAN_RULES, OPEN_ARENA_TUNING, TT_BUDGETS, contentHash, matchMode, type KeyAction } from "../content/rules";
+import type { BossId,
   BeastRef,
   DeckWord,
+  TalismanId, TalismanTier, TrialKind,
   GuardChoice,
   Loadout,
   LocalState,
@@ -51,6 +59,7 @@ import type {
   Replay,
   ReplayHeader,
   SeatProfile,
+  SkillMode,
   SimCommand,
   SimEvent,
   StageDef,
@@ -81,11 +90,17 @@ import { createShopStrip } from "../ui/shop-strip";
 import { createSlot4Choice } from "../ui/slot4-choice";
 import { applySkin, el, watchMotion } from "../ui/skin";
 import { createWaveCard } from "../ui/wave-card";
+import { createRunCards, type RunCardsPanel } from "../ui/run-cards";
 import type { Renderer3D } from "../view/renderer";
 import { createRenderer } from "../view/renderer";
 import { createGreyBoxView, type GreyBoxView } from "../view/stage";
 import type { FrameInfo, Presenter } from "./contracts";
 import { foeSizes, frameReport, mean, percentile, pushCapped, type FoeSize, type FrameReport } from "./debug";
+import { createRealmOfInsight, loadRealmAssets, type RealmOfInsight } from "../ui/realm-of-insight";
+import { createRealmTimeout } from "./realm-timeout";
+import { buildTrial, type TrialSheet } from "./trial-build";
+import { createTrialLearning, type TrialLearning, type TrialRecord } from "./trial-learning";
+import { loadTrialSources, type TrialSources } from "./trial-sources";
 import { createInputRouter, type InputRouter, type KeyPanel, type PointerPick } from "./input-router";
 import { createLearning, loadDeckSource, type DeckSource, type GlossOf, type LearningSession, type ReviewQuestion } from "./learning";
 import { createLoop, type LoopTiming } from "./loop";
@@ -99,7 +114,11 @@ import { PaceMeter, finishMatch, flashFloorFor, paceUpdateAfterWave1, readPaceMe
 
 /** Everything a match needs from outside the sim. */
 export interface MatchRequest {
+  readonly devTools?: boolean;
+  readonly arena?: "fan" | "open";
+  readonly spawn?: "front" | "ring";
   readonly mode?: MatchMode;
+  readonly skillMode?: SkillMode;
   readonly seed: number;
   readonly stage: StageDef;
   readonly preset: Preset;
@@ -125,7 +144,7 @@ export interface MatchDeps {
   readonly ledger: () => NewWordLedger;
   readonly buildDeck: typeof buildDeck;
   readonly kPm: (profile: SeatProfile) => number;
-  readonly rulesHash: (stage: StageDef, variant?: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode }) => string;
+  readonly rulesHash: (stage: StageDef, variant?: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode; readonly skillMode?: SkillMode; readonly arena?: "fan" | "open" }) => string;
 }
 
 export interface LoadedMatch {
@@ -143,19 +162,26 @@ export function newWordAllowance(remaining: number, dueCount: number): number {
 /**
  * Hash of every rule and data table a replay depends on: rules.ts, the stage
  * (with its waves) and each data file. A replay whose hash differs was made
- * under other rules. A header with a trial variant (`swordKey2`, `mode`) adds that
+ * under other rules. A header with a trial variant (`swordKey2`, `mode`, `skillMode`) adds that
  * variant's table, so its replays are covered too; without one the parts and
  * the hash are what they were.
  */
-export function matchRulesHash(stage: StageDef, variant: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode } = {}): string {
+export function matchRulesHash(stage: StageDef, variant: { readonly swordKey2?: SwordKey2; readonly mode?: MatchMode; readonly skillMode?: SkillMode; readonly arena?: "fan" | "open" } = {}): string {
   const parts: unknown[] = [RULES, stage, BEASTS, GENERALS, ELITE_TRAITS, BOSSES, TELEGRAPHS, SCHOOL_KIEM, TAM_PHAP, MECHANISM_DEFS, CONSUMABLE_DEFS, SHOP_ITEMS];
   if (variant.swordKey2 === "twin-pearl") parts.push(TWIN_PEARL);
-  if (variant.mode === "survival") parts.push(SURVIVAL);
+  if (variant.mode === "survival") parts.push(SURVIVAL, CARDS, CARDS_RULES);
+  if (variant.mode === "survival" && variant.skillMode === "talisman") parts.push(TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS);
+  if (variant.arena === "fan") parts.push(FAN_ARENA);
+  // The open field's front assault fights Xiangliu (OPEN_FRONT_BOSS), so its def and telegraphs hash with the field.
+  if (variant.arena === "open") parts.push(OPEN_ARENA, OPEN_FRONT_BOSS, SUMMONED_TELEGRAPHS);
+  if (variant.arena === "open" && variant.skillMode === "talisman") parts.push(OPEN_ARENA_TUNING);
   return contentHash(parts);
 }
 
 /** canon §23.2 header, field order fixed (it is hashed by the replay tools). */
 export function createReplayHeader(request: MatchRequest, deck: readonly DeckWord[], allowance: number, kPm: number, rulesHash: string): ReplayHeader {
+  if (request.arena && request.mode !== "survival") throw new Error("match: arena " + request.arena + " needs survival");
+  if (request.skillMode === "talisman" && request.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
   const profile = { e: request.profile.e, a: request.profile.a, cv: request.profile.cv };
   return {
     v: 1,
@@ -174,6 +200,10 @@ export function createReplayHeader(request: MatchRequest, deck: readonly DeckWor
       ...(request.loadout.slot4 !== undefined ? { slot4: request.loadout.slot4 } : {}),
     },
     ...(request.mode === "survival" ? { mode: request.mode } : {}),
+    ...(request.skillMode === "talisman" ? { skillMode: request.skillMode } : {}),
+    ...(request.arena ? { arena: request.arena } : {}),
+    ...(request.arena === "open" && request.spawn ? { spawn: request.spawn } : {}),
+    ...(request.devTools === true ? { devTools: true } : {}),
   };
 }
 
@@ -191,19 +221,27 @@ const DECK_SEED_SALT = 0x5eed_dec0;
 
 /** Reads the ledger once, builds the deck, and writes the header before tick 0 (M0A_PLAN §6.9). */
 export function loadMatch(request: MatchRequest, deps: MatchDeps = defaultMatchDeps()): LoadedMatch {
+  if (request.arena && request.mode !== "survival") throw new Error("match: arena " + request.arena + " needs survival");
+  if (request.skillMode === "talisman" && request.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
   const ledger = deps.ledger();
   const allowance = newWordAllowance(ledger.remaining(request.nowMs), request.dueCount);
   const rng = createRng((request.seed ^ DECK_SEED_SALT) >>> 0);
   const deck = deps.buildDeck(request.records, request.level, allowance, rng.words);
-  const header = createReplayHeader(request, deck, allowance, deps.kPm(request.profile), deps.rulesHash(request.stage, { mode: request.mode }));
+  const header = createReplayHeader(request, deck, allowance, deps.kPm(request.profile), deps.rulesHash(request.stage, { mode: request.mode, skillMode: request.skillMode, ...(request.arena ? { arena: request.arena } : {}) }));
   return { header, ledger };
 }
 
 // ── Options (URL flags) and the default tier ────────────────────────────────
 
 export interface AppOptions {
+  /** Survival defaults to the open field; ?arena=fan|open overrides it. */
+  readonly arena?: "fan" | "open";
+  /** Open survival defaults to front; ?spawn=ring restores perimeter spawns. */
+  readonly spawn?: "front" | "ring";
   /** ?mode=survival: opt in; absent keeps legacy heart mode. */
   readonly mode?: MatchMode;
+  /** ?mode=survival&skills=talisman: opt in; absent keeps legacy slots. */
+  readonly skillMode?: SkillMode;
   /** ?q=: the tier; else the settings' one; else by GPU (canon §20.1). */
   readonly quality?: Exclude<Quality, "ultra">;
   readonly seed?: number;
@@ -219,7 +257,7 @@ export interface AppOptions {
   /** ?debug=1: window.__ic. */
   readonly debug?: boolean;
   /** ?boss=: explicit presentation override, also available in a built review host. */
-  readonly boss?: BossModelId;
+  readonly boss?: BossPresentationId;
 }
 
 const TIERS: readonly Exclude<Quality, "ultra">[] = ["low", "medium", "high"];
@@ -243,9 +281,14 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
   };
   const seed = number("seed");
   const speed = number("speed");
+  const mode = params.get("mode") === "survival" ? "survival" : undefined;
+  const arena = mode === "survival" ? pick("arena", ["fan", "open"] as const) ?? "open" : undefined;
   return {
     quality: pick("q", TIERS),
-    mode: params.get("mode") === "survival" ? "survival" : undefined,
+    mode,
+    ...(arena ? { arena } : {}),
+    ...(arena === "open" ? { spawn: pick("spawn", ["front", "ring"] as const) ?? "front" } : {}),
+    skillMode: params.get("mode") === "survival" && params.get("skills") === "talisman" ? "talisman" : undefined,
     seed: seed === undefined || seed < 0 ? undefined : Math.floor(seed) >>> 0,
     preset: pick("preset", PRESET_IDS),
     review: params.get("review") !== "0",
@@ -254,7 +297,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
     tamPhap: pick("tam", TAM_PHAPS),
     speed: dev && speed !== undefined && speed > 0 ? Math.min(16, Math.max(0.25, speed)) : undefined,
     debug: params.get("debug") === "1",
-    boss: pick("boss", Object.keys(BOSS_ASSETS) as BossModelId[]),
+    boss: pick("boss", [...Object.keys(BOSS_ASSETS), ...CODE_BOSSES] as BossPresentationId[]),
   };
 }
 
@@ -311,7 +354,11 @@ function installStyle(doc: Document): void {
   doc.head.append(style);
 }
 
+/** View contract for T11: the view owns relative key times and submits its local seat's record. */
+export interface AppTrial { readonly seat: number; readonly uid: number; readonly sheet: TrialSheet }
 export interface App {
+  trial(): AppTrial | null;
+  submitTrial(record: TrialRecord): boolean;
   dispose(): void;
 }
 
@@ -333,12 +380,14 @@ interface Match {
   readonly unknown: boolean;
   readonly ledger: NewWordLedger;
   readonly learning: LearningSession;
+  readonly trialLearning: TrialLearning | null;
   /** The whole match's word timings (`.skill` after it) and wave 1's (pace-update). */
   readonly meter: PaceMeter;
   readonly wave1: PaceMeter;
   readonly scene: GreyBoxView;
   readonly banQuyet: BanQuyetPresenter;
   readonly hud: HudPresenter;
+  readonly runCards: RunCardsPanel;
   readonly shopMode: ShopModePresenter;
   readonly review: ReviewCardPanel;
   readonly results: ResultsPresenter;
@@ -367,6 +416,12 @@ declare global {
 
 /** `window.__ic` (M0A_PLAN §6.9; Lane 7's scenarios). Reads, except send, action, setSpeed and restart. */
 export interface IcHandle {
+  realmDemo(kind: TrialKind, tier: TalismanTier, talisman?: TalismanId): string | null;
+  /** Dev builds with ?debug=1: the Thú Vương enters now, `aheadM` in front of the hero (a replayed dev command; ?boss= picks its look). */
+  summonBoss(aheadM?: number, boss?: BossId): boolean;
+  /** Dev builds with ?debug=1: hit damage to the live boss (a replayed dev command), for death reviews. */
+  damageBoss(amount: number): boolean;
+  trialState(): { open: boolean; kind: TrialKind | null; tier: TalismanTier | null; sheet: TrialSheet | null; typedIndex: number };
   /** A match runs (after the deck and the speed are known). */
   layout(): ReturnType<typeof measureUiCoverage> | null;
   /** Actual health-bar instances for the mixed full/damaged screenshot fixture. */
@@ -382,6 +437,8 @@ export interface IcHandle {
   replayCheck(): ReplayCheck | null;
   /** The replay (canon §23.2): header, body, tail (B9 export). */
   replay(): Replay | null;
+  trial(): AppTrial | null;
+  submitTrial(record: TrialRecord): boolean;
   hash(): { world: string; local: string } | null;
   /** Drawn sizes of every live beast and the player (ic-scale). */
   foeSizes(): FoeSize[];
@@ -403,12 +460,18 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 0x1_0000_0000) >>> 0;
 }
 
+/** Keep the realm frozen until all results arrive, then permit its authoritative closing tick. */
+export function realmWorldDt(runner: MatchRunner, dt: number): number | null {
+  return runner.world.talismans?.realm ? (runner.paused ? 0 : dt) : null;
+}
+
 export function startApp(doc: Document = document, given?: AppOptions): App {
   const view = doc.defaultView;
   if (!view) throw new Error("app: the document has no window");
   const dev = import.meta.env.DEV;
   const search = view.location.search;
   const options = given ?? optionsFromUrl(search, dev);
+  const arena = options.arena ?? (options.mode === "survival" ? "open" : undefined);
   const stage = THANH_THACH_AI;
   const preset: Preset = options.preset ?? "balanced";
   let settings: SettingsV1 = loadSettings();
@@ -450,6 +513,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
 
   // ── State ──
   let source: DeckSource | null = null;
+  let trialSources: TrialSources | null = null;
+  let realmView: RealmOfInsight | null = null;
   let gloss: GlossOf = () => null;
   let match: Match | null = null;
   let disposed = false;
@@ -474,7 +539,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const finished = (): boolean => match === null || match.runner.finished;
   const liveNow = (): boolean => {
     const w = world();
-    return w !== null && !finished() && LIVE_PHASES.has(w.phase);
+    return w !== null && !finished() && !w.talismans?.realm && LIVE_PHASES.has(w.phase);
   };
 
   // ── Commands: into the world at once, logged with their tick (match.ts) ──
@@ -545,7 +610,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── Panels and the key router (canon §5.1) ──
   const menu = createMenu(overlay, {
     onSound: id => match?.sound.playUi(id),
-    settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, keymap: settings.keymap }),
+    settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, typingFx: settings.typingFx, keySounds: settings.keySounds, keymap: settings.keymap }),
     onSettings: (patch) => changeSettings(patch),
     onContinue: () => startCountdownIfLive(),
     onPace: () => paceFromMenu(),
@@ -591,11 +656,21 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
         seat: SEAT,
         keymap: settings.keymap,
         intercept,
+        realm: () => {
+          // The triggering letter may open the realm between animation frames.
+          const active = world()?.talismans?.realm;
+          if (active && realmView && !realmView.isOpen) {
+            const current = trial();
+            if (current) realmView.open({ ...current, talisman: active.talisman, quick: active.quick });
+          }
+          return realmView;
+        },
         panel: activePanel,
+        cards: () => menu.isOpen ? null : match?.runCards ?? null,
         shop: () => match?.shopMode ?? null,
         canShop: () => {
           const w = world();
-          return w !== null && !finished() && (w.phase === "prep" || w.phase === "break");
+          return w !== null && !w.cardOffer && !finished() && (w.phase === "prep" || w.phase === "break");
         },
         banQuyetLive: () => {
           const w = world();
@@ -633,6 +708,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       applyInsets();
     }
     if (patch.motion !== undefined) motion.set(settings.motion);
+    if (patch.keySounds !== undefined) match?.sound.setBusMuted("typing", !settings.keySounds);
     if (patch.keymap !== undefined) {
       router.dispose();
       router = makeRouter();
@@ -679,6 +755,10 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const loadout: Loadout = { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam" };
     const loaded = loadMatch({
       mode: options.mode,
+      skillMode: options.skillMode,
+      ...(dev && options.debug === true ? { devTools: true } : {}),
+      ...(arena ? { arena } : {}),
+      ...(arena === "open" ? { spawn: options.spawn ?? "front" } : {}),
       seed: options.seed ?? randomSeed(),
       stage,
       preset,
@@ -694,13 +774,21 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const runner = createMatchRunner(loaded.header, stage);
     const ledger = loaded.ledger;
     const learning = createLearning({ dryRun: false, ledger, now: () => Date.now(), gloss, onLedgerChange: (taken) => saveNewWords(taken.snapshot()) });
+    const trialLearning = trialSources ? createTrialLearning({ runner, learning, localSeat: SEAT, versions: trialSources.versions }) : null;
     let hudRef: HudPresenter | null = null;
-    const scene = createGreyBoxView(renderer, { stage, seat: SEAT, reduced, overlay: overlay!, moteTarget: () => hudRef?.linhSaAnchor() ?? null });
+    // Start the match arena's texture loads now, before its first render frame.
+    const scene = createGreyBoxView(renderer, { stage: runner.stage, seat: SEAT, reduced, overlay: overlay!, moteTarget: () => hudRef?.linhSaAnchor() ?? null });
     scene.actors.setBossModel(options.boss);
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
-    const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss, keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });
+    const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss,
+      typingFx: () => settings.typingFx,
+      hintsPaused: () => loop.paused || pausedNow(view!.performance.now()) || !!runner.world.talismans?.realm || doc.hidden ||
+        !!doc.querySelector(".kit-qs__corner[aria-expanded='true'], .kit-qs__count:not([hidden])"),
+      keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });
     const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, reduced });
     const hud = createHud(overlay!, SEAT, () => sound.playUi("ui-notify"));
+    const runCards = createRunCards(overlay!, send, { seat: SEAT, world: () => runner.world, gloss, speak, reduced,
+      onTyping: wrong => sound.typedCardLetter(wrong) });
     const foeBadges = createFoeBadges(renderer.layers.actors, {
       project: renderer.project, locate: scene.actors.locate,
       viewport: () => ({ width: view!.innerWidth, height: view!.innerHeight }),
@@ -712,18 +800,20 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const shopStrip = createShopStrip(overlay!, send, SEAT, { mode: shopMode, onCursor: highlight });
     const review = createReviewCard(overlay!, send, SEAT, { learning, speak });
     const results = createResults(overlay!, { seat: SEAT, learning: () => ({ words: learning.matchWords(), book: learning.wordBook() }), speak, onAgain: () => again() });
-    const ui: Presenter[] = [sound, foeBadges, banQuyet, hud, waveCard, shopStrip, shopMode, slot4Choice, review, results];
+    const ui: Presenter[] = [sound, foeBadges, banQuyet, hud, waveCard, shopStrip, shopMode, slot4Choice, review, results, runCards];
     match = {
       runner,
       profile: choice.profile,
       unknown: choice.unknown,
       ledger,
       learning,
+      trialLearning,
       meter: new PaceMeter(),
       wave1: new PaceMeter(),
       scene,
       banQuyet,
       hud,
+      runCards,
       shopMode,
       review,
       results,
@@ -743,6 +833,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   }
 
   function disposeMatch(): void {
+    realmView?.reset();
+    quyetHost!.style.visibility = "";
     const old = match;
     if (!old) return;
     match = null;
@@ -809,6 +901,22 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const w = m.runner.world;
     for (const event of events) {
       switch (event.type) {
+        case "realm-open": {
+          m.shopMode.close();
+          router.releaseArrows();
+          const current = trial();
+          if (current) realmView?.open({ ...current, talisman: event.talisman, quick: event.quick });
+          break;
+        }
+        case "realm-close":
+          // Realm-paused runners discard local input; clear the old held mask after closing.
+          m.runner.input({ type: "arrows", mask: 0 });
+          realmView?.close(event);
+          break;
+        case "card-offer":
+          m.shopMode.close();
+          router.releaseArrows();
+          break;
         case "wave-end":
           // Thẻ Ôn a moment later: letters still in flight from the wave's last word never answer it.
           if (options.review !== false) {
@@ -840,7 +948,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   /** Thẻ Ôn (canon §17): up to 3 questions from the wave just held, in its break; the break clock stops while it is open. */
   function openReview(m: Match, now: number): void {
     // Shop mode keeps the keys until it closes (the card then opens if the break still runs).
-    if (m.reviewAt < 0 || now < m.reviewAt || menu.isOpen || paceOpen || veilMode === "focus" || m.shopMode.isOpen) return;
+    if (m.runner.world.talismans?.realm || m.reviewAt < 0 || now < m.reviewAt || menu.isOpen || paceOpen || veilMode === "focus" || m.shopMode.isOpen || m.runner.world.cardOffer) return;
     m.reviewAt = -1;
     const w = m.runner.world;
     if (w.phase !== "break" || m.review.isOpen || m.outcome !== null) return;
@@ -869,6 +977,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   let cameraMatch: Match | null = null;
   let cameraTick = -1;
   let cameraPrevX = 0, cameraPrevZ = 0, cameraX = 0, cameraZ = 0;
+  const realmTimeout = createRealmTimeout();
 
   function frame(timing: LoopTiming): void {
     const started = view!.performance.now();
@@ -881,12 +990,16 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       return;
     }
     const w = m.runner.world;
+    realmTimeout.update(w, timing.now, command => m.trialLearning ? m.trialLearning.timeout(command) : m.runner.send(command), m.runner.hasTrialResult);
     const events = m.runner.drain();
     observe(m, events);
     m.learning.onEvents(events, w);
+    m.trialLearning?.onEvents(events);
     m.meter.onEvents(events);
     if (!m.paceSent) m.wave1.onEvents(events);
     follow(m, events, timing.now);
+    realmView?.frame();
+    quyetHost!.style.visibility = w.talismans?.realm ? "hidden" : "";
     openReview(m, timing.now);
     const survival = matchMode(w.header) === "survival";
     const cameraReset = cameraMatch !== m;
@@ -905,7 +1018,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const alpha = Math.max(0, Math.min(1, timing.alpha));
     const field = w.stage.field;
     renderer.updateCamera(timing.dt, {
-      enabled: !survival && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished,
+      ...(w.header.arena === "open" ? { arena: w.header.arena } : {}),
+      enabled: (!survival || w.header.arena === "open") && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished,
       reducedMotion: reduced(),
       follow: survival ? { x: cameraPrevX + (cameraX - cameraPrevX) * alpha, z: cameraPrevZ + (cameraZ - cameraPrevZ) * alpha } : null,
       followReset: cameraReset,
@@ -952,7 +1066,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const loop = createLoop({
     step: () => match?.runner.tick(),
     frame,
-    worldDt: (dt, now) => (match ? match.scene.worldDt(dt, now) : dt),
+    worldDt: (dt, now) => match ? (realmWorldDt(match.runner, dt) ?? match.scene.worldDt(dt, now)) : dt,
     speed: () => speed,
   });
 
@@ -960,9 +1074,25 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   view.focus();
   loop.setPaused(true);
   loop.start();
-  void loadDeckSource(VOCAB_LEVEL).then((loadedSource) => {
+  void Promise.all([
+    loadDeckSource(VOCAB_LEVEL),
+    options.skillMode === "talisman" ? loadTrialSources([Math.max(1, VOCAB_LEVEL - 1), VOCAB_LEVEL, VOCAB_LEVEL + 1]) : Promise.resolve(null),
+    options.skillMode === "talisman" ? loadRealmAssets() : Promise.resolve(null),
+  ]).then(([loadedSource, loadedTrialSources, realmAssets]) => {
     if (disposed) return;
     source = loadedSource;
+    trialSources = loadedTrialSources;
+    if (realmAssets) realmView = createRealmOfInsight(overlay, {
+      assets: realmAssets, now: () => view.performance.now(), reduced, submit: record => submitTrial(record), voiceFromEvents: true,
+      sound: {
+        playTrialKey: () => match?.sound.playTrialKey(),
+        playTrialError: () => match?.sound.playTrialError(),
+        playTrialTick: () => match?.sound.playTrialTick(),
+        playTrialBackspace: () => match?.sound.playTrialBackspace(),
+        playTrialSubmit: () => match?.sound.playTrialSubmit(),
+        playScribeVoice: () => match?.sound.playScribeVoice(),
+      },
+    });
     gloss = (wordId) => loadedSource.gloss.get(wordId) ?? null;
     boot.remove();
     if (loadedSource.fallback) overlay.dataset.deck = "fallback";
@@ -985,7 +1115,19 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       paceOpen = false;
       if (!disposed) begin(choice);
     });
+  }).catch(error => {
+    if (disposed) return;
+    console.error("immortality-cultivation: trial sources did not load", error);
+    boot.textContent = "Trial words could not load. Reload to try again.";
   });
+
+  const trial = (): AppTrial | null => {
+    const m = match;
+    const realm = m?.runner.world.talismans?.realm;
+    if (!m || !realm || !trialSources || !realm.waitingSeats.includes(SEAT) || m.runner.hasTrialResult(SEAT)) return null;
+    return { seat: SEAT, uid: realm.uid, sheet: buildTrial(realm, m.runner.header.deck, trialSources.vocab, trialSources.passages) };
+  };
+  const submitTrial = (record: TrialRecord): boolean => match?.trialLearning?.submit(record) ?? false;
 
   // ── window.__ic (dev builds, or ?debug=1) ──
   const handle: IcHandle = {
@@ -1055,6 +1197,35 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     action: (name) => router.dispatch(name),
     replayCheck: () => (match ? replayCheck(match.runner) : null),
     replay: () => match?.runner.replay() ?? null,
+    trial,
+    damageBoss: (amount) => {
+      const r = match?.runner;
+      return !!r && r.header.devTools === true && r.send({ type: "dev-damage-boss", amount: Math.round(amount) });
+    },
+    summonBoss: (aheadM = 13.5, boss: BossId = "tuong-lieu") => {
+      const r = match?.runner;
+      if (!r || r.header.devTools !== true) return false;
+      return r.send({ type: "dev-summon-boss", aheadMm: Math.round(aheadM * 1000), boss }) && r.world.waves.bossStarted;
+    },
+    realmDemo: (kind, tier, talisman) => {
+      const r = match?.runner;
+      if (!r || r.header.devTools !== true || r.header.mode !== "survival" || r.header.skillMode !== "talisman"
+        || !Object.hasOwn(TRIALS, kind)) return null;
+      const def = talisman ? TALISMANS[talisman] : Object.values(TALISMANS).find(d => d.tier === tier);
+      if (!def || def.tier !== tier) return null;
+      const uid = r.world.talismans!.nextUid;
+      r.send({ type: "dev-grant-talisman", seat: SEAT, talisman: def.id });
+      const held = r.world.talismans!.pouch[SEAT]!.find(p => p.uid === uid);
+      if (!held) return null;
+      r.send({ type: "dev-next-trial", kind });
+      return r.world.words.live[held.wordIndex]!.text || null;
+    },
+    trialState: () => {
+      const current = trial(), realm = match?.runner.world.talismans?.realm;
+      return { open: current !== null, kind: current?.sheet.kind ?? null, tier: realm?.tier ?? null,
+        sheet: current?.sheet ?? null, typedIndex: realmView?.typedIndex ?? 0 };
+    },
+    submitTrial,
     hash: () => (match ? { world: hex32(hashWorld(match.runner.world)), local: hex32(hashLocal(match.runner.local)) } : null),
     layout: () => match ? measureUiCoverage(doc, match.runner.world, renderer.project, { survival: matchMode(match.runner.world.header) === "survival", hero: { x: match.scene.player.position.x, z: match.scene.player.position.z } }) : null,
     healthBars: () => {
@@ -1076,7 +1247,27 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       if (!m) return null;
       const width = view.innerWidth;
       const height = view.innerHeight;
-      return frameReport(renderer, m.scene.actors, m.runner.world, width, height, height - quyetBand(width, height, settings.textScale));
+      const band = height - quyetBand(width, height, settings.textScale);
+      const report = frameReport(renderer, m.scene.actors, m.runner.world, width, height, band);
+      if (m.runner.world.arena !== "open") return report;
+      const project = (x: number, z: number): { x: number; y: number } => {
+        const out = { x: 0, y: 0, visible: false };
+        renderer.project(x, 0, z, out);
+        return { x: Math.round(out.x * 10) / 10, y: Math.round(out.y * 10) / 10 };
+      };
+      const front = OPEN_ARENA.front;
+      const points = {
+        hero: project(uToM(m.runner.local.x), uToM(m.runner.local.z)),
+        formation: project(OPEN_ARENA.hero.xMm / 1000, OPEN_ARENA.hero.zMm / 1000),
+        "front-nw": project(front.minXMm / 1000, front.minZMm / 1000),
+        "front-ne": project(front.maxXMm / 1000, front.minZMm / 1000),
+        "front-sw": project(front.minXMm / 1000, front.maxZMm / 1000),
+        "front-se": project(front.maxXMm / 1000, front.maxZMm / 1000),
+      };
+      const outside = Object.entries(points)
+        .filter(([, p]) => p.x < 0 || p.x > width || p.y < 0 || p.y > band)
+        .map(([name]) => name);
+      return { ...report, points, outside };
     },
     words: () => {
       const m = match;
@@ -1132,12 +1323,15 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   if (dev || options.debug === true) view.__ic = handle;
 
   return {
+    trial,
+    submitTrial,
     dispose(): void {
       if (disposed) return;
       disposed = true;
       loop.stop();
       router.dispose();
       disposeMatch();
+      realmView?.dispose();
       menu.dispose();
       ime.dispose();
       motion.dispose();

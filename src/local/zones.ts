@@ -12,11 +12,12 @@
  * Shapes are tested in millimetres so every product stays exact.
  * Owner: Lane 2.
  */
+import { consumeCardShield } from "./cards";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { FORMATION, PRESETS } from "../content/rules";
 import type { EventOf, LocalState, SimEvent, World } from "../content/types";
 import { clamp, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, unitPm, within } from "../sim/fixed";
-import { survivalTelegraphDef } from "../sim/survival-strike";
+import { realmInvulnerable, survivalDamageTaken, survivalTelegraphDef } from "../sim/survival-strike";
 import { localEmit } from "./events";
 import { moveBody } from "./player";
 
@@ -89,10 +90,15 @@ export function insideShape(event: EventOf<"telegraph">, pxMm: number, pzMm: num
 const away = { x: 0, z: 0 };
 
 /** Both survival bites and telegraphs pay shields first; only heart uses Kết Giới reduction. */
-export function damagePlayer(local: LocalState, base: number): void {
+export function damagePlayer(local: LocalState, base: number, world?: World, strikeTick?: number, wardHalves = false): void {
   if (local.down) return;
+  if (local.survival && world) {
+    if (realmInvulnerable(world, local.seat, strikeTick ?? world.tick)) return;
+    base = survivalDamageTaken(world, local.seat, base, strikeTick, wardHalves);
+  }
   const amount = mulDiv(base, 1000 - (local.survival ? 0 : barrierReductionPm(local)), 1000);
   const absorbed = clamp(amount, 0, local.shield);
+  consumeCardShield(local, absorbed);
   local.shield -= absorbed;
   local.hp = clamp(local.hp - (amount - absorbed), 0, local.hpMax);
   localEmit(local, { type: "player-hit", seat: local.seat, amount, blocked: false, x: local.x / 60_000, z: local.z / 60_000 });
@@ -129,6 +135,7 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
   for (const event of events) {
     if (event.type !== "telegraph" || event.stage !== "strike" || event.id <= local.lastStrikeSeen) continue;
     local.lastStrikeSeen = event.id;
+    if (realmInvulnerable(world, local.seat, event.strikeTick)) continue;
     const def = local.survival ? survivalTelegraphDef(event.def) : TELEGRAPHS[event.def];
     if (!def || !insideShape(event, px, pz)) continue;
     const strike = def.strike;
@@ -156,8 +163,8 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
     }
     let base = strike.hpMaxPm !== undefined ? mulDiv(local.hpMax, strike.hpMaxPm, 1000)
       : mulDiv(mulDiv(strike.playerHp, world.gPm, 1000), PRESETS[world.preset].damagePm, 1000);
-    if (halved) base = mulDiv(base, 1, 2);
-    damagePlayer(local, base);
+    if (halved && !world.talismans) base = mulDiv(base, 1, 2);
+    damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans);
     if (strike.knockMm > 0 && local.tick >= local.dashUntil) knock(local, world, event, strike.knockMm);
   }
 }

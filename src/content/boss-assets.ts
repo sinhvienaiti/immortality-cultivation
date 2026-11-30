@@ -23,5 +23,9 @@ export const BOSS_ASSETS: Record<BossModelId, BossAssetDef> = {
   zhulong: { id: "zhulong", url: BASE + "zhulong.runtime.glb", scale: 1, yawOffsetRad: -1.5707963267948966, heightMm: 2500, rig: "serpent-ftl", clips: { idle: null, walk: null, attack: null } },
 };
 
+/** Presentation-only bosses built in code from several assets (no single GLB entry): Xiangliu (src/view/xiangliu-boss.ts). */
+export const CODE_BOSSES = ["xiangliu"] as const;
+export type BossPresentationId = BossModelId | (typeof CODE_BOSSES)[number];
+
 /** Presentation only: the simulation continues to spawn its existing boss. */
-export const BOSS_MODEL_FOR: Record<BossId, BossModelId> = { "thiet-boi-lang-vuong": "taotie" };
+export const BOSS_MODEL_FOR: Record<BossId, BossPresentationId> = { "thiet-boi-lang-vuong": "taotie", "tuong-lieu": "xiangliu" };

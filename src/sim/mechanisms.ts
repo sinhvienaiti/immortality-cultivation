@@ -21,13 +21,14 @@ import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { DAMAGE, MECHANISMS, POSTURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, MechSlotState, MechanismDef, MechanismsState, PointU, World, WorldInit } from "../content/types";
 import { isAirborne } from "./beasts";
-import { addSlow, createAreaHit, damageBeast, wHpOf } from "./combat";
+import { addSlow, createAreaHit, damageBeast, nextStrikeId, wHpOf } from "./combat";
 import { emit } from "./events";
 import { heartDistance } from "./field";
 import { dist2, mmToU, msToTicks, mulDiv, mulDivSym, unitPm, uToM, within } from "./fixed";
 import { damageImmune, isBroken, postureHit } from "./posture";
 import { speciesW100 } from "./targeting";
 import { sinPm } from "./survival-spawn";
+import { cardParam } from "./card-effects";
 
 // Lane 4 field on its own state (reported for Lane 2 to fold into types.ts).
 declare module "../content/types" {
@@ -91,7 +92,7 @@ function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   const effect = def.effect;
   if (effect.kind !== "strip") return;
   const hero = world.heroes?.[0];
-  const radiusU = mmToU(SURVIVAL.escort.kiemThung.radiusMm);
+  const radiusU = mmToU(SURVIVAL.escort.kiemThung.radiusMm) + cardParam(world, "binding-lattice", "kiemThungRadiusBonusU");
   const lengthU = mmToU(effect.lengthMm);
   const widthU = mmToU(effect.widthMm);
   const pulse = world.tick >= slot.nextFire;
@@ -102,13 +103,14 @@ function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   unitPm(-at.x, -at.z, axis);
   if (axis.x === 0 && axis.z === 0) axis.z = -1000;
   const axisPm = authored ?? axis;
+  const strikeId = pulse ? nextStrikeId(world) : undefined;
   let hit = false;
   for (const beast of world.beasts.list) {
     if (!beast.alive || isAirborne(beast)) continue;
     if (hero ? !within(beast.x, beast.z, hero.x, hero.z, radiusU) : !inStrip(at, lengthU, widthU, beast.x, beast.z, axisPm)) continue;
     addSlow(world, beast, def.id, hero ? SURVIVAL.escort.kiemThung.slowPct : effect.slowPct);
     if (area === null) continue;
-    damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area });
+    damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area, strikeId });
     hit = true;
   }
   if (hit) trigger(world, slot, at);
@@ -136,7 +138,8 @@ function stepChain(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   slot.nextFire = world.tick + msToTicks(rule.everyMs);
   const amount = mulDiv(wHpOf(world, effect.w100), levelPm(slot.level), 1000);
   const area = createAreaHit();
-  for (const beast of targets) damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area });
+  const strikeId = nextStrikeId(world);
+  for (const beast of targets) damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area, strikeId });
   trigger(world, slot, at);
 }
 
@@ -168,7 +171,8 @@ function stepSnare(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   const effect = def.effect;
   if (effect.kind !== "snare" || world.tick < slot.nextFire) return;
   const rule = world.heroes === undefined ? effect : SURVIVAL.escort.phongAn;
-  const want = mulDiv(msToTicks(rule.holdMs), levelPm(slot.level), 1000);
+  const holdMs = cardParam(world, "binding-lattice", "holdMs") || rule.holdMs;
+  const want = mulDiv(msToTicks(holdMs), levelPm(slot.level), 1000);
   const pick = snareTarget(world, world.heroes?.[0] ?? at, mmToU(rule.rangeMm), want);
   if (pick === null) return;
   slot.nextFire = world.tick + msToTicks(rule.everyMs);

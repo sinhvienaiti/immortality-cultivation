@@ -1,4 +1,5 @@
 /** Survival S3: hero seek, six-cell melee rings and bounded integer separation. */
+import { arenaBounds, clampToArena } from "./arena";
 import { SURVIVAL } from "../content/rules";
 import type { BeastActDef, BeastState, HeroPos, PointU, World } from "../content/types";
 import { insideField, stepToward } from "./beasts";
@@ -95,10 +96,11 @@ function width(beast: BeastState): number {
   return beast.tier === "medium" || beast.tier === "general" ? SEEK.mediumSlots : 1;
 }
 
-function slotPoint(hero: HeroPos, slot: number): void {
+function slotPoint(hero: HeroPos, slot: number, arena?: "fan" | "open"): void {
   const radius = mmToU(SEEK.innerRingMm);
   point.x = hero.x + Math.round((RING_X[slot]! * radius) / 1_000_000);
   point.z = hero.z + Math.round((RING_Z[slot]! * radius) / 1_000_000);
+  if (arena) clampToArena(point.x, point.z, point, arena);
 }
 
 /** One assignment pass, before any controlled/roaring/winding-up beast can skip movement. */
@@ -166,7 +168,7 @@ export function prepareSurvivalSeek(world: World): void {
           if (!owner || owner.tier !== "swarm" || owner.cluster !== beast.cluster) continue;
           clusterSlots += 1;
           if (otherHero !== h) continue;
-          slotPoint(hero, s);
+          slotPoint(hero, s, world.arena);
           const d = dist2(beast.x, beast.z, point.x, point.z);
           if (d < sharedD) { bestShared = s; sharedD = d; }
         }
@@ -181,7 +183,7 @@ export function prepareSurvivalSeek(world: World): void {
           if (slots[(s + offset) % SEEK.innerSlots] !== -1) { free = false; break; }
         }
         if (!free) continue;
-        slotPoint(hero, s);
+        slotPoint(hero, s, world.arena);
         const d = dist2(beast.x, beast.z, point.x, point.z);
         if (d < bestD) { best = s; bestD = d; }
       }
@@ -226,6 +228,7 @@ export function moveSurvivalBeast(world: World, beast: BeastState, act: BeastAct
   if (speciesDef(beast.species).flying) {
     beast.mode = stepToward(beast, hero, step, mmToU(act.rangeMm)) ? "dive" : "walk";
     if (beast.mode === "dive") beast.speedPm = 0;
+    if (world.arena) insideField(world, beast.x, beast.z, beast);
     return;
   }
   if (beast.species === "nham-vien") {
@@ -244,13 +247,15 @@ export function moveSurvivalBeast(world: World, beast: BeastState, act: BeastAct
       beast.mode = "throw";
       beast.speedPm = 0;
     }
+    if (world.arena) insideField(world, beast.x, beast.z, beast);
     return;
   }
   const claim = world.survival?.claims[beast.slot];
   if (claim && claim.slot >= 0) {
-    slotPoint(hero, claim.slot);
+    slotPoint(hero, claim.slot, world.arena);
     beast.mode = stepToward(beast, point, step, 0) ? "bite" : "walk";
     if (beast.mode === "bite") beast.speedPm = 0;
+    if (world.arena) insideField(world, beast.x, beast.z, beast);
     return;
   }
   const radius = mmToU(SEEK.outerRingMm);
@@ -292,7 +297,7 @@ function pinned(world: World, beast: BeastState): boolean {
   const claim = world.survival!.claims[beast.slot]!;
   const hero = world.heroes?.[claim.hero];
   if (!hero || claim.slot < 0) return false;
-  slotPoint(hero, claim.slot);
+  slotPoint(hero, claim.slot, world.arena);
   return beast.x === point.x && beast.z === point.z;
 }
 
@@ -301,7 +306,7 @@ function slideOwner(world: World, beast: BeastState, pass: number): void {
   const claim = world.survival!.claims[beast.slot]!;
   if (claim.slot < 0 || beast.speedPm <= 0 || slid[beast.slot] === pass) return;
   const hero = world.heroes![claim.hero]!;
-  slotPoint(hero, claim.slot);
+  slotPoint(hero, claim.slot, world.arena);
   const dx = beast.x - hero.x;
   const dz = beast.z - hero.z;
   const d = isqrt(dx * dx + dz * dz);
@@ -318,7 +323,7 @@ export function separateSurvivalBeasts(world: World): void {
   if (!world.survival) return;
   const list = world.beasts.list;
   const cell = mmToU(SEEK.gridCellMm);
-  const field = world.stage.field;
+  const field = arenaBounds(world.stage);
   const minX = mmToU(field.minXMm);
   const minZ = mmToU(field.minZMm);
   const columns = Math.floor(mmToU(field.maxXMm - field.minXMm) / cell) + 1;

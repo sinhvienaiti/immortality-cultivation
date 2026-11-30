@@ -7,6 +7,7 @@
  * leaves open are marked "đề xuất" (docs/changelog/2026-10-25-m0a-lane-4.md).
  * Owner: Lane 4.
  */
+import { FROST_LANCE } from "./frost-lance";
 import type { Element, FeedbackTier, HitSource, SkillDef, Slot4Choice, TamPhapDef, TamPhapId } from "../types";
 
 // Lane 4 fields on two content defs (reported for Lane 2 to fold into types.ts; in the defs so rulesHash covers them).
@@ -145,6 +146,7 @@ export const HIT_TIER: Readonly<Record<HitSource, FeedbackTier>> = {
 
 /** The skill def of a slot (ô 3 by the loadout's guard), or of đánh nền. */
 export function kiemSkill(slot: SkillDef["slot"], guard: "ward" | "dash" = "ward", slot4: Slot4Choice = "lac-kiem-tran"): SkillDef {
+  if (slot === 4 && slot4 === "frost-lance") return FROST_LANCE;
   const def = SCHOOL_KIEM.find((skill) => skill.slot === slot && (slot !== 3 || skill.effect.kind === guard) && (slot !== 4 || skill.id === slot4));
   if (def === undefined) throw new Error("school-kiem: no skill for slot " + String(slot));
   return def;

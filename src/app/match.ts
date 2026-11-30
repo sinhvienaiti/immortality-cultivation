@@ -18,10 +18,11 @@
  */
 import { STAGES } from "../content/data/stage-m0a";
 import { SIM, matchMode } from "../content/rules";
-import type { LocalInput, LocalState, Replay, ReplayEntry, ReplayHashes, ReplayHeader, SimCommand, SimCommandType, SimEvent, StageDef, World } from "../content/types";
+import type { LocalInput, LocalState, Replay, ReplayEntry, ReplayHashes, ReplayHeader, SimCommand, SimCommandType, SimEvent, StageDef, TrialKeyRecord, World } from "../content/types";
 import { createLocal, drainLocalCommands, drainLocalEvents, stepLocal } from "../local/index";
 import { hashLocal, hashWorld, hex32 } from "../sim/hash";
 import { applyCommand, createWorld, runLog, step } from "../sim/world";
+import { acceptTrialResult, copyTrialResult, isClosingTick } from "../sim/realm";
 
 /** Commands only the local layer makes; a rebuild lets its own local layer make them again. */
 export const LOCAL_COMMANDS: ReadonlySet<SimCommandType> = new Set<SimCommandType>(["auto", "down", "ward-use"]);
@@ -44,6 +45,9 @@ export interface MatchRunner {
   readonly finished: boolean;
   /** The local layer already stepped for the tick to come (a command came first). */
   readonly localStepped: boolean;
+  readonly paused: boolean;
+  /** Includes results still held until the closing tick. */
+  hasTrialResult(seat: number): boolean;
   /** A command into the world now (false: the match is over). */
   send(command: SimCommand): boolean;
   /** A local input (move-to, arrows) for the next local step. */
@@ -57,38 +61,50 @@ export interface MatchRunner {
   /** World and local events since the last drain, oldest first. */
   drain(): SimEvent[];
   hashes(): MatchHashes;
+  recordTrialKeys(record: TrialKeyRecord): void;
   replay(): Replay;
 }
 
 export function stageOf(header: ReplayHeader): StageDef {
+  if (header.arena && header.mode !== "survival") throw new Error("match: arena " + header.arena + " needs survival");
+  if (header.skillMode === "talisman" && header.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
   const stage = STAGES[header.stageId];
   if (!stage) throw new Error("match: unknown stage " + header.stageId);
-  return stage;
+  return header.arena ? { ...stage, arena: header.arena } : stage;
 }
 
 export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageOf(header)): MatchRunner {
+  if (header.arena && header.mode !== "survival") throw new Error("match: arena " + header.arena + " needs survival");
+  if (header.arena && stage.arena !== header.arena) stage = { ...stage, arena: header.arena };
+  if (header.skillMode === "talisman" && header.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
   const world = createWorld(stage, header.seed, header);
   const local = createLocal(header.seats[0]!.seat, stage, world.gPm, matchMode(header));
   const log: ReplayEntry[] = [];
   const tail: ReplayHashes[] = [];
+  const trialKeys: TrialKeyRecord[] = [];
+  const copyKeys = (r: TrialKeyRecord): TrialKeyRecord => ({ ...r, keys: r.keys.map(k => ({ ...k })) });
   const inputs: LocalInput[] = [];
   let localEvents: SimEvent[] = [];
   let localTick = -1;
   let stopped = false;
+  const held: SimCommand[] = [];
+  const paused = (): boolean => world.talismans?.realm !== undefined && !isClosingTick(world, held);
 
   const over = (): boolean => stopped || world.phase === "victory" || world.phase === "defeat";
   const hashes = (): MatchHashes => ({ world: hex32(hashWorld(world)), local: hex32(hashLocal(local)) });
   const mark = (): void => {
+    if (world.talismans?.realm) return;
     const last = tail[tail.length - 1];
     if (last !== undefined && last.tick === world.tick) return;
     tail.push({ tick: world.tick, ...hashes() });
   };
 
   const ensureLocal = (): void => {
+    if (paused()) return;
     if (localTick === world.tick) return;
     const at = world.tick;
     for (const input of inputs) log.push({ tick: at, local: input });
-    stepLocal(local, world, inputs);
+    stepLocal(local, world, inputs, isClosingTick(world, held));
     inputs.length = 0;
     localTick = at;
     const fresh = drainLocalEvents(local);
@@ -108,27 +124,41 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
     get localStepped() {
       return localTick === world.tick;
     },
+    get paused() { return paused(); },
+    hasTrialResult: seat => world.talismans?.realm?.results[seat] !== undefined || held.some(c => c.type === "trial-result" && c.seat === seat),
     send(command: SimCommand): boolean {
       if (over()) return false;
+      if (command.type === "trial-result") {
+        if (!acceptTrialResult(world.talismans?.realm, held, command)) return false;
+        const result = copyTrialResult(command);
+        held.push(result);
+        log.push({ tick: world.tick, command: result });
+        return true;
+      }
+      const devCommand = command.type === "dev-grant-talisman" || command.type === "dev-next-trial" || command.type === "dev-summon-boss" || command.type === "dev-damage-boss";
+      if (!devCommand && (world.talismans?.realm || (world.talismans && command.type === "talisman-open"))) return false;
       ensureLocal();
       applyCommand(world, command);
       log.push({ tick: world.tick, command });
       return true;
     },
     input(input: LocalInput): void {
-      if (!over()) inputs.push(input);
+      if (!over() && !world.talismans?.realm) inputs.push(input);
     },
     tick(): void {
-      if (over()) return;
+      if (over() || paused()) return;
       ensureLocal();
       const at = world.tick;
-      const own = drainLocalCommands(local);
+      const fresh = drainLocalCommands(local);
+      const closing = isClosingTick(world, held);
+      const own = closing ? [...fresh.filter(c => c.type === "card-shield"), ...fresh.filter(c => c.type !== "card-shield")] : fresh;
       for (const command of own) log.push({ tick: at, command });
-      step(world, own);
+      step(world, closing ? [...held, ...own] : own);
+      held.length = 0;
       if (world.tick % SIM.hashEveryTicks === 0 || over()) mark();
     },
     stepLocalNow(): void {
-      if (!over()) ensureLocal();
+      if (!over() && !world.talismans?.realm) ensureLocal();
     },
     stop(): void {
       if (over()) return;
@@ -144,7 +174,8 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
       return out;
     },
     hashes,
-    replay: () => ({ header, body: log.slice(), tail: tail.slice() }),
+    recordTrialKeys: record => { trialKeys.push(copyKeys(record)); },
+    replay: () => ({ header, body: log.slice(), tail: tail.slice(), ...(trialKeys.length ? { trialKeys: trialKeys.map(copyKeys) } : {}) }),
   };
 }
 
@@ -156,11 +187,12 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
 export function rebuild(header: ReplayHeader, log: readonly ReplayEntry[], untilTick: number, localStepped: boolean): MatchRunner {
   const runner = createMatchRunner(header);
   for (const entry of log) {
-    while (runner.world.tick < entry.tick && !runner.finished) runner.tick();
+    while (runner.world.tick < entry.tick && !runner.finished && !runner.paused) runner.tick();
+    if (runner.world.tick < entry.tick) break;
     if ("local" in entry) runner.input(entry.local);
-    else if (!LOCAL_COMMANDS.has(entry.command.type)) runner.send(entry.command);
+    else if (!LOCAL_COMMANDS.has(entry.command.type) && !(runner.world.talismans && (entry.command.type === "card-shield" || entry.command.type === "hero-hp-band"))) runner.send(entry.command);
   }
-  while (runner.world.tick < untilTick && !runner.finished) runner.tick();
+  while (runner.world.tick < untilTick && !runner.finished && !runner.paused) runner.tick();
   if (localStepped) runner.stepLocalNow();
   return runner;
 }

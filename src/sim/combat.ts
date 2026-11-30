@@ -16,15 +16,23 @@
  */
 import { HIT_TIER, SCHOOL_ELEMENT, kiemSkill } from "../content/data/school-kiem";
 import { DAMAGE, ELEMENT, FORMATION, GRADE, STRENGTH, matchMode } from "../content/rules";
-import type { BeastRef, BeastState, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, World } from "../content/types";
+import type { BeastRef, BeastState, CardWordEffect, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, World } from "../content/types";
 import { emit } from "./events";
+import { cardVulnerablePm, onCardHit } from "./card-word";
+import { cardDamagePm } from "./card-effects";
 import { dist2, mmToU, msToTicks, mulDiv, uToM, within } from "./fixed";
 import { damageImmune, isBroken, postureFromTypedHp } from "./posture";
+import { onTalismanBossDamage } from "./talismans";
 import { bucketAdd } from "./shares";
 import { speciesDef } from "./targeting";
 
 /** Who dealt a hit (share bucket and reports follow `source`). */
 export interface HitBy {
+  /** NĐ6 identity shared by the victims of one blade/line/beat. */
+  readonly strikeId?: string;
+  readonly talisman?: boolean;
+  readonly card?: CardWordEffect;
+  readonly cardSecondary?: boolean;
   readonly seat: number;
   readonly source: HitSource;
   readonly grade: Grade | null;
@@ -45,6 +53,12 @@ export interface AreaHit {
 }
 
 export const createAreaHit = (): AreaHit => ({ clusters: [], left: [] });
+
+/** Instrumentation lives entirely in talisman state; legacy worlds allocate nothing. */
+export function nextStrikeId(world: World): string | undefined {
+  if (world.talismans) return `hit:${world.talismans.nextStrikeId++}`;
+  return undefined;
+}
 
 // ── Units and factors ──────────────────────────────────────────────────────
 
@@ -90,26 +104,29 @@ export function tamNhanOn(world: World): boolean {
 
 /**
  * Σ of the seat's same-bucket increases for skill damage, ‰ (canon §7.2: ≤ +50 %):
- * Tâm nhãn Công +8 % while lit (canon §8.2), Tích Kiếm −8 % … +24 % (canon §12.1).
+ * Tâm nhãn Công +8 %, Tích Kiếm −8 % … +24 %, survival cards ≤ +40 %.
+ * Slot 1 never receives the card part (WAVE_CARDS §2).
  * Đánh nền, mechanisms and đan phù get none.
  */
-export function bucketPm(world: World, seat: number, source: HitSource): number {
+export function bucketPm(world: World, seat: number, source: HitSource, word?: CardWordEffect, beast?: BeastState): number {
   if (!SKILLS.has(source)) return 0;
   let pm = tamNhanOn(world) ? FORMATION.tamNhan.attackPct * 10 : 0;
   const state = world.seats[seat];
   if (state !== undefined && state.loadout.tamPhap === "tich-kiem") pm += world.skills.seats[seat]?.tichKiemPm ?? 0;
+  pm += cardDamagePm(world, seat, source, word, beast);
   const cap = DAMAGE.bucketCapPct * 10;
   return pm > cap ? cap : pm;
 }
 
 /** P → × M_q → × M_hệ → × (1 + Σ bucket) (canon §7.2), half up at each step. */
-export function scaleHit(world: World, seat: number, p: number, grade: Grade | null, source: HitSource, target: Element | null): number {
+export function scaleHit(world: World, seat: number, p: number, grade: Grade | null, source: HitSource, target: Element | null, word?: CardWordEffect, beast?: BeastState, attack: Element = SCHOOL_ELEMENT): number {
   let d = p;
   if (grade !== null) d = mulDiv(d, GRADE.mqPm[grade], 1000);
-  const element = elementPm(isTypedSource(source) ? SCHOOL_ELEMENT : null, target);
+  const element = elementPm(isTypedSource(source) ? attack : null, target);
   if (element !== 1000) d = mulDiv(d, element, 1000);
-  const bucket = bucketPm(world, seat, source);
+  const bucket = bucketPm(world, seat, source, word, beast);
   if (bucket !== 0) d = mulDiv(d, 1000 + bucket, 1000);
+  if (word && source !== "slot1") d = mulDiv(d, word.critPm, 1000);
   return d;
 }
 
@@ -175,10 +192,11 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
   if (!beast.alive || amount <= 0 || world.phase === "victory" || world.phase === "defeat") return 0;
   // The Vương's roar between phases: no damage (canon §10.5).
   if (damageImmune(world, beast)) return 0;
-  let d = by.scaled === true ? amount : scaleHit(world, by.seat, amount, by.grade, by.source, speciesDef(beast.species).element);
+  let d = by.scaled === true ? amount : scaleHit(world, by.seat, amount, by.grade, by.source, speciesDef(beast.species).element, by.card, beast);
   const factor = by.factorPm ?? 1000;
   if (factor !== 1000) d = mulDiv(d, factor, 1000);
-  if (isBroken(world, beast)) d = mulDiv(d, DAMAGE.brokenPm, 1000);
+  const vulnerable = Math.max(isBroken(world, beast) ? DAMAGE.brokenPm - 1000 : 0, cardVulnerablePm(world, beast));
+  if (vulnerable > 0) d = mulDiv(d, 1000 + vulnerable, 1000);
   if (type !== "typed") {
     const tier = type === "physical" ? beast.armour : beast.resist;
     const reduction = reductionPm(DAMAGE.armourG[tier] ?? 0);
@@ -192,7 +210,22 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
   if (by.limit !== undefined && d > by.limit) d = by.limit;
   if (d > beast.hp) d = beast.hp;
   if (d <= 0) return 0;
+  if (world.talismans) {
+    const state = world.talismans;
+    const id = by.strikeId ?? nextStrikeId(world)!;
+    // A parent hit may already have reduced HP to zero before a card callback.
+    const snapshot = state.strikeSnapshot[id] ??= world.beasts.list
+      .filter(b => b.alive && b.hp > 0).map(b => ({ x: b.x, z: b.z }));
+    if (d >= beast.hp) {
+      const radius = mmToU(6000);
+      state.kills[beast.serial] = {
+        talisman: by.strikeId !== undefined && by.talisman === true,
+        crowd: snapshot.filter(b => within(b.x, b.z, beast.x, beast.z, radius)).length,
+      };
+    }
+  }
   beast.hp -= d;
+  onTalismanBossDamage(world, beast);
   beast.lastHitTick = world.tick;
   if (area !== null && beast.cluster >= 0) clusterTake(area, beast.cluster, d);
   bucketAdd(world, by.source, d);
@@ -210,6 +243,7 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     z: uToM(beast.z),
     hpLeft: beast.hp,
   });
+  if (type === "typed" && (by.source === "slot2" || by.source === "slot4" || by.source === "slot5") && (!world.talismans || by.card?.talisman)) onCardHit(world, beast, by.seat, d, by.card, by.cardSecondary);
   if (beast.hp > 0) {
     // Each whole W of typed damage takes 1 Thế (canon §10.7).
     if (type === "typed") postureFromTypedHp(world, beast, d, by.source);

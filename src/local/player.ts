@@ -7,6 +7,7 @@
  * Lưu Quang Bộ glides over its unpushable window. Integer only.
  * Owner: Lane 2.
  */
+import { arenaBounds, clampToArena } from "../sim/arena";
 import { DASH, FIELD, PLAYER, SURVIVAL } from "../content/rules";
 import type { LocalState, MatchMode, PointU, StageDef } from "../content/types";
 import { clamp, dist, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, stepTowards, unitPm } from "../sim/fixed";
@@ -83,9 +84,10 @@ const ARROW_DIRS: readonly (readonly [number, number])[] = (() => {
 /** Pushes a body centre out of the Trận Trụ and terrain and keeps it on the field. */
 export function resolveBody(stage: StageDef, x: number, z: number, out: { x: number; z: number }, ignorePillars = false): void {
   const f = stage.field;
+  const bounds = arenaBounds(stage);
   let px = x;
   let pz = z;
-  for (const pillar of ignorePillars ? [] : f.pillars) {
+  for (const pillar of stage.arena === "open" || ignorePillars ? [] : f.pillars) {
     const cx = mmToU(pillar.at.xMm);
     const cz = mmToU(pillar.at.zMm);
     const reach = mmToU(pillar.radiusMm) + RADIUS_U;
@@ -102,7 +104,7 @@ export function resolveBody(stage: StageDef, x: number, z: number, out: { x: num
     px = cx + mulDivSym(dx, reach + 1, d);
     pz = cz + mulDivSym(dz, reach + 1, d);
   }
-  for (const rect of f.blocked) {
+  for (const rect of stage.arena === "open" ? [] : f.blocked) {
     const x0 = mmToU(Math.min(rect.from.xMm, rect.to.xMm)) - RADIUS_U;
     const x1 = mmToU(Math.max(rect.from.xMm, rect.to.xMm)) + RADIUS_U;
     const z0 = mmToU(Math.min(rect.from.zMm, rect.to.zMm)) - RADIUS_U;
@@ -119,8 +121,9 @@ export function resolveBody(stage: StageDef, x: number, z: number, out: { x: num
     else if (least === top) pz = z0;
     else pz = z1;
   }
-  out.x = clamp(px, mmToU(f.minXMm) + RADIUS_U, mmToU(f.maxXMm) - RADIUS_U);
-  out.z = clamp(pz, mmToU(f.minZMm) + RADIUS_U, mmToU(f.maxZMm) - RADIUS_U);
+  out.x = clamp(px, mmToU(bounds.minXMm) + (stage.arena === "open" ? 0 : RADIUS_U), mmToU(bounds.maxXMm) - (stage.arena === "open" ? 0 : RADIUS_U));
+  out.z = clamp(pz, mmToU(bounds.minZMm) + (stage.arena === "open" ? 0 : RADIUS_U), mmToU(bounds.maxZMm) - (stage.arena === "open" ? 0 : RADIUS_U));
+  if (stage.arena) clampToArena(out.x, out.z, out, stage.arena);
 }
 
 const scratch = { x: 0, z: 0 };
@@ -134,8 +137,8 @@ export function moveBody(local: LocalState, stage: StageDef, dx: number, dz: num
 }
 
 /** Starts a Lưu Quang Bộ glide along the facing (canon §12.1): 5 m over the 0.3 s it cannot be pushed. */
-export function startDash(local: LocalState): void {
-  local.dashLeft = mmToU(DASH.distanceMm);
+export function startDash(local: LocalState, distanceMm: number = DASH.distanceMm): void {
+  local.dashLeft = mmToU(distanceMm);
   local.dashX = local.facingX;
   local.dashZ = local.facingZ;
   local.dashUntil = local.tick + msToTicks(DASH.unpushableMs);
@@ -144,7 +147,7 @@ export function startDash(local: LocalState): void {
 }
 
 /** One tick of movement: the glide, else arrows, else the right-click path. Nothing while down. */
-export function stepMove(local: LocalState, stage: StageDef, ignorePillars = false): void {
+export function stepMove(local: LocalState, stage: StageDef, ignorePillars = false, speedPm = 1000): void {
   if (local.down) return;
   if (local.dashLeft > 0) {
     const ticksLeft = local.dashUntil - local.tick;
@@ -153,14 +156,15 @@ export function stepMove(local: LocalState, stage: StageDef, ignorePillars = fal
     local.dashLeft -= step;
     return;
   }
+  const walkU = mulDiv(WALK_U, speedPm, 1000);
   const [ax, az] = ARROW_DIRS[local.arrows & 15]!;
   if (ax !== 0 || az !== 0) {
     local.facingX = ax;
     local.facingZ = az;
-    moveBody(local, stage, mulDivSym(ax, WALK_U, 1000), mulDivSym(az, WALK_U, 1000), ignorePillars);
+    moveBody(local, stage, mulDivSym(ax, walkU, 1000), mulDivSym(az, walkU, 1000), ignorePillars);
     return;
   }
-  let left: number = WALK_U;
+  let left: number = walkU;
   while (left > 0 && local.path.length > 0) {
     const target = local.path[0]!;
     const before = dist(local.x, local.z, target.x, target.z);

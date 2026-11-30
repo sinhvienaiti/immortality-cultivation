@@ -1,7 +1,30 @@
 /** Survival overrides retain legacy IDs without changing the heart rules hash. */
 import { TELEGRAPHS } from "../content/data/telegraphs";
-import { SURVIVAL } from "../content/rules";
-import type { TelegraphDef } from "../content/types";
+import { SURVIVAL, TALISMAN_RULES } from "../content/rules";
+import type { TelegraphDef, World } from "../content/types";
+import { cardParam, cardValue } from "./card-effects";
+import { stillMindReduction } from "./still-mind";
+import { msToTicks, mulDiv } from "./fixed";
+
+export function survivalMeleeGap(world: World, seat: number): number {
+  return msToTicks(cardValue(world, "iron-skin", "firstStackMeleeGapMs", seat) || SURVIVAL.hero.meleeGapMs);
+}
+
+/** Applies to melee and telegraphs alike, before the local shield. */
+export function realmInvulnerable(world: World, seat: number, tick = world.tick): boolean {
+  return tick < (world.talismans?.invulnUntilTick?.[seat] ?? 0);
+}
+
+export function survivalDamageTaken(world: World, seat: number, amount: number, tick = world.tick, wardHalves = false): number {
+  if (realmInvulnerable(world, seat, tick)) return 0;
+  if (world.talismans) {
+    const still = stillMindReduction(world, seat, tick);
+    const remaining = Math.max(1000 - TALISMAN_RULES.stillMind.combinedReductionCapPm,
+      wardHalves ? mulDiv(1000 - still, 1, 2) : 1000 - still);
+    amount = mulDiv(amount, remaining, 1000);
+  }
+  return mulDiv(amount, 1000 - cardParam(world, "iron-skin", "damageReductionPm", seat), 1000);
+}
 
 export function survivalTelegraphDef(id: string): TelegraphDef {
   const def = TELEGRAPHS[id];

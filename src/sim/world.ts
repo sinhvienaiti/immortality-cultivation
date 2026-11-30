@@ -1,3 +1,4 @@
+import { applyDevCommand } from "./dev-commands";
 // Source: games/dragon-hold/src/sim/world.ts @06cd4e6 (adapted: canon §23 world with every lane's state, M0A_PLAN §3.2 step order, the local layer and runLog from the replay header)
 /**
  * The Tu Tiên Thủ Ải world and its fixed 60 Hz step (canon §23, M0A_PLAN §3.2).
@@ -28,7 +29,10 @@ import { createRng } from "../kit/platform/rng";
 import { createLocal, drainLocalCommands, drainLocalEvents, stepLocal } from "../local/index";
 import { heroStart } from "../local/player";
 import { stepBeasts } from "./beasts";
+import { initStillMind, stepStillMind } from "./still-mind";
 import { createBossState, stepBoss } from "./boss";
+import { OPEN_FRONT_BOSS } from "../content/data/boss";
+import { applyCard, createCardsState } from "./cards";
 import { clearUltimate, createCastsState, releaseUltimate, stepCasts } from "./cast";
 import { applyAuto, onBeastKilled as combatOnKill, stepAutoHits } from "./combat";
 import { createConsumablesState, stepConsumables, useConsumable } from "./consumables";
@@ -47,6 +51,8 @@ import { buy, createShopState, place, sell, upgrade } from "./shop";
 import { createSkillsState, stepSkills } from "./skills";
 import { createSpawnState, stepSpawn } from "./spawn";
 import { createTelegraphsState } from "./telegraph";
+import { createTalismansState, onTalismanKill, stepTalismans } from "./talismans";
+import { acceptTrialResult, closeRealm, copyTrialResult, isClosingTick, openPendingRealms } from "./realm";
 import { createWardsState, stepWards, useWard } from "./wards";
 import { checkWaves, continueBreak, createWaveState, onBeastGone as wavesOnGone, openPrep, startMatch, stepWaves } from "./waves";
 import { createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown, releaseLock, stepWords, typeBackspace, typeKey } from "./words";
@@ -54,10 +60,16 @@ import { createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown,
 /** Keys hashWorld skips: static config, wall clock, events (M0A_PLAN §3.1). */
 export { HASH_SKIP } from "./hash";
 
-const SLOT4_IDS: ReadonlySet<string> = new Set(["lac-kiem-tran", "nguyet-nhan-lien-hoan"]);
+const SLOT4_IDS: ReadonlySet<string> = new Set(["lac-kiem-tran", "nguyet-nhan-lien-hoan", "frost-lance"]);
 
 /** A new world at tick 0 from the stage, the seed and the replay header (canon §23.2), in prep. */
 export function createWorld(stage: StageDef, seed: number, header: ReplayHeader): World {
+  if (header.arena && header.mode !== "survival") throw new Error("match: arena " + header.arena + " needs survival");
+  if (header.arena && stage.arena !== header.arena) stage = { ...stage, arena: header.arena };
+  // The open-field front assault ends on its own boss (OPEN_FRONT_BOSS); world.stage carries it for every reader.
+  if (header.mode === "survival" && header.arena === "open" && header.spawn !== "ring" && stage.boss !== null && stage.boss !== OPEN_FRONT_BOSS.boss) {
+    stage = { ...stage, boss: OPEN_FRONT_BOSS.boss };
+  }
   if (header.stageId !== stage.id) throw new Error("world: header names stage " + header.stageId + ", got " + stage.id);
   if (header.seats.length === 0) throw new Error("world: the header has no seat");
   const realm = stage.realm;
@@ -66,7 +78,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
   const init: WorldInit = { stage, header, seed: seed >>> 0, preset: header.preset, realm, gPm: g, seats: header.seats.length, rng };
   const seats: SeatState[] = header.seats.map((row, index) => ({
     seat: row.seat,
-    human: index === 0,
+    human: header.mode === "survival" && header.skillMode === "talisman" ? row.human ?? index === 0 : index === 0,
     profile: { e: row.profile.e, a: row.profile.a, cv: row.profile.cv },
     kPm: row.kPm,
     loadout: {
@@ -82,6 +94,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
   const world: World = {
     stage,
     header,
+    ...(header.arena ? { arena: header.arena } : {}),
     field: createField(stage),
     seed: seed >>> 0,
     preset: header.preset,
@@ -111,6 +124,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     telegraphs: createTelegraphsState(init),
     boss: createBossState(init),
     ...(matchMode(header) === "survival" ? {
+      cards: createCardsState(seed),
       heroes: seats.map(() => heroStart(stage, "survival")),
       survival: {
         slots: seats.map(() => [-1, -1, -1, -1, -1, -1]),
@@ -118,15 +132,17 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
         lastMeleeTick: seats.map(() => -1_000_000), heroDown: false,
         claims: [], spawnWave: -1, spawnArcs: 0, portalCount: 0, portals: [],
       },
+      ...(header.skillMode === "talisman" ? { talismans: createTalismansState(seed, seats.length, header) } : {}),
     } : {}),
     stats: {
       keys: 0, wrongKeys: 0, strayKeys: 0, words: 0, grades: [0, 0, 0, 0, 0], castsHeld: 0, castsResolved: 0, castsFizzled: 0, kills: 0, maxLive: 0,
-      maxLiveWords: 0, firstLetterJams: 0, fallbackJams: 0, baseWordUses: [0, 0, 0, 0, 0, 0, 0, 0], foeTicks: 0, hardControlTicks: 0, heartLost: 0, downs: 0,
+      maxLiveWords: 0, firstLetterJams: 0, fallbackJams: 0, baseWordUses: new Array<number>(header.skillMode === "talisman" ? 9 : 8).fill(0), foeTicks: 0, hardControlTicks: 0, heartLost: 0, downs: 0,
       linhSaEarned: 0, linhSaSpent: 0,
     },
     wall: { lastKeyMs: header.seats.map(() => 0) },
     events: new EventQueue(),
   };
+  initStillMind(world);
   openPrep(world);
   return world;
 }
@@ -143,14 +159,27 @@ const finished = (phase: Phase): boolean => phase === "victory" || phase === "de
 /** One 60 Hz tick with this tick's commands (`local` already ran, M0A_PLAN §3.2). */
 export function step(world: World, commands: readonly SimCommand[] = []): void {
   if (!finished(world.phase)) {
-    for (const command of commands) applyCommand(world, command);
+    if (world.talismans?.realm) {
+      for (const command of commands) if (command.type === "trial-result") applyCommand(world, command);
+      if (!isClosingTick(world, [])) {
+        for (const command of commands) if (command.type !== "trial-result") rejected(world, command, "realm");
+        return;
+      }
+      closeRealm(world);
+      for (const command of commands) {
+        if (command.type === "trial-result") continue;
+        if (command.type === "card-shield" || command.type === "hero-hp-band" || command.type === "auto" || command.type === "down" || command.type === "ward-use") applyCommand(world, command);
+        else rejected(world, command, "realm");
+      }
+    } else for (const command of commands) applyCommand(world, command);
     for (const seat of world.seats) if (seat.downUntil >= 0 && world.tick >= seat.downUntil) seat.downUntil = -1;
-    stepWords(world);
+    if (!world.cardOffer) stepWords(world);
     stepWaves(world);
     stepSpawn(world);
     stepDirector(world);
     stepBeasts(world);
     stepCasts(world);
+    stepStillMind(world);
     stepSkills(world);
     stepWards(world);
     stepConsumables(world);
@@ -162,11 +191,14 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
     stepFormation(world);
     stepEconomy(world);
     const endedBefore = world.waves.endedThrough;
+    stepTalismans(world);
     cleanup(world);
+    if (world.talismans) world.talismans.strikeSnapshot = {};
     if (world.waves.endedThrough !== endedBefore || finished(world.phase)) {
       for (let seat = 0; seat < world.seats.length; seat += 1) clearUltimate(world, seat);
     }
   }
+  if (!finished(world.phase)) openPendingRealms(world);
   world.events.endTick?.();
   world.tick += 1;
 }
@@ -182,12 +214,14 @@ function cleanup(world: World): void {
     if (killed) {
       combatOnKill(world, beast);
       economyOnKill(world, beast);
+      onTalismanKill(world, beast);
       directorOnKill(world, beast);
     }
     wavesOnGone(world, beast);
     if (killed) {
       emit(world, {
         type: "death",
+        ...(world.talismans ? world.talismans.kills[beast.serial] : {}),
         beast: { slot: beast.slot, serial: beast.serial },
         species: beast.species,
         by: beast.killedBy!,
@@ -233,13 +267,57 @@ const rejected = (world: World, command: SimCommand, reason: string): void => em
 
 /** Routes one command to the system that owns it; systems reject what their phase forbids with `rejected`. */
 export function applyCommand(world: World, command: SimCommand): void {
+  if (applyDevCommand(world, command)) return;
+  if (command.type === "talisman-open") {
+    if (world.talismans) rejected(world, command, "internal-only");
+    return;
+  }
+  if (command.type === "trial-result") {
+    if (!world.talismans) return;
+    const realm = world.talismans.realm;
+    if (acceptTrialResult(realm, [], command)) realm!.results[command.seat] = copyTrialResult(command);
+    else rejected(world, command, "trial-result");
+    return;
+  }
+  if (world.talismans?.realm) return rejected(world, command, "realm");
   if ("seat" in command && world.seats[command.seat] === undefined) {
     rejected(world, command, "seat");
     return;
   }
+  if (world.cardOffer) {
+    switch (command.type) {
+      case "key":
+      case "backspace":
+      case "release":
+      case "ultimate":
+      case "continue":
+      case "buy":
+      case "place":
+      case "upgrade":
+      case "sell":
+      case "review-card":
+        return rejected(world, command, "card-offer");
+    }
+  }
   switch (command.type) {
+    case "hero-hp-band":
+      if (world.talismans && (command.band === 0 || command.band === 1 || command.band === 2)) world.talismans.hpBand[command.seat] = command.band;
+      return;
+    case "card-shield":
+      if (world.cards && command.seat === 0) world.cards.counters.shield = command.active ? 1 : 0;
+      return;
+    case "card":
+      return applyCard(world, command);
     case "key":
       world.wall.lastKeyMs[command.seat] = command.ms;
+      if (world.talismans) {
+        const slot = world.words.live.find(w => w.seat === command.seat && w.kind === "slot" && w.slot === 1);
+        const index = slot?.deck ?? -1;
+        const before = world.stats.words;
+        typeKey(world, command);
+        if (index >= 0 && slot?.state === "held" && world.stats.words > before && !world.talismans.slot1Seen.includes(index)) world.talismans.slot1Seen.push(index);
+        return;
+      }
       return typeKey(world, command);
     case "ultimate":
       return releaseUltimate(world, command);
@@ -315,8 +393,14 @@ export function applyCommand(world: World, command: SimCommand): void {
  */
 export function stepMatch(world: World, local: LocalState, inputs: readonly LocalInput[], commands: readonly SimCommand[], log?: ReplayEntry[]): SimCommand[] {
   const tick = world.tick;
-  stepLocal(local, world, inputs);
-  const fed = [...commands, ...drainLocalCommands(local)];
+  const closing = isClosingTick(world, commands);
+  if (world.talismans?.realm && !closing) return [];
+  stepLocal(local, world, inputs, closing);
+  const own = drainLocalCommands(local);
+  // Card shield status is sampled before this tick's typing; its command is replayed in that order.
+  const fed = closing
+    ? [...commands.filter(c => c.type === "trial-result"), ...own.filter(c => c.type === "card-shield"), ...own.filter(c => c.type !== "card-shield")]
+    : [...own.filter((command) => command.type === "card-shield"), ...commands, ...own.filter((command) => command.type !== "card-shield")];
   if (log) {
     for (const input of inputs) log.push({ tick, local: input });
     for (const command of fed) log.push({ tick, command });
@@ -335,7 +419,7 @@ export function runLog(header: ReplayHeader, log: readonly ReplayEntry[], untilT
   const stage = STAGES[header.stageId];
   if (!stage) throw new Error("runLog: unknown stage " + header.stageId);
   const world = createWorld(stage, header.seed, header);
-  const local = createLocal(header.seats[0]!.seat, stage, world.gPm, matchMode(header));
+  const local = createLocal(header.seats[0]!.seat, world.stage, world.gPm, matchMode(header));
   const commands: SimCommand[] = [];
   const inputs: LocalInput[] = [];
   let next = 0;
@@ -347,7 +431,9 @@ export function runLog(header: ReplayHeader, log: readonly ReplayEntry[], untilT
       if ("command" in entry) commands.push(entry.command);
       else inputs.push(entry.local);
     }
-    stepLocal(local, world, inputs);
+    const closing = isClosingTick(world, commands);
+    if (world.talismans?.realm && !closing) break;
+    stepLocal(local, world, inputs, closing);
     drainLocalCommands(local);
     drainLocalEvents(local);
     step(world, commands);

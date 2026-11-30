@@ -16,7 +16,7 @@
  */
 import type { PaceDirector } from "../kit/balance/director";
 import type { FlowMeter } from "../kit/balance/flow";
-import type { Rng } from "../kit/platform/rng";
+import type { Rng, RngStream } from "../kit/platform/rng";
 import type { BudgetLedger } from "../kit/typing/budget";
 import type { TypingSession } from "../kit/typing/session";
 
@@ -65,7 +65,7 @@ export type BeastId = "thach-thu" | "phong-lang" | "hoa-nha" | "nham-vien" | "th
 /** Thú tướng (canon §10.4). */
 export type GeneralId = "lang-dau-dan";
 /** Thú Vương (canon §10.5). */
-export type BossId = "thiet-boi-lang-vuong";
+export type BossId = "thiet-boi-lang-vuong" | "tuong-lieu";
 export type SpeciesId = BeastId | GeneralId | BossId;
 
 /** Bầy, Nhỏ, Vừa, thú tướng, Thú Vương (canon §10.2 bậc). */
@@ -95,6 +95,146 @@ export type MechanismId = "kiem-thung" | "loi-phu-tru" | "phong-an-vong";
 /** M0a đan, phù (canon §12.3); Định Thân Phù is M1. */
 export type ConsumableId = "hoi-xuan-dan" | "kim-than-phu" | "loi-hoa-phu";
 
+/** NGO_DAO_CANH §1.1: stable talisman ids and tiers (Phàm / Linh / Thiên). */
+export type TalismanId = "cloudpiercer" | "sword-ward" | "radiant-step" | "swordfall-formation" | "crescent-barrage" | "celestial-sword-rain";
+export type TalismanTier = "mortal" | "spirit" | "heaven";
+
+export interface TalismanDef {
+  readonly id: TalismanId;
+  readonly name: string;
+  readonly tier: TalismanTier;
+  readonly kind: "attack" | "guard";
+  readonly skillId: "nhat-tuyen-xuyen-van" | "hoi-kiem-ho-than" | "luu-quang-bo" | "lac-kiem-tran" | "nguyet-nhan-lien-hoan" | "thien-ha-kiem-vu";
+  readonly quick: boolean;
+}
+
+/** NGO_DAO_CANH §2.3: Sao Kinh / Bổ Khuyết / Vấn Tâm / Quy Chân. */
+export type TrialKind = "scripture" | "mend" | "question" | "truth";
+
+export interface TrialDef {
+  readonly kind: TrialKind;
+  readonly tiers: Readonly<Record<TalismanTier, {
+    readonly countMin: number;
+    readonly countMax: number;
+    /** Zero means no letter-length restriction for this trial. */
+    readonly letterMin: number;
+    readonly letterMax: number;
+    readonly slips: number;
+  }>>;
+  /** Zero uses the header's per-letter expectation (Scripture Copying). */
+  readonly msPerItem: number;
+  readonly quick?: boolean;
+}
+
+/** NGO_DAO_CANH §2.4: trial grades are distinct from per-word Grade. */
+export type GradeId = "heaven-sent" | "mastery" | "adept" | "novice" | "backlash";
+
+export interface GradeDef {
+  readonly id: GradeId;
+  readonly name: string;
+  readonly accBps: number;
+  readonly speedBps: number;
+  readonly damagePm: number;
+  readonly sizePm: number;
+  readonly cutInMs: number;
+  readonly needsZeroQuestionErrors: boolean;
+}
+
+/** Stable survival card ids (WAVE_CARDS §3); spelling is part of replay content. */
+export type BaseCardId =
+  | "wide-sky-volley" | "piercing-thread" | "lotus-ward" | "tide-crescent" | "heaven-seal" | "echo-thread" | "qi-circulation"
+  | "flawless-edge" | "calm-mind" | "severing-truth" | "mirror-focus"
+  | "flowing-qi" | "rhythm-step" | "unbroken-barrier" | "swift-brush"
+  | "deep-incantation" | "scholars-echo" | "grand-lexicon"
+  | "ember-ink" | "cull-the-weak" | "arcing-qi" | "shatter-armor" | "tribulation-conduit"
+  | "iron-skin" | "jade-dew" | "blood-drinker" | "rest-pavilion" | "golden-body-seal"
+  | "merchants-seal" | "spirit-reserve" | "array-resonance" | "formation-gift" | "binding-lattice"
+  | "glass-meridian" | "blood-ink" | "avarice-incense"
+  | "storm-verse" | "eternal-flow" | "heaven-splitting-prose";
+
+export type TalismanNewCardId = "talisman-seeker" | "scribes-blessing" | "afterglow-blades" | "talisman-pouch" | "insight-resonance";
+export type CardId = BaseCardId | TalismanNewCardId;
+
+export type CardRarity = "common" | "rare" | "legendary";
+export type CardFamily = "slot" | "accuracy" | "rhythm" | "long-word" | "element" | "defense" | "economy" | "formation" | "tradeoff" | "duo";
+
+/** Integer params: bonuses in permille, durations in ms, lengths in u, damage in W × 100. */
+export interface CardDef {
+  readonly id: CardId;
+  readonly name: string;
+  readonly description?: string;
+  readonly rarity: CardRarity;
+  readonly family: CardFamily;
+  readonly max: number;
+  readonly requires?: readonly CardId[];
+  /** One-based selection index. */
+  readonly minPick: number;
+  readonly passiveDamage: boolean;
+  /** Existing slot icon's filename, relative to ui/slots/icons/. */
+  readonly icon?: string;
+  readonly params: Readonly<Record<string, number>>;
+}
+
+/** The pure draw returns this notice; the offer owner stamps and emits it. */
+export interface CardDrawEvent {
+  readonly type: "card-guarantee-skipped";
+  readonly pick: number;
+  readonly reason: "no-eligible-legendary";
+}
+
+/** Survival only. Owned ids repeat for stacks; the dedicated RNG is replay-hashed. */
+export interface CardsState {
+  readonly rng: RngStream;
+  readonly owned: CardId[];
+  pick: number;
+  renewsTotal: number;
+  seenLegendary: boolean;
+  readonly counters: Record<string, number>;
+  burns?: CardBurn[];
+  vulnerable?: { target: BeastRef; until: number; pm: number }[];
+  /** 606: allocated only by talisman settlement; never present in legacy modes. */
+  slotBuffs?: Record<number, Partial<Record<SlotId, { untilTick: number; damagePm: number; critPm: number; sizePm: number; critUntilTick: number }>>>;
+  perfectUntilTick?: number;
+  lastTrial?: Record<number, { kind: TrialKind; tier: TalismanTier; longWordsCorrect: number }>;
+  /** Words actually assigned to the typing bar, per seat (not learn-ahead previews). */
+  readonly seenWords: { readonly seat: number; readonly wordId: string }[];
+}
+
+/** Per-word snapshot, carried by delayed hits instead of reading the next word. */
+export interface CardWordEffect {
+  /** Skill archetype for the talisman-mode card-hit path, including ordinary slots. Absent in legacy slots. */
+  readonly talisman?: TalismanId;
+  readonly lexicon?: boolean;
+  readonly actionId: number;
+  readonly letters: number;
+  readonly bonusPm: number;
+  readonly critPm: number;
+  readonly areaPm: number;
+  readonly perfect: boolean;
+  readonly clean: boolean;
+  stormUsed: boolean;
+}
+
+export interface CardBurn {
+  readonly target: BeastRef;
+  readonly seat: number;
+  readonly word: CardWordEffect;
+  next: number;
+  readonly until: number;
+  readonly amount: number;
+}
+
+export type CardWords = readonly [Pick<DeckWord, "wordId" | "text">, Pick<DeckWord, "wordId" | "text">, Pick<DeckWord, "wordId" | "text">];
+
+/** Survival only; one offer owns the break/lull until picked or passed. */
+export interface CardOffer {
+  readonly seat: number;
+  readonly pick: number;
+  readonly ids: readonly [CardId, CardId, CardId];
+  readonly words: CardWords;
+  renewsThisBreak: number;
+}
+
 /** Solo has one Tâm nhãn (canon §8.2); M1 adds cong, thu, duong. */
 export type NodeId = "tam-nhan";
 /** Trận Trụ T (west) and P (east) (canon §8.1). */
@@ -105,7 +245,7 @@ export type WordGroup = "new" | "learning" | "due" | "known" | "weak";
 /** Learning activity types (canon §17). */
 export type ActivityType = "typing-skill" | "typing-elite" | "typing-boss" | "review-card" | "meaning-recall" | "listening";
 /** Where a new word was first met (canon §6.4 sổ cái). */
-export type NewWordChannel = "learn-ahead" | "tinh-tu" | "slot4";
+export type NewWordChannel = "learn-ahead" | "tinh-tu" | "slot4" | "card";
 
 // ── Content: beasts, generals, boss ─────────────────────────────────────────
 
@@ -215,6 +355,15 @@ export interface BossActDef {
   readonly chargeFromMm: number;
   /** Vồ Xé every this many ms in P1. */
   readonly voXeEveryMs: number;
+  /** Owner 26/11: a summoned boss that never moves (no chase, no flow field); it strikes heroes within its reach. */
+  readonly stationary?: boolean;
+  /** Owner 28/11 (Tương Liễu): a ranged spit every `every`-th strike, and always when the hero stands past the bite's reach.
+   * Its telegraph is a circle locked on the hero at the start; the orb leaves the jaw `travelMs` before the strike tick. */
+  readonly spit?: { readonly telegraph: string; readonly every: number; readonly reachMm: number; readonly travelMs: number };
+  /** A stationary boss rises this far in front of the nearest hero (toward the enemy side) when it enters. */
+  readonly aheadMm?: number;
+  /** And this far to the side, toward the field's centre line (owner 29/11 "đẩy boss ra xa": the orb crosses an open stretch). */
+  readonly sideMm?: number;
   readonly voXe: string;
   readonly charge: string;
   readonly summonCall: string;
@@ -332,6 +481,7 @@ export interface FieldDef {
 export type StageKind = "teach" | "mixed" | "grand" | "m0a";
 
 export interface StageDef {
+  readonly arena?: "fan" | "open";
   readonly id: string;
   readonly name: string;
   /** Cảnh giới K of the chapter. */
@@ -450,6 +600,7 @@ export interface SkillDef {
   /** 0: none (ô 1); ô 5 spends Chân Nguyên instead. */
   readonly cooldownMs: number;
   readonly castStyle: CastStyle;
+  readonly element?: Element;
   readonly effect: SkillEffect;
 }
 
@@ -523,6 +674,8 @@ export interface SeatProfile {
 
 export interface SeatHeader {
   readonly seat: number;
+  /** Talisman co-op only; absent keeps the legacy first-human/other-bot assignment. */
+  readonly human?: boolean;
   readonly profile: SeatProfile;
   /** Pace k × 1000 at load (canon §7.5). */
   readonly kPm: number;
@@ -542,8 +695,15 @@ export interface Loadout {
 /** Missing mode means "heart" for legacy replays (SURVIVAL_PIVOT §8). */
 export type MatchMode = "survival" | "heart";
 
+/** NGO_DAO_CANH §7: absent means legacy slots; talismans require survival. */
+export type SkillMode = "slots" | "talisman";
+
 /** Replay header (canon §23.2): everything from outside the sim, written before tick 0. */
 export interface ReplayHeader {
+  readonly devTools?: boolean;
+  readonly arena?: "fan" | "open";
+  /** Open survival defaults to front; ring preserves the previous perimeter placement. */
+  readonly spawn?: "front" | "ring";
   readonly v: 1;
   readonly gameId: "immortality-cultivation";
   readonly rulesHash: string;
@@ -559,6 +719,8 @@ export interface ReplayHeader {
   readonly loadout: Loadout;
   /** Absent in legacy replays: "heart". */
   readonly mode?: MatchMode;
+  /** Absent in legacy replays: "slots" (NGO_DAO_CANH §7). */
+  readonly skillMode?: SkillMode;
 }
 
 // ── Commands (M0A_PLAN §3.3) ────────────────────────────────────────────────
@@ -570,6 +732,16 @@ export interface BeastRef {
 }
 
 export type SimCommand =
+  | { readonly type: "dev-grant-talisman"; readonly seat: number; readonly talisman: TalismanId }
+  | { readonly type: "dev-next-trial"; readonly kind: TrialKind }
+  /** Dev builds (`devTools`): the stage's Thú Vương enters now, `aheadMm` in front of the nearest hero (boss reviews). */
+  | { readonly type: "dev-summon-boss"; readonly aheadMm: number; readonly boss?: BossId }
+  /** Dev builds: `amount` HP of hit damage to the live boss through the normal damage path (boss death reviews). */
+  | { readonly type: "dev-damage-boss"; readonly amount: number }
+  | { readonly type: "talisman-open"; readonly seat: number; readonly uid: number }
+  | TrialResult
+  | { readonly type: "hero-hp-band"; readonly seat: number; readonly band: HeroHpBand }
+  | { readonly type: "card-shield"; readonly seat: number; readonly active: boolean }
   /** a–z as 0–25. `ms` is wall time for learning only, never hashed. `aim`: cursor on the ground (ô 4, ô 5), else null. */
   | { readonly type: "key"; readonly seat: number; readonly letter: number; readonly ms: number; readonly origin: PointU; readonly aim: PointU | null }
   /** Space releases a completed ultimate; origin and aim are sampled at release. */
@@ -602,6 +774,8 @@ export type SimCommand =
   | { readonly type: "learn-ahead"; readonly seat: number; readonly wordId: string; readonly correct: boolean }
   /** Break: one Thẻ Ôn answer. */
   | { readonly type: "review-card"; readonly seat: number; readonly wordId: string; readonly correct: boolean }
+  /** The view/bot has matched a card word; the sim never receives its letters. */
+  | { readonly type: "card"; readonly seat: number; readonly pick: number; readonly choice: CardId | "renew" | "pass" }
   /** First match of an "unknown" profile: k from wave 1's measure, applied from wave 2 (canon §6.5). */
   | { readonly type: "pace-update"; readonly seat: number; readonly kPm: number };
 
@@ -622,9 +796,20 @@ export interface ReplayHashes {
   readonly local: string;
 }
 
+/** Presentation-only trial input. Relative milliseconds never enter the simulation hashes. */
+export interface TrialKey { readonly key: string; readonly atMs: number }
+export interface TrialKeyRecord {
+  readonly seat: number;
+  readonly uid: number;
+  readonly keys: readonly TrialKey[];
+  readonly vocabVersion: number;
+  readonly textsVersion: number | null;
+}
+
 export interface Replay {
   readonly header: ReplayHeader;
   readonly body: readonly ReplayEntry[];
+  readonly trialKeys?: readonly TrialKeyRecord[];
   readonly tail: readonly ReplayHashes[];
 }
 
@@ -651,16 +836,41 @@ export type HitSource =
 /** Share buckets (canon §7.3): typed by slot, auto, support (mechanism + consumable + formation). */
 export type ShareBucket = "typed" | "auto" | "mechanism" | "consumable" | "formation";
 
-/** What a Bàn Quyết entry is: one of the 5 slots, an Ấn on a beast, or Tẩy on a node. */
-export type WordSlotKind = "slot" | "seal" | "cleanse";
+/** A spell slot, a Seal on a beast, Cleanse on a node, or a pouch talisman trigger. */
+export type WordSlotKind = "slot" | "seal" | "cleanse" | "talisman";
 
 export type WordKeyResult = "lock" | "advance" | "done" | "wrong" | "stray" | "back" | "asleep";
 export type WordReleaseReason = "done" | "target-gone" | "released" | "down" | "phase" | "replaced" | "fizzled";
 
-export type LinhSaReason = "start" | "kill" | "wave-end" | "learn-ahead" | "review-card" | "build" | "upgrade" | "sell" | "buy" | "consume";
+export type LinhSaReason = "start" | "kill" | "wave-end" | "learn-ahead" | "review-card" | "build" | "upgrade" | "sell" | "buy" | "consume" | "card";
 
 /** Every event carries its tick. Positions are metres for readers; the sim never reads events back. */
 export type SimEvent = { readonly tick: number } & (
+  | { readonly type: "realm-open"; readonly ownerSeat: number; readonly uid: number; readonly talisman: TalismanId; readonly quick: boolean; readonly seats: readonly number[]; readonly trialLimitMs: number }
+  | { readonly type: "realm-close"; readonly grade: GradeId; readonly accBps: number; readonly speedBps: number; readonly ownerSeat: number; readonly uid: number }
+  | { readonly type: "talisman-cast"; readonly seat: number; readonly grade: GradeId; readonly talisman: TalismanId; readonly damagePm: number; readonly sizePm: number }
+  | { readonly type: "talisman-drop"; readonly uid: number; readonly talisman: TalismanId; readonly tier: TalismanTier; readonly x: number; readonly z: number; readonly source: TalismanSource; readonly reason: TalismanDropReason }
+  | { readonly type: "talisman-expire"; readonly uid: number }
+  | { readonly type: "talisman-replaced"; readonly uid: number }
+  | { readonly type: "talisman-pickup"; readonly seat: number; readonly uid: number }
+  | { readonly type: "talisman-magnet"; readonly seat: number; readonly uid: number }
+  | { readonly type: "talisman-swap"; readonly seat: number; readonly inUid: number; readonly outUid: number }
+  | { readonly type: "talisman-blocked"; readonly uid: number }
+  | { readonly type: "slot-state"; readonly seat: number; readonly slot: SlotId; readonly unlocked: boolean; readonly level: number; readonly grades?: readonly GradeId[] }
+  | { readonly type: "slot-unlocked"; readonly seat: number; readonly slot: SlotId; readonly uid: number }
+  | { readonly type: "slot-upgraded"; readonly seat: number; readonly slot: SlotId; readonly level: number; readonly gradeId: GradeId }
+  | { readonly type: "slot-maxed"; readonly seat: number; readonly slot: SlotId; readonly uid: number }
+  | { readonly type: "talisman-ready"; readonly seat: number; readonly uid: number }
+  | { readonly type: "talisman-seal"; readonly seat: number; readonly uid: number }
+  | { readonly type: "talisman-burn"; readonly seat: number; readonly uid: number }
+  | { readonly type: "talisman-consumed"; readonly seat: number; readonly uid: number }
+  | CardDrawEvent
+  | { readonly type: "card-proc"; readonly seat: number; readonly kind: CardId; readonly x?: number; readonly z?: number }
+  | { readonly type: "card-lifesteal"; readonly seat: number; readonly damage: number }
+  | { readonly type: "card-offer"; readonly seat: number; readonly pick: number; readonly ids: CardOffer["ids"]; readonly words: CardWords; readonly renewsThisBreak: number }
+  | { readonly type: "card-pick"; readonly seat: number; readonly pick: number; readonly id: CardId; readonly wordId: string }
+  | { readonly type: "card-renew"; readonly seat: number; readonly pick: number; readonly cost: number; readonly renewsTotal: number; readonly renewsThisBreak: number }
+  | { readonly type: "card-pass"; readonly seat: number; readonly pick: number; readonly linhSa: number }
   | { readonly type: "phase"; readonly phase: Phase; readonly wave: number; readonly endsAtTick: number }
   | { readonly type: "wave-start"; readonly wave: number; readonly waves: number; readonly gates: readonly GateId[] }
   | { readonly type: "wave-end"; readonly wave: number }
@@ -689,6 +899,9 @@ export type SimEvent = { readonly tick: number } & (
     }
   | {
       readonly type: "death";
+      /** Present only in talisman mode; measured before the finishing strike. */
+      readonly talisman?: boolean;
+      readonly crowd?: number;
       readonly beast: BeastRef;
       readonly species: SpeciesId;
       readonly by: HitSource;
@@ -823,6 +1036,9 @@ export type SimEvent = { readonly tick: number } & (
       readonly text: string;
       readonly grade: Grade;
       readonly errors: number;
+      /** Survival card authority; omitted from legacy heart events. */
+      readonly wrongKeys?: number;
+      readonly slot?: SlotId | null;
       /** First key to last key, ticks. */
       readonly keyTicks: number;
       /** Wall time from the keys' `ms`, learning only. */
@@ -843,6 +1059,7 @@ export type SimEvent = { readonly tick: number } & (
   | { readonly type: "rejected"; readonly command: SimCommandType; readonly reason: string }
   /** Survival slot bite; scaled by the sim, paid by the matching local seat. */
   | { readonly type: "hero-strike"; readonly seat: number; readonly hp: number; readonly source: BeastRef; readonly species: SpeciesId; readonly kind: "melee" }
+  | { readonly type: "still-mind"; readonly seat: number; readonly stage: "layer" | "lost" | "pulse"; readonly layers: number }
   // From the `local` layer (its own event list, drained by the app with the world's).
   | { readonly type: "player-hit"; readonly seat: number; readonly amount: number; readonly blocked: boolean; readonly x: number; readonly z: number }
   | { readonly type: "player-down"; readonly seat: number; readonly x: number; readonly z: number }
@@ -1220,6 +1437,12 @@ export interface WordsState {
 
 /** One Cast (canon §6.1). */
 export interface Cast {
+  readonly slotDamagePm?: number;
+  readonly slotSizePm?: number;
+  readonly talisman?: TalismanId;
+  readonly gradeDamagePm?: number;
+  readonly gradeSizePm?: number;
+  readonly card?: CardWordEffect;
   readonly seat: number;
   readonly slot: SlotId | "seal" | "cleanse";
   /** seat × 2^20 + n. */
@@ -1254,6 +1477,7 @@ export interface CastsState {
 
 /** A hit scheduled for its hit tick (Lane 4 skills.ts, canon §12.1). */
 export interface PendingStrike {
+  readonly card?: CardWordEffect;
   readonly id: number;
   readonly tick: number;
   readonly seat: number;
@@ -1269,6 +1493,7 @@ export interface PendingStrike {
 
 /** A Lạc Kiếm Trận zone (ô 4). */
 export interface SkillZone {
+  readonly card?: CardWordEffect;
   readonly id: number;
   readonly seat: number;
   readonly skill: string;
@@ -1442,6 +1667,8 @@ export interface BossState {
   /** Tru Đàn W × 100 called in wave `waveSummonWave` (≤ its WaveDef.summonMaxW100). */
   waveSummonWave?: number;
   waveSummonW100?: number;
+  /** Strikes a boss with a ranged spit (BossActDef.spit) has started, for the bite / spit alternation. */
+  strikes?: number;
 }
 
 /** Counters the bots and reports read (Lane 7). */
@@ -1516,7 +1743,137 @@ export interface SurvivalState {
   }[];
 }
 
+/** T2: only survival+talisman owns this state; positions are integer sim u. */
+export type HeroHpBand = 0 | 1 | 2;
+export type TalismanSource = "swarm" | "small" | "medium" | "elite" | "general" | "boss";
+export type TalismanDropReason = "random" | "forced-low-hp" | "elite" | "general" | "boss" | "pity";
+export interface GroundTalisman {
+  readonly landTick: number;
+  /** Retry a blocked pickup only after this seat or its pouch changes. */
+  blockedPouch?: string;
+  readonly uid: number;
+  readonly talisman: TalismanId;
+  x: number;
+  z: number;
+  readonly expiresTick: number;
+  readonly blinkFromTick: number;
+  blocked?: boolean;
+  magnetSeat?: number;
+  magnetStartTick?: number;
+  magnetFromX?: number;
+  magnetFromZ?: number;
+  /** A swapped-out uid cannot return to this seat before it leaves the attract radius. */
+  leaveSeat?: number;
+  /** Preserve a swapped uid's backlash history while it rests on the ground. */
+  backlashes?: number;
+  sealedUntil?: number;
+  readyPending?: boolean;
+}
+export interface PouchTalisman {
+  readonly uid: number;
+  readonly talisman: TalismanId;
+  /** Fixed LiveWord index, never compacted when another uid leaves. */
+  readonly wordIndex: number;
+  readonly expiresTick: number;
+  sealed: boolean;
+  sealedUntil: number;
+  backlashes: number;
+  /** T3 waits for T4's open/cooldown command after a completed trigger. */
+  readyPending: boolean;
+}
+export interface TalismanKill {
+  readonly talisman: boolean;
+  readonly crowd: number;
+}
+export interface TalismanSlotState {
+  unlocked: boolean;
+  level: number;
+  grades: GradeId[];
+}
+export interface TalismansState {
+  /** One-based spell slots; slots 1–2 start open, slot 5 stays disabled. */
+  readonly slotState: TalismanSlotState[][];
+  /** NĐ6 only: immutable live positions at the first hit, discarded after cleanup. */
+  strikeSnapshot: Record<string, readonly PointU[]>;
+  nextStrikeId: number;
+  /** Finishing hit attribution, retained by beast serial for this match. */
+  readonly kills: Record<number, TalismanKill>;
+  readonly pendingOpens: PendingRealmOpen[];
+  realm?: TalismanRealm;
+  readonly trialRng: RngStream;
+  /** Slowest human E from the replay header, frozen at world creation. */
+  readonly trialE: number;
+  lastTrialKind?: TrialKind;
+  readonly trialWordUses: Record<number, number>;
+  /** Completed slot-one deck indexes, used only when the snapshot has no encountered words. */
+  readonly slot1Seen: number[];
+  invulnUntilTick?: number[];
+  slowUntilTick?: number;
+  readonly rng: RngStream;
+  pityHalf: number;
+  lowHpForcedWave: number;
+  readonly hpBand: HeroHpBand[];
+  readonly ground: GroundTalisman[];
+  readonly pouch: PouchTalisman[][];
+  readonly pouchSize: number[];
+  realmCooldownUntil: number;
+  quickCooldownUntil: number;
+  nextUid: number;
+  /** Bits 0/1 are the 66/33 percent thresholds, keyed by boss serial. */
+  readonly bossDrops: Record<number, number>;
+}
+
+export interface TrialResult {
+  readonly type: "trial-result";
+  readonly seat: number;
+  readonly uid: number;
+  readonly accBps: number;
+  readonly speedBps: number;
+  readonly questionErrors: number;
+  readonly slips: number;
+  readonly timedOut: boolean;
+  readonly quit: boolean;
+  readonly keysDigest: string;
+  /** Correct 8+ letter scripture tokens; absent means zero. */
+  readonly longWordsCorrect?: number;
+}
+export interface PendingRealmOpen {
+  readonly seat: number;
+  readonly uid: number;
+  readonly aim: PointU | null;
+}
+export interface TalismanRealm {
+  readonly ownerSeat: number;
+  readonly uid: number;
+  readonly talisman: TalismanId;
+  readonly openTick: number;
+  readonly quick: boolean;
+  readonly aim: PointU | null;
+  readonly origin: PointU;
+  readonly kind: TrialKind;
+  readonly tier: TalismanTier;
+  /** Compatibility name for T4's timeout consumer; always equal to limitMs. */
+  readonly trialLimitMs: number;
+  readonly limitMs: number;
+  readonly expectedMs: number;
+  readonly allowedSlips: number;
+  readonly sentenceWords: number;
+  readonly wordIdx: readonly number[];
+  readonly seedForView: number;
+  readonly forceTypedQuestion: boolean;
+  readonly results: Record<number, TrialResult>;
+  readonly waitingSeats: readonly number[];
+}
+
+/** Talisman-only authoritative defence; all positions and clocks are integers. */
+export interface StillMindSeat {
+  stillTicks: number; layers: number; moveTicks: number; pulseTick: number;
+  x: number; z: number; typingTick: number; dashTick: number; sampledTick: number;
+  strikeTick: number; strikeLayers: number; previousTick: number; previousLayers: number;
+}
+
 export interface World {
+  readonly arena?: "fan" | "open";
   // Static inputs: never hashed (sim/world.ts HASH_SKIP).
   readonly stage: StageDef;
   readonly header: ReplayHeader;
@@ -1555,6 +1912,11 @@ export interface World {
   /** Survival only; absent in heart so legacy hashes stay unchanged. Header seat order. */
   heroes?: HeroPos[];
   survival?: SurvivalState;
+  talismans?: TalismansState;
+  stillMind?: StillMindSeat[];
+  /** Absent entirely in heart; no extra kit RNG stream. */
+  cards?: CardsState;
+  cardOffer?: CardOffer;
   readonly stats: RunStats;
   // Not hashed.
   readonly wall: WallState;
@@ -1618,6 +1980,18 @@ export interface LocalState {
     /** Modifiers a card, item or skill may set (owner 24/11: no innate heal); start from SURVIVAL.hero (0). */
     healPerCleanWordPm: number;
     breakHealPm: number;
+    cards?: {
+      healX10000: number;
+      lifeX10000: number;
+      lifeSecondX10000: number;
+      lifeSecond: number;
+      jadeX10000: number;
+      overflowX10000: number;
+      shieldGranted: number;
+      shieldParts: { hp: number; until: number; kind: CardId }[];
+      goldenUsed: boolean;
+      shieldActive: boolean;
+    };
   };
   /** Commands for the next world tick (drainLocalCommands). */
   readonly outbox: SimCommand[];

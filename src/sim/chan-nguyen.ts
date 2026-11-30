@@ -20,6 +20,7 @@ export function chanNguyenPoints(grade: Grade, isSeal: boolean): number {
 }
 
 export function addChanNguyen(world: World, seat: number, grade: Grade, isSeal: boolean): void {
+  if (world.talismans !== undefined) return;
   const state = world.seats[seat];
   if (state === undefined) return;
   const kPm = state.kPm > 0 ? state.kPm : 1000;
@@ -29,11 +30,13 @@ export function addChanNguyen(world: World, seat: number, grade: Grade, isSeal: 
 }
 
 export function chanNguyenFull(world: World, seat: number): boolean {
+  if (world.talismans !== undefined) return false;
   return (world.seats[seat]?.chanNguyenPm ?? 0) >= FULL_PM;
 }
 
 /** Ô 5 cast: empties the bar; false when it was not full. */
 export function spendChanNguyen(world: World, seat: number): boolean {
+  if (world.talismans !== undefined) return false;
   const state = world.seats[seat];
   if (state === undefined || state.chanNguyenPm < FULL_PM) return false;
   state.chanNguyenPm = 0;

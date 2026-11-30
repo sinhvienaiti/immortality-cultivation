@@ -1,11 +1,11 @@
 /** Approved Crescent Barrage v13: integer straight sweeps; the view owns cosmetic bend and jitter. */
 import { kiemSkill } from "../content/data/school-kiem";
 import { SURVIVAL } from "../content/rules";
-import type { BeastState, Cast, Grade, PointU, SkillEffect, World } from "../content/types";
+import type { BeastState, CardWordEffect, Cast, Grade, PointU, SkillEffect, World } from "../content/types";
 import { createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { isqrt, mmToU, mulDiv, mulDivSym, uToM } from "./fixed";
-import { speciesDef } from "./targeting";
+import { primeGradedArea, speciesDef } from "./targeting";
 
 type Effect = Extract<SkillEffect, { kind: "crescent-barrage" }>;
 interface Blade {
@@ -22,6 +22,11 @@ interface Blade {
   readonly victims: number[];
 }
 export interface CrescentCast {
+  readonly slotDamagePm?: number;
+  readonly slotSizePm?: number;
+  readonly gradeDamagePm?: number;
+  readonly gradeSizePm?: number;
+  readonly card?: CardWordEffect;
   readonly id: number;
   readonly tick: number;
   readonly seat: number;
@@ -69,8 +74,11 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
   const length = isqrt(dx * dx + dz * dz) || 1;
   dx = mulDivSym(dx, 1_000_000, length);
   dz = mulDivSym(dz, 1_000_000, length);
-  const state: CrescentCast = { id: world.skills.nextId++, tick: world.tick, seat: cast.seat, grade: cast.quality, blades: [], beasts: [], beastHp: [], area: createAreaHit(), dealt: 0 };
-  const range = mmToU(effect.rangeMm);
+  const graded = cast.gradeDamagePm !== undefined && cast.gradeSizePm !== undefined;
+  const damagePm = graded ? cast.gradeDamagePm! : cast.slotDamagePm;
+  const sizePm = graded ? cast.gradeSizePm! : cast.slotSizePm;
+  const state: CrescentCast = { ...(cast.slotDamagePm !== undefined ? { slotDamagePm: damagePm, slotSizePm: sizePm } : {}), ...(graded ? { gradeDamagePm: cast.gradeDamagePm, gradeSizePm: cast.gradeSizePm } : {}), ...(cast.card ? { card: cast.card } : {}), id: world.skills.nextId++, tick: world.tick, seat: cast.seat, grade: cast.quality, blades: [], beasts: [], beastHp: [], area: createAreaHit(), dealt: 0 };
+  const range = sizePm !== undefined ? mulDiv(mmToU(effect.rangeMm), sizePm, 1000) : mmToU(effect.rangeMm);
   for (let wave = 0; wave < effect.waves.length; wave += 1) {
     const w = effect.waves[wave]!;
     for (let j = 0; j < w.anglesMdeg.length; j += 1) {
@@ -88,7 +96,7 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
       };
       state.blades.push({ index: state.blades.length, wave, angleMdeg, launchTick: world.tick + w.launchTicks[j]!, at,
         to: { x: at.x + mulDivSym(hx, range, 1_000_000), z: at.z + mulDivSym(hz, range, 1_000_000) },
-        widthMm: w.heavy ? effect.heavyWidthMm : effect.widthMm, w100: w.heavy ? effect.heavyW100 : effect.w100,
+        widthMm: mulDiv(mulDiv(w.heavy ? effect.heavyWidthMm : effect.widthMm, cast.card?.areaPm ?? 1000, 1000), sizePm ?? 1000, 1000), w100: w.heavy ? effect.heavyW100 : effect.w100,
         launched: false, distanceU: -1, victims: [],
       });
     }
@@ -106,10 +114,12 @@ export function stepCrescents(world: World, lineVictims: Victims): void {
   const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
   if (effect.kind !== "crescent-barrage") return;
   const damagePm = world.survival ? SURVIVAL.skillDamagePm.crescent : 1000;
-  const castCap = mulDiv(wHpOf(world, effect.castCapW100), damagePm, 1000);
-  const beastCap = mulDiv(wHpOf(world, effect.beastCapW100), damagePm, 1000);
   let keep = 0;
   for (const state of casts) {
+    const castCap = mulDiv(mulDiv(wHpOf(world, effect.castCapW100), damagePm, 1000), state.gradeDamagePm ?? state.slotDamagePm ?? 1000, 1000);
+    const beastCap = mulDiv(mulDiv(wHpOf(world, effect.beastCapW100), damagePm, 1000), state.gradeDamagePm ?? state.slotDamagePm ?? 1000, 1000);
+    const sizePm = state.gradeSizePm ?? state.slotSizePm;
+    const rangeU = sizePm === undefined ? mmToU(effect.rangeMm) : mulDiv(mmToU(effect.rangeMm), sizePm, 1000);
     let pending = false;
     for (const blade of state.blades) {
       const age = world.tick - blade.launchTick;
@@ -120,8 +130,8 @@ export function stepCrescents(world: World, lineVictims: Victims): void {
         blade.launched = true;
         emit(world, { ...base, stage: "crescent-launch", crescent: meta });
       }
-      if (blade.distanceU >= mmToU(effect.rangeMm)) continue;
-      const reach = crescentReachU(age, mmToU(effect.rangeMm), effect.flightTicks);
+      if (blade.distanceU >= rangeU) continue;
+      const reach = crescentReachU(age, rangeU, effect.flightTicks);
       const dx = blade.to.x - blade.at.x;
       const dz = blade.to.z - blade.at.z;
       const len = isqrt(dx * dx + dz * dz) || 1;
@@ -136,8 +146,9 @@ export function stepCrescents(world: World, lineVictims: Victims): void {
         if (index < 0) { index = state.beasts.length; state.beasts.push(beast.serial); state.beastHp.push(0); }
         const left = Math.min(castCap - state.dealt, beastCap - state.beastHp[index]!);
         const factorPm = Math.max(effect.floorPct, 100 - effect.falloffPct * pierce) * 10;
-        const amount = scaleHit(world, state.seat, mulDiv(wHpOf(world, blade.w100), damagePm, 1000), state.grade, "slot4", speciesDef(beast.species).element);
-        const dealt = damageBeast(world, beast, amount, "typed", { seat: state.seat, source: "slot4", grade: state.grade, scaled: true, factorPm, area: state.area, limit: Math.max(0, left) });
+        const amount = scaleHit(world, state.seat, mulDiv(mulDiv(wHpOf(world, blade.w100), damagePm, 1000), state.gradeDamagePm ?? state.slotDamagePm ?? 1000, 1000), state.grade, "slot4", speciesDef(beast.species).element, state.card, beast);
+        primeGradedArea(world, state.area, beast, state.gradeDamagePm ?? state.slotDamagePm);
+        const dealt = damageBeast(world, beast, amount, "typed", { seat: state.seat, source: "slot4", grade: state.grade, scaled: true, factorPm, area: state.area, limit: Math.max(0, left), card: state.card, strikeId: world.talismans ? `crescent:${state.id}:${blade.index}` : undefined, talisman: state.gradeDamagePm !== undefined });
         state.dealt += dealt;
         state.beastHp[index] = state.beastHp[index]! + dealt;
         emit(world, { ...base, stage: "crescent-hit", toX: uToM(beast.x), toZ: uToM(beast.z), crescent: { ...meta, beast: { slot: beast.slot, serial: beast.serial }, pierce: pierce + 1 } });

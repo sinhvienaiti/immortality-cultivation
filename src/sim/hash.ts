@@ -113,9 +113,11 @@ export function hex32(hash: number): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+const LEGACY_HASH_SKIP: ReadonlySet<string> = new Set([...HASH_SKIP, "stillMind"]);
+
 /** The world folded into 32 bits (golden, replays, canon §23.2). */
 export function hashWorld(world: World): number {
-  return hashValue(world, HASH_SKIP);
+  return hashValue(world, world.talismans ? HASH_SKIP : LEGACY_HASH_SKIP);
 }
 
 /** This machine's player folded into 32 bits (canon §23.2). */

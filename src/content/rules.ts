@@ -1023,6 +1023,163 @@ export const SURVIVAL = {
   },
 } as const;
 
+/** WAVE_CARDS §1–2. Kept outside RULES and SURVIVAL to preserve heart hashes. */
+export const CARDS_RULES = {
+  rarityPm: { common: 600, rare: 320, legendary: 80 },
+  offerSize: 3,
+  legendaryMinPick: 3,
+  passiveDamageMinPick: 3,
+  guaranteedLegendaryPick: 5,
+  renewPrices: [0, 25, 50], // Total renewals: first free, second 25, all later 50.
+  maxRenewsPerBreak: 2,
+  passLinhSa: 30,
+  damageBonusMaxPm: 400,
+  healCapPerWaveHpPm: 200,
+  bloodInkHealCapPerWaveHpPm: 300,
+  shieldCapPerWaveHpPm: 150,
+  shieldMaxHpPm: 150,
+  healingAccumulatorScale: 10_000,
+  wordMinLetters: 5,
+  wordMaxLetters: 8,
+  inputLockMs: 600,
+} as const;
+
+/** Ticket 641: additional HP only for open-arena talismans; excluded from RULES. */
+export const OPEN_ARENA_TUNING = { beastHpPm: 1050 } as const;
+
+/** NGO_DAO_CANH §1–2, §5.1. Only survival+talisman hashes this table; never add it to RULES. */
+export const TALISMAN_RULES = {
+  beastHpPm: 1000, // Ticket 614: talisman-only HP multiplier; neutral at 1000.
+  // NGO_DAO_CANH §5.3b, ticket 612. Kept out of SURVIVAL and heart hashes.
+  stillMind: {
+    // Ticket 614b: relax/learn share balanced; challenge retains the 614 tuning.
+    reductionPm: { balanced: [0, 100, 200, 300], challenge: [0, 250, 450, 600] },
+    firstTicks: 60, layerTicks: 90,
+    typingTicks: 90, moveTicks: 18, graceTicks: 30, pulseTicks: { balanced: 360, challenge: 240 },
+    pushRadiusMm: 2500, pushMm: 1500, dashJumpMm: 1500, dashTicks: 18,
+    combinedReductionCapPm: 750,
+  },
+  // Ticket 600: ordinary slot cooldown only; re-meeting cadence stays unchanged.
+  slotCooldownPm: { 2: 900, 3: 900, 4: 900 },
+  // NGO_DAO_CANH §1.4, ticket 599: additive grade upgrades, capped after three.
+  tierSlot: { mortal: 2, spirit: 3, heaven: 4 },
+  slotUpgrade: {
+    "heaven-sent": { damagePm: 250, sizePm: 150, cooldownPm: -120 },
+    mastery: { damagePm: 180, sizePm: 100, cooldownPm: -80 },
+    adept: { damagePm: 120, sizePm: 60, cooldownPm: -50 },
+    novice: { damagePm: 60, sizePm: 30, cooldownPm: -25 },
+  },
+  slotUpgradeCap: { damagePm: 600, sizePm: 350, cooldownPm: 300 },
+  drop: {
+    swarm: {
+      chanceBps: 24, // Ticket 600: 0.8 × the §1.2 random swarm rate.
+      tierWeightsBps: { mortal: 8000, spirit: 2000, heaven: 0 }, // §1.2.
+    },
+    small: {
+      chanceBps: 120, // Ticket 600: 0.8 × the §1.2 random small rate.
+      tierWeightsBps: { mortal: 7000, spirit: 2700, heaven: 300 }, // §1.2.
+    },
+    medium: {
+      chanceBps: 320, // Ticket 600: 0.8 × the §1.2 random medium rate.
+      tierWeightsBps: { mortal: 5500, spirit: 3800, heaven: 700 }, // §1.2.
+    },
+    elite: {
+      chanceBps: 10_000, // §1.2: guaranteed.
+      tierWeightsBps: { mortal: 4000, spirit: 5000, heaven: 1000 }, // §1.2.
+    },
+    general: {
+      chanceBps: 10_000, // §1.2: guaranteed.
+      tierWeightsBps: { mortal: 0, spirit: 7000, heaven: 3000 }, // §1.2.
+    },
+  },
+  bossDrops: [
+    { hpPm: 660, tier: "spirit" }, // §1.2: guaranteed at 66 % HP.
+    { hpPm: 330, tier: "heaven" }, // §1.2: guaranteed at 33 % HP.
+  ],
+  pity: {
+    maxHalfPoints: 400, // §1.2: 200 points, stored doubled.
+    cleanWordHalfPoints: 2, // §1.2: +1 point per clean word.
+    killHalfPoints: 1, // §1.2: +0.5 point per kill.
+    resetOnDrop: "random-or-pity", // §5.2: forced drops preserve the bar.
+  },
+  lowHp: {
+    guardBelowPm: 400, // §1.2: below 40 % HP.
+    guardWeightMultiplier: 3, // §1.2: mortal guard weight ×3.
+    guaranteedGuardBelowPm: 250, // §1.2: below 25 % HP, next kill drops a guard.
+    guaranteedGuardsPerWave: 1, // §1.2.
+  },
+  ground: {
+    max: 3, // §1.2: replace oldest of the lowest tier, protect heaven.
+    lifetimeMs: { mortal: 30_000, spirit: 30_000, heaven: 45_000 }, // §1.2.
+    blinkMs: 5000, // §1.2: last five seconds.
+  },
+  pickup: {
+    rangeMm: 2200, // §1.3.
+    attractMm: 3500, // §1.3.
+    attractMs: 250, // §1.3.
+    autoMagnetMs: 1500, // §5.2: seek the nearest living hero after landing.
+    swapMinLifetimeMs: 10_000, // T3 §1.3 clarification: a swapped-out drop keeps at least 10 seconds.
+  },
+  pouch: {
+    max: 3, // §1.3.
+    heavenMax: 1, // §1.3.
+    wordMinLetters: 3, // §1.3: short mastered trigger words.
+    wordMaxLetters: 5, // §1.3.
+  },
+  cooldown: {
+    realmMs: 36_000, // Ticket 600: team-wide gameplay time, including failure.
+    quickMs: 12_000, // §1.3, §5.1: separate team-wide guard cooldown.
+  },
+  trial: {
+    // T5 / NGO_DAO_CANH §2.3 correction, 25/11: legacy TRIALS rows stay unchanged.
+    scriptureWords: { mortal: [5, 6], spirit: [7, 8], heaven: [9, 10] },
+    charsPerScriptureWord: 6, // T5: includes spaces in the sim estimate.
+    learnKindMultiplier: 2, // §2.3: mend/question in the learn preset.
+    readMs: 2000, // §2.3: add to expected time before applying limitPm.
+    thinkMsPerItem: 1500, // §5.2: question, mend and truth, including quick trials.
+    limitPm: 1600, // §2.3: limit = expected ×1.6.
+    maxMs: 28_000, // §2.3.
+    slowBelowWpm: 25, // §2.3: E is snapshotted at match start.
+    slowScriptureCountPm: 600, // §2.3: slower profiles use 60 % of scripture words.
+    minScriptureWords: 4, // §2.3: floor after the slow-profile reduction.
+    extraSlips: 1, // §2.3, §5.1: relax/child profile adds one, including team trials.
+    truthAnchorFromLetters: 7, // §2.3: keep first and last letters fixed for 7–8-letter words.
+    words: {
+      sourceWeightsBps: { due: 5000, learning: 3500, known: 1500 }, // §2.3: encountered words only.
+      maxRepeats: 2, // §2.3: each word per match across trials.
+      minRelationPairs: 20, // §2.3: enable synonym/antonym questions.
+    },
+  },
+  quick: {
+    kinds: ["question", "truth"], // §1.3: guard trials only.
+    count: 1, // §1.3.
+    maxMs: 12_000, // 583e / §2.3: expected × limitPm, capped here; expected already includes thinking.
+  },
+  guard: {
+    swordWardBlocks: { "heaven-sent": 6, mastery: 5, adept: 4, novice: 3, backlash: 0 }, // §2.4.
+    radiantStepMm: { "heaven-sent": 7000, mastery: 6000, adept: 5000, novice: 4000, backlash: 0 }, // §2.4.
+  },
+  // 583: scales attack damage and all existing graded caps before the rank multiplier.
+  damagePm: {
+    cloudpiercer: 4000, "sword-ward": 1000, "radiant-step": 1000,
+    "swordfall-formation": 4000, "crescent-barrage": 4000, "celestial-sword-rain": 4000,
+  },
+  swordfallCapW100: 2000, // §2.4: talisman-only 20 W override, school-kiem stays 16 W.
+  celestialCapW100: 1400, // §2.4: talisman-only 14 W override, school-kiem stays 10 W.
+  aftermath: {
+    invulnerableMs: 600, // §2.2, §5.1: success only, after cut-in, every human seat.
+    backlashSlowPm: 300, // §2.2, §5.1: 30 % reduction, every human seat.
+    backlashSlowMs: 1500, // §2.2, §5.1.
+    backlashesBeforeDissolve: 2, // §2.4: first failure seals for realm cooldown, second dissolves.
+  },
+  team: {
+    waitExtraMs: 2000, // §5.1: deadline grace, missing human result counts as backlash.
+    backlashShareNumerator: 1, // §5.1: strictly more than one half of human seats.
+    backlashShareDenominator: 2, // §5.1.
+    backlashStrictMajority: true, // §5.1: exactly half does not trigger this failure condition.
+  },
+} as const;
+
 /** SURVIVAL_PIVOT §8: headers without mode keep the legacy heart rules. */
 export function matchMode(header: { readonly mode?: MatchMode }): MatchMode {
   return header.mode ?? "heart";

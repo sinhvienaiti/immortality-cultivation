@@ -1,10 +1,36 @@
 /** Integer ellipse placement; all constraints apply to every member of the translated group. */
+import { OPEN_ARENA } from "../content/open-arena";
+import { FAN_ARENA } from "../content/fan-arena";
+import { arenaSpawnPoints, clampToArena } from "./arena";
 import { FIELD, SURVIVAL } from "../content/rules";
 import type { PointU, SpeciesId, WaveGroupDef, World } from "../content/types";
 import { clamp, dist2, mmToU, mulDiv } from "./fixed";
 
 // sin(0..90 degrees), every 5 degrees, in permille; reflected across quadrants.
 const SIN_PM = [0, 87, 174, 259, 342, 423, 500, 574, 643, 707, 766, 819, 866, 906, 940, 966, 985, 996, 1000] as const;
+
+/** 647p: scale the camera and approach together; even a 4 m/s walk takes over 8 s to the disc. */
+export const FRONT_APPROACH_PM = 1425;
+export const FRONT_SPAWN_BAND = {
+  minXMm: mulDiv(OPEN_ARENA.frame[0].xMm, FRONT_APPROACH_PM, 1000),
+  maxXMm: mulDiv(OPEN_ARENA.frame[1].xMm, FRONT_APPROACH_PM, 1000),
+  minZMm: OPEN_ARENA.hero.zMm + mulDiv(OPEN_ARENA.front.minZMm - OPEN_ARENA.hero.zMm, FRONT_APPROACH_PM, 1000),
+  maxZMm: OPEN_ARENA.hero.zMm + mulDiv(OPEN_ARENA.front.maxZMm - OPEN_ARENA.hero.zMm, FRONT_APPROACH_PM, 1000),
+} as const;
+
+/** Field/frame intersection used by loot; deliberately has no spawn-distance floor. */
+export function clampToPlayfield(world: World, x: number, z: number): PointU {
+  if (world.arena) return clampToArena(x, z, undefined, world.arena);
+  const hero = world.heroes![0]!;
+  const field = world.stage.field;
+  const rule = SURVIVAL.spawn;
+  const frameX = mmToU(20_000 - rule.frameMarginMm);
+  const frameZ = mmToU(13_000 - rule.frameMarginMm);
+  return {
+    x: clamp(x, Math.max(mmToU(field.minXMm + 1000), hero.x - frameX), Math.min(mmToU(field.maxXMm - 1000), hero.x + frameX)),
+    z: clamp(z, Math.max(mmToU(field.minZMm + 1000), hero.z - frameZ), Math.min(mmToU(field.maxZMm - 1000), hero.z + Math.min(frameZ, mmToU(rule.hudSouthLimitMm)))),
+  };
+}
 export function sinPm(degrees: number): number {
   const angle = ((degrees % 360) + 360) % 360;
   const half = angle > 180 ? angle - 180 : angle;
@@ -15,6 +41,7 @@ export function sinPm(degrees: number): number {
 }
 
 export interface SurvivalPlacement {
+  readonly source?: "arc" | "wall" | "top" | "left" | "right" | "front";
   readonly x: number;
   readonly z: number;
   readonly points: PointU[];
@@ -24,6 +51,8 @@ export interface SurvivalPlacement {
 
 /** Draws the fan once, then retries centres without changing the group's relative positions. */
 export function selectSurvivalSpawn(world: World, group: Pick<WaveGroupDef, "count" | "gate" | "cluster"> & { readonly species: SpeciesId }): SurvivalPlacement {
+  if (world.arena === "open") return world.header.spawn === "ring" ? selectOpenSpawn(world, group) : selectFrontSpawn(world, group);
+  if (world.arena) return selectFanSpawn(world, group);
   const hero = world.heroes![0]!;
   const state = world.survival!;
   const rng = world.rng.spawn;
@@ -136,4 +165,99 @@ export function selectSurvivalSpawn(world: World, group: Pick<WaveGroupDef, "cou
   }
   if (!best) throw new Error("survival spawn: no legal group position in the field/frame intersection");
   return result(best, true);
+}
+
+/** Fan placement never uses the legacy frame/HUD fitting or its retry loop. */
+function selectFanSpawn(world: World, group: Pick<WaveGroupDef, "count" | "cluster">): SurvivalPlacement {
+  const rng = world.rng.spawn;
+  const spread = mmToU(group.cluster === true ? FIELD.clusterSpreadMm : FIELD.packSpreadMm);
+  const offsets = Array.from({ length: group.count }, () => group.count > 1 ? { x: rng.int(-spread, spread), z: rng.int(0, spread) } : { x: 0, z: 0 });
+  const table = arenaSpawnPoints();
+  const floor = mmToU(SURVIVAL.spawn.minDistMm);
+  const nearest = (p: PointU): number => {
+    let score = Number.MAX_SAFE_INTEGER;
+    for (const hero of world.heroes!) score = Math.min(score, dist2(p.x, p.z, hero.x, hero.z));
+    return score;
+  };
+  const members = (p: PointU): PointU[] => offsets.map(o => clampToArena(p.x + o.x, p.z + o.z));
+  const valid = (p: PointU): boolean => nearest(p) >= floor * floor && members(p).every(at => nearest(at) >= floor * floor);
+  const arc = table.arc.filter(valid), walls = [...table.left, ...table.right].filter(valid);
+  const weights = FAN_ARENA.spawnWeight;
+  const wantWall = rng.int(1, weights.arc + weights.wall) > weights.arc;
+  const choices = wantWall && walls.length > 0 ? walls : arc;
+  let source: "arc" | "wall" = wantWall && walls.length > 0 ? "wall" : "arc";
+  let at: PointU;
+  let fallback = false;
+  if (choices.length > 0) at = choices[rng.int(0, choices.length - 1)]!;
+  else {
+    // Bounded 8-point fallback: maximize distance to the nearest hero, ties keep table order.
+    // If the arc is unavailable but a legal wall remains, use it before relaxing the floor.
+    if (walls.length > 0) { at = walls[rng.int(0, walls.length - 1)]!; source = "wall"; }
+    else {
+      at = table.arc[0]!;
+      for (const p of table.arc) if (nearest(p) > nearest(at)) at = p;
+      fallback = true;
+    }
+  }
+  at = clampToArena(at.x, at.z);
+  return { x: at.x, z: at.z, points: members(at), fallback, source };
+}
+
+/** Translate the entire group into the north strip at the camera's far ground edge. */
+function selectFrontSpawn(world: World, group: Pick<WaveGroupDef, "count" | "cluster">): SurvivalPlacement {
+  const rng = world.rng.spawn, band = FRONT_SPAWN_BAND;
+  const spread = mmToU(group.cluster === true ? FIELD.clusterSpreadMm : FIELD.packSpreadMm);
+  const offsets = Array.from({ length: group.count }, () => group.count > 1 ? { x: rng.int(-spread, spread), z: rng.int(0, spread) } : { x: 0, z: 0 });
+  const left = mmToU(band.minXMm) - Math.min(0, ...offsets.map(p => p.x));
+  const right = mmToU(band.maxXMm) - Math.max(0, ...offsets.map(p => p.x));
+  const top = mmToU(band.minZMm);
+  const bottom = mmToU(band.maxZMm) - Math.max(0, ...offsets.map(p => p.z));
+  const floor = mmToU(SURVIVAL.spawn.minDistMm);
+  const score = (at: PointU): number => {
+    let nearest = Number.MAX_SAFE_INTEGER;
+    for (const p of offsets) for (const hero of world.heroes!) nearest = Math.min(nearest, dist2(at.x + p.x, at.z + p.z, hero.x, hero.z));
+    return nearest;
+  };
+  const result = (at: PointU, fallback: boolean): SurvivalPlacement => ({ ...at, points: offsets.map(p => ({ x: at.x + p.x, z: at.z + p.z })), fallback, source: "front" });
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const at = { x: rng.int(left, right), z: rng.int(top, bottom) };
+    if (score(at) >= floor * floor) return result(at, false);
+  }
+  // Finite fallback stays in front even when heroes occupy every entry.
+  let best = { x: left, z: top }, bestScore = -1;
+  for (let i = 0; i <= 16; i += 1) for (const z of [top, bottom]) {
+    const at = { x: left + mulDiv(right - left, i, 16), z }, distance = score(at);
+    if (distance > bestScore) { best = at; bestScore = distance; }
+  }
+  return result(best, true);
+}
+
+/** Ring opt-in: previous weighted perimeter groups and farthest-top fallback. */
+function selectOpenSpawn(world: World, group: Pick<WaveGroupDef, "count" | "cluster">): SurvivalPlacement {
+  const rng = world.rng.spawn;
+  const spread = mmToU(group.cluster === true ? FIELD.clusterSpreadMm : FIELD.packSpreadMm);
+  const offsets = Array.from({ length: group.count }, () => group.count > 1 ? { x: rng.int(-spread, spread), z: rng.int(0, spread) } : { x: 0, z: 0 });
+  const points = arenaSpawnPoints("open");
+  const table = { top: points.arc, left: points.left, right: points.right };
+  const floor = mmToU(SURVIVAL.spawn.minDistMm);
+  const nearest = (p: PointU): number => {
+    let score = Number.MAX_SAFE_INTEGER;
+    for (const hero of world.heroes!) score = Math.min(score, dist2(p.x, p.z, hero.x, hero.z));
+    return score;
+  };
+  const members = (p: PointU): PointU[] => offsets.map(o => clampToArena(p.x + o.x, p.z + o.z, undefined, "open"));
+  const valid = (p: PointU): boolean => nearest(p) >= floor * floor && members(p).every(at => nearest(at) >= floor * floor);
+  const groups = (["top", "left", "right"] as const).map(source => ({ source, points: table[source].filter(valid), weight: OPEN_ARENA.spawnWeight[source] })).filter(g => g.points.length > 0);
+  let at: PointU, source: "top" | "left" | "right", fallback = false;
+  if (groups.length > 0) {
+    let draw = rng.int(1, groups.reduce((n, g) => n + g.weight, 0));
+    let selected = groups[0]!;
+    for (const g of groups) { draw -= g.weight; if (draw <= 0) { selected = g; break; } }
+    source = selected.source;
+    at = selected.points[rng.int(0, selected.points.length - 1)]!;
+  } else {
+    source = "top"; fallback = true; at = table.top[0]!;
+    for (const p of table.top) if (nearest(p) > nearest(at)) at = p;
+  }
+  return { x: at.x, z: at.z, points: members(at), fallback, source };
 }

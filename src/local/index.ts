@@ -11,9 +11,12 @@
  * world.heroes after each local step; heart keeps it local only.
  * Owner: Lane 2.
  */
-import { PLAYER, SURVIVAL } from "../content/rules";
+import { PLAYER, TALISMAN_RULES } from "../content/rules";
 import type { LocalInput, LocalState, SimCommand, SimEvent, World } from "../content/types";
 import { mulDiv, pct } from "../sim/fixed";
+import { cardParam } from "../sim/card-effects";
+import { startDash } from "./player";
+import { expireCardShields, healCard, onCardLifesteal, onCardShieldProc, onCardWordLocal, resetCardWave, stepLocalCards } from "./cards";
 import { stepAuto } from "./auto";
 import { onConsumable, stepConsumableEffects } from "./consumables";
 import { onCastResolved } from "./dash";
@@ -38,40 +41,48 @@ function readWorld(local: LocalState, world: World): void {
     switch (event.type) {
       case "hero-strike":
         if (event.seat === local.seat) {
-          damagePlayer(local, event.hp);
+          damagePlayer(local, event.hp, world, event.tick);
           if (local.survival && local.hp <= 0) stepDown(local);
         }
         break;
-      case "grade": {
-        const state = local.survival;
-        if (!state || event.seat !== local.seat || local.down || local.hp <= 0 || world.phase === "defeat") break;
-        if (event.grade !== "flash" && event.grade !== "perfect" && event.grade !== "good") break;
-        if (state.healPerCleanWordPm <= 0) break;
-        const pm = Math.min(state.healPerCleanWordPm, SURVIVAL.hero.cleanWordHealCapPerWavePm - state.cleanWordHealPm);
-        state.cleanWordHealPm += pm;
-        // Track both the permille budget and paid HP: repeated rounding cannot exceed 10 %.
-        const cap = Math.floor((local.hpMax * SURVIVAL.hero.cleanWordHealCapPerWavePm) / 1000);
-        const amount = Math.min(mulDiv(local.hpMax, pm, 1000), cap - state.cleanWordHealedHp);
-        state.cleanWordHealedHp += amount;
-        local.hp = Math.min(local.hpMax, local.hp + amount);
+      case "card-pick":
+        if (!local.survival || event.seat !== local.seat) break;
+        if (event.id === "jade-dew") local.survival.healPerCleanWordPm = cardParam(world, event.id, "cleanWordHealHpPm", local.seat);
+        if (event.id === "rest-pavilion") local.survival.breakHealPm = cardParam(world, event.id, "breakHealHpPm", local.seat);
+        if (event.id === "glass-meridian") {
+          local.hpMax = mulDiv(local.hpMax, 1000 - cardParam(world, event.id, "maxHpReductionPm", local.seat), 1000);
+          local.hp = Math.min(local.hp, local.hpMax);
+        }
         break;
-      }
+      case "word-complete":
+        onCardWordLocal(local, world, event);
+        break;
+      case "card-lifesteal":
+        onCardLifesteal(local, world, event);
+        break;
+      case "card-proc":
+        onCardShieldProc(local, world, event);
+        break;
       case "consumable":
         onConsumable(local, event);
         break;
       case "cast":
         onCastResolved(local, event, guard);
         break;
+      case "talisman-cast":
+        if (event.seat === local.seat && event.talisman === "radiant-step" && !local.down) startDash(local, TALISMAN_RULES.guard.radiantStepMm[event.grade]);
+        break;
       case "phase":
         if (local.survival && local.survival.wave !== event.wave) {
           local.survival.wave = event.wave;
           local.survival.cleanWordHealPm = 0;
           local.survival.cleanWordHealedHp = 0;
+          resetCardWave(local);
         }
         // Sinh lực +30 % at each break (canon §4.1, §9.2).
         if (event.phase === "break" && !local.down) {
           if (!local.survival) local.hp = Math.min(local.hpMax, local.hp + pct(local.hpMax, PLAYER.breakRegenPct));
-          else if (local.hp > 0 && world.phase !== "defeat" && local.survival.breakHealPm > 0) local.hp = Math.min(local.hpMax, local.hp + mulDiv(local.hpMax, local.survival.breakHealPm, 1000));
+          else if (local.hp > 0 && world.phase !== "defeat" && local.survival.breakHealPm > 0) healCard(local, world, local.hpMax * local.survival.breakHealPm * 10, "rest-pavilion");
         }
         break;
       default:
@@ -81,15 +92,25 @@ function readWorld(local: LocalState, world: World): void {
 }
 
 /** One local tick before the world's; survival also mirrors the final position into world.heroes. */
-export function stepLocal(local: LocalState, world: World, inputs: readonly LocalInput[]): void {
+export function stepLocal(local: LocalState, world: World, inputs: readonly LocalInput[], closingRealm = false): void {
+  if (world.talismans?.realm && !closingRealm) return;
   local.tick = world.tick;
+  expireCardShields(local);
   readWorld(local, world);
   for (const input of inputs) applyLocalInput(local, input, world.stage, world.heroes !== undefined);
-  stepMove(local, world.stage, world.heroes !== undefined);
+  const speedPm = world.cards && (world.cards.counters.streak ?? 0) >= (cardParam(world, "flowing-qi", "minStreak", local.seat) || 10) ? 1000 + cardParam(world, "flowing-qi", "speedBonusPm", local.seat) : 1000;
+  const slowPm = world.talismans && world.seats[local.seat]?.human && world.tick < (world.talismans.slowUntilTick ?? 0) ? 1000 - TALISMAN_RULES.aftermath.backlashSlowPm : 1000;
+  stepMove(local, world.stage, world.heroes !== undefined, slowPm === 1000 ? speedPm : mulDiv(speedPm, slowPm, 1000));
   stepZones(local, world);
   stepConsumableEffects(local);
+  stepLocalCards(local, world);
   stepDown(local);
   stepAuto(local, world);
+  if (world.talismans !== undefined) {
+    const band = local.hp * 1000 < local.hpMax * TALISMAN_RULES.lowHp.guaranteedGuardBelowPm ? 2
+      : local.hp * 1000 < local.hpMax * TALISMAN_RULES.lowHp.guardBelowPm ? 1 : 0;
+    if (band !== (world.talismans.hpBand[local.seat] ?? 0)) local.outbox.push({ type: "hero-hp-band", seat: local.seat, band });
+  }
   if (world.heroes) {
     const index = world.seats.findIndex((row) => row.seat === local.seat);
     if (index >= 0) {

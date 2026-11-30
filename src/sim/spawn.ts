@@ -11,6 +11,7 @@
  * whole call fits; `spawnGroup` never passes the cap.
  * Owner: Lane 2.
  */
+import { arenaBounds, clampToArena } from "./arena";
 import { FIELD, LOAD, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, PendingGroup, PointU, SpawnState, SpeciesId, WaveGroupDef, World, WorldInit } from "../content/types";
 import { initBeast } from "./beasts";
@@ -174,7 +175,7 @@ export interface SpawnBeastOptions {
  * for its wave and emits `spawn`. The caller checks the live cap.
  */
 export function spawnBeast(world: World, species: SpeciesId, gate: GateId, options: SpawnBeastOptions): BeastState {
-  const field = world.stage.field;
+  const field = arenaBounds(world.stage);
   const at = options.x === undefined || options.z === undefined
     ? matchMode(world.header) === "survival"
       ? selectSurvivalSpawn(world, { species, gate, count: 1 }).points[0]!
@@ -191,6 +192,7 @@ export function spawnBeast(world: World, species: SpeciesId, gate: GateId, optio
   beast.cluster = options.cluster ?? -1;
   beast.x = clamp(options.x ?? at!.x, mmToU(field.minXMm), mmToU(field.maxXMm));
   beast.z = clamp(options.z ?? at!.z, mmToU(field.minZMm), mmToU(field.maxZMm));
+  if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
   beast.y = gate === "sky" ? mmToU(FIELD.flyHeightMm) : 0;
   beast.cell = gate === "sky" ? -1 : cellAt(world.field, beast.x, beast.z);
   beast.bornAt = world.tick;

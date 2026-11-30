@@ -9,17 +9,26 @@
  * Owner: Lane 5.
  */
 import { BITE_ONLY, BEASTS, GENERALS, type BeastActDef } from "../content/data/beasts";
-import { BOSSES } from "../content/data/boss";
+import { BOSSES, SUMMONED_BOSSES } from "../content/data/boss";
 import { ELITE_TRAITS } from "../content/data/elites";
-import { ELITES } from "../content/rules";
+import { DAMAGE, ELITES } from "../content/rules";
 import type { BeastDef, BeastState, EliteTraitId, NodeId, NodeState, PointU, SpeciesId, TargetRef, World } from "../content/types";
 import { heartDistance } from "./field";
-import { dist2, isqrt, mmToU, within } from "./fixed";
+import { dist2, isqrt, mmToU, mulDiv, within } from "./fixed";
+
+/** Prime only the touched cluster, at contact time, with the talisman damage factor. */
+export function primeGradedArea(world: World, area: { clusters: number[]; left: number[] }, beast: BeastState, damagePm?: number): void {
+  if (damagePm === undefined || beast.cluster < 0 || area.clusters.includes(beast.cluster)) return;
+  let hp = 0;
+  for (const mate of world.beasts.list) if (mate.alive && mate.cluster === beast.cluster) hp += mate.hp;
+  area.clusters.push(beast.cluster);
+  area.left.push(mulDiv(Math.floor(hp * DAMAGE.clusterCapPct / 100), damagePm, 1000));
+}
 
 const HEART: PointU = { x: 0, z: 0 };
 
 /** Every species def by id (one Map: the hot loops look a species up several times a tick). */
-const DEFS: ReadonlyMap<string, BeastDef> = new Map<string, BeastDef>([...Object.values(BEASTS), ...Object.values(GENERALS), ...Object.values(BOSSES)].map((def) => [def.id, def]));
+const DEFS: ReadonlyMap<string, BeastDef> = new Map<string, BeastDef>([...Object.values(BEASTS), ...Object.values(GENERALS), ...Object.values(BOSSES), ...Object.values(SUMMONED_BOSSES)].map((def) => [def.id, def]));
 
 export function speciesDef(species: SpeciesId): BeastDef {
   const def = DEFS.get(species);

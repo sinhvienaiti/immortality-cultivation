@@ -15,7 +15,7 @@ import type { TelegraphDef } from "../types";
 
 const NO_STRIKE = { formation: 0, formationPm: 0, playerHp: 0, knockMm: 0 } as const;
 
-export const TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
+const STAGE_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
   // T04 Nham Viên: ring 1.6 s = 1.2 s + 2 m ÷ 5 m/s (PB-27); the Trận Trụ blocks the rock.
   "nham-vien-throw-heart": {
     id: "nham-vien-throw-heart",
@@ -107,4 +107,35 @@ export const TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
 };
 
 /** Telegraphs that call beasts instead of striking (Tru Đàn, Gọi Đàn). */
+/** Summoned-only bosses' telegraphs: found by id, non-enumerable so the hashed TELEGRAPHS table is unchanged (see data/boss.ts). */
+export const SUMMONED_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
+  // Cửu Đầu Kích (Xiangliu): one head bites from the pit, 2.0 s; 60 Sinh lực. Owner 29/11 ("đẩy boss ra xa"): the boss
+  // stands 36.4 m off (v6; 24 m in v5), so the neck lunges up to 40 m (v5 29 m, was 15 m); the cone stays 6 m wide at its
+  // end, a sidestep in 2 s escapes it.
+  "tuong-lieu-cuu-dau-kich": {
+    id: "tuong-lieu-cuu-dau-kich",
+    shape: "cone",
+    sizeMm: { reach: 40_000, width: 6000 },
+    typedAnswer: false,
+    answers: ["move", "ward"],
+    chargeMs: 2000,
+    strike: { formation: 0, formationPm: 0, playerHp: 60, knockMm: 0 },
+  },
+  // Độc Cầu (owner 28/11): a 2.2 s wind-up, then the orb's 1.0 s flight (v6; v5 2.5 s + 0.7 s) to a circle locked on the hero (3.2 s in all,
+  // 1.4 s of walking escapes from the centre). Owner 29/11 ("nổ to"): r 7 m (v4 6 m, was 4 m), well wider than the hero's
+  // 5.3 m gold formation (v5 judges: "not a wide AoE"); the explosion is drawn to the same radius.
+  "tuong-lieu-doc-cau": {
+    id: "tuong-lieu-doc-cau",
+    shape: "circle",
+    sizeMm: { reach: 7000, width: 14000 },
+    typedAnswer: false,
+    answers: ["move", "ward"],
+    chargeMs: 3200,
+    strike: { formation: 0, formationPm: 0, playerHp: 60, knockMm: 0 },
+  },
+};
+
+export const TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = Object.defineProperties({ ...STAGE_TELEGRAPHS },
+  Object.fromEntries(Object.entries(SUMMONED_TELEGRAPHS).map(([id, def]) => [id, { value: def, enumerable: false }])));
+
 export const SUMMON_TELEGRAPHS: readonly string[] = ["lang-dau-dan-howl", "vuong-goi-dan"];

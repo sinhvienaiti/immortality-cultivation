@@ -17,6 +17,7 @@ import type { PointU, SimCommand, Ward, WardsState, World, WorldInit } from "../
 import { emit } from "./events";
 import { isqrt, mmToU, msToTicks, within } from "./fixed";
 import { pushBeast } from "./survival-seek";
+import { cardParam, cardValue } from "./card-effects";
 
 export function createWardsState(_init: WorldInit): WardsState {
   return { list: [], nextId: 1 };
@@ -35,7 +36,7 @@ function liveWard(world: World, seat: number): Ward | null {
 }
 
 /** Ô 3 resolved with the ward loadout: r 2 m, 5 s, 3 blocks at `origin` (data/school-kiem.ts). */
-export function createWard(world: World, seat: number, origin: PointU): Ward {
+export function createWard(world: World, seat: number, origin: PointU, gradeCharges?: number): Ward {
   const def = kiemSkill(3, "ward");
   const effect = def.effect.kind === "ward" ? def.effect : { radiusMm: 0, durationMs: 0, charges: 0 };
   const rule = world.survival ? SURVIVAL.ward : null;
@@ -45,7 +46,8 @@ export function createWard(world: World, seat: number, origin: PointU): Ward {
     originU: { x: origin.x, z: origin.z },
     radiusU: mmToU(rule?.radiusMm ?? effect.radiusMm),
     untilTick: world.tick + msToTicks(rule?.durationMs ?? effect.durationMs),
-    charges: rule?.blocks ?? effect.charges,
+    charges: gradeCharges ?? Math.min(cardValue(world, "lotus-ward", "blocksMax", seat) || (rule?.blocks ?? effect.charges),
+      (rule?.blocks ?? effect.charges) + cardParam(world, "lotus-ward", "blocksBonus", seat)),
   };
   world.wards.nextId += 1;
   world.wards.list.push(ward);
@@ -55,7 +57,7 @@ export function createWard(world: World, seat: number, origin: PointU): Ward {
     const dx = beast.x - origin.x;
     const dz = beast.z - origin.z;
     const d = isqrt(dx * dx + dz * dz);
-    pushBeast(world, beast, origin, Math.max(0, mmToU(rule.pushMm) - d));
+    pushBeast(world, beast, origin, Math.max(0, mmToU(rule.pushMm) + cardParam(world, "lotus-ward", "pushBonusU", seat) - d));
   }
   return ward;
 }

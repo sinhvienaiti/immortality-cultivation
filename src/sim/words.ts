@@ -6,9 +6,10 @@
  * wave end and in the boss phase (D42). Deals slot words, Ấn, Tẩy; releases
  * on beast death and when the seat goes down; `word-first-seen` for new words.
  *
- * Layout: each seat owns 8 Bàn Quyết entries in `live` (index seat × 8 + j):
+ * Layout: a legacy seat owns 8 entries, a talisman seat 12 (seat × stride + j):
  * j 0–4 the five slots (always bound), j 5–6 two Ấn places, j 7 the Tẩy place
- * (bound by dealSeal / dealCleanse, back in `free` when released). A seat has
+ * (bound by dealSeal / dealCleanse, back in `free` when released); j 8–11
+ * are fixed pouch triggers in talisman mode. A seat has
  * its own kit session (letters, router, live words; each person sees only
  * their own words, canon §19.1) and its own kit BudgetLedger (cap = min(preset
  * cap; A − 3)). Places go by canon §6.2's priority when several entries wait;
@@ -34,27 +35,30 @@
  * key times (responseMs) live in `world.wall`, outside hashWorld.
  * Owner: Lane 3.
  */
-import { CHAN_NGUYEN, FLOW, NEW_WORDS, PACE, PRESETS, SIM, SLOT3_DASH_COOLDOWN_MS, SLOTS, matchMode } from "../content/rules";
+import { breakCardStreak, forgiveCardKey, onCardWord } from "./card-word";
+import { CHAN_NGUYEN, FLOW, NEW_WORDS, PACE, PRESETS, SIM, SLOT3_DASH_COOLDOWN_MS, SLOTS, TALISMAN_RULES, matchMode } from "../content/rules";
+import { TALISMANS } from "../content/data/talismans";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import type {
   BeastRef, BeastState, DeckUse, DeckWord, LiveWord, NodeId, Phase, SimCommand, SimEvent, SlotId, WordGroup, WordReleaseReason, WordSlotKind,
-  WordsState, World, WorldInit,
+  PouchTalisman, WordsState, World, WorldInit,
 } from "../content/types";
 import { BudgetLedger } from "../kit/typing/budget";
 import { compileDeck } from "../kit/typing/decks";
 import { KEY } from "../kit/typing/router";
 import { addWord, createSession, dropWord, typeBackspace as kitBackspace, typeLetter, unlock, wordTiming, type TypingSession } from "../kit/typing/session";
 import { IC_RULES, kindIndex, type IcKind } from "../typing/config";
-import { SOURCE, SOURCES, fallbackStages, isDeckText, liveWordCap, seatBudget, stageAccepts, type FallbackStage, type FallbackStep } from "../typing/fallback";
+import { SOURCE, sourcesFor, fallbackStages, isDeckText, liveWordCap, seatBudget, stageAccepts, type FallbackStage, type FallbackStep } from "../typing/fallback";
 import { GRADES, activityFor, eEffX1000, expectedTicks, gradeOf, mqPm } from "../typing/grading";
 import { meaningShown, slotLengths, takesFreshNew, takesRemeetings, type SlotAsk } from "../typing/slots";
 import { clearUltimate, emitCast, nextActionId, prepareUltimate } from "./cast";
-import type { EventBody } from "./events";
+import { emit, type EventBody } from "./events";
 
 // WordsState, LiveWord, SeatHeader.flashEX1000 and WallState word times live in content/types.ts (folded in, part A fixes).
 
-/** Bàn Quyết entries per seat: 5 slots, 2 Ấn, 1 Tẩy. */
-export const ENTRIES_PER_SEAT = 8;
+/** Five spells, two Seals, one Cleanse; talisman mode adds four pouch places. */
+export const ENTRIES_PER_SEAT = (world: Pick<World, "header">): number => world.header.skillMode === "talisman" ? 12 : 8;
+export const TALISMAN_ENTRIES = [8, 9, 10, 11] as const;
 const SEAL_ENTRIES = [5, 6] as const;
 const CLEANSE_ENTRY = 7;
 const LIVE_PHASES: ReadonlySet<Phase> = new Set<Phase>(["warning", "wave", "lull", "boss"]);
@@ -74,7 +78,7 @@ function out(world: World, body: EventBody): void {
 const blankEntry = (index: number, seat: number, j: number): LiveWord => ({
   index,
   seat,
-  kind: j < 5 ? "slot" : j < CLEANSE_ENTRY ? "seal" : "cleanse",
+  kind: j < 5 ? "slot" : j < CLEANSE_ENTRY ? "seal" : j === CLEANSE_ENTRY ? "cleanse" : "talisman",
   slot: j < 5 ? ((j + 1) as SlotId) : null,
   beast: null,
   node: null,
@@ -99,6 +103,7 @@ const blankEntry = (index: number, seat: number, j: number): LiveWord => ({
 
 export function createWordsState(init: WorldInit): WordsState {
   const deck = init.header.deck;
+  const entries = ENTRIES_PER_SEAT(init);
   const seats = Math.max(1, init.seats);
   // The kit deck holds every dealable word once, in header order.
   const deckOf: number[] = [];
@@ -121,14 +126,14 @@ export function createWordsState(init: WorldInit): WordsState {
   const flashE: number[] = [];
   const wpm: number[] = [];
   for (let seat = 0; seat < seats; seat += 1) {
-    for (let j = 0; j < ENTRIES_PER_SEAT; j += 1) {
-      const index = seat * ENTRIES_PER_SEAT + j;
+    for (let j = 0; j < entries; j += 1) {
+      const index = seat * entries + j;
       live.push(blankEntry(index, seat, j));
-      if (j >= 5) free.push(index);
+      if (j >= 5 && j < 8) free.push(index);
     }
-    seatWords.push({ locked: -1, slots: [-1, ...[0, 1, 2, 3, 4].map((j) => seat * ENTRIES_PER_SEAT + j)], seals: [], cleanse: -1 });
-    sessions.push(createSession(IC_RULES, kitDeck, ENTRIES_PER_SEAT));
-    ledgers.push(new BudgetLedger(seatBudget(cap), SOURCES));
+    seatWords.push({ locked: -1, slots: [-1, ...[0, 1, 2, 3, 4].map((j) => seat * entries + j)], seals: [], cleanse: -1 });
+    sessions.push(createSession(IC_RULES, kitDeck, entries));
+    ledgers.push(new BudgetLedger(seatBudget(cap), sourcesFor(init.header.skillMode)));
     const header = init.header.seats.find((row) => row.seat === seat) ?? init.header.seats[0];
     const profile = header?.profile ?? fallbackProfile;
     flashE.push(header?.flashEX1000 ?? eEffX1000(profile));
@@ -171,7 +176,7 @@ const sameBeast = (a: BeastRef | null, b: BeastRef): boolean => a !== null && a.
 
 /** The Bàn Quyết takes letters for this seat now. */
 export function isBanQuyetLive(world: World, seat: number): boolean {
-  if (!LIVE_PHASES.has(world.phase)) return false;
+  if (world.cardOffer || !LIVE_PHASES.has(world.phase)) return false;
   const state = world.seats[seat];
   if (state === undefined) return false;
   return !(state.downUntil >= 0 && world.tick < state.downUntil);
@@ -193,15 +198,25 @@ export function deckUseOf(world: World, seat: number, deck: number): DeckUse {
   return world.words.deckUse[seat * world.header.deck.length + deck]!;
 }
 
-const entryJ = (entry: LiveWord): number => entry.index - entry.seat * ENTRIES_PER_SEAT;
-const kitKind = (entry: LiveWord): IcKind => (entry.kind === "cleanse" ? "urgent" : entry.kind === "seal" ? "seal" : "slot");
-const sourceOf = (entry: LiveWord): number => (entry.kind === "cleanse" ? SOURCE.urgent : entry.kind === "seal" ? SOURCE.seal : SOURCE.slot);
-/** stats.baseWordUses index: slots 1–5, Ấn 6, Tẩy 7. */
-const baseUseIndex = (entry: LiveWord): number => (entry.kind === "slot" ? entry.slot! : entry.kind === "seal" ? 6 : 7);
+const entryJ = (world: World, entry: LiveWord): number => entry.index - entry.seat * ENTRIES_PER_SEAT(world);
+const kitKind = (entry: LiveWord): IcKind => (entry.kind === "talisman" ? "slot" : entry.kind === "cleanse" ? "urgent" : entry.kind === "seal" ? "seal" : "slot");
+const sourceOf = (entry: LiveWord): number => (entry.kind === "cleanse" ? SOURCE.urgent : entry.kind === "seal" ? SOURCE.seal : entry.kind === "talisman" ? SOURCE.talisman : SOURCE.slot);
+/** stats.baseWordUses index: slots 1–5, Seal 6, Cleanse 7, talisman 8. */
+const baseUseIndex = (entry: LiveWord): number => (entry.kind === "slot" ? entry.slot! : entry.kind === "seal" ? 6 : entry.kind === "talisman" ? 8 : 7);
 const isLive = (entry: LiveWord): boolean => entry.kitSlot >= 0;
+const isTalismanEntry = (world: World, entry: LiveWord): boolean => world.talismans !== undefined && entry.kind === "talisman";
+const slotUnlocked = (world: World, seat: number, slot: SlotId): boolean =>
+  !world.talismans || (slot !== 5 && world.talismans.slotState[seat]?.[slot]?.unlocked === true);
+const talismanFor = (world: World, entry: LiveWord): PouchTalisman | undefined =>
+  world.talismans?.pouch[entry.seat]?.find(item => item.wordIndex === entry.index);
+
+function talismanDim(world: World, item: PouchTalisman): boolean {
+  const state = world.talismans!;
+  return item.sealed || item.readyPending || world.tick < (TALISMANS[item.talisman].quick ? state.quickCooldownUntil : state.realmCooldownUntil);
+}
 
 function askOf(world: World, entry: LiveWord): SlotAsk {
-  return { kind: entry.kind, slot: entry.slot, preset: world.preset, wpm: world.words.wpm[entry.seat] ?? PACE.unknownWpm, wave: wordsWave(world) };
+  return { kind: entry.kind === "talisman" ? "slot" : entry.kind, slot: entry.kind === "talisman" ? 2 : entry.slot, preset: world.preset, wpm: world.words.wpm[entry.seat] ?? PACE.unknownWpm, wave: wordsWave(world) };
 }
 
 function chanFull(world: World, seat: number): boolean {
@@ -248,6 +263,7 @@ export function ticksToMeetDeadline(world: World, seat: number): number {
 }
 
 /** Ticks two more meetings of a fresh word need: each ≥ 45 s after the last, plus one ô 2 cooldown to come round (canon §6.4, HC8). */
+// Re-meeting cadence deliberately does not follow TALISMAN_RULES.slotCooldownPm.
 const REMEET_SPAN_TICKS = (NEW_WORDS.meetings - 1) * ticksOf(NEW_WORDS.meetGapMs + SLOTS[2].cooldownMs);
 /** Re-meetings counted on before the deadline: one per ô 4 cooldown (ô 2 and ô 4 together come round at least that often). */
 const REMEET_EVERY_TICKS = ticksOf(SLOTS[4].cooldownMs);
@@ -451,6 +467,7 @@ function stepFor(world: World, seat: number, ask: SlotAsk, deck: number): Fallba
 
 /** The word to show dim while `entry` cools down (canon §6.2): a best guess, dealt first when the slot is ready if it still fits. */
 function peekNext(world: World, entry: LiveWord): number {
+  if (isTalismanEntry(world, entry)) return entry.next;
   // Ô 5 shows its word only once Chân Nguyên is full (canon §6.3).
   if (entry.slot === 5) return -1;
   const seat = entry.seat;
@@ -485,6 +502,9 @@ function goLive(world: World, entry: LiveWord, deck: number, step: FallbackStep,
   ledger.add(source);
   if (bag >= 0) markDealt(world, bag, deck);
   const word = world.header.deck[deck]!;
+  if (world.cards && !world.cards.seenWords.some((seen) => seen.seat === seat && seen.wordId === word.wordId)) {
+    world.cards.seenWords.push({ seat, wordId: word.wordId });
+  }
   const use = deckUseOf(world, seat, deck);
   use.meetings += 1;
   use.lastMeetTick = world.tick;
@@ -526,6 +546,7 @@ function goLive(world: World, entry: LiveWord, deck: number, step: FallbackStep,
 
 /** Deals `entry` a word now; false (a jam, counted once) when none fits. */
 function tryDeal(world: World, entry: LiveWord): boolean {
+  if (isTalismanEntry(world, entry)) return dealTalismanWord(world, entry.seat, entry.index);
   const w = world.words;
   const seat = entry.seat;
   const session = w.sessions[seat]!;
@@ -599,6 +620,11 @@ function tryDeal(world: World, entry: LiveWord): boolean {
 function priorityList(world: World, seat: number): number[] {
   const words = world.words.seats[seat]!;
   const slot = (n: SlotId): number => words.slots[n]!;
+  if (world.talismans) {
+    const pouch = world.talismans.pouch[seat]!;
+    const spells = ([3, 1, 2, 4] as const).filter(n => slotUnlocked(world, seat, n)).map(slot);
+    return [words.cleanse, ...words.seals.slice(0, 1), ...spells, ...words.seals.slice(1), ...pouch.map(item => item.wordIndex).sort((a, b) => a - b)].filter(n => n >= 0);
+  }
   const list: number[] = [];
   if (words.cleanse >= 0) list.push(words.cleanse);
   if (words.seals.length > 0) list.push(words.seals[0]!);
@@ -621,7 +647,7 @@ function allocate(world: World, seat: number): void {
     if (entry.state !== "waiting") continue;
     if (ledger.total >= ledger.budget.total) {
       const urgent = entry.kind === "cleanse" || (entry.kind === "seal" && w.seats[seat]!.seals[0] === entry.index);
-      const ultimate = entry.kind === "slot" && entry.slot === 5 && chanFull(world, seat);
+      const ultimate = !world.talismans && entry.kind === "slot" && entry.slot === 5 && chanFull(world, seat);
       if (!urgent && !ultimate) continue;
       let victim = -1;
       for (let q = list.length - 1; q > (ultimate ? -1 : p); q -= 1) {
@@ -703,12 +729,15 @@ export function releaseWord(world: World, word: number, reason: WordReleaseReaso
 function sleepSeat(world: World, seat: number, reason: WordReleaseReason): void {
   clearUltimate(world, seat);
   const w = world.words;
+  const entries = ENTRIES_PER_SEAT(world);
   unlock(w.sessions[seat]!);
-  for (let j = 0; j < ENTRIES_PER_SEAT; j += 1) {
-    const entry = w.live[seat * ENTRIES_PER_SEAT + j]!;
+  for (let j = 0; j < entries; j += 1) {
+    const entry = w.live[seat * entries + j]!;
+    const keep = isTalismanEntry(world, entry) ? (isLive(entry) ? entry.deck : entry.next) : -1;
     dropLive(world, entry, reason);
     if (entry.state !== "held") entry.state = "dim";
-    entry.next = -1;
+    entry.next = keep;
+    if (isTalismanEntry(world, entry)) entry.until = Math.max(entry.until, world.tick + IC_RULES.cooldownTicks);
   }
   w.seats[seat]!.locked = -1;
   w.awake[seat] = false;
@@ -718,10 +747,13 @@ function sleepSeat(world: World, seat: number, reason: WordReleaseReason): void 
 function wakeSeat(world: World, seat: number): void {
   const w = world.words;
   w.awake[seat] = true;
-  for (let j = 0; j < ENTRIES_PER_SEAT; j += 1) {
-    const entry = w.live[seat * ENTRIES_PER_SEAT + j]!;
+  const entries = ENTRIES_PER_SEAT(world);
+  for (let j = 0; j < entries; j += 1) {
+    const entry = w.live[seat * entries + j]!;
     if (entry.state !== "dim") continue;
+    if (isTalismanEntry(world, entry)) continue; // syncTalismanWords restores only bound pouch uids.
     if (entry.kind === "slot") {
+      if (!slotUnlocked(world, seat, entry.slot!)) continue;
       const ready = entry.slot === 5 ? chanFull(world, seat) : !(entry.until > world.tick);
       entry.state = ready ? "waiting" : "cooldown";
       if (entry.slot === 5) entry.until = -1;
@@ -738,12 +770,14 @@ function cooldownEnd(world: World, seat: number, slot: SlotId): number {
   const lane4 = world.skills?.seats?.[seat]?.cooldownUntil?.[slot];
   if (typeof lane4 === "number" && lane4 >= world.tick) return lane4;
   const ms = slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? SLOT3_DASH_COOLDOWN_MS : SLOTS[slot].cooldownMs;
-  return world.tick + ticksOf(ms);
+  const scaledMs = world.talismans && (slot === 2 || slot === 3 || slot === 4) ? Math.floor(ms * TALISMAN_RULES.slotCooldownPm[slot] / 1000) : ms;
+  return world.tick + ticksOf(scaledMs);
 }
 
 /** cast.ts calls this when a slot's Cast is held, resolved or fizzled (Ấn, Tẩy places were freed at completion). */
 export function onCastSettled(world: World, cast: { readonly seat: number; readonly slot: SlotId | "seal" | "cleanse"; readonly heldUntil: number }, outcome: "held" | "resolved" | "fizzled"): void {
   if (typeof cast.slot !== "number") return;
+  if (!slotUnlocked(world, cast.seat, cast.slot)) return;
   const entry = slotEntry(world, cast.seat, cast.slot);
   if (entry === null) return;
   const awake = world.words.awake[cast.seat] === true;
@@ -809,6 +843,13 @@ export function typeKey(world: World, command: Extract<SimCommand, { type: "key"
       if (entry !== null) complete(world, entry, command);
       break;
     case KEY.wrong:
+      if (forgiveCardKey(world, seat)) {
+        session.words.errors[slot] = Math.max(0, session.words.errors[slot]! - 1);
+        session.stats.errors = Math.max(0, session.stats.errors - 1);
+        if (entry) sync(world, entry);
+        break;
+      }
+      breakCardStreak(world, seat);
       world.stats.wrongKeys += 1;
       if (entry !== null) {
         sync(world, entry);
@@ -843,6 +884,11 @@ export function typeKey(world: World, command: Extract<SimCommand, { type: "key"
     default:
       // A stray key (tier-2 pairs never open: a pair key is a stray too).
       session.router.group = -1;
+      if (forgiveCardKey(world, seat)) {
+        session.stats.strays = Math.max(0, session.stats.strays - 1);
+        break;
+      }
+      breakCardStreak(world, seat);
       world.stats.strayKeys += 1;
       out(world, { type: "word-progress", seat, word: -1, typed: 0, result: "stray", letter });
   }
@@ -867,10 +913,25 @@ function complete(world: World, entry: LiveWord, command: Extract<SimCommand, { 
   const responseMs = firstMs >= 0 && command.ms >= firstMs ? command.ms - firstMs : msOf(timing.typing);
   const beast = entry.beast !== null ? liveBeast(world, entry.beast) : null;
   out(world, { type: "grade", seat, word: entry.index, grade, mqPm: mqPm(grade) });
-  out(world, {
-    type: "word-complete", seat, word: entry.index, wordId: entry.wordId, text: entry.text, grade, errors: timing.errors, keyTicks: timing.typing,
-    responseMs, activity: activityFor(entry.kind, beast?.boss === true), scored, hintUsed: entry.hint, channel: "typing",
-  });
+  const completed = {
+    tick: world.tick, type: "word-complete" as const, seat, word: entry.index, wordId: entry.wordId, text: entry.text, grade, errors: timing.errors, keyTicks: timing.typing,
+    responseMs, activity: activityFor(entry.kind, beast?.boss === true), scored, hintUsed: entry.hint, channel: "typing" as const,
+    ...(world.cards ? { slot: entry.kind === "slot" ? entry.slot : null, wrongKeys: timing.errors } : {}),
+  };
+  out(world, completed);
+  const talisman = isTalismanEntry(world, entry) ? talismanFor(world, entry) : undefined;
+  if (entry.kind === "talisman") {
+    if (!talisman) return;
+    // Card counters need the completed word, but no combat action or lastAction is allocated.
+    // The card hook still classifies eligible words by numeric spell slot.
+    onCardWord(world, { ...completed, slot: 2 }, -1);
+    onTalismanWord(world, seat, talisman.uid, command.aim);
+    wall.first[entry.index] = -1;
+    wall.last[entry.index] = -1;
+    return;
+  }
+  const actionId = nextActionId(world, seat);
+  const card = onCardWord(world, completed, actionId);
   const wordId = entry.wordId;
   const target = entry.beast;
   const node = entry.node;
@@ -886,7 +947,8 @@ function complete(world: World, entry: LiveWord, command: Extract<SimCommand, { 
   submit(world, {
     seat,
     slot: castSlot,
-    actionId: nextActionId(world, seat),
+    actionId,
+    ...(card ? { card } : {}),
     wordId,
     tick: world.tick,
     channel: "typing",
@@ -933,8 +995,98 @@ export function releaseLock(world: World, seat: number): void {
 
 // ── Dealing on request (Lane 4, Lane 5) ────────────────────────────────────
 
+/** Remove a trigger from the router while retaining its exact dim preview. */
+function dimTalismanWord(world: World, entry: LiveWord): void {
+  if (isLive(entry)) {
+    entry.next = entry.deck;
+    dropLive(world, entry, "released");
+    entry.until = world.tick + IC_RULES.cooldownTicks;
+  }
+  entry.state = "dim";
+}
+
+/** A uid leaves the pouch; release both its letter and its fixed pouch binding. */
+export function releaseTalismanWord(world: World, wordIndex: number): void {
+  const entry = world.words.live[wordIndex];
+  if (!entry || !isTalismanEntry(world, entry)) return;
+  dimTalismanWord(world, entry);
+  releaseWord(world, wordIndex, "released");
+  entry.next = -1;
+  entry.deck = -1;
+  entry.text = "";
+  entry.wordId = "";
+}
+
+/** T4 hook: T3 reports completion once and waits dim until an explicit cooldown/open. */
+export function onTalismanWord(world: World, seat: number, uid: number, aim: import("../content/types").PointU | null = null): void {
+  const item = world.talismans?.pouch[seat]?.find(p => p.uid === uid);
+  if (!item || item.readyPending || talismanDim(world, item)) return;
+  item.readyPending = true;
+  dimTalismanWord(world, world.words.live[item.wordIndex]!);
+  emit(world, { type: "talisman-ready", seat, uid });
+  if (world.cardOffer) { item.readyPending = false; return; }
+  world.talismans!.pendingOpens.push({ seat, uid, aim: aim === null ? null : { x: aim.x, z: aim.z } });
+}
+
+/** Team cooldown/seal state is authoritative; dim words never remain in the kit session. */
+export function syncTalismanWords(world: World, onlySeat?: number): void {
+  const state = world.talismans;
+  if (!state) return;
+  for (let seat = 0; seat < state.pouch.length; seat += 1) {
+    if (onlySeat !== undefined && seat !== onlySeat) continue;
+    for (const item of state.pouch[seat]!) {
+      if (item.sealed && world.tick >= item.sealedUntil) item.sealed = false;
+      const entry = world.words.live[item.wordIndex]!;
+      if (!world.words.awake[seat] || !isBanQuyetLive(world, seat) || talismanDim(world, item)) {
+        dimTalismanWord(world, entry);
+        if (world.words.awake[seat] && isBanQuyetLive(world, seat) && entry.next < 0) dealTalismanWord(world, seat, entry.index);
+      }
+      else if (!isLive(entry) && world.tick >= entry.until) entry.state = "waiting";
+    }
+  }
+}
+
+/** HC1 short trigger, via the existing word RNG/bags and tier-1 open/claim checks. */
+export function dealTalismanWord(world: World, seat: number, wordIndex: number): boolean {
+  const entry = world.words.live[wordIndex];
+  if (!entry || entry.seat !== seat || !isTalismanEntry(world, entry) || !world.words.awake[seat]) return false;
+  const item = talismanFor(world, entry);
+  if (!item || world.tick < entry.until) return false;
+  const previewOnly = entry.state === "dim" && talismanDim(world, item);
+  if (!previewOnly && (entry.state !== "waiting" || talismanDim(world, item))) return false;
+  if (previewOnly && entry.next >= 0) return true;
+  const w = world.words;
+  const session = w.sessions[seat]!;
+  const deck = session.deck;
+  const free = session.letters.free(world.tick, 0);
+  const kind = kindIndex("slot");
+  const eligible = (index: number): boolean => {
+    const word = world.header.deck[index]!;
+    return w.kitOf[index]! >= 0 && word.text.length >= TALISMAN_RULES.pouch.wordMinLetters && word.text.length <= TALISMAN_RULES.pouch.wordMaxLetters
+      && (word.group !== "new" || deckUseOf(world, seat, index).meetings > 0);
+  };
+  const open = (index: number): boolean => eligible(index) && session.letters.tierOf(deck, session.words, deck.letters[deck.start[w.kitOf[index]!]!]!, -1, kind, world.tick, 0, free) === 1;
+  const claim = (index: number): boolean => session.letters.claim(deck, session.words, w.kitOf[index]!, kind, world.tick, 0, -1, free) === 1;
+  const preview = entry.next;
+  if (preview >= 0 && open(preview) && claim(preview) && goLive(world, entry, preview, "exact", -1)) return true;
+  const key = seat + "|talisman";
+  let b = w.bagKeys.indexOf(key);
+  const freshBag = b < 0;
+  if (b < 0) { b = w.bags.length; w.bagKeys.push(key); w.bags.push([]); w.bagNext.push(0); }
+  // A short new word may join the same bag only after its first real meeting.
+  const order = w.bags[b]!;
+  world.header.deck.forEach((_, index) => { if (eligible(index) && !order.includes(index)) order.push(index); });
+  if (freshBag) w.bagNext[b] = order.length; // The first round shuffles on the existing words stream.
+  const chosen = pickFromBag(world, b, open, claim, () => true);
+  if (chosen >= 0 && previewOnly) { entry.next = chosen; return true; }
+  if (chosen >= 0 && goLive(world, entry, chosen, "exact", -1)) return true;
+  if (!entry.jammed) { entry.jammed = true; world.stats.fallbackJams += 1; world.stats.firstLetterJams += 1; }
+  return false;
+}
+
 /** A slot is ready again (cooldown over, Chân Nguyên full for ô 5): deal its word. Idempotent; the step finds ready slots by itself too. */
 export function dealSlotWord(world: World, seat: number, slot: SlotId): void {
+  if (!slotUnlocked(world, seat, slot)) return;
   const entry = slotEntry(world, seat, slot);
   if (entry === null || entry.state !== "cooldown") return;
   entry.state = "waiting";
@@ -944,8 +1096,9 @@ export function dealSlotWord(world: World, seat: number, slot: SlotId): void {
 /** A free Ấn or Tẩy place of the seat, bound to its target. */
 function bindPlace(world: World, seat: number, kind: WordSlotKind, places: readonly number[]): LiveWord | null {
   const w = world.words;
+  const entries = ENTRIES_PER_SEAT(world);
   for (const j of places) {
-    const index = seat * ENTRIES_PER_SEAT + j;
+    const index = seat * entries + j;
     const at = w.free.indexOf(index);
     if (at < 0) continue;
     w.free.splice(at, 1);
@@ -1027,7 +1180,9 @@ export function stepWords(world: World): void {
       continue;
     }
     if (!w.awake[seat]) wakeSeat(world, seat);
+    if (world.talismans) syncTalismanWords(world, seat);
     for (const slot of [1, 2, 3, 4, 5] as const) {
+      if (!slotUnlocked(world, seat, slot)) continue;
       const entry = slotEntry(world, seat, slot)!;
       if (entry.state !== "cooldown") continue;
       if (slot === 5 ? chanFull(world, seat) : entry.until >= 0 && world.tick >= entry.until) entry.state = "waiting";
@@ -1069,5 +1224,5 @@ export function metWords(world: World, seat: number, group: WordGroup): { readon
   return world.header.deck.flatMap((word, index) => (word.group === group && deckUseOf(world, seat, index).meetings > 0 ? [{ wordId: word.wordId, meetings: deckUseOf(world, seat, index).meetings }] : []));
 }
 
-/** Entry position 0–7 inside its seat (UI). */
+/** Entry position inside its seat (0–7, or 0–11 in talisman mode). */
 export const entryPosition = entryJ;

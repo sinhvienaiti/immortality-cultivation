@@ -11,6 +11,7 @@
  * is not mirror-symmetric. Player navigation does not use the lane boundary.
  * Owner: Lane 2.
  */
+import { arenaBounds, clampToArena, outsideOpenCell } from "./arena";
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
 import { FIELD } from "../content/rules";
@@ -39,7 +40,7 @@ const heartEdgeU = (): number => mmToU(FIELD.heartEdgeMm);
 
 /** Grid geometry of a stage (u). */
 function geometry(stage: StageDef): { cols: number; rows: number; cellMm: number; cellU: number; minXU: number; minZU: number } {
-  const f = stage.field;
+  const f = arenaBounds(stage);
   const cellMm = FIELD.cellMm;
   const cols = Math.floor((f.maxXMm - f.minXMm) / cellMm);
   const rows = Math.floor((f.maxZMm - f.minZMm) / cellMm);
@@ -66,29 +67,40 @@ export function laneDistanceSqMm(x: number, z: number, points: readonly PointMm[
 }
 
 /** Which cells a body of `clearanceMm` may not stand in (terrain rectangles and pillars, grown by the clearance). */
-export function blockedCells(stage: StageDef, clearanceMm: number, options: { lane: boolean; pillars?: boolean }): Uint8Array {
+export function blockedCells(stage: StageDef, clearanceMm: number, options: { lane: boolean; pillars?: boolean; arena?: "fan" | "open" }): Uint8Array {
   const f = stage.field;
+  const bounds = arenaBounds(stage);
   const { cols, rows, cellMm } = geometry(stage);
   const out = new Uint8Array(cols * rows);
   for (let row = 0; row < rows; row += 1) {
-    const cz = f.minZMm + row * cellMm + cellMm / 2;
+    const cz = bounds.minZMm + row * cellMm + cellMm / 2;
     for (let col = 0; col < cols; col += 1) {
-      const cx = f.minXMm + col * cellMm + cellMm / 2;
-      const lane = options.lane ? f.lane : undefined;
+      const cx = bounds.minXMm + col * cellMm + cellMm / 2;
+      const lane = options.lane && !options.arena ? f.lane : undefined;
       const radius = lane ? lane.halfWidthMm - clearanceMm : 0;
       let blocked = lane !== undefined && cz < lane.endZMm && (radius < 0 || laneDistanceSqMm(cx, cz, lane.pointsMm) > radius * radius);
-      for (const rect of f.blocked) {
+      for (const rect of options.arena === "open" ? [] : f.blocked) {
         const x0 = Math.min(rect.from.xMm, rect.to.xMm) - clearanceMm;
         const x1 = Math.max(rect.from.xMm, rect.to.xMm) + clearanceMm;
         const z0 = Math.min(rect.from.zMm, rect.to.zMm) - clearanceMm;
         const z1 = Math.max(rect.from.zMm, rect.to.zMm) + clearanceMm;
         if (cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1) blocked = true;
       }
-      for (const pillar of options.pillars === false ? [] : f.pillars) {
+      for (const pillar of options.arena === "open" || options.pillars === false ? [] : f.pillars) {
         const r = pillar.radiusMm + clearanceMm;
         const dx = cx - pillar.at.xMm;
         const dz = cz - pillar.at.zMm;
         if (dx * dx + dz * dz <= r * r) blocked = true;
+      }
+      if (options.arena === "fan") {
+        // Boundary cells intersecting the fan stay open; exact body clamping owns the edge.
+        const at = clampToArena(mmToU(cx), mmToU(cz));
+        const half = mmToU(cellMm / 2);
+        blocked ||= Math.abs(at.x - mmToU(cx)) > half || Math.abs(at.z - mmToU(cz)) > half;
+      }
+      if (options.arena === "open") {
+        const half = mmToU(cellMm / 2);
+        blocked = outsideOpenCell(mmToU(cx) - half, mmToU(cz) - half, mmToU(cx) + half, mmToU(cz) + half);
       }
       if (blocked) out[row * cols + col] = 1;
     }
@@ -156,11 +168,16 @@ export function clearLine(grid: Grid, ax: number, az: number, bx: number, bz: nu
 /** Integer Dijkstra from the heart edge, then string-pulled waypoints and path lengths (cells in cost order). */
 function buildFlow(grid: Grid): FlowField {
   const total = grid.cols * grid.rows;
+  // Preserve legacy ordering; widen the cell radix for D66's 68,264-cell field.
+  let cellRadix = 16_384;
+  while (cellRadix <= total) cellRadix *= 2;
+  // Bound every candidate path by the largest step cost times the cell count.
+  const maxCost = STEPS.reduce((max, [, , cost]) => Math.max(max, cost), 0) * total;
+  if (!(maxCost * cellRadix + total < 9_007_199_254_740_992)) throw new Error("field: heap keys exceed safe integer range for " + total + " cells");
   const steps = new Int32Array(total).fill(-1);
   const waypoint = new Int32Array(total).fill(UNREACHABLE);
   const pathU = new Int32Array(total).fill(-1);
   const edge = heartEdgeU();
-  // Binary heap of (cost × 2^14 + cell); cells < 2^14 and costs < 2^16 keep keys exact.
   const heap: number[] = [];
   const push = (key: number): void => {
     let at = heap.length;
@@ -190,7 +207,6 @@ function buildFlow(grid: Grid): FlowField {
     }
     return top;
   };
-  if (total >= 16_384) throw new Error("field: heap keys hold 14 cell bits, " + total + " cells asked");
   for (let cell = 0; cell < total; cell += 1) {
     if (grid.blocked[cell] !== 0) continue;
     if (dist(cellCenterX(grid, cell), cellCenterZ(grid, cell), 0, 0) <= edge) {
@@ -202,8 +218,8 @@ function buildFlow(grid: Grid): FlowField {
   const done = new Uint8Array(total);
   while (heap.length > 0) {
     const key = pop();
-    const cell = key % 16_384;
-    const cost = (key - cell) / 16_384;
+    const cell = key % cellRadix;
+    const cost = (key - cell) / cellRadix;
     if (done[cell] !== 0 || cost !== steps[cell]) continue;
     done[cell] = 1;
     order.push(cell);
@@ -213,7 +229,7 @@ function buildFlow(grid: Grid): FlowField {
       const value = cost + stepCost;
       if (steps[next] !== -1 && steps[next]! <= value) continue;
       steps[next] = value;
-      push(value * 16_384 + next);
+      push(value * cellRadix + next);
     }
   }
   for (const cell of order) {
@@ -262,7 +278,7 @@ function build(stage: StageDef): FieldBuild {
   const hit = byKey.get(key);
   if (hit) return hit;
   const g = geometry(stage);
-  const blocked = blockedCells(stage, FIELD.clearanceMm, { lane: true });
+  const blocked = blockedCells(stage, FIELD.clearanceMm, { lane: true, ...(stage.arena ? { arena: stage.arena } : {}) });
   const flow = buildFlow({ ...g, blocked });
   const made = { blocked, flow };
   byKey.set(key, made);
