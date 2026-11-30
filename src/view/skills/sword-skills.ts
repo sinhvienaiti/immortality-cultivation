@@ -45,6 +45,8 @@
  * the flying blades carry an edge glow and a guard-to-tip gradient.
  */
 import * as THREE from "three";
+import { HeroFormations } from "./hero-formations";
+import { SWORD_FORMATION_SKILLS } from "./hero-formation-table";
 import { BladeSet, loadSwordModels, overlayModel } from "./blades";
 import type { AftermathArgs, AreaBurstArgs, AreaHitArgs, ChargeFrameArgs, ChargeKeyArgs, CutArgs, DeathArgs, ElementKit, ImpactArgs, LaunchArgs, ReleaseArgs, SwordHooks, SwordTextureLayer, TravelArgs } from "./element-kit";
 import { METAL } from "./element-metal";
@@ -422,6 +424,10 @@ interface CrackState {
 }
 
 export class SwordSkillFx {
+  private readonly formations: HeroFormations | null;
+  private formationTime = 0;
+  private formationSerial = 0;
+  private readonly formationWords = new Map<SwordSlot, { key: string; start: number }>();
   readonly blades: BladeSet;
   private readonly glow: SpritePool;
   private readonly flare: SpritePool;
@@ -650,6 +656,7 @@ export class SwordSkillFx {
     quality: "low" | "medium" | "high" | "ultra",
     opts: SwordSkillOptions = {},
   ) {
+    this.formations = typeof document === "undefined" ? null : new HeroFormations(host.layer);
     const tierN = quality === "low" ? 150 : quality === "medium" ? 225 : 300;
     this.poolN = Math.max(1, Math.min(K5_MAX, Math.round(opts.k5Blades ?? tierN)));
     this.dens = quality === "low" ? 0.5 : quality === "medium" ? 0.75 : 1;
@@ -947,6 +954,7 @@ export class SwordSkillFx {
 
   /** Reset every running effect (lab: before a capture). */
   reset(): void {
+    this.formations?.clear(); this.formationWords.clear();
     this.blades.hideAll();
     this.bDis.fill(0);
     this.bPres.fill(0);
@@ -1109,6 +1117,12 @@ export class SwordSkillFx {
 
   /** Typing progress of the word on `slot` (0 first key … 1 last key); −1 cancels. `tx, tz`: where it will land. */
   setCharge(slot: SwordSlot, progress: number, tx = 0, tz = -8): void {
+    if (progress >= 0 && !this.formationWords.has(slot)) this.formationWords.set(slot, { key: `lab:${++this.formationSerial}`, start: this.formationTime });
+    if (progress < 0) {
+      const word = this.formationWords.get(slot);
+      if (word) this.formations?.cancel(word.key, this.formationTime);
+      this.formationWords.delete(slot);
+    }
     const before = this.charge[slot];
     // A new word starts its sigil from nothing (the drawn progress then eases toward the keys); while the
     // slot's last cast still runs, that cast keeps the sigil (sigilFree) and this word takes it over at its cast.
@@ -1220,6 +1234,14 @@ export class SwordSkillFx {
     this.charge[slot] = -1;
     this.host.caster(this.c);
     this.use(slot);
+    const word = this.formationWords.get(slot);
+    const chargeSeconds = word ? this.formationTime - word.start : 0;
+    const beats = slot === "k1" ? [0, 0.5, 1] : slot === "k4" ? Array.from({ length: 10 }, (_, i) => T_K4_OPEN + i * T_K4_BEAT)
+      : slot === "k5" ? [0, RAIN_LEAD_AT, ...RAIN_WAVES, RAIN_CLIMAX_AT] : [0];
+    const last = slot === "k1" ? T_K1_HITS[2] : slot === "k2" ? T_K2_HIT : slot === "k4" ? T_K4_OPEN + 9 * T_K4_BEAT
+      : slot === "k5" ? RAIN_CLIMAX_AT : slot === "dash" ? 0.3 : 0.1;
+    this.formations?.release(word?.key ?? `lab:${++this.formationSerial}`, SWORD_FORMATION_SKILLS[slot], this.formationTime, this.c.x, this.c.z, last, chargeSeconds, beats);
+    this.formationWords.delete(slot);
     // The seal under the caster takes this skill's glyph and colours (a cast with no word typed too).
     this.sealNext = SLOT_SHAPE[slot];
     this.sealSlot = slot;
@@ -2736,6 +2758,7 @@ export class SwordSkillFx {
    * its own stop at the opening must not push every beat a frame late.
    */
   update(dt: number, realDt = dt): void {
+    this.formationTime += realDt;
     this.time += dt;
     // Last frame's one-frame cards go before this frame's are emitted, so they never hold capacity.
     for (const p of this.pools) p.dropOneFrame();
@@ -2746,6 +2769,8 @@ export class SwordSkillFx {
     this.use("dash");
     this.updateDash(dt);
     this.host.caster(this.c);
+    for (const [slot, word] of this.formationWords) this.formations?.charge(word.key, SWORD_FORMATION_SKILLS[slot], this.formationTime, this.c.x, this.c.z, this.formationTime - word.start);
+    this.formations?.sample(this.formationTime, this.c.x, this.c.z);
     this.updateReveal(dt);
     this.updateCharge(dt);
     this.updateAura(dt);

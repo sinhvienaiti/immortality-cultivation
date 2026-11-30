@@ -53,6 +53,7 @@
  * allocation per frame.
  */
 import * as THREE from "three";
+import { HeroFormations } from "./hero-formations";
 import { BladeSet, loadSwordModels, profileMax } from "./blades";
 import type { ElementKit, StreamGlintArgs, StreamHooks, StreamSeamArgs, StreamSegmentArgs, StreamSlashArgs, StreamSparkArgs, StreamStrikeArgs, StreamTone, StreamTravelArgs } from "./element-kit";
 import { METAL } from "./element-metal";
@@ -194,6 +195,9 @@ const S_LEAD = 11;
 const NO_HOOKS: StreamHooks = {};
 
 export class MyriadSwordsFx {
+  private readonly formations: HeroFormations | null;
+  private formationTime = 0;
+  private formationSerial = 0;
   /** The lead blades (the full model) and the mid swords (its LOD), one instanced draw each (blades.ts). */
   private readonly blades: BladeSet;
   /** The far swords: impostors of the same model (real-swords.ts). */
@@ -312,6 +316,7 @@ export class MyriadSwordsFx {
     tex: MyriadSwordsTextures,
     counts: { readonly mid: number; readonly far: number },
   ) {
+    this.formations = typeof document === "undefined" ? null : new HeroFormations(host.layer);
     this.baseTex = tex;
     this.mid = Math.max(8, Math.min(64, Math.floor(counts.mid)));
     this.n = this.mid + Math.max(8, Math.min(200, Math.floor(counts.far)));
@@ -486,7 +491,7 @@ export class MyriadSwordsFx {
 
   /** The last key: the cast starts on this frame; the 8 lead blades leave now. */
   cast(): void {
-    this.reset();
+    this.reset(true);
     this.active = true;
     this.t = 0;
     this.batchAcc = 0;
@@ -500,6 +505,7 @@ export class MyriadSwordsFx {
     this.leadDives = 0;
     this.flybys = 0;
     this.host.caster(this.c);
+    this.formations?.release(`myriad:${++this.formationSerial}`, this.kit.id === "fire" ? "flame-slash" : "van-kiem", this.formationTime, this.c.x, this.c.z, T_FIN, 0, [0, T_HUNT, T_FIN]);
     this.host.hand(this.v);
     this.rankTargets(1.6);
     for (let k = 0; k < HERO_N; k += 1) {
@@ -792,6 +798,9 @@ export class MyriadSwordsFx {
   // ── Per frame ─────────────────────────────────────────────────────────────
 
   update(dt: number): void {
+    this.formationTime += dt;
+    this.host.caster(this.c);
+    this.formations?.sample(this.formationTime, this.c.x, this.c.z);
     // Last frame's one-frame trails go first (they would hold capacity through a hit-stop).
     this.beams.dropOneFrame();
     if (this.active) this.step(dt);
@@ -1913,7 +1922,8 @@ export class MyriadSwordsFx {
     A.push();
   }
 
-  reset(): void {
+  reset(keepFormation = false): void {
+    if (!keepFormation) this.formations?.clear();
     this.hooks.reset?.();
     this.active = false;
     this.sweepT = -1;

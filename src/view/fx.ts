@@ -38,6 +38,7 @@ import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
 import { FrostLance } from "./skills/frost-lance";
+import { HeroFormationView } from "./skills/hero-formation-view";
 import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
 import { FlipbookPlayer } from "./skills/flipbook";
 import { Rand } from "./skills/fxkit";
@@ -219,6 +220,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const group = new THREE.Group();
   group.name = "fx-ours";
   renderer.layers.fx.add(group);
+  const heroFormations = typeof document === "undefined" ? null : new HeroFormationView(group, seat, renderer.layers.actors, renderer.layers.ground);
   const zoneGeometry = new THREE.RingGeometry(0.9, 1, 64);
   zoneGeometry.rotateX(-Math.PI / 2);
   const zones: ZoneMark[] = [];
@@ -338,11 +340,12 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     },
     onEvents(events: readonly SimEvent[], world: World): void {
       trauma.reduced = reduced();
-      if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") { clearCrescents(); frost?.clear(); }
+      if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") { clearCrescents(); frost?.clear(); heroFormations?.clear(); }
       lastWorld = world;
       lastTick = world.tick;
       prepareCrescents(world);
       prepareFrost(world);
+      if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
       for (const event of events) {
         switch (event.type) {
           case "hit": {
@@ -509,6 +512,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         flipbooks?.update(info.worldDt);
       }
       frost?.update(world, info.alpha, info.now);
+      if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.frame(world, info, reduced());
       applyShake(info.dt);
     },
     dispose(): void {
@@ -519,6 +523,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       lineFx?.dispose();
       crescent?.dispose();
       frost?.dispose();
+      heroFormations?.dispose();
       if (flipbooks !== null) {
         const metal = crescent === null ? null : flipbooks.library("metal");
         flipbooks.dispose();
