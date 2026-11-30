@@ -30,12 +30,12 @@ function fixture() {
     document: { querySelectorAll: () => [cell] }, performance: { now: () => 123 },
   });
   const ctx = new Context(), probe = window.__wordFlightProbe;
-  const draw = (y: number, alpha = 1) => {
+  const draw = (y: number, alpha = 1, text = "a") => {
     phase = "depart";
     ctx.clearRect();
     ctx.y = y * 2;
     ctx.globalAlpha = alpha;
-    ctx.fillText("a", 0, 0);
+    ctx.fillText(text, 0, 0);
   };
   return { ctx, probe, draw };
 }
@@ -63,7 +63,7 @@ describe("capture travel measurements", () => {
   it("leaves missing captures empty instead of inventing a flight measurement", () => {
     const { probe, draw } = fixture();
     probe.arm(0, "attack");
-    draw(405);
+    draw(405, 1, "different outgoing word");
     expect(probe.result()).toMatchObject({ minPx: null, maxPx: null, samples: 0, perGlyphPeakPx: [] });
   });
 });

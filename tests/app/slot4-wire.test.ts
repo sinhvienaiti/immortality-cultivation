@@ -46,6 +46,16 @@ describe("slot 4 world/app wiring", () => {
     expect(kiemSkill(4, loadout.guard, loadout.slot4)).toMatchObject({ id: CRESCENT, effect: { kind: "crescent-barrage" } });
   });
 
+  it("accepts Frost Lance in the header and the replayable prep loadout command", () => {
+    const h = header({ ...REQUEST.loadout, slot4: "frost-lance" });
+    const world = createWorld(THANH_THACH_AI, h.seed, h);
+    expect(world.seats[0]!.loadout.slot4).toBe("frost-lance");
+    applyCommand(world, { type: "loadout", seat: 0, ...REQUEST.loadout, slot4: "lac-kiem-tran" });
+    applyCommand(world, { type: "loadout", seat: 0, ...REQUEST.loadout, slot4: "frost-lance" });
+    expect(world.seats[0]!.loadout.slot4).toBe("frost-lance");
+    expect(kiemSkill(4, "ward", "frost-lance").name).toBe("Frost Lance");
+  });
+
   it("omits an undefined slot4 key and retains Swordfall as the implicit default", () => {
     for (const loadout of [REQUEST.loadout, { ...REQUEST.loadout, slot4: undefined }]) {
       const h = header(loadout);

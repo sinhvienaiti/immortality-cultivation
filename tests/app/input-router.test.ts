@@ -191,3 +191,23 @@ describe("input router", () => {
     expect(map.get("Digit1")).toBe("item-1");
   });
 });
+
+describe("realm owns the keyboard before cards, shop and gameplay (596)", () => {
+  it("routes raw spaces/punctuation/Esc and swallows shop/cards, actions and pointer movement", () => {
+    const presses: string[] = [], actions: string[] = [];
+    const cards = { isOpen: true, handleLetter: () => { throw Error("cards leaked"); }, handleAction: () => { throw Error("cards leaked"); } };
+    const realm = { isOpen: true, handleLetter: () => true, handleKey: (e: KeyboardEvent) => { presses.push(e.key); return true; }, handleAction: (a: string) => { actions.push(a); return true; } };
+    const s = setup({ realm: () => realm, cards: () => cards }); s.setCanShop(true);
+    s.down("KeyA", "a"); s.down("Space", " "); s.down("Period", "."); s.down("Backquote", "`"); s.down("Escape", "Escape"); s.down("ArrowLeft", "ArrowLeft");
+    expect(presses).toEqual(["a", " ", ".", "`", "Escape", "ArrowLeft"]);
+    s.router.dispatch("shop"); expect(actions).toEqual(["shop"]);
+    expect(s.commands).toEqual([]); expect(s.locals).toEqual([]); expect(s.shopOpen).toBe(false);
+    s.router.dispose();
+  });
+  it("allows intercept first and releases held movement when a realm owns input", () => {
+    let opened = false; const raw = () => { throw Error("intercept must win"); };
+    const s = setup({ realm: () => opened ? { isOpen: true, handleLetter: () => true, handleAction: () => true, handleKey: raw } : null, intercept: () => opened });
+    s.down("ArrowLeft", "ArrowLeft"); opened = true; s.down("KeyA", "a");
+    expect(s.commands).toEqual([]); s.router.dispatch("shop"); expect(s.router.arrows).toBe(0); s.router.dispose();
+  });
+});

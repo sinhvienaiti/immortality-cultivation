@@ -8,7 +8,7 @@ import { TELEGRAPHS } from "../../src/content/data/telegraphs";
 import { AUDIO } from "../../src/content/rules";
 import type { LocalState, SimEvent, World } from "../../src/content/types";
 
-/** canon §22, D26, D44, Q6: M0a has silent sound hooks only; nothing is synthesized, nothing plays. */
+/** canon §22, D26, D44, Q6: original M0a ids stay silent; 558 adds recorded card files, never synthesis. */
 
 const ROOT = join(__dirname, "../..");
 
@@ -33,15 +33,17 @@ function filesUnder(dir: string): string[] {
 }
 
 describe("the sound catalogue (canon §22)", () => {
-  it("marks every id silent: true", () => {
+  it("keeps M0a silent and enables only the recorded card, realm and key ids (558/582/586)", () => {
+    const audible = new Set(["key-letter", "key-wrong", "key-lock", "key-word", "card-reveal-common", "card-reveal-rare", "card-reveal-legendary", "card-pick", "card-renew", "card-pass", "proc-burn", "proc-chain", "proc-shield", "proc-heal", "talisman-drop-mortal", "talisman-drop-spirit", "talisman-drop-heaven", "talisman-pickup", "talisman-pouch-full", "realm-open", "realm-close", "scribe-voice", "trial-key", "trial-error", "trial-tick", "grade-heaven", "grade-mastery", "grade-adept", "grade-novice", "backlash", "talisman-seal", "talisman-burn"]);
     expect(SOUNDS.length).toBeGreaterThan(0);
-    for (const card of SOUNDS) expect(card.silent, card.id).toBe(true);
+    for (const card of SOUNDS) expect(card.silent, card.id).toBe(!audible.has(card.id));
+    expect(SOUNDS.filter(card => !card.silent)).toHaveLength(32);
   });
 
-  it("has ~55 unique ids in the canon's groups: keys 4, Kiếm 8, Thổ thể 8, beasts 14, Vương 6, tide 2, formation 4, UI 4, Tĩnh Tu 5", () => {
+  it("keeps the canon groups, recorded libraries and fifteen 620 backlog ids unique", () => {
     const ids = SOUNDS.map((card) => card.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(4 + 8 + 8 + 14 + 6 + 2 + 4 + 4 + 5);
+    expect(ids.length).toBe(4 + 8 + 8 + 14 + 6 + 2 + 4 + 4 + 5 + 10 + 18 + 15);
     const count = (prefix: RegExp) => ids.filter((id) => prefix.test(id)).length;
     expect(count(/^key-/)).toBe(4);
     expect(count(/^kiem-/)).toBe(8);
@@ -158,12 +160,12 @@ describe("the silent mixer (canon §22 limits, nothing ever heard)", () => {
   });
 });
 
-describe("no sound source anywhere in src/audio (Q6, D26, D44)", () => {
+describe("no synthesized sound anywhere in src/audio (Q6, D26, D44)", () => {
   const files = filesUnder("src/audio");
 
-  it("creates no oscillator, context, buffer source, media element or speech, and imports no kit sound module", () => {
+  it("creates no synthesized source, media element or speech, and imports no kit sound module", () => {
     expect(files.length).toBeGreaterThan(0);
-    const banned = /\b(OscillatorNode|createOscillator|AudioContext|webkitAudioContext|OfflineAudioContext|AudioBufferSourceNode|createBufferSource|createMediaElementSource|decodeAudioData|HTMLAudioElement|speechSynthesis|SpeechSynthesisUtterance)\b|\bnew\s+Audio\s*\(|\.play\s*\(\s*\)/;
+    const banned = /\b(OscillatorNode|createOscillator|OfflineAudioContext|createBuffer|createPeriodicWave|AudioWorkletNode|ScriptProcessorNode|createScriptProcessor|createMediaElementSource|HTMLAudioElement|speechSynthesis|SpeechSynthesisUtterance)\b|\bnew\s+Audio\s*\(|\.play\s*\(\s*\)/;
     for (const path of files) {
       const text = readFileSync(join(ROOT, path), "utf8");
       expect(code(text), path).not.toMatch(banned);

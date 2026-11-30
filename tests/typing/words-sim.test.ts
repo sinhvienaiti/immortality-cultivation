@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../src/sim/skills", () => ({ resolveCast: vi.fn(() => true) }));
+vi.mock(import("../../src/sim/skills"), async importOriginal => ({ ...await importOriginal(), resolveCast: vi.fn(() => true) }));
 vi.mock("../../src/sim/chan-nguyen", () => ({ addChanNguyen: vi.fn() }));
 vi.mock("../../src/sim/posture", () => ({ postureHit: vi.fn() }));
 vi.mock("../../src/content/data/telegraphs", () => ({ TELEGRAPHS: { "boss-charge": { typedAnswer: true }, "rock-throw": { typedAnswer: false } } }));
 
 import { NEW_WORDS, SLOTS } from "../../src/content/rules";
+import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import type { LiveWord, Phase, SimEvent, World } from "../../src/content/types";
 import { withinOneEdit } from "../../src/kit/typing/distance";
+import { addWord, typeLetter } from "../../src/kit/typing/session";
+import { KEY } from "../../src/kit/typing/router";
 import { addChanNguyen } from "../../src/sim/chan-nguyen";
 import { stepCasts } from "../../src/sim/cast";
 import { postureHit } from "../../src/sim/posture";
 import { resolveCast } from "../../src/sim/skills";
+import { dropTalisman, stepTalismans } from "../../src/sim/talismans";
+import { createWorld } from "../../src/sim/world";
+import { testHeader } from "../local/fakes";
 import {
   dealCleanse, dealSeal, deckUseOf, isBanQuyetLive, liveWords, onBeastGone, onLearnAhead, onSeatDown, releaseLock, slotEntry, stepWords, ticksToMeetDeadline,
   typeBackspace, typeKey,
@@ -111,6 +117,55 @@ describe("the Bàn Quyết is live only from the wave warning to the wave end an
 });
 
 describe("letters and words (canon §6.2)", () => {
+  it.each(["new", "north"])("the kit keeps a legal shared-initial pair open until its second letter selects %s (585)", text => {
+    const deck = ["new", "north", "need", "nerve"].map(text => ({ wordId: text, text, group: "known" as const, mastery: 90, recalls: 3, assumed: false }));
+    const { world } = makeWorld({ deck });
+    const session = world.words.sessions[0]!;
+    const first = addWord(session, world.words.kitOf[0]!, 0, 1, 0);
+    // The kit's tier-2 contract allows only different second letters; the game uses tier 1 only.
+    const claim = (index: number) => session.letters.claim(session.deck, session.words, world.words.kitOf[index]!, 0, 0, 0, -1, 0);
+    expect(claim(2)).toBe(0); expect(claim(3)).toBe(0);
+    expect(claim(1)).toBe(2);
+    const second = addWord(session, world.words.kitOf[1]!, 0, 2, 0);
+    expect(typeLetter(session, "n".charCodeAt(0) - 97, 1).result).toBe(KEY.group);
+    expect(session.router.lock).toBe(-1);
+    expect([session.words.typed[first], session.words.typed[second]]).toEqual([0, 0]);
+    const chosen = text === "new" ? first : second;
+    const other = text === "new" ? second : first;
+    for (const [i, letter] of [...text.slice(1)].entries()) {
+      const outcome = typeLetter(session, letter.charCodeAt(0) - 97, i + 2);
+      expect(outcome).toEqual({ result: i === text.length - 2 ? KEY.done : KEY.advance, slot: chosen });
+    }
+    expect(session.words.typed[other]).toBe(0);
+    expect(session.stats).toMatchObject({ errors: 0, strays: 0, done: 1 });
+  });
+
+  it("never deals competing ne prefixes to combat slots or talisman triggers (585)", () => {
+    const deck = [...coldDeck(), ...["new", "need", "nerve", "north"].map(text => ({
+      wordId: text, text, group: "known" as const, mastery: 90, recalls: 3, assumed: false,
+    }))];
+    for (const skillMode of ["slots", "talisman"] as const) for (let seed = 1; seed <= 20; seed++) {
+      const header = testHeader({ seed, mode: "survival", skillMode, deck });
+      const world = createWorld(THANH_THACH_AI, seed, header);
+      world.phase = "wave"; stepWords(world);
+      if (world.talismans) {
+        Object.assign(world.heroes![0]!, { x: 0, z: 0 });
+        for (const id of ["cloudpiercer", "sword-ward", "radiant-step"] as const) {
+          dropTalisman(world, id, 0, 0, "elite"); stepTalismans(world);
+          world.tick++; stepWords(world);
+        }
+      }
+      expect(live(world).length).toBeGreaterThan(1);
+      assertLetters(world);
+      for (const entry of [...live(world)]) {
+        const text = entry.text;
+        for (const letter of text) typeKey(world, key(world, letter));
+        expect(world.events.drain()).toContainEqual(expect.objectContaining({ type: "word-complete", text }));
+      }
+      expect(world.stats.wrongKeys).toBe(0); expect(world.stats.strayKeys).toBe(0);
+    }
+  });
+
   it("keeps first letters distinct, no prefix and no word one edit from another, tick after tick", () => {
     const fx = makeWorld({ phase: "wave", wave: 3 });
     stepWords(fx.world);

@@ -35,12 +35,28 @@ describe("sim events to word effects", () => {
     expect(world.tick).toBe(tick);
     const events = world.events.drain();
     expect(events.find(event => event.type === "cast")).toMatchObject({ tick, state: "resolved" });
-    expect(signals.read(events, world)).toContainEqual({ key: "slot-1", kind: "finish", text, action: 0 });
+    expect(signals.read(events, world)).toContainEqual({ key: "slot-1", kind: "finish", text, action: 0, seat: 0, generation: 1 });
     // Slot 1 can resolve again without waiting for a 640 ms animation.
     stepWords(world);
     const next = slotEntry(world, 0, 1)!.text;
     for (const char of next) typeKey(world, key(world, char));
     expect(world.casts.resolved).toBe(2);
+  });
+
+  it("keeps each generation and action distinct through multiple assignments before a frame", () => {
+    const { world, signals } = fixture();
+    const texts: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const text = slotEntry(world, 0, 1)!.text;
+      texts.push(text);
+      for (const char of text) typeKey(world, key(world, char));
+      stepWords(world);
+    }
+    const output = signals.read(world.events.drain(), world);
+    expect(output.filter(signal => signal.kind === "finish")).toEqual(texts.map((text, i) => ({
+      key: "slot-1", kind: "finish", seat: 0, generation: i + 1, action: i, text,
+    })));
+    expect(output.filter(signal => signal.kind === "assigned" && signal.key === "slot-1").map(signal => signal.generation)).toEqual([2, 3, 4]);
   });
 
   it("keeps an Ultimate ready until Space, then emits the effect on the release tick", () => {
@@ -54,7 +70,7 @@ describe("sim events to word effects", () => {
     world.tick += 1;
     releaseUltimate(world, { type: "ultimate", seat: 0, origin: command.origin, aim: null });
     expect(world.casts.resolved).toBe(1);
-    expect(signals.read(world.events.drain(), world)).toContainEqual({ key: "slot-5", kind: "finish", text, action: 0 });
+    expect(signals.read(world.events.drain(), world)).toContainEqual({ key: "slot-5", kind: "finish", text, action: 0, seat: 0, generation: 1 });
   });
 
   it("retains a held word until its Cast resolves, without replaying completion", () => {
@@ -67,7 +83,7 @@ describe("sim events to word effects", () => {
     vi.mocked(resolveCast).mockReturnValue(true);
     world.tick += 1;
     stepCasts(world);
-    expect(signals.read(world.events.drain(), world)).toContainEqual({ key: "slot-2", kind: "finish", text, action: 0 });
+    expect(signals.read(world.events.drain(), world)).toContainEqual({ key: "slot-2", kind: "finish", text, action: 0, seat: 0, generation: 1 });
     expect(signals.read(world.events.drain(), world)).toEqual([]);
   });
 
@@ -82,6 +98,6 @@ describe("sim events to word effects", () => {
     for (const char of text) typeKey(world, key(world, char));
     const events = world.events.drain();
     expect(signals.read(events.map(event => ({ ...event, seat: 1 })), world)).toEqual([]);
-    expect(signals.read(events, world)).toContainEqual({ key: "seal-" + index, kind: "finish", text, action: 0 });
+    expect(signals.read(events, world)).toContainEqual({ key: "seal-" + index, kind: "finish", text, action: 0, seat: 0, generation: 1 });
   });
 });

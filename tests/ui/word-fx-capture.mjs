@@ -59,33 +59,34 @@ function installWordFlightProbe() {
   let probe = null, glyphIndex = 0;
   window.__wordFlightProbe = {
     arm(slot, direction) {
-      probe = { slot, direction, origin: [], peakPx: [], samples: 0, firstDrawMs: null, lastDrawMs: null };
+      const cell = document.querySelectorAll(".ic-bq__words > .ic-bq__cell")[slot];
+      const origin = [...(cell?.querySelectorAll(".ic-bq__letter") ?? [])].map(letter => {
+        const rect = letter.getBoundingClientRect();
+        return { text: letter.textContent, y: rect.top + rect.height / 2 };
+      });
+      probe = { slot, direction, origin, peakPx: origin.map(() => 0), samples: 0, firstDrawMs: null, lastDrawMs: null };
     },
     result() {
       if (!probe) return null;
-      const { direction, peakPx, samples, firstDrawMs, lastDrawMs } = probe;
+      const { direction, samples, firstDrawMs, lastDrawMs } = probe;
+      const peakPx = samples ? probe.peakPx : [];
       return { direction, perGlyphPeakPx: peakPx, minPx: peakPx.length ? Math.min(...peakPx) : null,
         maxPx: peakPx.length ? Math.max(...peakPx) : null, samples, firstDrawMs, lastDrawMs,
         targetPx: direction === "attack" ? [80, 110] : [50, 80],
         method: "canvas draw centres after viewport clamp; peak observed while alpha >= 0.5; before keepout clipping" };
     },
   };
-  const cell = () => document.querySelectorAll(".ic-bq__words > .ic-bq__cell")[probe.slot];
   proto.clearRect = function (...args) {
     if (probe && this.canvas.classList.contains("ic-word-flight")) {
       glyphIndex = 0;
-      if (!probe.origin.length && cell()?.dataset.wordPhase === "flash") {
-        probe.origin = [...cell().querySelectorAll(".ic-bq__letter")].map(letter => {
-          const rect = letter.getBoundingClientRect();
-          return { text: letter.textContent, y: rect.top + rect.height / 2 };
-        });
-        probe.peakPx = probe.origin.map(() => 0);
-      }
+
     }
     return clearRect.apply(this, args);
   };
   proto.fillText = function (...args) {
-    if (probe?.origin.length && this.canvas.classList.contains("ic-word-flight") && cell()?.dataset.wordPhase === "depart") {
+    if (probe?.origin.length && this.canvas.classList.contains("ic-word-flight")) {
+      // The live DOM may already contain the next generation; match the armed snapshot.
+      if (args[0] !== probe.origin[glyphIndex]?.text) glyphIndex = 0;
       const index = glyphIndex++, origin = probe.origin[index];
       if (origin && args[0] === origin.text && this.globalAlpha >= .5) {
         const matrix = this.getTransform();

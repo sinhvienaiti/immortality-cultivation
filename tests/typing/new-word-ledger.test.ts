@@ -37,6 +37,17 @@ describe("new-word ledger", () => {
     expect(ledger.snapshot().entries).toHaveLength(9);
   });
 
+  it("persists the card channel and deduplicates it against every other channel", () => {
+    const ledger = createNewWordLedger({ v: 1, entries: [] });
+    expect(ledger.take("river", T0, "card")).toBe(true);
+    const restored = createNewWordLedger(ledger.snapshot());
+    expect(restored.snapshot().entries).toEqual([{ wordId: "river", firstSeenMs: T0, channel: "card" }]);
+    for (const channel of ["card", "slot4", "learn-ahead", "tinh-tu"] as const) {
+      expect(restored.take("river", T0 + MIN, channel)).toBe(false);
+    }
+    expect(restored.remaining(T0 + MIN)).toBe(7);
+  });
+
   it("reads a snapshot defensively: first meeting of each word, valid rows only", () => {
     const ledger = createNewWordLedger({
       v: 1,

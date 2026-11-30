@@ -47,7 +47,8 @@ function publish(match: Match, events: EventBody[]): void {
   stepMatch(match.world, match.local, [], []);
 }
 
-const grade = (value: Grade, seat = 0): EventBody => ({ type: "grade", seat, word: 0, grade: value, mqPm: 1000 });
+const grade = (value: Grade, seat = 0): EventBody => ({ type: "word-complete", seat, word: 0, slot: 2, wordId: "example", text: "example", grade: value,
+  errors: 0, wrongKeys: 0, keyTicks: 60, responseMs: 1000, activity: "typing-skill", scored: false, hintUsed: false, channel: "typing" });
 const phase = (wave: number, value: EventOf<"phase">["phase"] = "wave"): EventBody => ({ type: "phase", phase: value, wave, endsAtTick: -1 });
 
 describe("survival hero strikes (S5)", () => {
@@ -272,19 +273,19 @@ describe("survival hero strikes (S5)", () => {
     publish(match, [grade("ok"), grade("sloppy"), grade("good", 1)]);
     expect(match.local.hp).toBe(300);
     publish(match, [phase(1, "break"), phase(1, "lull"), phase(1, "boss"), grade("good")]);
-    expect(match.local.hp).toBe(600); // Break-heal modifier 30 %.
+    expect(match.local.hp).toBe(400); // All card healing, including the break, shares the 20% cap.
     expect(match.local.survival!.cleanWordHealPm).toBe(100);
     publish(match, [phase(2, "warning")]);
     expect(match.local.survival).toMatchObject({ wave: 2, cleanWordHealPm: 0, cleanWordHealedHp: 0 });
     publish(match, [grade("ok"), grade("sloppy"), grade("flash", 1)]);
-    expect(match.local.hp).toBe(600);
+    expect(match.local.hp).toBe(400);
     expect(match.local.survival!.cleanWordHealPm).toBe(0);
     publish(match, [grade("good")]);
-    expect(match.local.hp).toBe(605);
+    expect(match.local.hp).toBe(405);
     expect(match.local.survival!.cleanWordHealedHp).toBe(5);
   });
 
-  it("reads the same grade tick once even if the app asks for another local step", () => {
+  it("reads the same completed-word tick once even if the app asks for another local step", () => {
     const match = setup();
     match.local.survival!.healPerCleanWordPm = 5;
     match.local.survival!.breakHealPm = 300;
@@ -298,14 +299,14 @@ describe("survival hero strikes (S5)", () => {
     expect(match.local.survival!.cleanWordHealedHp).toBe(5);
   });
 
-  it("clips rounded clean-word HP to a strict 10 percent and does not heal a defeated hero", () => {
+  it("clips accumulated clean-word HP to a strict 10 percent and does not heal a defeated hero", () => {
     const match = setup();
     match.local.survival!.healPerCleanWordPm = 5;
     match.local.survival!.breakHealPm = 300;
     match.local.hpMax = 1120;
     match.local.hp = 100;
     publish(match, [phase(1), grade("perfect")]);
-    expect(match.local.hp).toBe(106); // round(1120 × .005), including the first word.
+    expect(match.local.hp).toBe(105); // The 0.6 HP remainder stays in the fixed-point accumulator.
     publish(match, Array.from({ length: 29 }, () => grade("good")));
     expect(match.local.hp).toBe(212);
     expect(match.local.survival!.cleanWordHealedHp).toBe(112);

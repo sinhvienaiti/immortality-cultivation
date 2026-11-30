@@ -7,7 +7,7 @@ import { MODE_SWITCH, type ImpostorAtlas } from "../../src/view/impostor";
 import { fitCamera } from "../../src/view/renderer";
 import type { Renderer3D } from "../../src/view/renderer";
 
-const SPECIES: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "lang-dau-dan", "thiet-boi-lang-vuong"];
+const SPECIES: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "lang-dau-dan", "thiet-boi-lang-vuong", "tuong-lieu"];
 
 /** The renderer parts the crowd touches (no WebGL in node). */
 function fakeRenderer(): Renderer3D {
@@ -390,6 +390,7 @@ describe("grey-box looks (canon §10.9, §21.1, D27)", () => {
       "hoa-nha": "small",
       "nham-vien": "medium",
       "thiet-giap-tru": "medium",
+      "tuong-lieu": "boss",
       "lang-dau-dan": "general",
       "thiet-boi-lang-vuong": "boss",
     };
@@ -405,5 +406,52 @@ describe("grey-box looks (canon §10.9, §21.1, D27)", () => {
     expect(look.sizeM).toEqual([1.8, 0.55, 1.2]);
     expect(look.hoverM).toBeGreaterThan(1);
     expect(lookFromPlaceholder({ gait: "biped", colour: "#000000", heightMm: 2000, lengthMm: 900, widthMm: 1000 }).shape).toBe("capsule");
+  });
+});
+
+describe("aHit: one extra vec4 and no extra crowd draw", () => {
+  for (const mode of ["procedural", "vat", "impostor"] as const) {
+    it(`${mode}: keeps knock and source tint; only impostors omit lean`, () => {
+      const crowd = createCrowd(fakeRenderer(), mode, { capacity: 4, impostor: () => fakeAtlas(), models: false });
+      crowd.add(1, "phong-lang"); crowd.add(2, "phong-lang");
+      crowd.set(1, instance()); crowd.set(2, instance()); crowd.update(0);
+      const calls = crowd.drawCalls();
+      crowd.set(2, instance({ x: 1, z: -2, knockX: 0.25, knockZ: -0.3, hitTint: [0.2, 0.7, 0.9], lean: 0.2, flash: 0.5 }));
+      const probe = new Float32Array(4);
+      expect(crowd.readHit(1, probe)).toBe(true); expect(Array.from(probe)).toEqual([-1, -1, -1, 0]);
+      crowd.remove(1); // Dense compaction must copy aHit as well as aState.
+      expect(crowd.readHit(2, probe)).toBe(true);
+      expect(Array.from(probe)).toEqual([0.2, 0.7, 0.9, mode === "impostor" ? 0 : 0.2].map(Math.fround));
+      crowd.update(1 / 60); expect(crowd.drawCalls()).toBe(calls);
+      const prefix = mode === "procedural" ? "crowd-" : mode === "vat" ? "crowd-vat-" : "crowd-imp-";
+      const mesh = crowd.group.getObjectByName(prefix + "phong-lang") as THREE.InstancedMesh;
+      expect(mesh.geometry.getAttribute("aHit").itemSize).toBe(4);
+      expect(mesh.geometry.getAttribute("aHit").count).toBe(4);
+      expect(positionOf(mesh, 0).x).toBeCloseTo(1.25);
+      expect(positionOf(mesh, 0).z).toBeCloseTo(-2.3);
+      if (mode === "impostor") {
+        const material = mesh.material as THREE.ShaderMaterial;
+        expect(material.vertexShader).toContain("vHit = aHit.rgb");
+        expect(material.vertexShader).not.toContain("crowdLean");
+        expect(material.fragmentShader).toContain(": vHit) * vState.x");
+      } else {
+        const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.toon!.vertexShader, fragmentShader: THREE.ShaderLib.toon!.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
+        (mesh.material as THREE.Material).onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+        expect(shader.vertexShader).toContain("attribute vec4 aHit");
+        expect(shader.vertexShader).toContain("crowdLean(mvPosition.xyz - instanceMatrix[3].xyz)");
+        expect(shader.fragmentShader).toContain(": vHit) * vState.x");
+      }
+      crowd.dispose();
+    });
+  }
+
+  it("preserves source tint through the VAT-to-impostor switch", () => {
+    const crowd = createCrowd(fakeRenderer(), "vat", { capacity: 4, impostor: () => fakeAtlas() });
+    crowd.add(1, "phong-lang");
+    crowd.set(1, instance({ hitTint: [0.2, 0.7, 0.9], lean: 0.2 }));
+    crowd.setImpostorRule({ kind: "plain" });
+    for (let i = 0; i < 80; i += 1) crowd.update(1 / 60);
+    const probe = new Float32Array(4); expect(crowd.readHit(1, probe)).toBe(true);
+    expect(Array.from(probe)).toEqual([0.2, 0.7, 0.9, 0].map(Math.fround)); crowd.dispose();
   });
 });

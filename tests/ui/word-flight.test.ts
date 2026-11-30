@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWordFlight, wordFlightRegions } from "../../src/ui/word-flight";
+import { createWordFlight, wordFlightRegions, type WordRelease } from "../../src/ui/word-flight";
 import { overlapArea } from "../../src/ui/screen-zones";
-import { WordFx } from "../../src/ui/word-fx";
 import { WORD_GLINT_COLOR } from "../../src/ui/styles/word-fx-css";
 import { TestDocument, type TestNode } from "./word-fx-dom";
+import type { TypingFxSetting } from "../../src/app/storage";
 
-function canvasFixture(width: number, height: number) {
+const release = (text: string, direction: "attack" | "defence", actionId = 0): WordRelease =>
+  ({ seat: 0, key: "slot-1", generation: actionId + 1, actionId, text, direction });
+
+function canvasFixture(width: number, height: number, effects: () => TypingFxSetting = () => "full") {
   const doc = new TestDocument();
   doc.defaultView.innerWidth = width;
   doc.defaultView.innerHeight = height;
-  const ctx = { globalAlpha: 1, fillStyle: "", setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), fillRect: vi.fn() };
+  const ctx = { globalAlpha: 1, fillStyle: "", scale: vi.fn(), measureText: (text: string) => ({ width: text.length * 16 }), setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), fillRect: vi.fn() };
   const create = doc.createElement.bind(doc);
   let image: TestNode | undefined;
   doc.createElement = tag => {
@@ -19,7 +22,7 @@ function canvasFixture(width: number, height: number) {
     return node;
   };
   const host = doc.createElement("main");
-  const flight = createWordFlight(host as unknown as HTMLElement);
+  const flight = createWordFlight(host as unknown as HTMLElement, effects);
   const word = doc.createElement("span");
   const letters = Array.from("ward", (text, i) => {
     const glyph = doc.createElement("span");
@@ -27,11 +30,23 @@ function canvasFixture(width: number, height: number) {
     glyph.getBoundingClientRect = () => ({ left: 80 + i * 18, top: height - 52, width: 16, height: 32 });
     return glyph;
   });
-  const capture = (fx: WordFx) => flight.capture(fx, word as unknown as HTMLElement, letters as unknown as HTMLElement[]);
+  const capture = (direction: "attack" | "defence") => flight.capture(release("ward", direction), word as unknown as HTMLElement, letters as unknown as HTMLElement[], 0);
   return { doc, ctx, flight, letters, capture, loadGlint: () => (image as unknown as { onload(): void }).onload() };
 }
 
 describe("protected pooled word canvas", () => {
+  it("draws eight / four / zero outgoing motes in Full / Soft / Off and never captures a new Off word", () => {
+    for (const [mode, count] of [["full", 8], ["soft", 4], ["off", 0]] as const) {
+      const { ctx, flight, capture, loadGlint } = canvasFixture(1280, 720, () => mode);
+      capture("attack"); loadGlint(); ctx.drawImage.mockClear();
+      flight.paint(400, false, () => []);
+      expect(ctx.drawImage).toHaveBeenCalledTimes(count);
+      expect(flight.has("slot-1", 400)).toBe(mode !== "off");
+      if (mode === "off") expect(ctx.fillText).not.toHaveBeenCalled();
+      flight.dispose();
+    }
+  });
+
   it("clips every part of overlapping core/gate/slot/warning keepouts with a 4 px margin", () => {
     const keeps = [{ x: 50, y: 20, w: 40, h: 70 }, { x: 70, y: 40, w: 80, h: 20 }, { x: -10, y: 80, w: 40, h: 50 }];
     const regions = wordFlightRegions(200, 100, keeps);
@@ -43,7 +58,7 @@ describe("protected pooled word canvas", () => {
   it("uses one canvas across releases, clears the previous frame and suppresses travel in reduced motion", () => {
     const doc = new TestDocument();
     const canvas = doc.createElement("canvas");
-    const ctx = { setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), fillText: vi.fn() };
+    const ctx = { scale: vi.fn(), measureText: (text: string) => ({ width: text.length * 16 }), setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), fillText: vi.fn() };
     canvas.getContext = () => ctx as unknown as null;
     const create = doc.createElement.bind(doc);
     doc.createElement = tag => tag === "canvas" ? canvas : create(tag);
@@ -52,21 +67,24 @@ describe("protected pooled word canvas", () => {
     const word = doc.createElement("span"), glyph = doc.createElement("span");
     glyph.textContent = "a";
     glyph.getBoundingClientRect = () => ({ left: 80, top: 500, width: 16, height: 32 });
-    const fx = new WordFx();
-    fx.finish("a", "attack", 0);
-    flight.capture(fx, word as unknown as HTMLElement, [glyph as unknown as HTMLElement]);
+    flight.capture(release("a", "attack"), word as unknown as HTMLElement, [glyph as unknown as HTMLElement], 0);
     const created = doc.created;
     flight.paint(240, false, () => [{ x: 0, y: 0, w: 40, h: 40 }]);
     expect(ctx.clip).toHaveBeenCalledOnce();
     expect(ctx.fillText).toHaveBeenCalledWith("a", 0, 0);
     ctx.fillText.mockClear();
-    flight.paint(300, true, () => []);
-    expect(ctx.fillText).not.toHaveBeenCalled();
+    const pose = ctx.translate.mock.calls.at(-1);
+    flight.paint(240, true, () => []);
+    expect(ctx.fillText).toHaveBeenCalledOnce();
+    expect(ctx.translate.mock.calls.at(-1)).toEqual(pose);
+    expect(ctx.rotate.mock.calls.at(-1)).toEqual([0]);
     expect(ctx.clearRect).toHaveBeenCalledTimes(2);
+    ctx.fillText.mockClear();
+    flight.paint(420, true, () => []);
+    expect(ctx.fillText).not.toHaveBeenCalled();
     // A new release may arrive before paint retires the old record on the exact expiry frame.
-    fx.finish("a", "defence", 640);
     glyph.getBoundingClientRect = () => ({ left: 180, top: 500, width: 16, height: 32 });
-    flight.capture(fx, word as unknown as HTMLElement, [glyph as unknown as HTMLElement]);
+    flight.capture(release("a", "defence", 1), word as unknown as HTMLElement, [glyph as unknown as HTMLElement], 640);
     flight.paint(900, false, () => []);
     expect(ctx.fillText).toHaveBeenCalledOnce();
     expect(ctx.translate.mock.calls.at(-1)?.[0]).toBe(188);
@@ -83,9 +101,7 @@ describe("protected pooled word canvas", () => {
         letters.forEach((glyph, i) => {
           glyph.getBoundingClientRect = () => ({ left: 6 + i * 18, top: height! - bottomGap, width: 16, height: 32 });
         });
-        const fx = new WordFx();
-        fx.finish("ward", "defence", 0);
-        capture(fx);
+        capture("defence");
         const originY = height! - bottomGap + 16;
         const ys = new Map<number, number[]>();
         for (let now = 40; now < 640; now += 2) {
@@ -126,9 +142,7 @@ describe("protected pooled word canvas", () => {
 
   it("renders the full attack rise at readable opacity and keeps painted motes inside the viewport until expiry", () => {
     const { ctx, flight, capture, loadGlint } = canvasFixture(1280, 720);
-    const fx = new WordFx();
-    fx.finish("ward", "attack", 0);
-    capture(fx);
+    capture("attack");
     loadGlint();
     expect(ctx.fillStyle).toBe(WORD_GLINT_COLOR);
     const glyphAlpha: number[] = [], moteAlpha: number[] = [];

@@ -55,6 +55,27 @@ describe("learning events of typed words (canon §17)", () => {
 });
 
 describe("Học trước and Thẻ Ôn events (canon §17, D17)", () => {
+  it("sends exactly one hinted review-card for a picked card through the real queue", () => {
+    const sent: IcLearningEvent[] = [];
+    const ledger = createNewWordLedger({ v: 1, entries: [] });
+    const saved = vi.fn();
+    const session = createLearning({ dryRun: false, ledger, now: () => 5_000, send: (event) => sent.push(event), onLedgerChange: saved });
+    session.onEvents([{ type: "word-first-seen", tick: 100, seat: 0, wordId: "river", channel: "card" }], world);
+    expect(sent).toEqual([]);
+    expect(saved).toHaveBeenCalledExactlyOnceWith(ledger);
+    session.flush();
+    session.flush();
+    session.dispose();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ entityId: "river", userAnswer: "river", activityType: "review-card", channel: "card", hintUsed: true, result: "correct" });
+    expect(sent[0]?.dryRun).toBeUndefined();
+    expect(sent[0]?.bot).toBeUndefined();
+    expect(isRightRecall(sent[0]?.activityType, sent[0]?.result, sent[0]?.hintUsed)).toBe(false);
+    expect(learningRuleProblems(sent, { queued: true })).toEqual([]);
+    expect(session.queue.sent).toBe(1);
+    expect(session.queue.blocked).toBe(0);
+  });
+
   it("Học trước is review-card with hintUsed true, never a right recall; it goes through the ledger", () => {
     const sent: IcLearningEvent[] = [];
     const ledger = createNewWordLedger({ v: 1, entries: [] });
@@ -124,7 +145,12 @@ describe("dry run and the queue (canon §17.2, D43)", () => {
     const session = createLearning({ dryRun: false, bot: true, ledger: createNewWordLedger({ v: 1, entries: [] }), now: () => 0, send, log });
     session.onEvents([complete("sun"), { type: "victory", tick: 5, stars: 3 }], world);
     expect(send).not.toHaveBeenCalled();
-    expect(session.queue.blocked).toBe(1);
+    // T6 / D43: even a misconfigured bot remains a draft before the queue boundary.
+    expect(session.drafts).toHaveLength(1);
+    expect(session.drafts[0]).toMatchObject({ entityId: "sun", bot: true, dryRun: true });
+    expect(session.queue.blocked).toBe(0);
+    expect(session.queue.sent).toBe(0);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it("flags a second scored typing event of one word and unknown activity types (HC7 checker)", () => {

@@ -25,7 +25,15 @@ describe("survival bot policies and gate accounting", () => {
     expect(run.endWave).toBeLessThanOrEqual(3);
   });
   it("uses real keys, buys in prep, and never emits an invalid shop command", () => {
-    const run = runSurvival({ ...options, maxTicks: 3600 });
+    let sawOffer = false;
+    const run = runSurvival({ ...options, maxTicks: 3600 }, (world) => {
+      if (world.cardOffer && !sawOffer) {
+        sawOffer = true;
+        expect(shopCommand(world, 0)).toBeUndefined();
+      }
+      return false;
+    });
+    expect(sawOffer).toBe(true);
     expect(run.stats.words).toBeGreaterThan(0);
     expect(run.stats.wrongKeys).toBeGreaterThan(0);
     expect(run.economy.spent).toBeGreaterThan(0);

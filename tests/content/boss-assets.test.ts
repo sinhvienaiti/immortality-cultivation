@@ -1,8 +1,8 @@
 import { existsSync, openSync, readSync, closeSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BOSS_ASSETS, BOSS_MODEL_FOR } from "../../src/content/boss-assets";
-import { BOSSES } from "../../src/content/data/boss";
+import { BOSS_ASSETS, BOSS_MODEL_FOR, CODE_BOSSES } from "../../src/content/boss-assets";
+import { BOSSES, SUMMONED_BOSSES } from "../../src/content/data/boss";
 
 const root = resolve(import.meta.dirname, "../..");
 const publicFile = (url: string): string => resolve(root, "public", url.slice(1));
@@ -21,8 +21,9 @@ function clips(path: string): string[] {
 
 describe("boss asset ledger (presentation only)", () => {
   it("maps every simulation boss and keeps its GLBs ignored by the media store", () => {
-    expect(Object.keys(BOSS_MODEL_FOR).sort()).toEqual(Object.keys(BOSSES).sort());
-    for (const model of Object.values(BOSS_MODEL_FOR)) expect(BOSS_ASSETS[model]).toBeDefined();
+    expect(Object.keys(BOSS_MODEL_FOR).sort()).toEqual([...Object.keys(BOSSES), ...Object.keys(SUMMONED_BOSSES)].sort());
+    // Code-assembled presentations (Xiangliu) have no single GLB entry.
+    for (const model of Object.values(BOSS_MODEL_FOR)) if (!(CODE_BOSSES as readonly string[]).includes(model)) expect(BOSS_ASSETS[model as keyof typeof BOSS_ASSETS]).toBeDefined();
     expect(readFileSync(resolve(root, ".gitignore"), "utf8")).toContain("public/assets/**");
   });
   for (const def of Object.values(BOSS_ASSETS)) {

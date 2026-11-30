@@ -77,11 +77,12 @@ describe("Bàn Quyết letter presenter", () => {
     frame(410);
     expect(root.style.getPropertyValue("--word-error")).toBe("1");
     frame(420);
-    expect(root.style.getPropertyValue("transform")).not.toBe("none");
-    frame(560);
+    expect(root.style.getPropertyValue("transform")).toBe("none");
+    expect(word.children[1]!.style.getPropertyValue("transform")).toContain("translateX(");
+    frame(600);
     expect(root.style.getPropertyValue("--word-error")).toBe("0");
     typeBackspace(world, 0);
-    frame(570);
+    frame(610);
     expect(word.children).toEqual(letters);
     expect(root.all(hasClass("ic-bq__mote"))).toEqual(motes);
     expect(doc.created).toBe(created);
@@ -89,7 +90,7 @@ describe("Bàn Quyết letter presenter", () => {
     expect(motes).toHaveLength(8);
   });
 
-  it("flashes the completed word this frame and reveals its zero-cooldown replacement only after the exit", () => {
+  it("reveals the zero-cooldown replacement this frame while the outgoing channel flashes", () => {
     const { world, doc, frame, cell } = setup();
     const entry = slotEntry(world, 0, 1)!;
     const text = entry.text;
@@ -100,23 +101,22 @@ describe("Bàn Quyết letter presenter", () => {
     stepWords(world);
     const next = slotEntry(world, 0, 1)!.text;
     frame(400);
-    expect(root.dataset.wordPhase).toBe("flash");
-    expect(word.textContent).toBe(text);
-    expect(word.style.getPropertyValue("--word-flash")).toBe("1");
-    frame(700);
-    expect(root.dataset.wordPhase).toBe("depart");
-    expect(word.textContent).toBe(text);
-    doc.documentElement.dataset.motion = "reduce";
-    frame(710);
-    expect(word.children.every(glyph => glyph.style.getPropertyValue("transform") === "translate(0px, 0px) rotate(0deg)")).toBe(true);
-    expect(root.all(hasClass("ic-bq__mote")).every(mote => mote.style.getPropertyValue("opacity") === "0")).toBe(true);
-    frame(1040);
     expect(root.dataset.wordPhase).toBe("enter");
     expect(word.textContent).toBe(next);
-    expect(word.children.every(glyph => glyph.style.getPropertyValue("opacity") === "0")).toBe(true);
+    expect(word.style.getPropertyValue("--word-flash")).toBe("0");
+    frame(700);
+    expect(root.dataset.wordPhase).toBe("steady");
+    expect(word.textContent).toBe(next);
+    doc.documentElement.dataset.motion = "reduce";
+    frame(710);
+    expect(word.children.every(glyph => glyph.style.getPropertyValue("transform") === "scale(1)")).toBe(true);
+    expect(root.all(hasClass("ic-bq__mote")).every(mote => mote.style.getPropertyValue("opacity") === "0")).toBe(true);
+    frame(1040);
+    expect(word.textContent).toBe(next);
+    expect(word.children.every(glyph => glyph.style.getPropertyValue("opacity") === "1")).toBe(true);
   });
 
-  it("dims cooling previews without an underline and fades defence downward", () => {
+  it("shows cooling previews immediately without an underline while defence leaves independently", () => {
     const { world, frame, cell } = setup();
     const text = slotEntry(world, 0, 3)!.text;
     for (const char of text) typeKey(world, key(world, char));
@@ -125,7 +125,8 @@ describe("Bàn Quyết letter presenter", () => {
     const root = cell("slot-3");
     const word = root.find(hasClass("ic-bq__word"))!;
     frame(700);
-    expect(Number(word.children[0]!.style.getPropertyValue("transform").match(/translate\([^,]+, ([^p]+)px/)?.[1])).toBeGreaterThan(10);
+    expect(root.className).toContain("is-preview");
+    expect(word.children[0]!.style.getPropertyValue("transform")).toBe("scale(1)");
     frame(1040);
     expect(root.className).toContain("is-preview");
     expect(root.find(hasClass("ic-bq__ring"))!.hidden).toBe(false);
@@ -144,7 +145,8 @@ describe("Bàn Quyết letter presenter", () => {
     const secondLetters = [...second.find(hasClass("ic-bq__word"))!.children];
     for (const char of text) typeKey(world, key(world, char));
     frame(700);
-    expect(first.dataset.wordPhase).toBe("flash");
+    expect(first.dataset.wordPhase).toBe("empty");
+    expect(first.find(hasClass("ic-bq__word"))!.textContent).toBe("");
     expect(cell("seal-" + indices[1])).toBe(second);
     expect(second.find(hasClass("ic-bq__word"))!.children).toEqual(secondLetters);
     frame(1340);
@@ -153,7 +155,7 @@ describe("Bàn Quyết letter presenter", () => {
     expect(host.children).toHaveLength(0);
   });
 
-  it("reads a browser reduced-motion change even when the game setting is full", () => {
+  it("lets the explicit Full setting win over browser reduced motion", () => {
     const { world, doc, frame, cell } = setup();
     doc.documentElement.dataset.motion = "full";
     doc.systemReduced = true;
@@ -161,6 +163,6 @@ describe("Bàn Quyết letter presenter", () => {
     typeKey(world, key(world, entry.text[0]!));
     frame(400);
     frame(440);
-    expect(cell("slot-1").find(hasClass("ic-bq__word"))!.children[0]!.style.getPropertyValue("transform")).toBe("scale(1)");
+    expect(cell("slot-1").find(hasClass("ic-bq__word"))!.children[0]!.style.getPropertyValue("transform")).not.toBe("scale(1)");
   });
 });

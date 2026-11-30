@@ -62,7 +62,8 @@ describe("survival hero positions (S2)", () => {
     expect(heroPos(world, 2)).toBe(world.heroes![1]);
     expect(heroPos(world, 0)).toBeNull();
     const keys = Object.keys(world);
-    expect(keys.indexOf("heroes")).toBe(keys.indexOf("boss") + 1);
+    expect(keys.indexOf("cards")).toBe(keys.indexOf("boss") + 1);
+    expect(keys.indexOf("heroes")).toBe(keys.indexOf("cards") + 1);
     expect(keys.indexOf("survival")).toBe(keys.indexOf("heroes") + 1);
     expect(keys.indexOf("stats")).toBe(keys.indexOf("survival") + 1);
   });

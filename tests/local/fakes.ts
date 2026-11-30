@@ -39,6 +39,7 @@ export const CANON_BEASTS: Readonly<Record<SpeciesId, { readonly w100: number; r
   "thiet-giap-tru": { w100: 300, speedMm: 1900, tier: "medium" },
   "lang-dau-dan": { w100: 700, speedMm: 2400, tier: "general" },
   "thiet-boi-lang-vuong": { w100: BOSS.w100, speedMm: 1350, tier: "boss" },
+  "tuong-lieu": { w100: BOSS.w100, speedMm: 1350, tier: "boss" },
 };
 
 /** canon §10.3: Cuồng +30 % speed, Thiết Bì +2 W. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createReplayHeader, loadMatch, matchRulesHash, newWordAllowance, type MatchDeps, type MatchRequest } from "../../src/app/app";
+import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { contentHash } from "../../src/content/rules";
 import type { DeckWord, StageDef } from "../../src/content/types";
 import type { NewWordLedger } from "../../src/typing/new-word-ledger";
@@ -61,6 +62,15 @@ describe("match loading and the replay header", () => {
     expect(Object.keys(header.deck[0]!)).toEqual(["wordId", "text", "group", "mastery", "recalls", "assumed"]);
   });
 
+  it.each(["front", "ring"] as const)("retains open survival spawn=%s through loading and JSON replay export", spawn => {
+    const { header } = loadMatch({ ...REQUEST, mode: "survival", arena: "open", spawn }, fakeDeps(7, {}));
+    expect(JSON.parse(JSON.stringify(header))).toMatchObject({ mode: "survival", arena: "open", spawn });
+    for (const arena of [undefined, "fan"] as const) {
+      expect(createReplayHeader({ ...REQUEST, mode: "survival", arena, spawn }, DECK, 3, 1000, "0badc0de")).not.toHaveProperty("spawn");
+    }
+    expect(createReplayHeader(REQUEST, DECK, 3, 1000, "0badc0de")).not.toHaveProperty("spawn");
+  });
+
   it("snapshots the ledger once and builds the deck from its own seeded stream", () => {
     const first: { allowance?: number; rngFirst?: number } = {};
     const second: { allowance?: number; rngFirst?: number } = {};
@@ -81,5 +91,15 @@ describe("match loading and the replay header", () => {
     expect(matchRulesHash(STAGE)).toBe(hash);
     expect(matchRulesHash({ ...STAGE, id: "other" })).not.toBe(hash);
     expect(contentHash([{ a: 1 }])).not.toBe(contentHash([{ a: 2 }]));
+  });
+
+  it("keeps pre-C1 heart rule hashes and adds both card tables only to survival", () => {
+    expect(matchRulesHash(STAGE)).toBe("455dccdf");
+    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("455dccdf");
+    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("45bc9b6c");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("5a79675d");
+    const survival = matchRulesHash(THANH_THACH_AI, { mode: "survival" });
+    expect(survival).not.toBe("bec09b2c"); // Measured immediately before C1.
+    expect(survival).not.toBe(matchRulesHash(THANH_THACH_AI, { mode: "heart" }));
   });
 });

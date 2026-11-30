@@ -18,6 +18,10 @@ export class TestNode {
   title = "";
   clientWidth = 1264;
   scrollWidth = 140;
+  offsetLeft = 0;
+  offsetTop = 0;
+  offsetWidth = 16;
+  offsetHeight = 32;
   private text = "";
   private readonly attributes = new Map<string, string>();
   readonly classList = {
@@ -32,6 +36,8 @@ export class TestNode {
   constructor(readonly ownerDocument: TestDocument, readonly tag: string) {}
   set textContent(value: string) { this.text = value; this.children = []; }
   get textContent(): string { return this.text + this.children.map(child => child.textContent).join(""); }
+  set nodeValue(value: string) { this.text = value; }
+  get nodeValue(): string { return this.text; }
   append(...children: TestNode[]): void {
     for (const child of children) { child.remove(); child.parent = this; this.children.push(child); }
   }
@@ -47,7 +53,7 @@ export class TestNode {
   }
   setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
-  getBoundingClientRect(): { width: number } { return { width: this.textContent.length * 16 }; }
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number } { return { left: 80, top: 600, width: this.textContent.length * 16, height: 32 }; }
   getContext(): null { return null; }
   find(test: (node: TestNode) => boolean): TestNode | undefined {
     if (test(this)) return this;

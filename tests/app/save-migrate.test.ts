@@ -91,8 +91,15 @@ describe("save keys: migrate the v1 samples", () => {
     expect(JSON.parse(encode("newwords", migrate("newwords", NEWWORDS_SAMPLE)!, now - 1)).entries.map((e: { wordId: string }) => e.wordId)).toEqual(["stone"]);
   });
 
+  it(".newwords: preserves a card-channel meeting across save and reload", () => {
+    const store = memoryStore();
+    const snapshot = { v: 1 as const, entries: [{ wordId: "river", firstSeenMs: 1_000_000, channel: "card" as const }] };
+    expect(saveKey("newwords", snapshot, 1_000_001, store)).toBe(true);
+    expect(loadKey("newwords", store)).toEqual({ value: snapshot, from: "key" });
+  });
+
   it(".settings: valid values kept, empty keymap codes dropped, bad values back to defaults", () => {
-    expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ v: 1, motion: "reduce", textScale: 125, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
+    expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ v: 1, motion: "reduce", textScale: 125, typingFx: "full", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
     expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "ultra" }))).toEqual({ ...defaultValue("settings") });
   });
 

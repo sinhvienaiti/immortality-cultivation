@@ -21,6 +21,32 @@ describe("URL flags (M0A_PLAN §6.9)", () => {
     expect(optionsFromUrl("?speed=0.1", true).speed).toBe(0.25);
     expect(optionsFromUrl("?speed=abc", true).speed).toBeUndefined();
   });
+
+  it.each([false, true])("defaults survival to open/front and keeps arena/spawn overrides (dev=%s)", dev => {
+    for (const search of ["?mode=survival", "?mode=survival&arena=open", "?mode=survival&arena=unknown&spawn=unknown"]) {
+      expect(optionsFromUrl(search, dev)).toMatchObject({ mode: "survival", arena: "open", spawn: "front" });
+    }
+    expect(optionsFromUrl("?mode=survival&spawn=front", dev).spawn).toBe("front");
+    expect(optionsFromUrl("?mode=survival&spawn=ring", dev)).toMatchObject({ arena: "open", spawn: "ring" });
+    const fan = optionsFromUrl("?mode=survival&arena=fan&spawn=ring", dev);
+    expect(fan.arena).toBe("fan");
+    expect(fan).not.toHaveProperty("spawn");
+    for (const search of ["", "?arena=open&spawn=ring", "?mode=heart&arena=open&spawn=front", "?mode=waves&arena=fan&spawn=ring"]) {
+      const options = optionsFromUrl(search, dev);
+      expect(options.mode).toBeUndefined();
+      expect(options).not.toHaveProperty("arena");
+      expect(options).not.toHaveProperty("spawn");
+    }
+  });
+
+  it("reads ?skills=talisman only alongside ?mode=survival", () => {
+    for (const dev of [false, true]) {
+      expect(optionsFromUrl("?mode=survival&skills=talisman", dev)).toMatchObject({ mode: "survival", skillMode: "talisman" });
+      for (const search of ["", "?skills=talisman", "?mode=heart&skills=talisman", "?mode=x&skills=talisman", "?mode=survival", "?mode=survival&skills=slots", "?mode=survival&skills=x", "?mode=survival&skills=Talisman"]) {
+        expect(optionsFromUrl(search, dev).skillMode).toBeUndefined();
+      }
+    }
+  });
 });
 
 describe("first tier by GPU (canon §20.1)", () => {
