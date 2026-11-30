@@ -114,6 +114,7 @@ export class LabSound {
   };
   private readonly death: Bucket = { open: false, age: 0, count: 0, x: 0, power: 0 };
   private rr = 0;
+  private readonly lastTake = new Map<string, string>();
   /** What the lab asked for since reset, by id (heard or silent: files may be absent). */
   readonly asked: Record<string, number> = {};
   /** Sounds actually started (a file was there). */
@@ -256,7 +257,7 @@ export class LabSound {
     return load;
   }
 
-  /** Plays one take of `id` (round robin over its files); silent when it has none (yet). */
+  /** Plays one take of `id` (random choice without adjacent repeats); silent when it has none (yet). */
   private play(id: string, bus: Bus, gain: number, pan = 0, rate = 1, gap = 0.03): boolean {
     this.asked[id] = (this.asked[id] ?? 0) + 1;
     // The element's take when it has one (counted under its own id too); the gap stays the event's.
@@ -267,12 +268,12 @@ export class LabSound {
     const list = this.files.get(use);
     const recording = this.recording;
     if (recording !== null) {
-      // The same choices as live playback (round robin, ±5 % rate, the gap), on the lab clock.
+      // The same choices as live playback (no adjacent repeat, ±3 % rate, the gap), on the lab clock.
       if (!this.enabled || list === undefined || list.length === 0) return false;
       // A tolerance: the clock sums 1/60 steps, so three frames come out a hair under 0.05.
       if (this.clock - (this.lastRecorded.get(id) ?? -Infinity) < gap - 1e-6) return false;
       this.lastRecorded.set(id, this.clock);
-      const url = list[this.rr++ % list.length]!;
+      const url = this.pick(use, list);
       recording.push({ at: this.clock, url, gain: gain * BUS_GAIN[bus], send: sendLevel / BUS_GAIN[bus], pan: clamp(pan, -1, 1), rate: this.rateOf(bus, rate), ...(bus === "voice" ? { voice: true } : {}) });
       this.played += 1;
       return true;
@@ -281,7 +282,7 @@ export class LabSound {
     if (!this.enabled || context === null || list === undefined || list.length === 0) return false;
     const now = context.currentTime;
     if (now - (this.last.get(id) ?? -1) < gap) return false;
-    const url = list[this.rr++ % list.length]!;
+    const url = this.pick(use, list);
     const buffer = this.buffers.get(url);
     if (buffer === undefined) return false;
     this.last.set(id, now);
@@ -309,12 +310,19 @@ export class LabSound {
     return true;
   }
 
+  private pick(id: string, files: string[]): string {
+    const candidates = files.length > 1 ? files.filter(file => file !== this.lastTake.get(id)) : files;
+    const file = candidates[Math.floor(Math.random() * candidates.length)]!;
+    this.lastTake.set(id, file); this.rr++;
+    return file;
+  }
+
   /**
-   * A little variation per take (the kit's ±5 %), never on the voice: a callout keeps the picked voice's pitch, and
+   * A little variation per take (±3 %), never on the voice: a callout keeps the picked voice's pitch, and
    * its stressed word stays where the ultimate's cut-in is timed (callout-k5's "天").
    */
   private rateOf(bus: Bus, rate: number): number {
-    return bus === "voice" ? rate : rate * (0.96 + 0.08 * ((this.rr * 0.618) % 1));
+    return bus === "voice" ? rate : rate * (.97 + Math.random() * .06);
   }
 
   /** The first of `ids` that has files, else the last (asked, silent). */

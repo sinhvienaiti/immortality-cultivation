@@ -13,6 +13,7 @@
  * CONSUMABLE_DEFS); upgrade and refund amounts follow rules.ts MECHANISMS.
  * Owner: Lane 6.
  */
+import type { UiSound } from "../audio/hooks";
 import type { CommandSink, FrameInfo, Presenter } from "../app/contracts";
 import type { ShopModePanel } from "../app/input-router";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
@@ -161,6 +162,7 @@ export interface ShopModeModelOptions {
   readonly now?: () => number;
   /** The cursor moved to mechanism slot `index` (−1: no mechanism slot, or closed): the stage highlights it. */
   readonly onCursor?: (index: number) => void;
+  readonly onSound?: (id: UiSound) => void;
 }
 
 export class ShopModeModel implements ShopModePanel {
@@ -193,6 +195,7 @@ export class ShopModeModel implements ShopModePanel {
 
   open(): void {
     if (this.world === null || !canShop(this.world.phase)) return;
+    if (!this.isOpen) this.options.onSound?.("ui-panel-open");
     this.isOpen = true;
     this.message = "";
     this.confirm = null;
@@ -200,6 +203,7 @@ export class ShopModeModel implements ShopModePanel {
   }
 
   close(): void {
+    if (this.isOpen) this.options.onSound?.("ui-panel-close");
     this.isOpen = false;
     this.confirm = null;
     this.options.onCursor?.(-1);
@@ -213,7 +217,9 @@ export class ShopModeModel implements ShopModePanel {
   pick(index: number): void {
     const items = shopItems();
     if (items.length === 0) return;
-    this.item = ((index % items.length) + items.length) % items.length;
+    const next = ((index % items.length) + items.length) % items.length;
+    if (this.isOpen && next !== this.item) this.options.onSound?.("ui-cursor-move");
+    this.item = next;
     this.confirm = null;
   }
 
@@ -222,7 +228,10 @@ export class ShopModeModel implements ShopModePanel {
     const count = this.rows().length;
     if (count === 0) return;
     const row = ((index % count) + count) % count;
-    if (row !== this.row) this.confirm = null;
+    if (row !== this.row) {
+      this.confirm = null;
+      if (this.isOpen) this.options.onSound?.("ui-cursor-move");
+    }
     this.row = row;
     this.cursorMoved();
   }
@@ -320,6 +329,7 @@ export class ShopModeModel implements ShopModePanel {
       else this.send({ type: "sell", seat: this.seat, slot: row.index }, "Sell " + name);
       return;
     }
+    this.options.onSound?.("ui-confirm");
     this.confirm = { action, row: this.row, until: now + SHOP_MODE.confirmMs };
     if (action === "upgrade") {
       const price = upgradePrice(row.mech, row.level);

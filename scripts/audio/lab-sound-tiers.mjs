@@ -1,8 +1,9 @@
 // Ticket 269: deterministic audit, one approved attack edit, trims and shared convolution IR.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, readdirSync, copyFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { SOUND_TIER, SOUND_TRIM_DB, TIER_TARGET, staticDb } from "../../src/lab/sound-tiers.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -22,7 +23,7 @@ const RT60 = 2.2;
 const json = (value, space) => JSON.stringify(value, (_key, v) => typeof v === "number" && !Number.isFinite(v) ? String(v) : v, space);
 
 function run(program, argv, encoding = null) {
-  console.log([program, ...argv].map((v) => /^[\w./:=+,-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`).join(" "));
+  if (command !== "backlog") console.log([program, ...argv].map((v) => /^[\w./:=+,-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`).join(" "));
   const r = spawnSync(program, argv, { encoding, maxBuffer: 1 << 27 });
   if (r.error || r.status !== 0) throw new Error(`${program}: ${r.error?.message ?? r.stderr?.toString().slice(-3000)}`);
   return r;
@@ -62,7 +63,175 @@ function measure(file) {
     mMax: Math.max(...moments), tp: Number(peaks.at(-1)[1]),
     tPeak: peak / 1000, atk: peak - first, t40: tail40 - peak,
     at500Db: at500 > 0 ? 10 * Math.log10(at500 / peakPower) : -Infinity,
+    onset: Math.max(0, first / 1000 - .003), end: Math.min(samples / 16000, tail40 / 1000 + .05),
+    highFraction: spectralFraction(pcm),
   };
+}
+
+// Windowed FFT energy above 4 kHz, excluding silence; a selection measurement, not a listening score.
+function spectralFraction(pcm) {
+  let high = 0, total = 0;
+  const n = 512, count = pcm.length / 4;
+  for (let start = 0; start + n <= count; start += Math.max(n, Math.floor(count / 24))) {
+    const re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[i] = pcm.readFloatLE((start + i) * 4) * (.5 - .5 * Math.cos(2 * Math.PI * i / (n - 1)));
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) [re[i], re[j]] = [re[j], re[i]];
+    }
+    for (let size = 2; size <= n; size *= 2) for (let at = 0; at < n; at += size) for (let k = 0; k < size / 2; k++) {
+      const a = at + k, b = a + size / 2, angle = -2 * Math.PI * k / size;
+      const r = re[b] * Math.cos(angle) - im[b] * Math.sin(angle), v = re[b] * Math.sin(angle) + im[b] * Math.cos(angle);
+      re[b] = re[a] - r; im[b] = im[a] - v; re[a] += r; im[a] += v;
+    }
+    for (let k = 1; k <= n / 2; k++) { const p = re[k] ** 2 + im[k] ** 2; total += p; if (k * 16000 / n >= 4000) high += p; }
+  }
+  return total ? high / total : 0;
+}
+
+/** xa25: measured derivatives of existing recordings only. Never modifies the source takes. */
+function backlog() {
+  const tsRecord = value => "{\n" + Object.entries(value).map(([k, v]) => "  " + JSON.stringify(k) + ": " + JSON.stringify(v) + ",").join("\n") + "\n}";
+  const raw = join(ROOT, "art-src/lab/firefly-sprint-2026-11-05/sound");
+  const out = join(ROOT, "public/assets/immortality-cultivation/audio/sfx/backlog");
+  const report = { status: "NOT LISTENED — chỉ đo máy, chờ chủ dự án nghe", events: {}, elements: {}, candidates: {} };
+  const path = join(out, "SOURCES.json");
+  const cached = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : report;
+  mkdirSync(out, { recursive: true });
+  const save = () => writeFileSync(path, json(report, 2) + "\n");
+  const prepared = (id, sources, target, cap) => {
+    const old = cached.events[id];
+    if (old && old.files.length >= Math.min(3, sources.length) && old.files.every(f => existsSync(join(ROOT, f.file)))) { report.events[id] = old; if (cached.candidates[id]) report.candidates[id] = cached.candidates[id]; return; }
+    const candidates = sources.map(source => ({ source, ...measure(source) })).filter(m => m.mMax > -55);
+    // Reject near-silent takes; prefer an immediate useful onset and usable spectral energy.
+    candidates.sort((a, b) => (a.atk + Math.max(0, a.onset - .1) * 200 - a.highFraction * 10) - (b.atk + Math.max(0, b.onset - .1) * 200 - b.highFraction * 10));
+    report.candidates[id] = candidates;
+    const entries = candidates.slice(0, 3).map((m, i) => {
+      const name = `${id}-${i + 1}.ogg`, dest = join(out, name);
+      const length = Math.min(cap, m.end - m.onset), gain = Math.min(target - m.mMax, -1.8 - m.tp);
+      const filter = `atrim=start=${m.onset}:duration=${length},asetpts=PTS-STARTPTS,volume=${gain}dB,afade=t=in:d=0.002,afade=t=out:st=${Math.max(0, length - .04)}:d=0.04,aresample=192000,alimiter=limit=0.79:level=false,aresample=48000`;
+      ffmpeg(["-v", "error", "-y", "-i", m.source, "-af", filter, "-ac", "1", "-c:a", "libopus", "-b:a", "96k", dest]);
+      let measured = measure(dest);
+      if (measured.tp > -1.4) {
+        const tmp = dest + ".tmp.ogg";
+        ffmpeg(["-v", "error", "-y", "-i", dest, "-af", `volume=${-1.8 - measured.tp}dB`, "-c:a", "libopus", "-b:a", "96k", tmp]);
+        copyFileSync(tmp, dest); unlinkSync(tmp); measured = measure(dest);
+      }
+      if (measured.tp > -1) throw Error(`Peak exceeded: ${dest}`);
+      return { ...measured, file: relative(ROOT, dest), source: relative(ROOT, m.source), start: m.onset, length, gainDb: gain };
+    });
+    report.events[id] = { target, files: entries };
+    save(); console.log(`backlog: ${id}, ${entries.length} biến thể`);
+  };
+  const foe = JSON.parse(readFileSync(join(AUDIO, "foes/manifest.json"), "utf8"));
+  const foeIds = Object.keys(foe.events).filter(id => !foe.events[id].loop);
+  for (const id of foeIds) {
+    const e = foe.events[id], dir = join(raw, "tt-sfx-" + e.source.split("/")[0]);
+    const sibling = join(raw, "tt-sfx-beast-" + e.source.split("/")[0]);
+    const dirs = [...new Set([dir, sibling])].filter(p => existsSync(p));
+    const sources = dirs.length ? dirs.flatMap(p => readdirSync(p).filter(f => /^take\d+\.wav$/.test(f)).map(f => join(p, f))) : e.variants.map(v => join(AUDIO, "foes", v.wav));
+    prepared("foe-" + id, sources, e.targetMomentaryLufs, e.seconds);
+  }
+  for (const id of readdirSync(raw).filter(id => /^tt-sfx-(reward|meditation|ui|trib|mech)-/.test(id) || /^tt-sfx-world-(wave-warning|wave-clear|heart-low-pulse|node-off|node-on)$/.test(id)).sort()) {
+    const key = id.slice(7), dir = join(raw, id);
+    const big = /trib-(lightning-strike|breakthrough|passed)|reward-(rare-drop|dao-fruit-reveal)|meditation-enlighten/.test(key);
+    const loop = key.endsWith("loop"), target = big ? -12 : loop ? -27 : key.startsWith("mech") ? -18 : -22;
+    prepared(key, readdirSync(dir).filter(f => /^take\d+\.wav$/.test(f)).map(f => join(dir, f)), target, loop ? 4 : big ? 2.5 : key.startsWith("ui") ? .65 : 1.2);
+  }
+  const manifestPath = join(AUDIO, "manifest.json"), manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const elements = ["water", "thunder", "wind", "ice", "dark", "light", "wood", "earth", "poison", "blood", "void", "star"];
+  const fixture = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  for (const [id, files] of Object.entries(manifest).filter(([id]) => elements.some(el => id.endsWith("-" + el)))) {
+    const phase = id.replace(new RegExp(`-(${elements.join("|")})$`), "");
+    const tier = phase === "cast" || phase === "flyby" ? "T2" : phase.startsWith("impact") ? "T3" : phase === "world-climax" ? "T6" : phase.startsWith("world") ? "T5" : "T4";
+    let rows = cached.elements[id]?.files;
+    if (!rows || !rows.every(f => existsSync(join(AUDIO, id, f.name)))) rows = files.map((name, i) => {
+      const original = name.replace(/-xa25(?=\.ogg$)/, ""), source = join(AUDIO, id, original), m = measure(source);
+      const length = Math.min(phase === "cast" ? 1.6 : phase === "flyby" ? .75 : phase.startsWith("impact") ? 1 : phase.startsWith("world") ? 3 : 1.4, m.end - m.onset);
+      const output = `${String(i + 1).padStart(2, "0")}-xa25.ogg`, dest = join(AUDIO, id, output);
+      const gain = Math.min(0, -1.8 - m.tp);
+      ffmpeg(["-v", "error", "-y", "-i", source, "-af", `atrim=start=${m.onset}:duration=${length},asetpts=PTS-STARTPTS,volume=${gain}dB,afade=t=in:d=0.002,afade=t=out:st=${Math.max(0, length-.04)}:d=0.04`, "-ac", "1", "-c:a", "libopus", "-b:a", "96k", dest]);
+      let measured = measure(dest);
+      if (measured.tp > -1.4) {
+        const tmp = dest + ".tmp.ogg";
+        ffmpeg(["-v", "error", "-y", "-i", dest, "-af", `volume=${-2.2 - measured.tp}dB`, "-c:a", "libopus", "-b:a", "96k", tmp]);
+        copyFileSync(tmp, dest); unlinkSync(tmp); measured = measure(dest);
+      }
+      if (measured.tp > -1) throw Error(`Element peak exceeded: ${dest}`);
+      return { name: output, source: relative(ROOT, source), start: m.onset, length, ...measured };
+    });
+    for (const row of rows) {
+      if (row.tierMatched || !["T4", "T5", "T6"].includes(tier)) continue;
+      const dest = join(AUDIO, id, row.name);
+      for (let pass = 0; pass < 3 && row.mMax < TIER_TARGET[tier] - 1; pass++) {
+        const tmp = dest + ".tier.ogg";
+        ffmpeg(["-v", "error", "-y", "-i", dest, "-af", `volume=${TIER_TARGET[tier] - row.mMax}dB,aresample=192000,alimiter=limit=0.79:attack=1:release=40:level=false,aresample=48000`, "-c:a", "libopus", "-b:a", "96k", tmp]);
+        copyFileSync(tmp, dest); unlinkSync(tmp); Object.assign(row, measure(dest));
+      }
+      if (row.tp > -1.4) {
+        const tmp = dest + ".tier.ogg";
+        ffmpeg(["-v", "error", "-y", "-i", dest, "-af", `volume=${-2.2 - row.tp}dB`, "-c:a", "libopus", "-b:a", "96k", tmp]);
+        copyFileSync(tmp, dest); unlinkSync(tmp); Object.assign(row, measure(dest));
+      }
+      row.tierMatched = true;
+      if (row.tp > -1) throw Error(`Tier peak exceeded: ${dest}`);
+    }
+    const mMax = Math.max(...rows.map(m => m.mMax)), tp = Math.max(...rows.map(m => m.tp));
+    // Nominal gain of this phase, including its bus and master.
+    const nominal = phase === "cast" ? .5 : phase === "flyby" ? .55 : phase.startsWith("impact") ? .9 : phase === "world-climax" ? 1 : .85;
+    const staticGain = 20 * Math.log10(nominal * (phase.startsWith("world") ? .85 : .8) * .9);
+    const trim = Math.round((Math.min(TIER_TARGET[tier] - mMax, -1 - tp) - staticGain) * 10) / 10;
+    report.elements[id] = { tier, trim, mMax, tp, files: rows }; manifest[id] = rows.map(m => m.name);
+    const old = fixture.events.findIndex(e => e.id === id), row = { id, mMax, tp };
+    if (old >= 0) fixture.events[old] = row; else fixture.events.push(row);
+    save(); console.log(`element: ${id}, ${tier}, trim ${trim}`);
+  }
+  writeFileSync(manifestPath, json(manifest, 1) + "\n");
+  writeFileSync(FIXTURE, json(fixture, 2) + "\n");
+  const sourcePath = join(AUDIO, "SOURCES.json"), source = JSON.parse(readFileSync(sourcePath, "utf8"));
+  source.xa25 = { status: report.status, measurements: relative(ROOT, path), elements: report.elements };
+  writeFileSync(sourcePath, json(source, 1) + "\n");
+  // Match the trimmed, encoded file, not the uncut source's loudest window.
+  for (const [id, event] of Object.entries(report.events)) for (const file of event.files) {
+    const delta = Math.min(event.target - file.mMax, -1.8 - file.tp);
+    if (Math.abs(delta) < .6 || file.levelMatched) continue;
+    const dest = join(ROOT, file.file), tmp = dest + ".level.ogg";
+    ffmpeg(["-v", "error", "-y", "-i", dest, "-af", `volume=${delta}dB`, "-c:a", "libopus", "-b:a", "96k", tmp]);
+    copyFileSync(tmp, dest); unlinkSync(tmp);
+    const m = measure(dest);
+    if (m.tp > -1) throw Error(`Encoded peak exceeded: ${dest}`);
+    Object.assign(file, { ...m, file: file.file, levelMatched: true, correctionDb: delta });
+    console.log(`level: ${id}, ${m.mMax} LUFS-M`);
+  }
+  for (const event of Object.values(report.events)) for (const file of event.files) {
+    file.sha256 = createHash("sha256").update(readFileSync(join(ROOT, file.file))).digest("hex");
+    file.sourceSha256 = createHash("sha256").update(readFileSync(join(ROOT, file.source))).digest("hex");
+    const prompt = file.source.replace(/\.wav$/, ".prompt.txt");
+    if (existsSync(join(ROOT, prompt))) file.promptFile = prompt;
+  }
+  const tiersPath = join(ROOT, "src/lab/sound-tiers.ts");
+  let ts = readFileSync(tiersPath, "utf8").replace(/\n\/\/ xa25 generated[\s\S]*?\/\/ xa25 end\n?/g, "\n");
+  const block = `\n// xa25 generated: measured existing recordings; NOT LISTENED.\nObject.assign(SOUND_TIER, ${json(Object.fromEntries(Object.entries(report.elements).map(([id, e]) => [id, e.tier])), 2)});\nObject.assign(SOUND_TRIM_DB, ${json(Object.fromEntries(Object.entries(report.elements).map(([id, e]) => [id, e.trim])), 2)});\nexport const FIREFLY_LEVELS: Readonly<Record<string, readonly [number, number]>> = ${tsRecord(Object.fromEntries(Object.values(report.events).flatMap(e => e.files.map(f => [f.file, [f.mMax, f.tp]]))))};\n// xa25 end\n`;
+  ts = ts.replace("export const NOMINAL_GAIN", block + "\nexport const NOMINAL_GAIN");
+  // SOUND_TRIM_DB must exist before its generated extension executes.
+  const trimsStart = ts.indexOf("export const SOUND_TRIM_DB"), trimsEnd = ts.indexOf("\n};", trimsStart) + 3;
+  const trimsText = ts.slice(trimsStart, trimsEnd); ts = ts.slice(0, trimsStart) + ts.slice(trimsEnd);
+  ts = ts.replace("// xa25 generated", trimsText + "\n\n// xa25 generated");
+  writeFileSync(tiersPath, ts);
+  for (const event of Object.values(report.events)) {
+    const byLevel = [...event.files].sort((a, b) => b.mMax - a.mMax);
+    const consistent = byLevel.filter(f => f.mMax >= byLevel[0].mMax - 3.5);
+    event.selected = (consistent.length >= 2 ? consistent : byLevel.slice(0, 2)).map(f => f.file);
+  }
+  const defs = Object.entries(report.events).map(([id, e]) => {
+    const bus = id.startsWith("ui-") || id.startsWith("reward-") || id.startsWith("meditation-") ? "ui" : id.startsWith("foe-telegraph") || /foe-boss-(entrance|phase|summon)/.test(id) ? "warnings" : id.startsWith("mech-") ? "formation" : "enemies";
+    return [id, { files: e.files.filter(f => e.selected.includes(f.file)).map(f => "/" + f.file.replace(/^public\//, "")), lengthMs: Math.ceil(Math.max(...e.files.map(f => f.duration)) * 1000), bus, major: /foe-boss-(death|phase|entrance|charge-impact|rend-strike)|trib-lightning/.test(id) }];
+  });
+  const catalogPath = join(ROOT, "src/audio/catalog.ts");
+  let catalog = readFileSync(catalogPath, "utf8").replace(/\n\/\/ xa25 generated[\s\S]*?\/\/ xa25 end\n?/g, "\n");
+  catalog += `\n// xa25 generated: file library; absent runtime events stay pending in audio-backlog.\nconst BACKLOG_DEFS = ${tsRecord(Object.fromEntries(defs))} as const;\nexport const BACKLOG_SOUNDS: readonly SoundCard[] = Object.entries(BACKLOG_DEFS).map(([id, e]) => ({\n  id, purpose: "Existing recording " + id, shape: { prepare: "recorded onset", attack: "action contact", body: "recorded material", tail: "recorded decay" },\n  size: e.major ? "huge" : id.startsWith("foe-boss") ? "large" : /^foe-(elite|captain)/.test(id) ? "medium" : "small", lengthMs: e.lengthMs, bus: e.bus, priority: e.major || e.bus === "warnings" || /^foe-(boss|captain)/.test(id) ? 2 : id.startsWith("foe-elite") ? 3 : 5,\n  milestone: "M0a", silent: false, files: e.files, gainDb: e.major ? -3 : id.startsWith("foe-boss") ? -7 : -5,\n}));\nexport const backlogCard = (id: string): SoundCard | undefined => BACKLOG_SOUNDS.find(c => c.id === id);\nexport const backlogMajor = (id: string): boolean => BACKLOG_DEFS[id as keyof typeof BACKLOG_DEFS]?.major ?? false;\n// xa25 end\n`;
+  writeFileSync(catalogPath, catalog); save();
+  console.log(`${defs.length} cues, ${Object.keys(report.elements).length} element events`);
 }
 function writable(paths) {
   for (const path of paths) if (existsSync(path) && !force) throw new Error(`Already exists (use --force): ${path}`);
@@ -107,7 +276,9 @@ function trims() {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   const k7 = manifest["release-k7"].map((file) => measure(join(AUDIO, "release-k7", file)));
   if (k7.length !== 1 || manifest["release-k7"][0] !== "03a.ogg") throw new Error("release-k7 must use only 03a.ogg");
-  const events = summary.map(({ id, mMax, tp }) => id === "release-k7"
+  const extra = existsSync(join(ROOT, "public/assets/immortality-cultivation/audio/sfx/backlog/SOURCES.json"))
+    ? Object.entries(JSON.parse(readFileSync(join(ROOT, "public/assets/immortality-cultivation/audio/sfx/backlog/SOURCES.json"), "utf8")).elements).map(([id, m]) => ({ id, mMax: m.mMax, tp: m.tp })) : [];
+  const events = [...summary, ...extra].map(({ id, mMax, tp }) => id === "release-k7"
     ? { id, mMax: Math.max(...k7.map((m) => m.mMax)), tp: Math.max(...k7.map((m) => m.tp)) }
     : { id, mMax, tp }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const fixture = {
@@ -277,7 +448,8 @@ try {
       if (old?.id === "release-k7" && (Math.abs(m.mMax - old.momentaryMaxLUFS) > 0.1000001 || Math.abs(m.tp - old.truePeakDBTP) > 0.1000001)) throw new Error(`Audit reproduction differs by > 0.1: ${rel}`);
     }
     for (const m of measured) if (m.file === join(AUDIO, "release-k7/03a.ogg")) gates(measure(join(AUDIO, "release-k7/03.ogg")), m);
-  } else if (command === "attack") attack(files);
+  } else if (command === "backlog") backlog();
+  else if (command === "attack") attack(files);
   else if (command === "trims") trims();
   else if (command === "ir") ir();
   else throw new Error("Usage: lab-sound-tiers.mjs measure <file…> | trims | attack release-k7/03.ogg [--force] | ir [--check|--force]");

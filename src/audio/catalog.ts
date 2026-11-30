@@ -2,7 +2,10 @@
  * Silent sound hooks (canon §22, D26, Q6 of tools/audio-lab/DECISIONS.md):
  * the sound-id catalogue as canon §22 cards (purpose, the 4-part shape
  * prepare / attack / body / tail, size by the action's size, length, bus,
- * priority), every id `silent: true`: M0a plays nothing. Real sounds come at
+ * priority). Wave-card and realm ids use recorded Firefly components (558/582);
+ * UX8 keys use recorded components too (586). The 620 backlog ids and other
+ * M0a ids stay silent without files until approved recordings enter this catalogue.
+ * Real sounds come at
  * M0b from recorded CC0 or Audio Lab through the owner's blind listening
  * board, written up in docs/audio/SOUND_LIST.md; never synthesized (no
  * OscillatorNode, createOscillator or any other source here, no import of
@@ -39,10 +42,16 @@ export interface SoundCard {
   /** 1 highest (canon §22: own pronunciation → warnings, Trận Lực < 30 % → keys → own skills → allies, impacts → swarm, ambience). */
   readonly priority: 1 | 2 | 3 | 4 | 5 | 6;
   readonly milestone: SoundMilestone;
-  readonly silent: true;
+  readonly silent: boolean;
+  readonly files?: readonly string[];
+  /** Shorter word-completion pool for sustained fast typing (UX8). */
+  readonly shortFiles?: readonly string[];
+  readonly shortLengthMs?: number;
+  /** UI files use −20 LUFS-M; grade/backlash files carry T5 levels. */
+  readonly gainDb?: number;
 }
 
-const card = (id: string, purpose: string, shape: [string, string, string, string], size: SoundSize, lengthMs: number, bus: AudioBus, priority: SoundCard["priority"], milestone: SoundMilestone = "M0a"): SoundCard => ({
+const card = (id: string, purpose: string, shape: [string, string, string, string], size: SoundSize, lengthMs: number, bus: AudioBus, priority: SoundCard["priority"], milestone: SoundMilestone = "M0a", silent = true, gainDb = 0): SoundCard => ({
   id,
   purpose,
   shape: { prepare: shape[0], attack: shape[1], body: shape[2], tail: shape[3] },
@@ -51,16 +60,55 @@ const card = (id: string, purpose: string, shape: [string, string, string, strin
   bus,
   priority,
   milestone,
-  silent: true,
+  silent,
+  ...(!silent ? { files: [1, 2, 3, 4].map(n => `/assets/immortality-cultivation/audio/sfx/cards/${id}-${n}.ogg`), gainDb } : {}),
 });
 
-/** The M0a catalogue (all silent). */
+const REALM_DEFS: Readonly<Record<string, [string, [string, string, string, string], SoundSize, number, AudioBus, SoundCard["priority"], number]>> = {
+  "talisman-drop-mortal": ["Phù Phàm rơi", ["lụa chuyển", "ngọc chạm", "dây đàn gảy", "ngân nhẹ"], "small", 660, "world", 5, -6],
+  "talisman-drop-spirit": ["Phù Linh rơi", ["lụa chuyển", "ngọc ngân", "dây đàn và chuông", "hào quang tan"], "medium", 820, "world", 4, -3],
+  "talisman-drop-heaven": ["Phù Thiên rơi", ["lụa chuyển", "chuông ngọc sáng", "chuông lớn và đàn nhiều lớp", "ngân trời xa"], "large", 960, "world", 3, 0],
+  "talisman-pickup": ["Phù vào túi", ["—", "ngọc chạm lụa", "dây đàn ấm", "ngân tắt"], "tiny", 460, "ui", 3, -6],
+  "talisman-pouch-full": ["Túi phù đầy hoặc bị chặn", ["—", "bút chạm giấy", "dây trầm ngắn", "tắt êm"], "tiny", 360, "ui", 3, -8],
+  "realm-open": ["Dừng trận, mở cuộn Ngộ Đạo Cảnh", ["lụa giãn", "cuộn giấy mở", "đàn và chuông ngọc", "gió trời ngân"], "large", 1140, "ui", 2, -2],
+  "realm-close": ["Cuộn giấy khép, trận tiếp tục", ["lụa chuyển", "cuộn giấy khép", "dây đàn hạ", "gió giấy tan"], "small", 750, "ui", 2, -4],
+  "scribe-voice": ["Thư Linh ngân không lời bằng chuông và cổ cầm", ["dây đàn rung", "chuông ấm", "ngân trầm hiền", "dư âm trời"], "small", 1140, "ui", 2, -8],
+  "trial-key": ["Phím đúng trong thử thách", ["—", "bút chạm giấy", "dây đàn mảnh", "tắt ngắn"], "tiny", 110, "typing", 3, -8],
+  "trial-error": ["Phím sai trong thử thách", ["—", "nét bút khựng", "dây đàn trầm", "tắt êm"], "tiny", 210, "typing", 3, -11],
+  "trial-tick": ["Nhắc mười giây cuối", ["—", "ngọc chạm nhẹ", "dây đàn đơn", "tắt ngắn"], "tiny", 180, "ui", 2, -10],
+  "grade-heaven": ["Hạng Heaven-Sent", ["dây đàn dâng", "đại chuông sáng", "chuông ngọc và hợp âm", "vọng trời dài"], "huge", 1540, "ui", 2, 0],
+  "grade-mastery": ["Hạng Mastery", ["dây đàn dâng", "chuông sáng", "hợp âm ngọc", "ngân dài"], "large", 1140, "ui", 2, 0],
+  "grade-adept": ["Hạng Adept", ["—", "chuông ngọc", "dây đàn ấm", "ngân vừa"], "medium", 750, "ui", 2, 0],
+  "grade-novice": ["Hạng Novice", ["—", "dây đàn gảy", "ngọc ngân ấm", "đuôi mềm"], "small", 460, "ui", 2, 0],
+  "backlash": ["Tẩu Hỏa, khí lực đứt nhịp", ["khí chùng", "ấn rạn", "chiêng và dây trầm rền", "ngân đứt tan"], "large", 960, "ui", 2, 0],
+  "talisman-seal": ["Phù bị niêm", ["giấy căng", "ấn son chạm", "pháp ấn khép", "ngân tắt"], "small", 570, "self", 3, -5],
+  "talisman-burn": ["Phù tan", ["giấy rung", "ấn vỡ", "lụa và ánh ngọc tản", "ngân tan"], "small", 750, "self", 3, -5],
+};
+
+/** Realm recordings have their own directory and variant count; keep card() unchanged. */
+const realm = (id: string, count: 3 | 4): SoundCard => {
+  const [purpose, shape, size, lengthMs, bus, priority, gainDb] = REALM_DEFS[id]!;
+  return { id, purpose, shape: { prepare: shape[0], attack: shape[1], body: shape[2], tail: shape[3] },
+    size, lengthMs, bus, priority, gainDb, milestone: "M0a", silent: false,
+    files: Array.from({ length: count }, (_, n) => `/assets/immortality-cultivation/audio/sfx/realm/${id}-${n + 1}.ogg`) };
+};
+
+/** Keys share card semantics but keep their recordings and short tails in keys/. */
+const key = (id: string, shape: [string, string, string, string], lengthMs: number, gainDb: number): SoundCard => ({
+  id, purpose: { "key-letter": "Phím chữ đúng trên Bàn Quyết", "key-wrong": "Phím sai", "key-lock": "Phím đầu khóa một ô", "key-word": "Chữ cuối: từ thành nét thư pháp" }[id]!,
+  shape: { prepare: shape[0], attack: shape[1], body: shape[2], tail: shape[3] },
+  size: id === "key-word" ? "small" : "tiny", lengthMs, gainDb, bus: "typing", priority: 3, milestone: "M0a", silent: false,
+  files: [1, 2, 3, 4].map(n => `/assets/immortality-cultivation/audio/sfx/keys/${id}-${n}.ogg`),
+  ...(id === "key-word" ? { shortLengthMs: 220, shortFiles: [1, 2, 3, 4].map(n => `/assets/immortality-cultivation/audio/sfx/keys/key-word-short-${n}.ogg`) } : {}),
+});
+
+/** Other legacy M0a ids stay silent; recorded cards, realm and keys are audible. */
 export const SOUNDS: readonly SoundCard[] = [
-  // Keys (4): wood and a small bell, the voice rule of AUDIO_PIPELINE §6.2 (1–4 kHz energy dies fast).
-  card("key-letter", "Phím chữ đúng trên Bàn Quyết", ["—", "gõ gỗ khô", "chuông nhỏ ngắn", "đuôi thấp rất ngắn"], "tiny", 120, "typing", 3),
-  card("key-wrong", "Phím sai", ["—", "gõ gỗ trầm", "tiếng gỗ tắt nhanh", "không đuôi cao"], "tiny", 140, "typing", 3),
-  card("key-lock", "Phím đầu khóa một ô", ["—", "chạm mộc", "rung dây ngắn", "đuôi thấp"], "tiny", 180, "typing", 3),
-  card("key-word", "Chữ cuối: từ thành nét thư pháp", ["hít khí ngắn", "nét bút quét", "vệt khí bay", "đuôi vang thấp"], "small", 420, "typing", 3),
+  // Leave room for the slowest pitch and Vorbis decoder padding in the UX8 time caps.
+  key("key-letter", ["—", "gõ gỗ khô", "nét bút và dây đàn mảnh", "đuôi thấp rất ngắn"], 100, -12),
+  key("key-wrong", ["—", "gõ sơn mài trầm", "tiếng gỗ tắt nhanh", "đuôi thấp tắt êm"], 80, -6),
+  key("key-lock", ["—", "chạm mộc", "rung dây ngắn", "đuôi thấp"], 150, -10),
+  key("key-word", ["hít khí ngắn", "nét bút quét", "vệt khí bay", "đuôi vang thấp"], 390, -10),
   // Kiếm (8).
   card("kiem-auto", "Phi Kiếm (đánh nền)", ["rút kiếm khẽ", "vút", "kiếm xé gió", "đuôi gió ngắn"], "small", 380, "self", 4),
   card("kiem-volley", "Ngự Kiếm Quyết: băng 3 kiếm", ["ngân kim loại", "ba tiếng vút nối nhau", "kiếm lượn", "đuôi hẻm núi"], "medium", 900, "self", 4),
@@ -114,6 +162,38 @@ export const SOUNDS: readonly SoundCard[] = [
   card("ui-sell", "Bán cơ quan", ["—", "gỗ trượt", "ngắn", "—"], "tiny", 250, "ui", 5),
   card("ui-reject", "Lệnh bị từ chối", ["—", "gõ gỗ trầm", "ngắn", "—"], "tiny", 200, "ui", 5),
   card("ui-panel", "Mở, đóng bảng (cửa hàng, menu)", ["—", "giấy lật", "ngắn", "—"], "tiny", 250, "ui", 5),
+  // Wave cards: reusable paper / jade / shimmer and elemental components, never synthesis.
+  card("card-reveal-common", "Lộ bộ thẻ bậc Thường", ["giấy chuyển", "mép thẻ lật", "giấy lướt", "gió giấy tắt êm"], "small", 580, "ui", 5, "M0a", false, -6),
+  card("card-reveal-rare", "Lộ bộ thẻ có bậc Hiếm", ["giấy chuyển", "mép thẻ lật", "ngọc ngân sáng", "hào quang tan"], "small", 900, "ui", 5, "M0a", false, -4),
+  card("card-reveal-legendary", "Lộ bộ thẻ có bậc Huyền", ["giấy chuyển", "mép thẻ lật", "ngọc vàng ngân nhiều lớp", "hào quang ngân xa"], "medium", 1150, "ui", 4, "M0a", false, -2),
+  card("card-pick", "Nhận thẻ đã gõ đúng", ["—", "ngọc chạm", "khí sáng nhập thẻ", "ngân tắt êm"], "small", 700, "ui", 4, "M0a", false, -5),
+  card("card-renew", "Đổi bộ ba thẻ", ["giấy cuộn", "lật giấy", "khí sáng đảo chiều", "ngân tan"], "small", 750, "ui", 5, "M0a", false, -6),
+  card("card-pass", "Bỏ qua lượt thẻ", ["—", "cuộn giấy đóng", "giấy trượt xa", "gió giấy tắt"], "tiny", 400, "ui", 5, "M0a", false, -10),
+  card("proc-burn", "Hỏa Mặc bén lửa trên đích", ["—", "lửa bén sắc", "than cháy rít", "tàn lửa sáng tan"], "small", 460, "self", 5, "M0a", false, -10),
+  card("proc-chain", "Lôi Khí nhảy qua đích", ["—", "sét nứt", "điện xé nhánh", "tia điện ngân tan"], "small", 460, "self", 5, "M0a", false, -10),
+  card("proc-shield", "Khiên thẻ kết thành", ["khí tụ", "vòng hộ thân khép", "khiên ngân", "ánh kim tan"], "small", 460, "self", 5, "M0a", false, -10),
+  card("proc-heal", "Thẻ hồi Sinh lực", ["—", "linh dịch nhập thân", "khí ấm dâng", "đốm sáng tan"], "small", 460, "self", 5, "M0a", false, -12),
+  // 620: event contracts only; no files or synthesized substitutes.
+  card("still-mind-layer-1", "Tĩnh Tâm Hộ Thể lên tầng 1", ["khí tụ mảnh", "ngọc kết vòng", "ngân ấm một lớp", "ánh ngọc tan"], "small", 500, "self", 4, "M0a", true),
+  card("still-mind-layer-2", "Tĩnh Tâm Hộ Thể lên tầng 2", ["khí tụ", "ngọc kết vòng kép", "ngân ấm dày hơn", "ánh ngọc lan tan"], "medium", 600, "self", 4, "M0a", true),
+  card("still-mind-layer-3", "Tĩnh Tâm Hộ Thể lên tầng 3", ["khí dâng", "ba vòng ngọc khép", "hợp âm ngọc sáng", "hào quang ngân tan"], "medium", 700, "self", 4, "M0a", true),
+  card("still-mind-lost", "Tĩnh Tâm Hộ Thể mất tầng", ["khí chùng", "vòng ngọc mở", "ngân hạ mảnh", "khí tan êm"], "small", 400, "self", 4, "M0a", true),
+  card("still-mind-pulse", "Tĩnh Tâm Hộ Thể đẩy bầy", ["vòng khí nén", "ngọc ngân lan tròn", "sóng khí mở rộng", "vọng sáng tan"], "medium", 600, "self", 4, "M0a", true),
+  card("slot-unlocked", "Mở ô kỹ năng", ["ấn ngọc rung", "khóa ấn mở", "dây đàn dâng sáng", "ngân đón ô mới"], "medium", 700, "ui", 4, "M0a", true),
+  card("slot-upgraded", "Nâng bậc ô kỹ năng", ["nét ấn tụ", "ngọc khắc thêm nét", "hợp âm nâng bậc", "ngân sáng tắt êm"], "small", 600, "ui", 4, "M0a", true),
+  card("slot-maxed", "Các ô kỹ năng đã đầy bậc", ["ấn ngọc rung", "ấn khép trọn", "hợp âm ổn định", "ngân ấm ngắn"], "small", 450, "ui", 4, "M0a", true),
+  card("trial-backspace", "Sửa nét bằng Backspace trong thử thách", ["—", "bút lùi trên giấy", "sợi giấy lướt mảnh", "tắt êm rất ngắn"], "tiny", 100, "typing", 3, "M0a", true),
+  card("trial-submit", "Nộp một mục thử thách", ["nét bút khép", "chấm mực xác nhận", "dây đàn ngọc mảnh", "ngân ngắn êm"], "tiny", 250, "typing", 3, "M0a", true),
+  card("proc-echo-thread", "Thẻ Echo Thread phát đòn vọng", ["dây khí kéo", "kiếm vọng nối nhịp", "ngân kim mảnh", "vệt kiếm tan"], "small", 450, "self", 5, "M0a", true),
+  card("proc-scholars-echo", "Thẻ Scholar's Echo phát kiếm phụ", ["nét chữ tụ", "kiếm phụ rời nét", "ngân ngọc mảnh", "ánh chữ tan"], "small", 450, "self", 5, "M0a", true),
+  card("proc-grand-lexicon", "Thẻ Grand Lexicon mở sóng chữ", ["chữ tụ thành vòng", "sóng thư pháp mở", "hợp âm ngọc lan rộng", "vọng chữ sáng tan"], "medium", 700, "self", 5, "M0a", true),
+  card("proc-shatter-armor", "Thẻ Shatter Armor làm rạn giáp", ["—", "giáp rạn sắc", "kim loại rung tách lớp", "ngân kim tan"], "small", 400, "self", 5, "M0a", true),
+  card("proc-scribes-blessing", "Thẻ Scribe's Blessing hồi Sinh lực", ["nét chữ tụ", "linh dịch nhập thân", "khí ngọc ấm dâng", "ánh chữ ngân tan"], "small", 460, "self", 5, "M0a", true),
+  realm("talisman-drop-mortal", 3), realm("talisman-drop-spirit", 3), realm("talisman-drop-heaven", 3),
+  realm("talisman-pickup", 3), realm("talisman-pouch-full", 3), realm("realm-open", 3), realm("realm-close", 3),
+  realm("scribe-voice", 3), realm("trial-key", 4), realm("trial-error", 3), realm("trial-tick", 3),
+  realm("grade-heaven", 3), realm("grade-mastery", 3), realm("grade-adept", 3), realm("grade-novice", 3),
+  realm("backlash", 3), realm("talisman-seal", 3), realm("talisman-burn", 3),
   // Tĩnh Tu (5, the trial page).
   card("tt-leaf", "Lá phù hiện trên mặt nước", ["—", "nước gợn", "lá trôi", "đuôi nước"], "small", 900, "ambience", 6, "Tĩnh Tu"),
   card("tt-minh", "Gõ xong một từ Minh", ["—", "chuông đá nhỏ", "ngân", "đuôi êm"], "small", 1200, "typing", 3, "Tĩnh Tu"),
@@ -124,5 +204,156 @@ export const SOUNDS: readonly SoundCard[] = [
 
 /** A card by id (undefined when the catalogue has no such id). */
 export function soundCard(id: string): SoundCard | undefined {
-  return SOUNDS.find((entry) => entry.id === id);
+  return SOUNDS.find((entry) => entry.id === id) ?? BACKLOG_SOUNDS.find((entry) => entry.id === id);
 }
+
+
+
+
+// xa25 generated: file library; absent runtime events stay pending in audio-backlog.
+const BACKLOG_DEFS = {
+  "foe-wolf-howl": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-howl-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-howl-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-howl-3.ogg"],"lengthMs":2400,"bus":"enemies","major":false},
+  "foe-wolf-snarl": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-snarl-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-snarl-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-snarl-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-wolf-bite": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-bite-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-bite-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-bite-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-wolf-hurt": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-hurt-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-hurt-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-hurt-3.ogg"],"lengthMs":396,"bus":"enemies","major":false},
+  "foe-wolf-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-death-3.ogg"],"lengthMs":1100,"bus":"enemies","major":false},
+  "foe-boar-spawn": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-spawn-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-spawn-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-spawn-3.ogg"],"lengthMs":1198,"bus":"enemies","major":false},
+  "foe-boar-charge": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-charge-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-charge-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-charge-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-boar-ram": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-ram-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-ram-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-ram-3.ogg"],"lengthMs":450,"bus":"enemies","major":false},
+  "foe-boar-hurt": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-boar-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-death-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-rat-spawn": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-spawn-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-spawn-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-spawn-3.ogg"],"lengthMs":1000,"bus":"enemies","major":false},
+  "foe-rat-gnaw": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-gnaw-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-gnaw-3.ogg"],"lengthMs":376,"bus":"enemies","major":false},
+  "foe-rat-hurt": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-rat-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-death-3.ogg"],"lengthMs":886,"bus":"enemies","major":false},
+  "foe-crow-cry": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-cry-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-cry-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-cry-3.ogg"],"lengthMs":599,"bus":"enemies","major":false},
+  "foe-crow-dive": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-dive-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-dive-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-dive-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-crow-dive-hit": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-dive-hit-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-dive-hit-3.ogg"],"lengthMs":282,"bus":"enemies","major":false},
+  "foe-crow-hurt": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-crow-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-death-3.ogg"],"lengthMs":1055,"bus":"enemies","major":false},
+  "foe-ape-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-roar-3.ogg"],"lengthMs":2000,"bus":"enemies","major":false},
+  "foe-ape-throw": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-throw-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-throw-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-throw-3.ogg"],"lengthMs":528,"bus":"enemies","major":false},
+  "foe-ape-rock-flight": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-flight-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-flight-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-flight-3.ogg"],"lengthMs":700,"bus":"enemies","major":false},
+  "foe-ape-rock-hit": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-hit-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-hit-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-rock-hit-3.ogg"],"lengthMs":450,"bus":"enemies","major":false},
+  "foe-ape-hurt": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-ape-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-death-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-ink-dissolve": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ink-dissolve-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ink-dissolve-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ink-dissolve-3.ogg"],"lengthMs":605,"bus":"enemies","major":false},
+  "foe-dissolve-chain": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-dissolve-chain-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-dissolve-chain-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-dissolve-chain-3.ogg"],"lengthMs":1582,"bus":"enemies","major":false},
+  "foe-roar-canyon-tail": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-roar-canyon-tail-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-roar-canyon-tail-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-roar-canyon-tail-3.ogg"],"lengthMs":1478,"bus":"enemies","major":false},
+  "foe-telegraph-circle": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-circle-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-circle-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-circle-3.ogg"],"lengthMs":1200,"bus":"warnings","major":false},
+  "foe-telegraph-cone": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-cone-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-cone-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-cone-3.ogg"],"lengthMs":1000,"bus":"warnings","major":false},
+  "foe-telegraph-line": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-line-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-line-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-line-3.ogg"],"lengthMs":1000,"bus":"warnings","major":false},
+  "foe-telegraph-sting": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-sting-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-sting-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-telegraph-sting-3.ogg"],"lengthMs":600,"bus":"warnings","major":false},
+  "foe-strike-circle": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-circle-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-circle-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-circle-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-strike-cone": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-cone-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-cone-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-cone-3.ogg"],"lengthMs":500,"bus":"enemies","major":false},
+  "foe-strike-line": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-line-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-line-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-strike-line-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-attack-cancelled": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-attack-cancelled-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-attack-cancelled-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-attack-cancelled-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-elite-reveal": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-reveal-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-reveal-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-reveal-3.ogg"],"lengthMs":1600,"bus":"enemies","major":false},
+  "foe-elite-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-roar-3.ogg"],"lengthMs":1800,"bus":"enemies","major":false},
+  "foe-elite-hit": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-hit-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-hit-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-hit-3.ogg"],"lengthMs":400,"bus":"enemies","major":false},
+  "foe-elite-armor-break": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-armor-break-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-armor-break-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-armor-break-3.ogg"],"lengthMs":103,"bus":"enemies","major":false},
+  "foe-elite-stagger": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-stagger-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-stagger-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-stagger-3.ogg"],"lengthMs":900,"bus":"enemies","major":false},
+  "foe-elite-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-death-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-elite-seal-appear": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-appear-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-appear-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-appear-3.ogg"],"lengthMs":1000,"bus":"enemies","major":false},
+  "foe-elite-seal-break": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-break-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-break-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-seal-break-3.ogg"],"lengthMs":526,"bus":"enemies","major":false},
+  "foe-captain-entrance": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-entrance-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-entrance-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-entrance-3.ogg"],"lengthMs":1600,"bus":"enemies","major":false},
+  "foe-captain-howl": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-howl-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-howl-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-howl-3.ogg"],"lengthMs":2400,"bus":"enemies","major":false},
+  "foe-captain-summon-arrive": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-summon-arrive-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-summon-arrive-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-summon-arrive-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-captain-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-death-3.ogg"],"lengthMs":1500,"bus":"enemies","major":false},
+  "foe-boss-entrance-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-entrance-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-entrance-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-entrance-roar-3.ogg"],"lengthMs":2400,"bus":"warnings","major":true},
+  "foe-boss-footstep": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-footstep-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-footstep-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-footstep-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-boss-seal-appear": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-seal-appear-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-seal-appear-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-seal-appear-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-boss-charge-launch": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-3.ogg"],"lengthMs":976,"bus":"enemies","major":false},
+  "foe-boss-charge-impact": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-impact-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-impact-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-impact-3.ogg"],"lengthMs":1600,"bus":"enemies","major":true},
+  "foe-boss-rend-windup": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-rend-windup-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-rend-windup-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "foe-boss-rend-strike": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-rend-strike-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-rend-strike-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-rend-strike-3.ogg"],"lengthMs":900,"bus":"enemies","major":true},
+  "foe-boss-pillar-crash": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-pillar-crash-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-pillar-crash-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-pillar-crash-3.ogg"],"lengthMs":2000,"bus":"enemies","major":false},
+  "foe-boss-hit-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-hit-heavy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-hit-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-hit-heavy-3.ogg"],"lengthMs":600,"bus":"enemies","major":false},
+  "foe-boss-stagger": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-stagger-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-stagger-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-stagger-3.ogg"],"lengthMs":1600,"bus":"enemies","major":false},
+  "foe-boss-phase-shockwave": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase-shockwave-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase-shockwave-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase-shockwave-3.ogg"],"lengthMs":1600,"bus":"warnings","major":true},
+  "foe-boss-phase2-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase2-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase2-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase2-roar-3.ogg"],"lengthMs":2400,"bus":"warnings","major":true},
+  "foe-boss-phase3-frenzy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase3-frenzy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase3-frenzy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-phase3-frenzy-3.ogg"],"lengthMs":2400,"bus":"warnings","major":true},
+  "foe-boss-summon-howl": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-summon-howl-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-summon-howl-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-summon-howl-3.ogg"],"lengthMs":2000,"bus":"warnings","major":false},
+  "foe-boss-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-3.ogg"],"lengthMs":3000,"bus":"enemies","major":true},
+  "foe-boss-death-dissolve": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-dissolve-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-dissolve-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-death-dissolve-3.ogg"],"lengthMs":3000,"bus":"enemies","major":true},
+  "foe-wolf-spawn": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-spawn-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-spawn-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-spawn-3.ogg"],"lengthMs":836,"bus":"enemies","major":false},
+  "foe-crow-spawn": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-spawn-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-spawn-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-spawn-3.ogg"],"lengthMs":861,"bus":"enemies","major":false},
+  "foe-ape-spawn": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-spawn-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-spawn-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-spawn-3.ogg"],"lengthMs":856,"bus":"enemies","major":false},
+  "foe-boar-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-roar-3.ogg"],"lengthMs":973,"bus":"enemies","major":false},
+  "foe-wolf-hurt-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-hurt-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-wolf-hurt-heavy-3.ogg"],"lengthMs":450,"bus":"enemies","major":false},
+  "foe-boar-hurt-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-heavy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boar-hurt-heavy-3.ogg"],"lengthMs":352,"bus":"enemies","major":false},
+  "foe-rat-hurt-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-heavy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-rat-hurt-heavy-3.ogg"],"lengthMs":446,"bus":"enemies","major":false},
+  "foe-crow-hurt-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-heavy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-crow-hurt-heavy-3.ogg"],"lengthMs":450,"bus":"enemies","major":false},
+  "foe-ape-hurt-heavy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-heavy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-heavy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-ape-hurt-heavy-3.ogg"],"lengthMs":437,"bus":"enemies","major":false},
+  "foe-elite-wolf-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-wolf-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-wolf-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-wolf-roar-3.ogg"],"lengthMs":1800,"bus":"enemies","major":false},
+  "foe-elite-crow-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-crow-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-crow-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-crow-roar-3.ogg"],"lengthMs":1800,"bus":"enemies","major":false},
+  "foe-elite-boar-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-boar-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-boar-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-boar-roar-3.ogg"],"lengthMs":1687,"bus":"enemies","major":false},
+  "foe-elite-ape-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-ape-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-ape-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-ape-roar-3.ogg"],"lengthMs":1800,"bus":"enemies","major":false},
+  "foe-elite-rat-roar": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-rat-roar-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-rat-roar-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-elite-rat-roar-3.ogg"],"lengthMs":1674,"bus":"enemies","major":false},
+  "foe-captain-wolf-call": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-wolf-call-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-wolf-call-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-wolf-call-3.ogg"],"lengthMs":1733,"bus":"enemies","major":false},
+  "foe-captain-crow-call": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-crow-call-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-crow-call-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-crow-call-3.ogg"],"lengthMs":1962,"bus":"enemies","major":false},
+  "foe-captain-boar-call": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-boar-call-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-boar-call-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-boar-call-3.ogg"],"lengthMs":1941,"bus":"enemies","major":false},
+  "foe-captain-ape-call": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-ape-call-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-ape-call-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-ape-call-3.ogg"],"lengthMs":1839,"bus":"enemies","major":false},
+  "foe-captain-rat-call": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-rat-call-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-rat-call-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-captain-rat-call-3.ogg"],"lengthMs":1965,"bus":"enemies","major":false},
+  "foe-boss-charge-launch-clean": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-clean-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-clean-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-charge-launch-clean-3.ogg"],"lengthMs":976,"bus":"enemies","major":false},
+  "foe-boss-boar-king-bellow": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-bellow-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-bellow-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-bellow-3.ogg"],"lengthMs":2935,"bus":"enemies","major":false},
+  "foe-boss-boar-king-charge": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-charge-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-charge-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-charge-3.ogg"],"lengthMs":1912,"bus":"enemies","major":false},
+  "foe-boss-boar-king-death": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-death-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-death-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/foe-boss-boar-king-death-3.ogg"],"lengthMs":2992,"bus":"enemies","major":false},
+  "mech-seal-net-bind": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/mech-seal-net-bind-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-seal-net-bind-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-seal-net-bind-3.ogg"],"lengthMs":1200,"bus":"formation","major":false},
+  "mech-sword-stake-slice": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/mech-sword-stake-slice-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-sword-stake-slice-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-sword-stake-slice-3.ogg"],"lengthMs":1187,"bus":"formation","major":false},
+  "mech-thunder-post-chain": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/mech-thunder-post-chain-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-thunder-post-chain-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/mech-thunder-post-chain-3.ogg"],"lengthMs":1200,"bus":"formation","major":false},
+  "meditation-enlighten": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/meditation-enlighten-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-enlighten-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-enlighten-3.ogg"],"lengthMs":2500,"bus":"ui","major":false},
+  "meditation-heart-demon": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/meditation-heart-demon-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-heart-demon-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-heart-demon-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "meditation-leaf-arrive": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/meditation-leaf-arrive-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-leaf-arrive-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-leaf-arrive-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "meditation-water-loop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/meditation-water-loop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-water-loop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/meditation-water-loop-3.ogg"],"lengthMs":4000,"bus":"ui","major":false},
+  "reward-beast-core-drop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-drop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-drop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-drop-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-beast-core-pickup": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-pickup-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-pickup-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-beast-core-pickup-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-cultivation-fill": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-cultivation-fill-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-cultivation-fill-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-cultivation-fill-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-dao-fruit-reveal": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-dao-fruit-reveal-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-dao-fruit-reveal-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-dao-fruit-reveal-3.ogg"],"lengthMs":2355,"bus":"ui","major":false},
+  "reward-elixir-drop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-elixir-drop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-elixir-drop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-elixir-drop-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-linh-sa-burst": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-linh-sa-burst-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-linh-sa-burst-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-linh-sa-burst-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-linh-sa-pickup": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-linh-sa-pickup-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-linh-sa-pickup-3.ogg"],"lengthMs":897,"bus":"ui","major":false},
+  "reward-rare-drop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-rare-drop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-rare-drop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-rare-drop-3.ogg"],"lengthMs":2373,"bus":"ui","major":false},
+  "reward-star-award": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-star-award-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-star-award-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-star-award-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-tally-tick": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-tick-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-tick-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-tick-3.ogg"],"lengthMs":1200,"bus":"ui","major":false},
+  "reward-tally-total": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-total-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-total-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/reward-tally-total-3.ogg"],"lengthMs":993,"bus":"ui","major":false},
+  "trib-breakthrough": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-breakthrough-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-breakthrough-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-breakthrough-3.ogg"],"lengthMs":2500,"bus":"enemies","major":false},
+  "trib-lightning-strike": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-lightning-strike-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-lightning-strike-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-lightning-strike-3.ogg"],"lengthMs":2500,"bus":"enemies","major":true},
+  "trib-passed": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-passed-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-passed-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-passed-3.ogg"],"lengthMs":2500,"bus":"enemies","major":false},
+  "trib-shade-appear": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-appear-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-appear-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-appear-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "trib-shade-dissolve": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-dissolve-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-dissolve-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-dissolve-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "trib-shade-reach-heart": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-reach-heart-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-reach-heart-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-reach-heart-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "trib-shade-whisper-loop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-whisper-loop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-whisper-loop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-shade-whisper-loop-3.ogg"],"lengthMs":4000,"bus":"enemies","major":false},
+  "trib-sky-darken": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-sky-darken-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-sky-darken-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-sky-darken-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "trib-strike-warning": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-strike-warning-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-strike-warning-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "trib-thunder-roll-loop": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/trib-thunder-roll-loop-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-thunder-roll-loop-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/trib-thunder-roll-loop-3.ogg"],"lengthMs":4000,"bus":"enemies","major":false},
+  "ui-back": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-back-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-back-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-back-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-card-deal": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-card-deal-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-card-deal-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-card-deal-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-confirm": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-confirm-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-confirm-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-countdown-go": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-go-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-go-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-go-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-countdown-tick": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-tick-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-tick-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-countdown-tick-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-cursor-move": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-cursor-move-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-cursor-move-2.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-notify": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-notify-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-notify-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-notify-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-panel-close": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-close-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-close-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-close-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-panel-open": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-open-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-open-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-panel-open-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-place-mechanism": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-place-mechanism-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-place-mechanism-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-place-mechanism-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-reject": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-reject-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-reject-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-reject-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-sell": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-sell-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-sell-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-shop-buy": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-shop-buy-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-shop-buy-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-shop-buy-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-skill-ready": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-skill-ready-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-skill-ready-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-skill-ready-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-ultimate-gauge-full": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-ultimate-gauge-full-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-ultimate-gauge-full-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-ultimate-gauge-full-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "ui-upgrade": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/ui-upgrade-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-upgrade-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/ui-upgrade-3.ogg"],"lengthMs":650,"bus":"ui","major":false},
+  "world-heart-low-pulse": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-heart-low-pulse-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-heart-low-pulse-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-heart-low-pulse-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "world-node-off": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-node-off-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-node-off-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-node-off-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "world-node-on": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-node-on-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-node-on-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-node-on-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "world-wave-clear": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+  "world-wave-warning": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
+} as const;
+export const BACKLOG_SOUNDS: readonly SoundCard[] = Object.entries(BACKLOG_DEFS).map(([id, e]) => ({
+  id, purpose: "Existing recording " + id, shape: { prepare: "recorded onset", attack: "action contact", body: "recorded material", tail: "recorded decay" },
+  size: e.major ? "huge" : id.startsWith("foe-boss") ? "large" : /^foe-(elite|captain)/.test(id) ? "medium" : "small", lengthMs: e.lengthMs, bus: e.bus, priority: e.major || e.bus === "warnings" || /^foe-(boss|captain)/.test(id) ? 2 : id.startsWith("foe-elite") ? 3 : 5,
+  milestone: "M0a", silent: false, files: e.files, gainDb: e.major ? -3 : id.startsWith("foe-boss") ? -7 : -5,
+}));
+export const backlogCard = (id: string): SoundCard | undefined => BACKLOG_SOUNDS.find(c => c.id === id);
+export const backlogMajor = (id: string): boolean => BACKLOG_DEFS[id as keyof typeof BACKLOG_DEFS]?.major ?? false;
+// xa25 end

@@ -176,3 +176,47 @@ describe("no sound source anywhere in src/audio (Q6, D26, D44)", () => {
     expect(code("ctx.createOscillator();")).toMatch(/createOscillator/);
   });
 });
+
+
+describe("xa25 backlog recording routes", () => {
+  const info: FrameInfo = { now: 1000, dt: 1/60, worldDt: 1/60, alpha: 0, local: {} as LocalState };
+  const hit = (tick: number): SimEvent => ({ type: "hit", tick, beast: { slot: 0, serial: 4 }, amount: 1, damageType: "typed", bucket: "typed", source: "slot1", seat: 0, grade: "ok", tier: 1, x: 0, z: 0, hpLeft: 1 });
+  const fixture = (reduced = false) => {
+    const played: { id: string; gain: number; major: boolean }[] = [];
+    const w = { tick: 1, seats: [], beasts: { list: [{ serial: 4, species: "nham-vien", tier: "medium", elite: null }] } } as unknown as World;
+    const hooks = createSoundHooks({ reduced: () => reduced, audio: { preload() {}, dispose() {}, play(card, options = {}) { played.push({ id: card.id, gain: options.gainDb ?? 0, major: options.major ?? false }); return undefined; } } });
+    return { hooks, w, played };
+  };
+  it("routes species, rank, posture and each telegraph phase from existing authoritative events", () => {
+    const { w, hooks } = fixture();
+    expect(soundFor(hit(1), 0, w)).toBe("foe-ape-hurt");
+    w.beasts.list[0]!.elite = "thiet-bi";
+    expect(soundFor(hit(1), 0, w)).toBe("foe-elite-hit");
+    expect(soundFor({ type: "posture", stage: "break", tick: 1, beast: {slot:0,serial:4},value:0,max:100 },0,w)).toBe("foe-elite-armor-break");
+    const e = { type: "telegraph", tick: 1, id: 1, def: "vuong-vo-xe", shape: "cone", x:0,z:0,toX:0,toZ:0,reachM:6,widthM:6,strikeTick:30,answers:[],source:null } as const;
+    expect(soundFor({...e,stage:"start"},0,w)).toBe("vuong-voxe");
+    expect(soundFor({...e,stage:"strike"},0,w)).toBe("foe-boss-rend-strike");
+    expect(soundFor({...e,stage:"cancel"},0,w)).toBe("foe-attack-cancelled");
+    hooks.dispose();
+  });
+  it("voices all three mechanisms and gold rewards, without changing the world", () => {
+    const { w, hooks, played } = fixture(), before = JSON.stringify(w);
+    const mechanisms = ["kiem-thung", "loi-phu-tru", "phong-an-vong"] as const;
+    hooks.onEvents(mechanisms.map(mech => ({ type:"mechanism",stage:"trigger",tick:1,slot:0,mech,level:1,x:0,z:0 })),w);
+    hooks.onEvents([{type:"linh-sa",tick:1,seat:0,delta:50,total:250,reason:"wave-end"}],w);
+    hooks.frame(w,info);
+    expect(played.map(p=>p.id)).toEqual(["mech-sword-stake-slice","mech-thunder-post-chain","mech-seal-net-bind","reward-linh-sa-burst"]);
+    expect(JSON.stringify(w)).toBe(before); hooks.dispose();
+  });
+  it("coalesces dense contacts by sim tick and reduces the real recording without losing boss contact", () => {
+    const full=fixture(), reduced=fixture(true);
+    for (const f of [full,reduced]) { f.hooks.onEvents([hit(1),hit(2),hit(4)],f.w);f.hooks.frame(f.w,info); }
+    expect(full.played).toHaveLength(2); expect(reduced.played).toHaveLength(1);
+    expect(reduced.played[0]!.gain).toBe(-10);
+    reduced.w.beasts.list[0]!.boss=true;
+    reduced.hooks.onEvents([{type:"death",tick:30,beast:{slot:0,serial:4},species:"thiet-boi-lang-vuong",by:"slot1",x:0,z:0,cluster:-1,clusterDone:false,tier:5}],reduced.w);
+    reduced.hooks.frame(reduced.w,{...info,now:2000});
+    expect(reduced.played.at(-1)).toEqual({id:"foe-boss-death",gain:-6,major:true});
+    full.hooks.dispose(); reduced.hooks.dispose();
+  });
+});

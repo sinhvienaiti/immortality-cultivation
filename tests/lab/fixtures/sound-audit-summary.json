@@ -45,6 +45,66 @@
       "tp": -7.4
     },
     {
+      "id": "cast-blood",
+      "mMax": -13.6,
+      "tp": -2
+    },
+    {
+      "id": "cast-dark",
+      "mMax": -14.3,
+      "tp": -1.8
+    },
+    {
+      "id": "cast-earth",
+      "mMax": -15,
+      "tp": -2.1
+    },
+    {
+      "id": "cast-ice",
+      "mMax": -14.3,
+      "tp": -2.2
+    },
+    {
+      "id": "cast-light",
+      "mMax": -12.1,
+      "tp": -1.8
+    },
+    {
+      "id": "cast-poison",
+      "mMax": -13.3,
+      "tp": -2.1
+    },
+    {
+      "id": "cast-star",
+      "mMax": -12.3,
+      "tp": -1.6
+    },
+    {
+      "id": "cast-thunder",
+      "mMax": -13.8,
+      "tp": -2
+    },
+    {
+      "id": "cast-void",
+      "mMax": -12.9,
+      "tp": -1.7
+    },
+    {
+      "id": "cast-water",
+      "mMax": -14.3,
+      "tp": -2.2
+    },
+    {
+      "id": "cast-wind",
+      "mMax": -12.8,
+      "tp": -1.9
+    },
+    {
+      "id": "cast-wood",
+      "mMax": -14.9,
+      "tp": -2
+    },
+    {
       "id": "death",
       "mMax": -13,
       "tp": -2.3
@@ -60,9 +120,69 @@
       "tp": -8.6
     },
     {
+      "id": "flyby-blood",
+      "mMax": -15.3,
+      "tp": -2
+    },
+    {
+      "id": "flyby-dark",
+      "mMax": -16,
+      "tp": -1.8
+    },
+    {
+      "id": "flyby-earth",
+      "mMax": -14.8,
+      "tp": -2
+    },
+    {
       "id": "flyby-fire",
       "mMax": -18.7,
       "tp": -9.7
+    },
+    {
+      "id": "flyby-ice",
+      "mMax": -14.6,
+      "tp": -1.5
+    },
+    {
+      "id": "flyby-light",
+      "mMax": -11.7,
+      "tp": -1.8
+    },
+    {
+      "id": "flyby-poison",
+      "mMax": -15.9,
+      "tp": -2.1
+    },
+    {
+      "id": "flyby-star",
+      "mMax": -15.9,
+      "tp": -1.5
+    },
+    {
+      "id": "flyby-thunder",
+      "mMax": -15.2,
+      "tp": -2.2
+    },
+    {
+      "id": "flyby-void",
+      "mMax": -15.6,
+      "tp": -2
+    },
+    {
+      "id": "flyby-water",
+      "mMax": -15.8,
+      "tp": -1.8
+    },
+    {
+      "id": "flyby-wind",
+      "mMax": -14.2,
+      "tp": -2
+    },
+    {
+      "id": "flyby-wood",
+      "mMax": -17.3,
+      "tp": -2
     },
     {
       "id": "impact-flesh",
@@ -70,13 +190,88 @@
       "tp": -1.1
     },
     {
+      "id": "impact-flesh-blood",
+      "mMax": -13.2,
+      "tp": -1.9
+    },
+    {
+      "id": "impact-flesh-dark",
+      "mMax": -13.9,
+      "tp": -2.2
+    },
+    {
+      "id": "impact-flesh-earth",
+      "mMax": -11.9,
+      "tp": -2
+    },
+    {
       "id": "impact-flesh-fire",
       "mMax": -11.2,
       "tp": -1.5
     },
     {
+      "id": "impact-flesh-ice",
+      "mMax": -14.2,
+      "tp": -1.9
+    },
+    {
+      "id": "impact-flesh-light",
+      "mMax": -14.7,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-flesh-poison",
+      "mMax": -14.3,
+      "tp": -2.1
+    },
+    {
+      "id": "impact-flesh-star",
+      "mMax": -13.9,
+      "tp": -2.3
+    },
+    {
+      "id": "impact-flesh-thunder",
+      "mMax": -12.5,
+      "tp": -2
+    },
+    {
+      "id": "impact-flesh-void",
+      "mMax": -14.9,
+      "tp": -1.4
+    },
+    {
+      "id": "impact-flesh-water",
+      "mMax": -12.4,
+      "tp": -2
+    },
+    {
+      "id": "impact-flesh-wind",
+      "mMax": -11.8,
+      "tp": -1.9
+    },
+    {
+      "id": "impact-flesh-wood",
+      "mMax": -13.4,
+      "tp": -2
+    },
+    {
       "id": "impact-spirit",
       "mMax": -10.2,
+      "tp": -1.6
+    },
+    {
+      "id": "impact-spirit-blood",
+      "mMax": -12.7,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-spirit-dark",
+      "mMax": -15.4,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-spirit-earth",
+      "mMax": -16.7,
       "tp": -1.6
     },
     {
@@ -85,14 +280,119 @@
       "tp": -1.6
     },
     {
+      "id": "impact-spirit-ice",
+      "mMax": -17.1,
+      "tp": -2.2
+    },
+    {
+      "id": "impact-spirit-light",
+      "mMax": -13.9,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-spirit-poison",
+      "mMax": -15.1,
+      "tp": -2
+    },
+    {
+      "id": "impact-spirit-star",
+      "mMax": -15.6,
+      "tp": -1.9
+    },
+    {
+      "id": "impact-spirit-thunder",
+      "mMax": -15.3,
+      "tp": -2.3
+    },
+    {
+      "id": "impact-spirit-void",
+      "mMax": -14.3,
+      "tp": -1.6
+    },
+    {
+      "id": "impact-spirit-water",
+      "mMax": -14,
+      "tp": -2
+    },
+    {
+      "id": "impact-spirit-wind",
+      "mMax": -16,
+      "tp": -1.6
+    },
+    {
+      "id": "impact-spirit-wood",
+      "mMax": -18.2,
+      "tp": -1.4
+    },
+    {
       "id": "impact-stone",
       "mMax": -10.1,
       "tp": -1.3
     },
     {
+      "id": "impact-stone-blood",
+      "mMax": -15.1,
+      "tp": -2.1
+    },
+    {
+      "id": "impact-stone-dark",
+      "mMax": -12.3,
+      "tp": -2
+    },
+    {
+      "id": "impact-stone-earth",
+      "mMax": -12.9,
+      "tp": -1.6
+    },
+    {
       "id": "impact-stone-fire",
       "mMax": -10.5,
       "tp": -1.1
+    },
+    {
+      "id": "impact-stone-ice",
+      "mMax": -14.2,
+      "tp": -2
+    },
+    {
+      "id": "impact-stone-light",
+      "mMax": -14.1,
+      "tp": -2.1
+    },
+    {
+      "id": "impact-stone-poison",
+      "mMax": -13,
+      "tp": -2.1
+    },
+    {
+      "id": "impact-stone-star",
+      "mMax": -10.6,
+      "tp": -1.7
+    },
+    {
+      "id": "impact-stone-thunder",
+      "mMax": -13.4,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-stone-void",
+      "mMax": -14.1,
+      "tp": -1.6
+    },
+    {
+      "id": "impact-stone-water",
+      "mMax": -12.3,
+      "tp": -1.8
+    },
+    {
+      "id": "impact-stone-wind",
+      "mMax": -11.8,
+      "tp": -1.7
+    },
+    {
+      "id": "impact-stone-wood",
+      "mMax": -13.1,
+      "tp": -2
     },
     {
       "id": "release",
@@ -105,14 +405,94 @@
       "tp": -8.5
     },
     {
+      "id": "release-blood",
+      "mMax": -13.3,
+      "tp": -1.8
+    },
+    {
+      "id": "release-dark",
+      "mMax": -10.9,
+      "tp": -1.5
+    },
+    {
       "id": "release-dash",
       "mMax": -14.2,
       "tp": -5.4
     },
     {
+      "id": "release-dash-blood",
+      "mMax": -13.3,
+      "tp": -1.8
+    },
+    {
+      "id": "release-dash-dark",
+      "mMax": -13.6,
+      "tp": -1.5
+    },
+    {
+      "id": "release-dash-earth",
+      "mMax": -13.9,
+      "tp": -1.6
+    },
+    {
+      "id": "release-dash-ice",
+      "mMax": -13.5,
+      "tp": -1.5
+    },
+    {
+      "id": "release-dash-light",
+      "mMax": -13.6,
+      "tp": -1.4
+    },
+    {
+      "id": "release-dash-poison",
+      "mMax": -13.8,
+      "tp": -1.7
+    },
+    {
+      "id": "release-dash-star",
+      "mMax": -12.1,
+      "tp": -1.8
+    },
+    {
+      "id": "release-dash-thunder",
+      "mMax": -12.1,
+      "tp": -1.8
+    },
+    {
+      "id": "release-dash-void",
+      "mMax": -13.1,
+      "tp": -1.8
+    },
+    {
+      "id": "release-dash-water",
+      "mMax": -13.6,
+      "tp": -1.7
+    },
+    {
+      "id": "release-dash-wind",
+      "mMax": -13.6,
+      "tp": -1.6
+    },
+    {
+      "id": "release-dash-wood",
+      "mMax": -14.2,
+      "tp": -1.6
+    },
+    {
+      "id": "release-earth",
+      "mMax": -13.5,
+      "tp": -1.6
+    },
+    {
       "id": "release-guard",
       "mMax": -7.6,
       "tp": -1.2
+    },
+    {
+      "id": "release-ice",
+      "mMax": -13.6,
+      "tp": -1.4
     },
     {
       "id": "release-k1",
@@ -150,9 +530,64 @@
       "tp": -1.2
     },
     {
+      "id": "release-light",
+      "mMax": -13,
+      "tp": -1.6
+    },
+    {
+      "id": "release-poison",
+      "mMax": -10.1,
+      "tp": -1.4
+    },
+    {
+      "id": "release-star",
+      "mMax": -13,
+      "tp": -1.9
+    },
+    {
+      "id": "release-thunder",
+      "mMax": -13.5,
+      "tp": -1.4
+    },
+    {
+      "id": "release-void",
+      "mMax": -13.8,
+      "tp": -1.6
+    },
+    {
+      "id": "release-water",
+      "mMax": -13.9,
+      "tp": -1.8
+    },
+    {
+      "id": "release-wind",
+      "mMax": -11.9,
+      "tp": -2
+    },
+    {
+      "id": "release-wood",
+      "mMax": -14.2,
+      "tp": -1.5
+    },
+    {
       "id": "world-climax",
       "mMax": -10.6,
       "tp": -1
+    },
+    {
+      "id": "world-climax-blood",
+      "mMax": -11.5,
+      "tp": -1.6
+    },
+    {
+      "id": "world-climax-dark",
+      "mMax": -10.6,
+      "tp": -1.4
+    },
+    {
+      "id": "world-climax-earth",
+      "mMax": -10.2,
+      "tp": -1.4
     },
     {
       "id": "world-climax-fire",
@@ -160,9 +595,69 @@
       "tp": -1
     },
     {
+      "id": "world-climax-ice",
+      "mMax": -12,
+      "tp": -1.5
+    },
+    {
+      "id": "world-climax-light",
+      "mMax": -11.4,
+      "tp": -1.2
+    },
+    {
+      "id": "world-climax-poison",
+      "mMax": -10.6,
+      "tp": -1.3
+    },
+    {
+      "id": "world-climax-star",
+      "mMax": -12,
+      "tp": -1.5
+    },
+    {
+      "id": "world-climax-thunder",
+      "mMax": -10.3,
+      "tp": -1.5
+    },
+    {
+      "id": "world-climax-void",
+      "mMax": -11.4,
+      "tp": -1.6
+    },
+    {
+      "id": "world-climax-water",
+      "mMax": -10.4,
+      "tp": -1.4
+    },
+    {
+      "id": "world-climax-wind",
+      "mMax": -11.1,
+      "tp": -1.4
+    },
+    {
+      "id": "world-climax-wood",
+      "mMax": -10,
+      "tp": -1.5
+    },
+    {
       "id": "world-close",
       "mMax": -10.2,
       "tp": -1
+    },
+    {
+      "id": "world-close-blood",
+      "mMax": -12.5,
+      "tp": -1.3
+    },
+    {
+      "id": "world-close-dark",
+      "mMax": -12.4,
+      "tp": -1.4
+    },
+    {
+      "id": "world-close-earth",
+      "mMax": -12.5,
+      "tp": -1.5
     },
     {
       "id": "world-close-fire",
@@ -170,14 +665,119 @@
       "tp": -2.7
     },
     {
+      "id": "world-close-ice",
+      "mMax": -11.7,
+      "tp": -1.7
+    },
+    {
+      "id": "world-close-light",
+      "mMax": -11.4,
+      "tp": -1.9
+    },
+    {
+      "id": "world-close-poison",
+      "mMax": -12.1,
+      "tp": -1.4
+    },
+    {
+      "id": "world-close-star",
+      "mMax": -11.7,
+      "tp": -1.5
+    },
+    {
+      "id": "world-close-thunder",
+      "mMax": -11.9,
+      "tp": -1.5
+    },
+    {
+      "id": "world-close-void",
+      "mMax": -12.2,
+      "tp": -1.4
+    },
+    {
+      "id": "world-close-water",
+      "mMax": -12,
+      "tp": -1.4
+    },
+    {
+      "id": "world-close-wind",
+      "mMax": -11.8,
+      "tp": -1.6
+    },
+    {
+      "id": "world-close-wood",
+      "mMax": -12,
+      "tp": -1.4
+    },
+    {
       "id": "world-open",
       "mMax": -11.9,
       "tp": -2.6
     },
     {
+      "id": "world-open-blood",
+      "mMax": -12.4,
+      "tp": -1.3
+    },
+    {
+      "id": "world-open-dark",
+      "mMax": -11.1,
+      "tp": -2.2
+    },
+    {
+      "id": "world-open-earth",
+      "mMax": -12.5,
+      "tp": -1.7
+    },
+    {
       "id": "world-open-fire",
       "mMax": -9.2,
       "tp": -1.2
+    },
+    {
+      "id": "world-open-ice",
+      "mMax": -12.2,
+      "tp": -1.4
+    },
+    {
+      "id": "world-open-light",
+      "mMax": -12.4,
+      "tp": -1.4
+    },
+    {
+      "id": "world-open-poison",
+      "mMax": -11.8,
+      "tp": -1.4
+    },
+    {
+      "id": "world-open-star",
+      "mMax": -11.8,
+      "tp": -1.5
+    },
+    {
+      "id": "world-open-thunder",
+      "mMax": -12.8,
+      "tp": -1.4
+    },
+    {
+      "id": "world-open-void",
+      "mMax": -12,
+      "tp": -1.5
+    },
+    {
+      "id": "world-open-water",
+      "mMax": -11.7,
+      "tp": -1.6
+    },
+    {
+      "id": "world-open-wind",
+      "mMax": -12,
+      "tp": -1.4
+    },
+    {
+      "id": "world-open-wood",
+      "mMax": -12.5,
+      "tp": -1.4
     }
   ]
 }

@@ -220,7 +220,7 @@ function bar(doc: Document, label: string, colour: string, over = false): Bar {
 const ratio = (value: number, max: number): string => (max > 0 ? Math.max(0, Math.min(1, value / max)) : 0).toFixed(3);
 
 /** The HUD for this machine's `seat` in `host` (#ic-overlay). */
-export function createHud(host: HTMLElement, seat: number): HudPresenter {
+export function createHud(host: HTMLElement, seat: number, onNotice?: () => void): HudPresenter {
   const doc = host.ownerDocument;
   const root = el(doc, "div", "ic-hud");
   root.dataset.ui = "hud";
@@ -307,6 +307,7 @@ export function createHud(host: HTMLElement, seat: number): HudPresenter {
       return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
     },
     notify(text: string, kind: NoticeKind = "info"): void {
+      if (text && !live.some(item => item.node.textContent === text)) onNotice?.();
       push(text, kind);
     },
     onEvents(events: readonly SimEvent[], _world: World): void {

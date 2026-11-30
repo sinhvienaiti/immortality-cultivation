@@ -9,6 +9,7 @@
  * performance.now) lives here, never in src/tinh-tu/sim.
  * Owner: Lane 8.
  */
+import { MeditationAudio } from "../../audio/meditation";
 import { gameStorage, loadKey, loadSkill, saveKey } from "../../app/storage";
 import { GAME_ID, NEW_WORDS, SIM, TINH_TU } from "../../content/rules";
 import { typedLetter, vietnameseInputSign } from "../../kit/input/keys";
@@ -117,6 +118,15 @@ export function startTinhTu(doc: Document): void {
   const win = doc.defaultView ?? window;
   const search = new URLSearchParams(win.location.search);
   const debug = search.get("debug") === "1";
+  const audio = new MeditationAudio(undefined, () => motionReduced(win, search));
+  const cue = (id: Parameters<MeditationAudio["cue"]>[0]) => audio.cue(id, win.performance.now());
+  win.addEventListener("pagehide", (event) => { if (event.persisted) audio.stop(); else audio.dispose(); });
+  const resumeAudio = () => {
+    if (doc.hidden) audio.stop();
+    else if (screen === "session" && session && !session.ended) audio.start(win.performance.now());
+  };
+  doc.addEventListener?.("visibilitychange", resumeAudio);
+  win.addEventListener("pageshow", resumeAudio);
   const seedFlag = Number(search.get("seed"));
   const seedBase = Number.isInteger(seedFlag) && seedFlag > 0 ? seedFlag >>> 0 : Date.now() >>> 0;
 
@@ -232,6 +242,7 @@ export function startTinhTu(doc: Document): void {
       const left = ledger.remaining(now);
       if (!canOpenLesson(left)) {
         const minutes = minutesUntilWords(ledger.snapshot(), now);
+        cue("ui-notify");
         notice = "Sổ từ mới còn " + left + " từ: còn " + minutes + " phút nữa đủ " + TINH_TU.lessonWords + " từ cho bài mới. Trong lúc chờ, chọn Phiên ôn (chỉ Thường).";
         row = REVIEW_ROW;
         renderHome();
@@ -370,6 +381,7 @@ export function startTinhTu(doc: Document): void {
     abandonUntil = 0;
     paperEls.clear();
     screen = "session";
+    audio.start(win.performance.now());
     renderStatus();
     // A review session has Thường only (canon §6.4): its legend says so and nothing else.
     const legend =
@@ -406,6 +418,8 @@ export function startTinhTu(doc: Document): void {
       steps += 1;
     }
     const events = drainEvents(s);
+    audio.events(events, now);
+    if (!doc.hidden) audio.frame(now);
     for (const record of sessionDrafts(s, events, author())) send(record);
     for (const event of events) {
       if (event.type === "key" && (event.result === KEY.wrong || event.result === KEY.switch) && event.serial >= 0) {
@@ -462,6 +476,7 @@ export function startTinhTu(doc: Document): void {
   }
 
   function stopLoop(): void {
+    audio.stop();
     loop?.stop();
     loop = null;
   }
@@ -470,7 +485,11 @@ export function startTinhTu(doc: Document): void {
     const s = session!;
     stopLoop();
     summary = summarize(s);
-    if (sessionLesson !== null) progress.set(sessionLesson.id, addSessionScore(lessonProgress(sessionLesson), summary.score));
+    if (sessionLesson !== null) {
+      const before = lessonProgress(sessionLesson), after = addSessionScore(before, summary.score);
+      progress.set(sessionLesson.id, after);
+      if (!before.linhNgo && after.linhNgo) cue("meditation-enlighten");
+    }
     renderEnd();
   }
 
@@ -588,11 +607,17 @@ export function startTinhTu(doc: Document): void {
       if (vietnameseInputSign(event)) showIme();
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const letter = typedLetter(event);
+      const before = { screen, row, tier, speedChoice };
       let handled = false;
       if (screen === "home") handled = homeKey(event);
       else if (screen === "khau-quyet") handled = khauQuyetKey(event, letter);
       else if (screen === "session") handled = sessionKey(event, letter);
       else if (screen === "end") handled = endKey(event);
+      if (handled) {
+        if (screen !== before.screen) cue(event.code === "Escape" ? "ui-back" : "ui-panel-open");
+        else if (row !== before.row || tier !== before.tier || speedChoice !== before.speedChoice) cue("ui-cursor-move");
+        else if ((event.code === "Enter" || event.code === "NumpadEnter") && screen !== "session") cue("ui-confirm");
+      }
       if (handled || event.code === "Backspace" || event.code.startsWith("Arrow")) event.preventDefault();
     },
     true,

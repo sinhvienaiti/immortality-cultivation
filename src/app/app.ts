@@ -544,6 +544,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
 
   // ── Panels and the key router (canon §5.1) ──
   const menu = createMenu(overlay, {
+    onSound: id => match?.sound.playUi(id),
     settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, keymap: settings.keymap }),
     onSettings: (patch) => changeSettings(patch),
     onContinue: () => startCountdownIfLive(),
@@ -698,19 +699,19 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     scene.actors.setBossModel(options.boss);
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
     const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss, keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });
-    const hud = createHud(overlay!, SEAT);
+    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, reduced });
+    const hud = createHud(overlay!, SEAT, () => sound.playUi("ui-notify"));
     const foeBadges = createFoeBadges(renderer.layers.actors, {
       project: renderer.project, locate: scene.actors.locate,
       viewport: () => ({ width: view!.innerWidth, height: view!.innerHeight }),
     });
     hudRef = hud;
     const waveCard = createWaveCard(overlay!, { stage, project: renderer.project });
-    const shopMode = createShopMode(overlay!, send, SEAT, { onCursor: highlight });
+    const shopMode = createShopMode(overlay!, send, SEAT, { onCursor: highlight, onSound: id => sound.playUi(id) });
     const slot4Choice = createSlot4Choice(overlay!, send, SEAT);
     const shopStrip = createShopStrip(overlay!, send, SEAT, { mode: shopMode, onCursor: highlight });
     const review = createReviewCard(overlay!, send, SEAT, { learning, speak });
     const results = createResults(overlay!, { seat: SEAT, learning: () => ({ words: learning.matchWords(), book: learning.wordBook() }), speak, onAgain: () => again() });
-    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices });
     const ui: Presenter[] = [sound, foeBadges, banQuyet, hud, waveCard, shopStrip, shopMode, slot4Choice, review, results];
     match = {
       runner,

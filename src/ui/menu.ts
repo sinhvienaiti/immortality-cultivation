@@ -12,6 +12,7 @@
  * (`MenuModel`) is pure and tested in node.
  * Owner: Lane 6.
  */
+import type { UiSound } from "../audio/hooks";
 import type { KeyPanel } from "../app/input-router";
 import { ACCESS, KEYS, KEYS_UNUSED, SHOP_MODE, type KeyAction } from "../content/rules";
 import { el, keyCap, setClass, setShown, setText, uiButton, type MotionSetting, type TextScale } from "./skin";
@@ -240,6 +241,7 @@ export class MenuModel {
 export interface MenuOptions extends MenuCallbacks {
   /** Wall clock (ms); performance.now by default. */
   readonly now?: () => number;
+  readonly onSound?: (id: UiSound) => void;
 }
 
 export type PauseMenuPresenter = PauseMenu & { readonly model: MenuModel; /** Key presses while remapping (the app's intercept passes event.code). */ bindKey(code: string): boolean };
@@ -248,6 +250,18 @@ export type PauseMenuPresenter = PauseMenu & { readonly model: MenuModel; /** Ke
 export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseMenuPresenter {
   const model = new MenuModel(options);
   const now = options.now ?? (() => globalThis.performance?.now() ?? 0);
+  const act = (action: KeyAction): boolean => {
+    const before = { open: model.isOpen, page: model.page, cursor: model.cursor, keyCursor: model.keyCursor,
+      remapping: model.remapping, hint: model.hint, settings: JSON.stringify(model.settings()) };
+    const used = model.handleAction(action, now());
+    if (!used) return false;
+    if (before.open && !model.isOpen) options.onSound?.("ui-panel-close");
+    else if (before.page !== model.page) options.onSound?.(action === "escape" ? "ui-back" : "ui-panel-open");
+    else if (before.cursor !== model.cursor || before.keyCursor !== model.keyCursor) options.onSound?.("ui-cursor-move");
+    else if (before.settings !== JSON.stringify(model.settings()) || before.remapping !== model.remapping) options.onSound?.("ui-confirm");
+    else if (before.hint !== model.hint && model.hint) options.onSound?.("ui-notify");
+    return true;
+  };
   const doc = host.ownerDocument;
   const veil = el(doc, "div", "ic-menu-veil");
   veil.hidden = true;
@@ -274,7 +288,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
         ...MENU_ITEMS.map((item, k) => {
           const button = uiButton(doc, "ic-menu__item" + (k === model.cursor ? " is-cursor" : ""), () => {
             model.cursor = k;
-            model.handleAction("enter", now());
+            act("enter");
             draw();
           });
           button.append(el(doc, "span", "", item.label), el(doc, "span", "ic-menu__value", model.valueOf(item.id)));
@@ -286,7 +300,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
         ...REMAPPABLE.map((action, k) => {
           const button = uiButton(doc, "ic-menu__item" + (k === model.keyCursor ? " is-cursor" : ""), () => {
             model.keyCursor = k;
-            model.handleAction("enter", now());
+            act("enter");
             draw();
           });
           const code = keyFor(action, s.keymap);
@@ -305,10 +319,12 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
       return model.isOpen;
     },
     open(): void {
+      if (!model.isOpen) options.onSound?.("ui-panel-open");
       model.open();
       draw();
     },
     close(): void {
+      if (model.isOpen) options.onSound?.("ui-panel-close");
       model.close();
       draw();
     },
@@ -316,13 +332,13 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
       return false;
     },
     handleAction(action: KeyAction): boolean {
-      const used = model.handleAction(action, now());
+      const used = act(action);
       draw();
       return used;
     },
     bindKey(code: string): boolean {
       const used = model.bindKey(code);
-      if (used) draw();
+      if (used) { options.onSound?.(code === "Escape" ? "ui-back" : model.remapping ? "ui-notify" : "ui-confirm"); draw(); }
       return used;
     },
     dispose(): void {
