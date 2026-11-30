@@ -13,7 +13,7 @@
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { CONSUMABLES } from "../content/rules";
 import type { ConsumablesState, SimCommand, World, WorldInit } from "../content/types";
-import { areaVictims, createAreaHit, damageBeast, wHpOf } from "./combat";
+import { areaVictims, createAreaHit, damageBeast, nextStrikeId, wHpOf } from "./combat";
 import { emit } from "./events";
 import { mmToU, msToTicks, uToM } from "./fixed";
 import { groundPoint } from "./skills";
@@ -51,7 +51,8 @@ export function useConsumable(world: World, command: Extract<SimCommand, { type:
     at = point;
     const amount = wHpOf(world, def.effect.w100);
     const area = createAreaHit();
-    for (const beast of areaVictims(world, at.x, at.z, mmToU(def.effect.radiusMm))) damageBeast(world, beast, amount, "magic", { seat: command.seat, source: "consumable", grade: null, area });
+    const strikeId = nextStrikeId(world);
+    for (const beast of areaVictims(world, at.x, at.z, mmToU(def.effect.radiusMm))) damageBeast(world, beast, amount, "magic", { seat: command.seat, source: "consumable", grade: null, area, strikeId });
   }
   slot.count -= 1;
   if (slot.count <= 0) {

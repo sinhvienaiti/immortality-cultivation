@@ -25,7 +25,8 @@ export function onConsumable(local: LocalState, event: EventOf<"consumable">): v
     local.healUntil = local.tick + Math.max(1, msToTicks(effect.durationMs));
   } else if (effect.kind === "shield") {
     const amount = pct(local.hpMax, effect.pct);
-    local.shield = Math.max(local.shield, amount);
+    const cards = local.survival?.cards?.shieldParts.reduce((sum, part) => sum + part.hp, 0) ?? 0;
+    local.shield = cards + Math.max(local.shield - cards, amount);
     local.shieldUntil = local.tick + msToTicks(effect.durationMs);
   }
 }
@@ -44,5 +45,5 @@ export function stepConsumableEffects(local: LocalState): void {
       local.healLeft -= give;
     }
   }
-  if (local.shield > 0 && tick >= local.shieldUntil) local.shield = 0;
+  if (local.shield > 0 && tick >= local.shieldUntil) local.shield = local.survival?.cards?.shieldParts.reduce((sum, part) => sum + part.hp, 0) ?? 0;
 }

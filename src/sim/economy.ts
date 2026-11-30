@@ -24,6 +24,7 @@ import type { BeastState, EconomyState, GateId, LinhSaReason, StageDef, World, W
 import { threatW100 } from "./beasts";
 import { emit } from "./events";
 import { mulDiv } from "./fixed";
+import { cardParam } from "./card-effects";
 
 // Lane 4 fields on its own state (reported for Lane 2 to fold into types.ts).
 declare module "../content/types" {
@@ -136,6 +137,8 @@ export function stageLinhSaMax(world: World): number {
 export function earn(world: World, seat: number, amount: number, reason: LinhSaReason): void {
   const wallet = world.economy.wallets[seat];
   if (wallet === undefined || amount <= 0) return;
+  if (reason === "kill") amount = mulDiv(amount, 1000 + cardParam(world, "merchants-seal", "dropBonusPm", seat)
+    + cardParam(world, "avarice-incense", "linhSaBonusPm", seat), 1000);
   wallet.linhSa += amount;
   if (reason === "sell") world.stats.linhSaSpent -= amount;
   else world.stats.linhSaEarned += amount;
@@ -271,3 +274,12 @@ export function matchThuHach(world: World, seat: number): number {
 
 /** Nothing runs by the tick at M0a (pay is booked when things happen). */
 export function stepEconomy(_world: World): void {}
+
+/** Called once on entry to a break, after that wave's rewards. */
+export function payCardInterest(world: World): void {
+  for (let seat = 0; seat < world.economy.wallets.length; seat += 1) {
+    const amount = Math.min(cardParam(world, "spirit-reserve", "interestMax", seat),
+      Math.floor(world.economy.wallets[seat]!.linhSa * cardParam(world, "spirit-reserve", "interestPm", seat) / 1000));
+    earn(world, seat, amount, "card");
+  }
+}

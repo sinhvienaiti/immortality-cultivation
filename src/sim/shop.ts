@@ -13,7 +13,8 @@ import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { CONSUMABLES, MECHANISMS, SURVIVAL, matchMode } from "../content/rules";
 import type { MechSlotState, ShopState, SimCommand, SimCommandType, World, WorldInit } from "../content/types";
-import { earn, spend } from "./economy";
+import { earn, payCardInterest, spend } from "./economy";
+import { cardParam } from "./card-effects";
 import { emit } from "./events";
 import { mulDiv, uToM } from "./fixed";
 import { slotPoint } from "./mechanisms";
@@ -34,6 +35,25 @@ export function upgradePrice(slot: MechSlotState): number {
   if (slot.mech === null) return 0;
   const row = MECHANISMS.upgrades[slot.level - 1];
   return row === undefined ? 0 : mulDiv(MECHANISM_DEFS[slot.mech].price, row.pricePct, 100);
+}
+
+/** Discounts purchases only; refunds continue to use the actual paid amount. */
+export function cardShopPrice(world: World, seat: number, price: number): number {
+  return mulDiv(price, 1000 - cardParam(world, "merchants-seal", "shopDiscountPm", seat), 1000);
+}
+
+/** Formation Gift never books a payment or changes the mechanism's firing clock. */
+export function grantFormationGift(world: World, seat: number): void {
+  const built = world.mechanisms.slots.filter((slot) => slot.mech !== null);
+  if (built.length === 0) {
+    earn(world, seat, cardParam(world, "formation-gift", "noMechanismLinhSa", seat), "card");
+    return;
+  }
+  const slot = built.filter((item) => item.level <= MECHANISMS.upgrades.length)
+    .sort((a, b) => a.level - b.level || a.index - b.index)[0];
+  if (!slot || slot.mech === null) return;
+  slot.level += 1;
+  mechEvent(world, slot, "upgraded", slot.mech);
 }
 
 /** What selling gives back now: 70 % of what was paid, 100 % of what was paid in this same break (canon §8.3). */
@@ -68,7 +88,7 @@ export function buy(world: World, command: Extract<SimCommand, { type: "buy" }>)
   if (slot === undefined && seat.slots.some((item) => item.item === command.item)) return reject(world, "buy", "full");
   slot ??= seat.slots.find((item) => item.item === null || item.count <= 0);
   if (slot === undefined) return reject(world, "buy", "full");
-  if (!spend(world, command.seat, def.price, "buy")) return reject(world, "buy", "linh-sa");
+  if (!spend(world, command.seat, cardShopPrice(world, command.seat, def.price), "buy")) return reject(world, "buy", "linh-sa");
   slot.item = command.item;
   slot.count += 1;
 }
@@ -83,12 +103,13 @@ export function place(world: World, command: Extract<SimCommand, { type: "place"
   if (slot === undefined || (!survival && kind === undefined) || def === undefined) return reject(world, "place", "slot");
   if (slot.mech !== null) return reject(world, "place", "taken");
   if (!survival && def.slotKind !== kind) return reject(world, "place", "kind");
-  if (!spend(world, command.seat, def.price, "build")) return reject(world, "place", "linh-sa");
+  const price = cardShopPrice(world, command.seat, def.price);
+  if (!spend(world, command.seat, price, "build")) return reject(world, "place", "linh-sa");
   slot.mech = command.mech;
   slot.level = 1;
   slot.paid = 0;
   slot.breakId = -1;
-  bookPaid(world, slot, def.price);
+  bookPaid(world, slot, price);
   slot.nextFire = world.tick;
   mechEvent(world, slot, "built", command.mech);
 }
@@ -97,7 +118,7 @@ export function upgrade(world: World, command: Extract<SimCommand, { type: "upgr
   if (!shopOpen(world)) return reject(world, "upgrade", "phase");
   const slot = world.mechanisms.slots.find((item) => item.index === command.slot);
   if (slot === undefined || slot.mech === null) return reject(world, "upgrade", "empty");
-  const price = upgradePrice(slot);
+  const price = cardShopPrice(world, command.seat, upgradePrice(slot));
   if (price <= 0) return reject(world, "upgrade", "max");
   if (!spend(world, command.seat, price, "upgrade")) return reject(world, "upgrade", "linh-sa");
   slot.level += 1;
@@ -124,4 +145,5 @@ export function sell(world: World, command: Extract<SimCommand, { type: "sell" }
 /** waves.ts calls this when a break starts: the break number (same-break refunds, Thẻ Ôn's 3 a break). */
 export function onBreakStart(world: World): void {
   world.shop.breakId += 1;
+  payCardInterest(world);
 }
