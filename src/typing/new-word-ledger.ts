@@ -24,7 +24,7 @@ export interface NewWordLedger {
   snapshot(): NewWordsSnapshot;
 }
 
-const CHANNELS: ReadonlySet<string> = new Set<NewWordChannel>(["learn-ahead", "tinh-tu", "slot4"]);
+const CHANNELS: ReadonlySet<string> = new Set<NewWordChannel>(["learn-ahead", "tinh-tu", "slot4", "card"]);
 
 function assertTime(nowMs: number): void {
   if (!Number.isFinite(nowMs)) throw new TypeError("new-word ledger: nowMs must be a finite number");

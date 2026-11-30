@@ -71,6 +71,7 @@ export function measureUiCoverage(doc: Document, world: World, project: Projecto
   const width = doc.defaultView?.innerWidth ?? 1280;
   const height = doc.defaultView?.innerHeight ?? 720;
   const surfaces = [...doc.querySelectorAll<HTMLElement>(".ic-panel, .ic-bq, .ic-lpanel, .kit-learning-frame, [data-keepout]")].flatMap(node => {
+    if (node.classList.contains("ic-hud-wings")) return [];
     const style = doc.defaultView?.getComputedStyle(node);
     if (node.closest("[hidden]") || style?.visibility === "hidden" || style?.display === "none" || style?.opacity === "0") return [];
     const box = node.getBoundingClientRect();
@@ -81,6 +82,6 @@ export function measureUiCoverage(doc: Document, world: World, project: Projecto
   const critical = protectedFieldRects(world, project, options);
   const overlaps = critical.flatMap(keep => surfaces.flatMap(surface => overlapArea(keep, surface) > 0 ? [{ landmark: keep.name, surface: surface.name, area: overlapArea(keep, surface) }] : []));
   const area = rectUnionArea(surfaces);
-  const wordSizes = [...doc.querySelectorAll<HTMLElement>(".ic-bq__words .ic-bq__word, .ic-bq__extras .ic-bq__word")].map(node => parseFloat(doc.defaultView?.getComputedStyle(node).fontSize ?? "0"));
+  const wordSizes = [...doc.querySelectorAll<HTMLElement>(".ic-bq__words .ic-bq__word, .ic-bq__extras .ic-bq__word, .ic-pouch-cell .ic-bq__word")].filter(node => !node.closest("[hidden]")).map(node => parseFloat(doc.defaultView?.getComputedStyle(node).fontSize ?? "0"));
   return { width, height, area, percent: area * 100 / (width * height), surfaces, critical, overlaps, minimumWordPx: wordSizes.length ? Math.min(...wordSizes) : null };
 }

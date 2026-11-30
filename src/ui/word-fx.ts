@@ -1,144 +1,169 @@
+import { TypingFxSprites } from "./typing-fx-sprites";
+import { MotionBlend } from "./typing-hints";
+import { TYPING_PALETTE } from "./palette";
+import type { TypingFxSetting } from "../app/storage";
+
 /** Presentation clock only: it never schedules, holds or dispatches a Cast. */
-export const WORD_FX = { enterMs: 220, staggerMs: 1000 / 60, keyMs: 80, keyScale: 1.22, errorMs: 150, flashMs: 40, exitMs: 640, motes: 8, motePx: 36, moteOpacity: .9 } as const;
-export type WordPhase = "empty" | "enter" | "steady" | "flash" | "depart";
+export const WORD_FX = { enterMs: 220, promoteMs: 95, earlyMs: 40, staggerMs: 1000 / 60, keyMs: 120, keyPeakMs: 28, keyScale: 1.18, errorMs: 190, flashMs: 40, exitMs: 640, reducedMs: 120, replaceMs: 80, flights: 5, motes: 8, motePx: 36, moteOpacity: .9 } as const;
+export type WordPhase = "empty" | "enter" | "steady";
 export type WordDirection = "attack" | "defence";
 export interface WordParticle { x: number; y: number; turn: number; opacity: number }
 
 const clamp = (n: number): number => Math.max(0, Math.min(1, n));
-
-/** Browser and game accessibility choices both suppress travel, bounce and shake. */
-export function wordMotionReduced(game: string | undefined, system: boolean): boolean {
-  return game === "reduce" || system;
+const GOLD = TYPING_PALETTE["gold-imperial"], RADIANCE = TYPING_PALETTE["gold-radiance"], IVORY = TYPING_PALETTE["paper-ivory"], CINNABAR = TYPING_PALETTE.cinnabar;
+function bezier(p: number, x1: number, y1: number, x2: number, y2: number): number {
+  if (p <= 0 || p >= 1) return clamp(p);
+  const curve = (t: number, a: number, b: number): number => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i += 1) {
+    const t = (lo + hi) / 2;
+    if (curve(t, x1, x2) < p) lo = t; else hi = t;
+  }
+  return curve((lo + hi) / 2, y1, y2);
+}
+function mixColor(from: string, to: string, p: number): string {
+  let color = "#";
+  for (const at of [1, 3, 5]) {
+    const a = parseInt(from.slice(at, at + 2), 16), b = parseInt(to.slice(at, at + 2), 16);
+    color += Math.round(a + (b - a) * clamp(p)).toString(16).padStart(2, "0");
+  }
+  return color.toUpperCase();
 }
 
+/** The live channel contains only the word currently supplied by the sim. */
 export class WordFx {
-  release = 0;
   text = "";
   typed = 0;
   locked = false;
   preview = false;
   private identity = "";
   private enteredAt = -Infinity;
-  private finishedAt = -Infinity;
   private errorAt = -Infinity;
-  private direction: WordDirection = "attack";
+  private errorIndex = -1;
+  readonly sprites = new TypingFxSprites();
+  private effects: TypingFxSetting = "full";
+  private readonly motion = new MotionBlend();
+  private promoted = false;
+  private promotionAt = -Infinity;
+  private promotionMs: number = WORD_FX.promoteMs;
+  private promotionFrom = 0;
+  private compressed = false;
   private readonly keys: number[] = [];
 
+  setEffects(effects: TypingFxSetting): void {
+    this.effects = effects;
+    this.sprites.setEffects(effects);
+  }
+
   phase(now: number): WordPhase {
-    const age = now - this.finishedAt;
-    if (age < WORD_FX.flashMs) return "flash";
-    if (age < WORD_FX.exitMs) return "depart";
     if (!this.text) return "empty";
-    return now - this.enteredAt < WORD_FX.enterMs ? "enter" : "steady";
+    return (this.promoted ? this.promotion(now) < 1 : now - this.enteredAt < WORD_FX.enterMs) ? "enter" : "steady";
   }
 
-  leaving(now: number): boolean {
-    return now - this.finishedAt < WORD_FX.exitMs;
-  }
-
-  /** A replacement waits for the outgoing letters, including in reduced motion. */
   show(text: string, identity: string, typed: number, locked: boolean, preview: boolean, now: number): void {
-    if (this.leaving(now)) return;
-    if (this.identity !== identity || this.text !== text) {
+    const promotion = this.preview && !preview && this.text === text && text !== "";
+    if (this.identity !== identity || this.text !== text || promotion) {
       this.identity = identity;
       this.text = text;
       this.enteredAt = now;
+      this.promoted = promotion;
+      this.promotionAt = now;
+      this.promotionMs = WORD_FX.promoteMs;
+      this.promotionFrom = 0;
+      this.compressed = false;
       this.keys.length = 0;
       this.errorAt = -Infinity;
+      this.errorIndex = -1;
+      this.sprites.clear();
+      this.motion.reset();
     }
     this.typed = typed;
     this.locked = locked;
     this.preview = preview;
+    if (!locked) this.sprites.clear();
+    if (!locked || typed !== this.errorIndex) this.clearError();
+    if (typed > 0 && locked) this.compress(now);
     for (let i = typed; i < this.keys.length; i += 1) this.keys[i] = -Infinity;
   }
 
+  private promotion(now: number): number {
+    return this.promotionFrom + (1 - this.promotionFrom) * clamp((now - this.promotionAt) / this.promotionMs);
+  }
+
+  private compress(now: number): void {
+    if (!this.promoted || this.compressed || this.promotion(now) >= 1) return;
+    const remaining = this.promotionAt + this.promotionMs - now;
+    this.promotionFrom = this.promotion(now);
+    this.promotionAt = now;
+    this.promotionMs = Math.min(WORD_FX.earlyMs, remaining);
+    this.compressed = true;
+  }
+
   correct(typed: number, now: number): void {
-    if (!this.locked || this.leaving(now)) return;
+    if (!this.locked) return;
+    this.clearError();
+    this.compress(now);
     this.keys[typed - 1] = now;
+    this.sprites.correct(typed - 1, now);
   }
 
-  wrong(now: number): void {
-    if (this.locked && !this.leaving(now)) this.errorAt = now;
+  wrong(now: number, index = this.typed, letter = ""): void {
+    if (!this.locked || index < 0 || index >= this.text.length) return;
+    this.errorAt = now; this.errorIndex = index;
+    this.sprites.wrong(index, letter, now);
   }
 
-  finish(text: string, direction: WordDirection, now: number): void {
-    // Rapid zero-cooldown casts never extend the current exit or delay the sim.
-    if (this.leaving(now)) return;
-    this.release += 1;
-    this.text = text;
-    this.typed = text.length;
-    this.locked = false;
-    this.preview = false;
-    this.direction = direction;
-    this.finishedAt = now;
-    this.errorAt = -Infinity;
-  }
-
-  flash(now: number): number {
-    return 1 - clamp((now - this.finishedAt) / WORD_FX.flashMs);
+  private clearError(): void {
+    this.errorAt = -Infinity; this.errorIndex = -1; this.sprites.clearError();
   }
 
   error(now: number): number {
     return this.locked ? 1 - clamp((now - this.errorAt) / WORD_FX.errorMs) : 0;
   }
 
-  shake(now: number, reduced: boolean): number {
-    return reduced ? 0 : 3 * this.error(now) * Math.sin((now - this.errorAt) * Math.PI / 25) || 0;
+  letterOffset(index: number, now: number, reduced: boolean): number {
+    const motion = this.motion.sample(reduced || this.effects === "off", now);
+    return motion === 0 ? 0 : this.recoil(index, now) * motion;
   }
 
-  keyGlow(index: number, now: number, reduced: boolean): number {
-    const p = clamp((now - (this.keys[index] ?? -Infinity)) / WORD_FX.keyMs);
-    return this.locked && !reduced ? Math.sin(p * Math.PI) * .8 : 0;
+  private recoil(index: number, now: number): number {
+    if (!this.locked || index !== this.errorIndex) return 0;
+    const age = now - this.errorAt;
+    const ease = (p: number): number => { const t = clamp(p); return t * t * (3 - 2 * t); };
+    return age <= 45 ? -4 * ease(age / 45) : age <= 105 ? -4 + 6.5 * ease((age - 45) / 60) :
+      2.5 * (1 - ease((age - 105) / 85));
   }
 
-  /** Absolute CSS-pixel travel; the canvas layer clips protected field landmarks. */
-  travel(index: number, now: number, reduced: boolean, maxDrop = Infinity): WordParticle {
-    const p = clamp((now - this.finishedAt - WORD_FX.flashMs) / (WORD_FX.exitMs - WORD_FX.flashMs));
-    const offset = this.text.length > 1 ? index / (this.text.length - 1) : .5;
-    // Reach the attack's full height before the fade, while the glyph is still legible.
-    const t = this.direction === "attack" ? Math.min(1, p / .6) : p;
-    const q = 1 - (1 - t) * (1 - t);
-    const fade = clamp((p - .55) / .45);
-    const opacity = 1 - fade * fade * (3 - 2 * fade);
-    let x = (offset - .5) * (36 * q + 24 * Math.sin(t * Math.PI));
-    let y = -(80 + 30 * offset) * q;
-    if (this.direction === "defence") {
-      const fall = Math.min(1, p / .7);
-      const drop = Math.min(50 + 30 * offset, Math.max(0, maxDrop));
-      const rebound = Math.min(12, drop * .24);
-      y = drop * fall * fall - (p > .7 ? rebound * Math.sin((p - .7) / .3 * Math.PI) : 0);
-      x = (offset - .5) * 22 * q;
-    }
-    return { x: reduced ? 0 : x, y: reduced ? 0 : y, turn: reduced ? 0 : (offset - .5) * 20 * q, opacity };
+  private keyEmphasis(index: number, now: number): number {
+    if (!this.locked) return 0;
+    const age = now - (this.keys[index] ?? -Infinity);
+    if (age < 0 || age >= WORD_FX.keyMs) return 0;
+    return age <= WORD_FX.keyPeakMs ? bezier(age / WORD_FX.keyPeakMs, .16, 1, .3, 1) :
+      1 - bezier((age - WORD_FX.keyPeakMs) / (WORD_FX.keyMs - WORD_FX.keyPeakMs), .34, 1.35, .64, 1);
+  }
+
+  letterColor(index: number, now: number, hint = 0): string {
+    if (index === this.errorIndex && this.error(now) > 0) return mixColor(CINNABAR, IVORY, (now - this.errorAt) / WORD_FX.errorMs);
+    return index < this.typed ? mixColor(GOLD, RADIANCE, this.keyEmphasis(index, now)) :
+      !this.preview && index === this.typed ? mixColor(IVORY, TYPING_PALETTE["amber-hint"], hint) : IVORY;
   }
 
   letter(index: number, now: number, reduced: boolean): { opacity: number; transform: string } {
-    if (this.leaving(now)) {
-      const { x, y, turn, opacity } = this.travel(index, now, reduced);
-      return { opacity, transform: `translate(${x}px, ${y}px) rotate(${turn}deg)` };
+    const motion = this.motion.sample(reduced || this.effects === "off", now);
+    if (motion === 0) return { opacity: 1, transform: "scale(1)" };
+    const bounce = (WORD_FX.keyScale - 1) * this.keyEmphasis(index, now) * motion;
+    const offset = this.recoil(index, now) * motion;
+    const recoil = offset === 0 ? "" : `translateX(${offset}px) `;
+    if (this.promoted && this.promotion(now) < 1) {
+      const p = 1 - (1 - this.promotion(now)) ** 3;
+      return { opacity: 1 - .5 * (1 - p) * motion, transform: `${recoil}translateY(${6 * (1 - p) * motion}px) scale(${1 - .06 * (1 - p) * motion + bounce})` };
     }
-    const stagger = reduced ? 0 : Math.min(WORD_FX.staggerMs, 120 / Math.max(1, this.text.length - 1));
+    const stagger = Math.min(WORD_FX.staggerMs, 120 / Math.max(1, this.text.length - 1));
     const duration = WORD_FX.enterMs - stagger * Math.max(0, this.text.length - 1);
-    const appear = clamp((now - this.enteredAt - index * stagger) / duration);
-    const key = clamp((now - (this.keys[index] ?? -Infinity)) / WORD_FX.keyMs);
-    const bounce = this.locked && !reduced ? (WORD_FX.keyScale - 1) * Math.sin(key * Math.PI) : 0;
-    const emphasis = index === 0 && !this.preview && !reduced ? 0.035 * (1 - appear) : 0;
-    return { opacity: this.locked ? 1 : appear, transform: `scale(${Math.min(1.25, 1 + bounce + emphasis)})` };
-  }
-
-  moteTravel(index: number, now: number, reduced: boolean, maxDrop = Infinity): WordParticle & { scale: number } {
-    const p = clamp((now - this.finishedAt - WORD_FX.flashMs) / (WORD_FX.exitMs - WORD_FX.flashMs));
-    const appear = clamp((now - this.finishedAt - WORD_FX.flashMs - index * 10) / 70);
-    const glyph = Math.round(index / (WORD_FX.motes - 1) * (this.text.length - 1));
-    const opacity = !reduced && this.leaving(now) ? Math.sin(appear * Math.PI / 2) * WORD_FX.moteOpacity * this.travel(glyph, now, false, maxDrop).opacity : 0;
-    const trail = this.travel(glyph, now - 24 - (index % 3) * 22, false, maxDrop);
-    const x = trail.x + (index % 2 ? 1 : -1) * (4 + p * 8);
-    const y = trail.y + (this.direction === "attack" ? 1 : -1) * (6 + index * 2);
-    return { x, y, turn: 0, opacity, scale: 1 + (1 - p) * .3 };
-  }
-
-  mote(index: number, now: number, reduced: boolean): { opacity: number; transform: string } {
-    const { x, y, opacity, scale } = this.moteTravel(index, now, reduced);
-    return { opacity, transform: reduced ? "none" : `translate(${x}px, ${y}px) scale(${scale})` };
+    const appear = this.promoted ? 1 : clamp((now - this.enteredAt - index * stagger) / duration);
+    const emphasis = index === 0 && !this.preview && !this.locked ? 0.035 * (1 - appear) : 0;
+    // Keep the live word visible even on the first arrival frame.
+    const opacity = this.locked ? 1 : this.preview ? appear : .15 + .85 * appear;
+    return { opacity: motion === 1 ? opacity : 1 + (opacity - 1) * motion, transform: `${recoil}scale(${1 + bounce + emphasis * motion})` };
   }
 }

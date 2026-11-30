@@ -181,13 +181,13 @@ export interface WaveCardOptions {
 }
 
 /** Shop exclusion is a hard constraint, even when every field candidate has a cost. */
-export function waveCardSpots(width: number, bottom: number, w: number, h: number, shops: readonly Rect[]): Rect[] {
+export function waveCardSpots(width: number, bottom: number, w: number, h: number, shops: readonly Rect[], top = 68): Rect[] {
   const right = Math.min(width - 8, ...shops.map(shop => shop.x - 8));
   const spots = [
-    { x: 8, y: 68, w, h },
-    { x: 8, y: Math.max(68, bottom - 8 - h), w, h },
-    { x: right - w, y: Math.max(68, bottom - 8 - h), w, h },
-    { x: right - w, y: 68, w, h },
+    { x: 8, y: top, w, h },
+    { x: 8, y: Math.max(top, bottom - 8 - h), w, h },
+    { x: right - w, y: Math.max(top, bottom - 8 - h), w, h },
+    { x: right - w, y: top, w, h },
   ];
   return spots.filter(rect => rect.x >= 0 && shops.every(shop => overlapArea(rect, shop) === 0));
 }
@@ -220,7 +220,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
   let frames = 0;
 
   const draw = (next: WaveSummary): void => {
-    setText(title, next.n === 0 ? "Boss" : "Wave " + next.n + " / " + next.waves);
+    setText(title, next.n === 0 ? "Boss" : "Next: Wave " + next.n + " / " + next.waves);
     marks.replaceChildren(...next.marks.map((mark) => icon(doc, mark, MARK_TITLES[mark])));
     gates.replaceChildren(
       ...next.gates.map((gate) => {
@@ -260,7 +260,8 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     const width = view?.innerWidth ?? 1280;
     const height = view?.innerHeight ?? 720;
     const textScale = 100 * (parseFloat(doc.documentElement.style.getPropertyValue("--ic-text-scale")) || 1);
-    const fixed = screenZones(width, height, textScale);
+    const ownedCount = world.cardOffer ? 0 : new Set(world.cards?.owned ?? []).size;
+    const fixed = screenZones(width, height, textScale, ownedCount);
     const zone = (id: string) => fixed.find((item) => item.id === id)!;
     const cardZone = zone("card");
     const quyet = zone("quyet");
@@ -275,7 +276,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
       const rect = node.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) shops.push({ x: rect.left, y: rect.top, w: rect.width, h: rect.height });
     }
-    const spots = waveCardSpots(width, quyet.y, w, h, shops);
+    const spots = waveCardSpots(width, quyet.y, w, h, shops, cardZone.y);
     if (!spots.length) return;
     let choice = 0;
     if (options.project) {

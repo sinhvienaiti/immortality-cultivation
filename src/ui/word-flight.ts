@@ -1,6 +1,8 @@
-import { WORD_FX, type WordFx } from "./word-fx";
+import { WORD_FX, type WordDirection, type WordParticle } from "./word-fx";
 import type { Rect } from "./screen-zones";
 import { WORD_GLINT_COLOR, WORD_GLINT_URL } from "./styles/word-fx-css";
+import { TYPING_PALETTE } from "./palette";
+import type { TypingFxSetting } from "../app/storage";
 
 /** Disjoint visible rectangles: overlapping keepouts cannot reopen a hole in the clip. */
 export function wordFlightRegions(width: number, height: number, keepouts: readonly Rect[]): Rect[] {
@@ -21,22 +23,98 @@ export function wordFlightRegions(width: number, height: number, keepouts: reado
   return regions;
 }
 
-interface Glyph { text: string; x: number; y: number; radius: number }
-interface Flight { fx: WordFx; release: number; font: string; glyphs: Glyph[]; count: number }
+export interface WordRelease {
+  readonly seat: number;
+  readonly key: string;
+  readonly generation: number;
+  readonly actionId: number;
+  readonly text: string;
+  readonly direction: WordDirection;
+}
+
+const clamp = (n: number): number => Math.max(0, Math.min(1, n));
+
+/** Immutable outgoing clock; it never retains a live WordFx or a DOM node. */
+export class WordDeparture {
+  readonly release: Readonly<WordRelease>;
+  constructor(release: WordRelease, readonly startedAt: number) {
+    this.release = Object.freeze({ ...release });
+    Object.freeze(this);
+  }
+  get text(): string { return this.release.text; }
+  phase(now: number): "flash" | "depart" | "gone" {
+    return now - this.startedAt < WORD_FX.flashMs ? "flash" : this.leaving(now) ? "depart" : "gone";
+  }
+  leaving(now: number): boolean { return now - this.startedAt < WORD_FX.exitMs; }
+  flash(now: number): number { return 1 - clamp((now - this.startedAt) / WORD_FX.flashMs); }
+
+  travel(index: number, now: number, reduced: boolean, maxDrop = Infinity): WordParticle {
+    const p = clamp((now - this.startedAt - WORD_FX.flashMs) / (WORD_FX.exitMs - WORD_FX.flashMs));
+    const offset = this.text.length > 1 ? index / (this.text.length - 1) : .5;
+    const t = this.release.direction === "attack" ? Math.min(1, p / .6) : p;
+    const q = 1 - (1 - t) * (1 - t);
+    const fade = clamp((p - .55) / .45);
+    const opacity = 1 - fade * fade * (3 - 2 * fade);
+    let x = (offset - .5) * (36 * q + 24 * Math.sin(t * Math.PI));
+    let y = -(80 + 30 * offset) * q;
+    if (this.release.direction === "defence") {
+      const fall = Math.min(1, p / .7);
+      const drop = Math.min(50 + 30 * offset, Math.max(0, maxDrop));
+      const rebound = Math.min(12, drop * .24);
+      y = drop * fall * fall - (p > .7 ? rebound * Math.sin((p - .7) / .3 * Math.PI) : 0);
+      x = (offset - .5) * 22 * q;
+    }
+    return { x: reduced ? 0 : x, y: reduced ? 0 : y, turn: reduced ? 0 : (offset - .5) * 20 * q, opacity };
+  }
+
+  moteTravel(index: number, now: number, reduced: boolean, maxDrop = Infinity): WordParticle & { scale: number } {
+    const p = clamp((now - this.startedAt - WORD_FX.flashMs) / (WORD_FX.exitMs - WORD_FX.flashMs));
+    const appear = clamp((now - this.startedAt - WORD_FX.flashMs - index * 10) / 70);
+    const glyph = Math.round(index / (WORD_FX.motes - 1) * (this.text.length - 1));
+    const opacity = !reduced && this.leaving(now) ? Math.sin(appear * Math.PI / 2) * WORD_FX.moteOpacity * this.travel(glyph, now, false, maxDrop).opacity : 0;
+    const trail = this.travel(glyph, now - 24 - (index % 3) * 22, false, maxDrop);
+    const x = trail.x + (index % 2 ? 1 : -1) * (4 + p * 8);
+    const y = trail.y + (this.release.direction === "attack" ? 1 : -1) * (6 + index * 2);
+    return { x, y, turn: 0, opacity, scale: 1 + (1 - p) * .3 };
+  }
+
+  mote(index: number, now: number, reduced: boolean): { opacity: number; transform: string } {
+    const { x, y, opacity, scale } = this.moteTravel(index, now, reduced);
+    return { opacity, transform: reduced ? "none" : `translate(${x}px, ${y}px) scale(${scale})` };
+  }
+}
+
+interface Glyph { readonly text: string; readonly x: number; readonly y: number; readonly radius: number }
+interface Snapshot {
+  readonly release: Readonly<WordRelease>;
+  readonly rect: Readonly<Rect>;
+  readonly font: string;
+  readonly glyphs: readonly Glyph[];
+}
+interface FlightSlot {
+  snapshot: Snapshot | null;
+  clock: WordDeparture | null;
+  reducedAt: number | null;
+  bornReduced: boolean;
+  evictedAt: number | null;
+  pending: { snapshot: Snapshot; reduced: boolean } | null;
+  order: number;
+}
 
 const EDGE = 4;
 const inside = (value: number, radius: number, extent: number): number => Math.max(EDGE + radius, Math.min(extent - EDGE - radius, value));
+const sameRelease = (a: WordRelease, b: WordRelease): boolean => a.seat === b.seat && a.key === b.key && a.generation === b.generation && a.actionId === b.actionId;
 
-/** One presentation canvas; snapshots and glyph records are recycled between casts. */
-export function createWordFlight(host: HTMLElement) {
+/** Five fixed slots; an overflow waits in its reserved slot for the old 80 ms tail. */
+export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetting = () => "full") {
   const doc = host.ownerDocument;
   const canvas = doc.createElement("canvas");
   canvas.className = "ic-word-flight";
   canvas.setAttribute("aria-hidden", "true");
   host.append(canvas);
   const ctx = canvas.getContext("2d");
-  const active = new Map<WordFx, Flight>();
-  const pool: Flight[] = [];
+  const slots: FlightSlot[] = Array.from({ length: WORD_FX.flights }, () => ({ snapshot: null, clock: null, reducedAt: null, bornReduced: false, evictedAt: null, pending: null, order: 0 }));
+  let order = 0;
   let glint: HTMLCanvasElement | null = null;
   let disposed = false;
   let dirty = false;
@@ -56,31 +134,74 @@ export function createWordFlight(host: HTMLElement) {
     };
     image.src = WORD_GLINT_URL;
   }
+
+  const start = (slot: FlightSlot, snapshot: Snapshot, now: number, reduced: boolean): void => {
+    slot.snapshot = snapshot;
+    slot.clock = new WordDeparture(snapshot.release, now);
+    slot.reducedAt = reduced ? now : null;
+    slot.bornReduced = reduced;
+    slot.evictedAt = null;
+    slot.pending = null;
+  };
+  const advance = (now: number, reduced: boolean): void => {
+    reduced ||= effects() === "off";
+    for (const slot of slots) {
+      if (!slot.clock) continue;
+      if (reduced && slot.reducedAt === null) slot.reducedAt = now;
+      const end = Math.min(slot.clock.startedAt + WORD_FX.exitMs,
+        slot.reducedAt === null ? Infinity : slot.reducedAt + WORD_FX.reducedMs,
+        slot.evictedAt === null ? Infinity : slot.evictedAt + WORD_FX.replaceMs);
+      if (now < end) continue;
+      const pending = slot.pending;
+      if (pending) start(slot, pending.snapshot, end, reduced || pending.reduced);
+      else { slot.snapshot = null; slot.clock = null; }
+      // A long frame can pass the lifetime of the replacement too.
+      if (slot.clock && now >= slot.clock.startedAt + (slot.reducedAt === null ? WORD_FX.exitMs : WORD_FX.reducedMs)) {
+        slot.snapshot = null; slot.clock = null;
+      }
+    }
+  };
+
   return {
-    capture(fx: WordFx, word: HTMLElement, letters: readonly HTMLElement[]): void {
-      if (!ctx || active.get(fx)?.release === fx.release) return;
-      const record = active.get(fx) ?? pool.pop() ?? { fx, release: 0, font: "", glyphs: [], count: 0 };
-      record.fx = fx;
-      record.release = fx.release;
+    capture(release: WordRelease, word: HTMLElement, letters: readonly HTMLElement[], now: number, reduced = false): void {
+      if (disposed || !release.text || effects() === "off") return;
+      advance(now, reduced);
+      if (slots.some(slot => slot.snapshot && sameRelease(slot.snapshot.release, release) || slot.pending && sameRelease(slot.pending.snapshot.release, release))) return;
       const style = doc.defaultView!.getComputedStyle(word);
-      record.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      record.count = letters.length;
-      letters.forEach((letter, i) => {
-        const rect = letter.getBoundingClientRect();
-        const glyph = record.glyphs[i] ?? (record.glyphs[i] = { text: "", x: 0, y: 0, radius: 0 });
-        glyph.text = letter.textContent ?? "";
-        glyph.x = rect.left + rect.width / 2;
-        glyph.y = rect.top + rect.height / 2;
-        // A circumscribed circle reserves the whole rotated glyph, not just its centre.
-        glyph.radius = Math.hypot(rect.width, rect.height) / 2;
+      const font = `${style.fontWeight || "700"} ${style.fontSize} ${style.fontFamily}`;
+      if (ctx) ctx.font = font;
+      const bounds = word.getBoundingClientRect();
+      const rect = Object.freeze({ x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height });
+      const chars = Array.from(release.text);
+      const matching = letters.length === chars.length && letters.every((letter, i) => letter.textContent === chars[i]);
+      const spacing = parseFloat(style.letterSpacing) || 0;
+      const widths = chars.map(char => (ctx?.measureText(char).width ?? 16) + spacing);
+      let x = rect.x + (rect.w - widths.reduce((sum, width) => sum + width, 0)) / 2;
+      const glyphs = chars.map((text, i): Glyph => {
+        const r = matching ? letters[i]!.getBoundingClientRect() : { left: x, top: rect.y, width: widths[i]!, height: rect.h };
+        x += widths[i]!;
+        return Object.freeze({ text, x: r.left + r.width / 2, y: r.top + r.height / 2, radius: Math.hypot(r.width, r.height) / 2 });
       });
-      active.set(fx, record);
+      const snapshot: Snapshot = Object.freeze({ release: Object.freeze({ ...release }), rect, font, glyphs: Object.freeze(glyphs) });
+      const free = slots.find(slot => !slot.clock);
+      const slot = free ?? slots.reduce((oldest, candidate) => candidate.order < oldest.order ? candidate : oldest);
+      slot.order = ++order;
+      if (free) start(slot, snapshot, now, reduced);
+      else {
+        // Reserving a replacement never adds a sixth visible flight or extends a tail.
+        slot.pending = { snapshot, reduced };
+        slot.evictedAt ??= now;
+      }
     },
-    has(fx: WordFx): boolean { return active.has(fx); },
+    has(key: string, now: number, reduced = false): boolean {
+      advance(now, reduced);
+      return slots.some(slot => slot.snapshot?.release.key === key || slot.pending?.snapshot.release.key === key);
+    },
     paint(now: number, reduced: boolean, keepouts: () => readonly Rect[]): void {
+      advance(now, reduced);
       if (!ctx) return;
-      for (const [fx, flight] of active) if (!fx.leaving(now)) { active.delete(fx); pool.push(flight); }
-      if (!active.size && !dirty) return;
+      const active = slots.some(slot => slot.clock);
+      if (!active && !dirty) return;
       const width = doc.defaultView!.innerWidth, height = doc.defaultView!.innerHeight;
       const dpr = Math.min(2, doc.defaultView!.devicePixelRatio || 1);
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
@@ -88,35 +209,44 @@ export function createWordFlight(host: HTMLElement) {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      dirty = active.size > 0 && !reduced;
-      if (!dirty) return;
+      dirty = active;
+      if (!active) return;
       ctx.save();
       ctx.beginPath();
       for (const r of wordFlightRegions(width, height, keepouts())) ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#E5C77B";
-      for (const flight of active.values()) {
-        const fx = flight.fx;
-        if (fx.phase(now) !== "depart") continue;
-        ctx.font = flight.font;
-        for (let i = 0; i < flight.count; i += 1) {
-          const glyph = flight.glyphs[i]!;
-          const motion = fx.travel(i, now, false, height - EDGE - glyph.y - glyph.radius);
+      for (const slot of slots) {
+        const snapshot = slot.snapshot, fx = slot.clock;
+        if (!snapshot || !fx) continue;
+        const poseTime = slot.reducedAt ?? now;
+        const fade = (slot.evictedAt === null ? 1 : 1 - clamp((now - slot.evictedAt) / WORD_FX.replaceMs)) *
+          (slot.reducedAt === null ? 1 : 1 - clamp((now - slot.reducedAt) / WORD_FX.reducedMs));
+        const flash = !slot.bornReduced && fx.phase(poseTime) === "flash";
+        const pulse = flash ? Math.sin(clamp((poseTime - fx.startedAt) / WORD_FX.flashMs) * Math.PI) : 0;
+        ctx.font = snapshot.font;
+        ctx.fillStyle = flash ? TYPING_PALETTE["gold-radiance"] : TYPING_PALETTE["gold-imperial"];
+        for (let i = 0; i < snapshot.glyphs.length; i += 1) {
+          const glyph = snapshot.glyphs[i]!;
+          const motion = fx.travel(i, poseTime, slot.bornReduced, height - EDGE - glyph.y - glyph.radius);
+          const centre = snapshot.rect.x + snapshot.rect.w / 2;
+          const x = glyph.x + motion.x + (glyph.x - centre) * .09 * pulse;
+          const y = glyph.y + motion.y - 4 * pulse;
           ctx.save();
-          ctx.globalAlpha = motion.opacity;
-          ctx.translate(inside(glyph.x + motion.x, glyph.radius, width), inside(glyph.y + motion.y, glyph.radius, height));
+          ctx.globalAlpha = (slot.bornReduced ? 1 : motion.opacity) * fade;
+          ctx.translate(inside(x, glyph.radius * (1 + .09 * pulse), width), inside(y, glyph.radius, height));
           ctx.rotate(motion.turn * Math.PI / 180);
+          if (flash) ctx.scale(1 + .09 * pulse, 1);
           ctx.fillText(glyph.text, 0, 0);
           ctx.restore();
         }
-        if (glint) for (let i = 0; i < WORD_FX.motes; i += 1) {
-          const glyph = flight.glyphs[Math.round(i / (WORD_FX.motes - 1) * (flight.count - 1))];
+        if (glint && !slot.bornReduced && !flash) for (let i = 0; i < WORD_FX.motes; i += effects() === "soft" ? 2 : 1) {
+          const glyph = snapshot.glyphs[Math.round(i / (WORD_FX.motes - 1) * (snapshot.glyphs.length - 1))];
           if (!glyph) continue;
-          const mote = fx.moteTravel(i, now, false, height - EDGE - glyph.y - glyph.radius);
+          const mote = fx.moteTravel(i, poseTime, false, height - EDGE - glyph.y - glyph.radius);
           if (mote.opacity <= 0) continue;
-          ctx.globalAlpha = mote.opacity;
+          ctx.globalAlpha = mote.opacity * fade;
           const size = WORD_FX.motePx * mote.scale;
           ctx.drawImage(glint, inside(glyph.x + mote.x, size / 2, width) - size / 2, inside(glyph.y + mote.y, size / 2, height) - size / 2, size, size);
         }
@@ -124,6 +254,11 @@ export function createWordFlight(host: HTMLElement) {
       }
       ctx.restore();
     },
-    dispose(): void { disposed = true; active.clear(); pool.length = 0; glint = null; canvas.remove(); },
+    dispose(): void {
+      disposed = true;
+      for (const slot of slots) { slot.snapshot = null; slot.clock = null; slot.pending = null; }
+      glint = null;
+      canvas.remove();
+    },
   };
 }

@@ -81,6 +81,7 @@ export function capProfileDrop(before: SkillProfile, after: SkillProfile): Skill
 
 /** canon §17: ô 1–5 and Tẩy are `typing-skill`; an Ấn on an elite or general `typing-elite`, on the Thú Vương `typing-boss`. */
 export function activityFor(kind: WordSlotKind, onBoss: boolean): ActivityType {
+  if (kind === "talisman") return "typing-skill";
   if (kind === "seal") return onBoss ? "typing-boss" : "typing-elite";
   return "typing-skill";
 }

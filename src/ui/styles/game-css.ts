@@ -9,6 +9,7 @@
  */
 import { ZONE_PX } from "../screen-zones";
 import { PALETTE, SEMANTIC } from "./palette";
+import { TYPING_PALETTE } from "../palette";
 
 const p = PALETTE;
 const u = (px: number): string => "calc(" + px + "px * var(--ui, 1))";
@@ -17,6 +18,9 @@ const t = (px: number): string => "calc(" + px + "px * var(--ui, 1) * var(--ic-t
 export const IC_STYLE_ID = "ic-skin-style";
 
 export const IC_CSS = `
+:root {
+${Object.entries(TYPING_PALETTE).map(([name, hex]) => `  --${name}: ${hex};`).join("\n")}
+}
 /* The Bàn Quyết band's height (screen-zones.ts quyetBand): panels sit above it. */
 .ic-skin { --ic-quyet-h: calc((${ZONE_PX.quyet}px + ${ZONE_PX.quyetPerScale}px * (var(--ic-text-scale, 1) - 1)) * var(--ui, 1)); }
 /* hidden always hides, whatever display a part's class sets. */
@@ -66,6 +70,13 @@ export const IC_CSS = `
 .ic-hud__posture.is-immune .ic-bar__fill { opacity: .45; }
 .ic-hud__head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; }
 .ic-hud__wave { position: absolute; right: 8px; top: 4px; padding: 3px 8px; font-size: 12px; font-weight: 800; }
+.ic-hud__cards { position: absolute; display: grid; gap: var(--card-gap); grid-auto-rows: var(--card-cell); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; pointer-events: auto; }
+.ic-hud__cards::-webkit-scrollbar { display: none; }
+.ic-hud__card { position: relative; box-sizing: border-box; width: var(--card-cell); height: var(--card-cell); padding: 2px; background: #091620; border: 1px solid #7c967c; border-radius: 5px; cursor: pointer; color: #ffe5a0; overflow: hidden; }
+.ic-hud__card img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.ic-hud__card:focus-visible { outline: 2px solid ${p.text}; outline-offset: -3px; }
+.ic-hud__card-stack { position: absolute; right: 1px; bottom: 0; font-size: 11px; background: #091620; padding: 0 2px; }
+.ic-hud__card-detail { position: absolute; z-index: 1; width: 300px; max-width: 80vw; padding: 10px; font-size: 13px; line-height: 1.5; pointer-events: none; }
 .ic-notices { position: absolute; right: 8px; top: 34px; max-width: 260px; }
 .ic-notice { padding: 2px 6px; font-size: 11px; line-height: 16px; text-align: right; }
 .ic-notice.is-warn { border-color: ${SEMANTIC.urgent}; color: ${SEMANTIC.urgent}; }

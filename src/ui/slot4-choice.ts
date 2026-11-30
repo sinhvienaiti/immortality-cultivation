@@ -4,7 +4,7 @@ import { kiemSkill } from "../content/data/school-kiem";
 import type { Slot4Choice, World } from "../content/types";
 import { slotAuraStyle } from "./slot-aura";
 
-export const SLOT4_CHOICES: readonly Slot4Choice[] = ["lac-kiem-tran", "nguyet-nhan-lien-hoan"];
+export const SLOT4_CHOICES: readonly Slot4Choice[] = ["lac-kiem-tran", "nguyet-nhan-lien-hoan", "frost-lance"];
 
 export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0): Presenter {
   const doc = host.ownerDocument;

@@ -1,16 +1,18 @@
 import type { SimEvent, World } from "../content/types";
 import type { BanQuyetView } from "./ban-quyet";
 
-export type WordSignal =
-  | { readonly key: string; readonly kind: "correct"; readonly typed: number }
-  | { readonly key: string; readonly kind: "wrong" }
-  | { readonly key: string; readonly kind: "assigned" }
-  | { readonly key: string; readonly kind: "finish"; readonly text: string; readonly action: number };
+type WordIdentity = { readonly key: string; readonly generation: number };
+export type WordSignal = WordIdentity & (
+  | { readonly kind: "correct"; readonly typed: number }
+  | { readonly kind: "wrong"; readonly typed: number; readonly letter: string }
+  | { readonly kind: "assigned" }
+  | { readonly kind: "finish"; readonly text: string; readonly action: number; readonly seat: number });
 
 /** Capture event identity before a released store index is recycled or a Seal disappears. */
 export class WordFxEvents {
   private readonly routes = new Map<number, string>();
-  private readonly completed = new Map<string, { wordId: string; text: string }>();
+  private readonly completed = new Map<string, { wordId: string; text: string; generation: number }>();
+  private readonly generations = new Map<string, number>();
 
   constructor(private readonly seat: number) {}
 
@@ -38,15 +40,17 @@ export class WordFxEvents {
       if (event.type === "word-assigned") {
         const key = event.kind === "slot" ? "slot-" + event.slot : event.kind === "cleanse" ? "cleanse" : "seal-" + event.word;
         this.routes.set(event.word, key);
-        signals.push({ key, kind: "assigned" });
+        const generation = (this.generations.get(key) ?? 0) + 1;
+        this.generations.set(key, generation);
+        signals.push({ key, generation, kind: "assigned" });
       } else if (event.type === "word-progress") {
         const key = this.routes.get(event.word);
         if (!key) continue;
-        if (event.result === "wrong") signals.push({ key, kind: "wrong" });
-        else if (event.result === "advance" || event.result === "lock") signals.push({ key, kind: "correct", typed: event.typed });
+        if (event.result === "wrong") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "wrong", typed: event.typed, letter: String.fromCharCode(97 + event.letter) });
+        else if (event.result === "advance" || event.result === "lock") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "correct", typed: event.typed });
       } else if (event.type === "word-complete") {
         const key = this.routes.get(event.word);
-        if (key) this.completed.set(key, { wordId: event.wordId, text: event.text });
+        if (key) this.completed.set(key, { wordId: event.wordId, text: event.text, generation: this.generations.get(key) ?? 0 });
       } else if (event.type === "word-released") {
         this.routes.delete(event.word);
       } else if (event.type === "cast" && event.state !== "held") {
@@ -55,7 +59,7 @@ export class WordFxEvents {
         if (!key) continue;
         const done = this.completed.get(key);
         if (!done || done.wordId !== event.wordId) continue;
-        signals.push({ key, kind: "finish", text: done.text, action: event.actionId });
+        signals.push({ key, generation: done.generation, seat: this.seat, kind: "finish", text: done.text, action: event.actionId });
         this.completed.delete(key);
       }
     }

@@ -22,6 +22,10 @@ import { CHAN_NGUYEN, PLAYER, SIM, matchMode } from "../content/rules";
 import type { BeastState, LocalState, SimCommandType, SimEvent, SpeciesId, World } from "../content/types";
 import { el, setClass, setShown, setText, setVar, viNumber } from "./skin";
 import { HEART_LOW_PCT, PALETTE } from "./styles/palette";
+import { cardDefsFor } from "../content/data/talisman-cards";
+import type { CardId } from "../content/types";
+import { loadCardArt, cardDescription, cardIconId, cardIconScale, type CardArtManifest } from "./run-cards";
+import { ownedCardsLayout } from "./screen-zones";
 
 // ── View model (pure) ───────────────────────────────────────────────────────
 
@@ -58,7 +62,7 @@ export interface HudView {
 
 /** A species' display name (data tables of Lane 5). */
 export function speciesName(species: SpeciesId): string {
-  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Thiết Bối Lang Vương" };
+  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Thiết Bối Lang Vương", "tuong-lieu": "Xiangliu" };
   return names[species] ?? "Beast";
 }
 
@@ -219,6 +223,15 @@ function bar(doc: Document, label: string, colour: string, over = false): Bar {
 
 const ratio = (value: number, max: number): string => (max > 0 ? Math.max(0, Math.min(1, value / max)) : 0).toFixed(3);
 
+/** The forecast owns the sole wave label in prep/break; the HUD owns combat. */
+export function hudWaveLabel(world: Pick<World, "phase" | "waves" | "stage">): string | null {
+  const next = world.phase === "prep" ? 1 : world.waves.index + 1;
+  if ((world.phase === "prep" || world.phase === "break") && next <= world.stage.waves.length) return null;
+  if (world.phase === "boss") return "Boss";
+  const n = world.waves.index + (world.phase === "warning" ? 1 : 0);
+  return "Wave " + Math.min(world.waves.total, Math.max(1, n)) + " / " + world.waves.total;
+}
+
 /** The HUD for this machine's `seat` in `host` (#ic-overlay). */
 export function createHud(host: HTMLElement, seat: number, onNotice?: () => void): HudPresenter {
   const doc = host.ownerDocument;
@@ -269,9 +282,26 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   notices.setAttribute("aria-live", "polite");
   top.append(heartPanel, healthPanel, posturePanel, notices);
   const wave = el(doc, "div", "ic-panel ic-hud__wave");
+  wave.dataset.ui = "wave-label";
   wave.dataset.keepout = "";
   root.append(left, top, wave);
+  const cards = el(doc, "section", "ic-hud__cards");
+  cards.dataset.ui = "owned-cards";
+  cards.dataset.keepout = "";
+  cards.setAttribute("aria-label", "Owned wave cards");
+  cards.hidden = true;
+  const cardDetail = el(doc, "div", "ic-panel ic-hud__card-detail");
+  cardDetail.setAttribute("role", "status");
+  cardDetail.hidden = true;
+  root.append(cards, cardDetail);
   host.append(root);
+  let ownedKey = "";
+  let cardArt: CardArtManifest | null = null;
+  let loadingCardArt = false;
+  const showCardDetail = (id: CardId, count: number, world: World): void => {
+    cardDetail.textContent = cardDefsFor(world)[id]!.name + (count > 1 ? ` ×${count}` : "") + " · " + cardDescription(world, id);
+    cardDetail.hidden = false;
+  };
 
   let last: HudView | null = null;
   let nowS = 0;
@@ -320,6 +350,53 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
     frame(world: World, info: FrameInfo): void {
       nowS = info.now / 1000;
       const view = hudView(world, info.local, seat);
+      const owned = world.cards?.owned ?? [];
+      if (world.cards && !loadingCardArt) {
+        loadingCardArt = true;
+        void loadCardArt().then(art => { cardArt = art; }).catch(() => { push("Card art is missing", "warn"); });
+      }
+      const key = (cardArt ? "ready|" : "") + owned.join("|");
+      if (key !== ownedKey) {
+        ownedKey = key;
+        cards.replaceChildren();
+        cardDetail.hidden = true;
+        const counts = new Map<CardId, number>();
+        for (const id of owned) counts.set(id, (counts.get(id) ?? 0) + 1);
+        for (const [id, count] of counts) {
+          if (!cardArt) break;
+          const button = doc.createElement("button");
+          button.type = "button";
+          button.dataset.ownedCard = id;
+          button.setAttribute("aria-label", cardDefsFor(world)[id]!.name + (count > 1 ? ` ×${count}` : ""));
+          button.title = cardDefsFor(world)[id]!.name + " · " + cardDescription(world, id);
+          button.className = "ic-hud__card";
+          const icon = doc.createElement("img"); icon.src = cardArt.icons[cardIconId(id)]; icon.alt = "";
+          icon.style.transform = `scale(${cardIconScale(id)})`;
+          button.append(icon);
+          if (count > 1) button.append(el(doc, "span", "ic-hud__card-stack", String(count)));
+          button.addEventListener("click", () => showCardDetail(id, count, world));
+          button.addEventListener("focus", () => showCardDetail(id, count, world));
+          button.addEventListener("mouseenter", () => showCardDetail(id, count, world));
+          button.addEventListener("mouseleave", () => { cardDetail.hidden = true; });
+          button.addEventListener("blur", () => { cardDetail.hidden = true; });
+          cards.append(button);
+        }
+      }
+      cards.hidden = !view.healthPrimary || owned.length === 0 || !!world.cardOffer;
+      cards.style.display = cards.hidden ? "none" : "grid";
+      if (cards.hidden) cardDetail.hidden = true;
+      if (!cards.hidden) {
+        const win = doc.defaultView;
+        const count = new Set(owned).size;
+        const layout = ownedCardsLayout(win?.innerWidth ?? 1280, win?.innerHeight ?? 720, count);
+        cards.style.left = layout.x + "px"; cards.style.top = layout.y + "px";
+        cards.style.width = layout.width + "px"; cards.style.height = layout.height + "px";
+        cards.style.setProperty("--card-cell", layout.cell + "px");
+        cards.style.setProperty("--card-gap", layout.gap + "px");
+        cards.style.gridTemplateColumns = `repeat(${Math.min(count, layout.columns)}, var(--card-cell))`;
+        cardDetail.style.left = layout.x + layout.width + 8 + "px";
+        cardDetail.style.top = layout.y + "px";
+      }
       last = view;
       if (healthPrimary !== view.healthPrimary) {
         healthPrimary = view.healthPrimary;
@@ -336,7 +413,9 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       healthUrgency += ((view.healthLow ? 1 : 0) - healthUrgency) * (1 - Math.exp(-Math.max(0, info.dt) / 0.12));
       life.fill.style.setProperty("opacity", String(1 - healthUrgency * (0.18 + 0.18 * Math.sin(nowS * 4))));
       setVar(life.fill, "--c", view.healthPrimary ? PALETTE.heartLow : PALETTE.life);
-      setText(wave, world.phase === "boss" ? "Boss" : "Wave " + Math.max(1, world.waves.index) + "/" + world.waves.total);
+      const waveLabel = hudWaveLabel(world);
+      setShown(wave, waveLabel !== null);
+      setText(wave, waveLabel ?? "");
       setVar(life.fill, "--v", ratio(view.hp, view.hpMax));
       if (life.over) setVar(life.over, "--s", ratio(view.shield, view.hpMax));
       setText(life.num, view.shield > 0 ? view.hp + " +" + view.shield : String(view.hp));

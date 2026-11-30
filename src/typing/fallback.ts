@@ -46,7 +46,12 @@ export const SOURCES: readonly BudgetSource[] = [
   { id: "seal", pool: POOL.enemy, cap: LETTERS.sealsPerSeat },
   { id: "urgent", pool: POOL.enemy, cap: LETTERS.urgentPerSeat },
 ];
-export const SOURCE = { slot: 0, seal: 1, urgent: 2 } as const;
+export const SOURCE = { slot: 0, seal: 1, urgent: 2, talisman: 3 } as const;
+
+/** Preserve the legacy ledger shape unless the match explicitly uses talismans. */
+export function sourcesFor(skillMode?: "slots" | "talisman"): readonly BudgetSource[] {
+  return skillMode === "talisman" ? [...SOURCES, { id: "talisman", pool: POOL.enemy, cap: 4 }] : SOURCES;
+}
 
 /** Declared in content/types.ts (LiveWord.step); re-exported here for the lane's importers. */
 export type { FallbackStep };

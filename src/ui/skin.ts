@@ -65,6 +65,13 @@ export function resolveReducedMotion(setting: MotionSetting, systemReduced: bool
   return systemReduced;
 }
 
+/** Typing presenters consume watchMotion's resolved value, never OR it with OS. */
+export function motionReduced(root: HTMLElement): boolean {
+  if (root.dataset.motion === "full") return false;
+  if (root.dataset.motion === "reduce") return true;
+  return root.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
 export interface MotionWatch {
   /** Reduced motion now (presenters ask each frame; cheap). */
   readonly reduced: boolean;

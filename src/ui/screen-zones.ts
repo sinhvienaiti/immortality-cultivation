@@ -57,20 +57,32 @@ export function quyetBand(width: number, height: number, textScale = 100): numbe
 }
 
 /** Fixed edge layout: status above, preparation card at a side, shop right, words below. */
-export function screenZones(width: number, height: number, textScale = 100): readonly ScreenZone[] {
+export function screenZones(width: number, height: number, textScale = 100, ownedCards = 0): readonly ScreenZone[] {
   const ui = uiScale(width, height);
   const quyet = quyetBand(width, height, textScale);
   const hudW = Math.round(Math.min(width * .31, 420) + 76);
   const cardW = Math.round(340 * ui);
   const shopW = Math.max(ZONE_PX.drawer.minWidth, Math.min(ZONE_PX.drawer.maxWidth, width * ZONE_PX.drawer.viewWidth));
+  const cards = ownedCardsLayout(width, height, ownedCards);
   return [
     { id: "hud", x: 8, y: 4, width: hudW, height: 26 },
     { id: "top", ...ZONE_PX.heart },
     { id: "notices", x: width - 268, y: 34, width: 260, height: 24 },
-    { id: "card", x: 8, y: 68, width: cardW, height: Math.round(230 * ui) },
+    { id: "owned-cards", ...cards },
+    { id: "card", x: 8, y: cards.y + cards.height + (ownedCards > 0 ? 8 : 0), width: cardW, height: Math.round(230 * ui) },
     { id: "shop", x: width - 8 - shopW, y: 68, width: shopW, height: Math.max(0, height - quyet - 76) },
     { id: "quyet", x: 0, y: height - quyet, width, height: quyet },
   ];
+}
+
+/** A dedicated row below health; at most two visible rows, then scroll. */
+export function ownedCardsLayout(width: number, height: number, count: number) {
+  const cell = Math.max(40, Math.round(44 * uiScale(width, height)));
+  const gap = 6;
+  const columns = Math.max(1, Math.floor((Math.min(440, width - 16) + gap) / (cell + gap)));
+  const rows = Math.min(2, Math.ceil(count / columns));
+  return { x: 8, y: 68, width: Math.max(0, Math.min(count, columns) * (cell + gap) - gap),
+    height: Math.max(0, rows * (cell + gap) - gap), cell, gap, columns };
 }
 
 /** Reserve the thin edge HUD and the word band so field landmarks stay clear. */

@@ -37,12 +37,15 @@ export type NewWordsV1 = NewWordsSnapshot;
 
 export type MotionSetting = "system" | "full" | "reduce";
 export type TextScale = 100 | 125 | 150;
+export type TypingFxSetting = "full" | "soft" | "off";
 
 /** `.settings` v1 (canon §23.1). `keymap`: action → event.code overrides of rules.ts KEYS. */
 export interface SettingsV1 {
   readonly v: 1;
   readonly motion: MotionSetting;
   readonly textScale: TextScale;
+  readonly typingFx: TypingFxSetting;
+  readonly keySounds: boolean;
   readonly keymap: Readonly<Record<string, string>>;
   readonly pacing: boolean;
   readonly quality: Exclude<Quality, "ultra"> | null;
@@ -70,7 +73,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
     save: { v: 1, realm: 0, tuVi: 0, congPhap: [], daoQua: [], phapBao: null, mechLevels: {}, thuLau: 0, vanKhi: 0, thuHach: 0, stars: {}, wavesPaid: {} },
     skill: parseSkill(null),
     newwords: { v: 1, entries: [] },
-    settings: { v: 1, motion: "system", textScale: 100, keymap: {}, pacing: true, quality: null },
+    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", keySounds: true, keymap: {}, pacing: true, quality: null },
   };
   return values[name];
 }
@@ -80,7 +83,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isInt = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
 const isNonNegInt = (value: unknown): value is number => isInt(value) && value >= 0;
-const NEW_WORD_CHANNELS: readonly NewWordChannel[] = ["learn-ahead", "tinh-tu", "slot4"];
+const NEW_WORD_CHANNELS: readonly NewWordChannel[] = ["learn-ahead", "tinh-tu", "slot4", "card"];
 
 function migrateSave(raw: unknown): SaveV1 | null {
   if (!isRecord(raw) || raw.v !== 1) return null;
@@ -135,11 +138,13 @@ function migrateSettings(raw: unknown): SettingsV1 | null {
   const base = defaultValue("settings");
   const motion = (["system", "full", "reduce"] as const).find((value) => value === raw.motion) ?? base.motion;
   const textScale = ([100, 125, 150] as const).find((value) => value === raw.textScale) ?? base.textScale;
+  const typingFx = (["full", "soft", "off"] as const).find((value) => value === raw.typingFx) ?? base.typingFx;
+  const keySounds = typeof raw.keySounds === "boolean" ? raw.keySounds : base.keySounds;
   const quality = raw.quality === null ? null : ((["low", "medium", "high"] as const).find((value) => value === raw.quality) ?? base.quality);
   const keymap = isRecord(raw.keymap)
     ? Object.fromEntries(Object.entries(raw.keymap).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""))
     : base.keymap;
-  return { v: 1, motion, textScale, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
+  return { v: 1, motion, textScale, typingFx, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
 }
 
 /**

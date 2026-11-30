@@ -16,12 +16,15 @@ import type { UiSound } from "../audio/hooks";
 import type { KeyPanel } from "../app/input-router";
 import { ACCESS, KEYS, KEYS_UNUSED, SHOP_MODE, type KeyAction } from "../content/rules";
 import { el, keyCap, setClass, setShown, setText, uiButton, type MotionSetting, type TextScale } from "./skin";
+import type { TypingFxSetting } from "../app/storage";
 
 export type PauseMenu = KeyPanel & { open(): void; close(): void; dispose(): void };
 
 export interface MenuSettings {
   readonly motion: MotionSetting;
   readonly textScale: TextScale;
+  readonly typingFx: TypingFxSetting;
+  readonly keySounds: boolean;
   /** Action → event.code overrides (canon §5.1 "đổi phím"). */
   readonly keymap: Readonly<Record<string, string>>;
 }
@@ -36,13 +39,15 @@ export interface MenuCallbacks {
   onRetreat?(): void;
 }
 
-export type MenuItemId = "continue" | "pace" | "motion" | "text" | "keys" | "retreat";
+export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "keySounds" | "keys" | "retreat";
 
 export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: string }[] = [
   { id: "continue", label: "Resume" },
   { id: "pace", label: "Typing speed" },
   { id: "motion", label: "Reduce motion" },
   { id: "text", label: "Text size" },
+  { id: "typingFx", label: "Typing effects" },
+  { id: "keySounds", label: "Key sounds" },
   { id: "keys", label: "Key bindings" },
   { id: "retreat", label: "Retreat" },
 ];
@@ -82,7 +87,9 @@ export function bindable(code: string): boolean {
   return !(KEYS_UNUSED as readonly string[]).includes(code);
 }
 
-const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, keymap: {} };
+const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", keySounds: true, keymap: {} };
+const TYPING_EFFECTS: readonly TypingFxSetting[] = ["full", "soft", "off"];
+const EFFECT_LABELS = { full: "Full", soft: "Soft", off: "Off" } as const;
 
 /** The pause menu's state machine (pure: wall time comes in). */
 export class MenuModel {
@@ -120,6 +127,8 @@ export class MenuModel {
     const s = this.settings();
     if (id === "motion") return MOTION_LABELS[s.motion];
     if (id === "text") return s.textScale + " %";
+    if (id === "typingFx") return EFFECT_LABELS[s.typingFx];
+    if (id === "keySounds") return s.keySounds ? "On" : "Off";
     return "";
   }
 
@@ -202,6 +211,11 @@ export class MenuModel {
       const scales = ACCESS.textScales;
       const next = scales[(scales.indexOf(s.textScale) + step + scales.length) % scales.length]! as TextScale;
       this.callbacks.onSettings?.({ textScale: next });
+    } else if (id === "typingFx") {
+      const next = TYPING_EFFECTS[(TYPING_EFFECTS.indexOf(s.typingFx) + step + TYPING_EFFECTS.length) % TYPING_EFFECTS.length]!;
+      this.callbacks.onSettings?.({ typingFx: next });
+    } else if (id === "keySounds") {
+      this.callbacks.onSettings?.({ keySounds: !s.keySounds });
     }
   }
 
@@ -218,6 +232,8 @@ export class MenuModel {
         return;
       case "motion":
       case "text":
+      case "typingFx":
+      case "keySounds":
         this.change(1);
         return;
       case "keys":

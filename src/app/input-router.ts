@@ -6,7 +6,8 @@
  * `aim`, only while the Bàn Quyết is live (wave warning to wave end, boss
  * phase; canon §6.1, D42); otherwise they are dropped.
  * Command keys map by event.code (rules.ts KEYS, remappable in settings) in
- * this order: intercept (menu, focus overlay, 3-2-1) → shop mode toggle (`)
+ * this order: intercept (menu, focus overlay, 3-2-1) → realm (raw trial keys)
+ * → cards → shop mode toggle (`)
  * → open panel (shop mode, Học trước, Thẻ Ôn: arrows, Enter, =, -, digits,
  * Esc belong to it) → Esc releases a locked word → Backspace → 1/2/3
  * consumables → Enter starts the wave → arrows drive `local` → handlers →
@@ -43,6 +44,11 @@ export interface PointerPick {
   readonly beast: BeastRef | null;
 }
 
+export interface RealmKeyPanel extends KeyPanel {
+  /** Raw keys retain spaces, punctuation and case for the T5 interpreter. */
+  handleKey(event: KeyboardEvent): boolean;
+}
+
 export interface RouterOptions {
   /** This machine's seat. */
   readonly seat: number;
@@ -50,8 +56,12 @@ export interface RouterOptions {
   readonly keymap?: Readonly<Record<string, string>>;
   /** First look at every press (pause menu, focus overlay, 3-2-1); true swallows it. */
   intercept?(event: KeyboardEvent, action: KeyAction | null, letter: string | null): boolean;
+  /** A realm owns every trial key before cards, shop or gameplay. */
+  realm?(): RealmKeyPanel | null;
   /** The open learning panel or board, if any. */
   panel?(): KeyPanel | null;
+  /** A survival card offer owns all match keys, including the shop toggle. */
+  cards?(): KeyPanel | null;
   /** The shop mode panel (always the same object). */
   shop?(): ShopModePanel | null;
   /** Shop mode may open now (prep or a break). */
@@ -97,6 +107,7 @@ export interface InputRouter {
   readonly arrows: number;
   /** Runs an action as if its key was pressed (pointer buttons, scenarios). */
   dispatch(action: KeyAction): boolean;
+  releaseArrows(): void;
   dispose(): void;
 }
 
@@ -139,6 +150,10 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const openPanel = (): KeyPanel | null => {
+    const realm = options.realm?.();
+    if (realm?.isOpen) { setArrows(0); return realm; }
+    const cards = options.cards?.();
+    if (cards?.isOpen) { setArrows(0); return cards; }
     const shop = options.shop?.() ?? null;
     if (shop?.isOpen) return shop;
     const panel = options.panel?.() ?? null;
@@ -146,6 +161,14 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const dispatch = (action: KeyAction): boolean => {
+    const realm = options.realm?.();
+    if (realm?.isOpen) { setArrows(0); realm.handleAction(action); return true; }
+    const cards = options.cards?.();
+    if (cards?.isOpen) {
+      setArrows(0);
+      cards.handleAction(action);
+      return true;
+    }
     // The shop key toggles shop mode; the player stops walking while it is open.
     if (action === "shop") {
       const shop = options.shop?.() ?? null;
@@ -214,6 +237,14 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       event.preventDefault();
       return;
     }
+    const realm = options.realm?.();
+    if (realm?.isOpen) {
+      setArrows(0);
+      event.preventDefault();
+      realm.handleKey(event);
+      stats.swallowed += 1;
+      return;
+    }
     if (letter !== null) {
       event.preventDefault();
       stats.lastLetterAt = event.timeStamp;
@@ -278,6 +309,7 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       return arrows;
     },
     dispatch,
+    releaseArrows(): void { setArrows(0); },
     dispose(): void {
       target.removeEventListener("keydown", onKeyDown, { capture: true });
       target.removeEventListener("keyup", onKeyUp, { capture: true });

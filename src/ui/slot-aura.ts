@@ -15,7 +15,7 @@ export const SLOT_AURA = {
 const ICON: Readonly<Record<SlotEffect, string>> = {
   auto: "flying-sword", "line-volley": "sword-qi-strike", line: "crescent-metal",
   ward: "returning-sword-guard", dash: "flowing-light-step",
-  "crescent-barrage": "crescent-metal", zone: "falling-sword-array", ultimate: "myriad-edges-hear-the-edict",
+  "frost-lance": "ult-ice-cold-silence", "crescent-barrage": "crescent-metal", zone: "falling-sword-array", ultimate: "myriad-edges-hear-the-edict",
 };
 
 export function slotAuraStyle(slot: SlotId, effect: SlotEffect) {
