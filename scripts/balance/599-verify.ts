@@ -6,7 +6,7 @@ import { matrix, key, median } from "./survival-gates";
 import { runSurvival, type SurvivalOptions, type SurvivalRun } from "./survival-bot";
 
 async function slots() {
-  const baseline = JSON.parse(readFileSync(new URL("../../../../docs/codex-queue/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
+  const baseline = JSON.parse(readFileSync(new URL("../../tests/sim/fixtures/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
   const jobs = matrix(); let next = 0, compared = 0; const failures: string[] = [];
   async function worker() {
     while (next < jobs.length) {

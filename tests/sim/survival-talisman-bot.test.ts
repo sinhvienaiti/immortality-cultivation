@@ -163,7 +163,7 @@ describe("T8 trial hand and unchanged slots", () => {
   });
 
   it("retains keys, header signature and pinned baseline results when options are absent", () => {
-    const saved=JSON.parse(readFileSync(new URL("../../../../docs/codex-queue/578-baseline-slots.json",import.meta.url),"utf8"));
+    const saved=JSON.parse(readFileSync(new URL("./fixtures/578-baseline-slots.json",import.meta.url),"utf8"));
     expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(200);
     expect(key(base)).toBe("lac-kiem-tran:balanced:standard:stand:greedy-damage:1");
     expect(key({...base,skillMode:undefined,botAsHuman:undefined,seats:undefined})).toBe(key(base));

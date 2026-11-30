@@ -70,7 +70,7 @@ export async function main(){
   if(mode==="timing"){
     if(!report.timing)report.timing=await child({options:{skillMode:"talisman",seed:1,preset:"balanced",bot:"standard",policy:"stand"},timing:true});
   }else if(mode==="slots"){
-    const baseline=JSON.parse(readFileSync(new URL("../../../../docs/codex-queue/578-baseline-slots.json",import.meta.url),"utf8"));
+    const baseline=JSON.parse(readFileSync(new URL("../../tests/sim/fixtures/578-baseline-slots.json",import.meta.url),"utf8"));
     if(!baseline.complete||baseline.runs.length!==200)throw new Error("Invalid 578 baseline");
     const jobs=baseline.runs.filter((r:SurvivalRun)=>!report.slots.runs.some((v:any)=>v.seed===r.seed&&v.preset===r.preset&&v.bot===r.bot&&v.policy===r.policy));
     await pool(jobs,async(expected:SurvivalRun)=>{

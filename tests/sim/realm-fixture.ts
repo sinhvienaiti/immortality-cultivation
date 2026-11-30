@@ -21,4 +21,3 @@ export function queue(w: World, id: TalismanId = "cloudpiercer", seat = 0): numb
   dropTalisman(w, id, 0, 0, "elite"); const uid = w.talismans!.ground.at(-1)!.uid;
   stepTalismans(w); onTalismanWord(w, seat, uid); return uid;
 }
-

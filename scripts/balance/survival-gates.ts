@@ -373,7 +373,7 @@ export async function gateSignature(tasks:readonly SurvivalOptions[],talisman=fa
 
 /** Full manual comparison, kept beside the talisman report rather than overwriting an older ticket. */
 async function verifySlots(jobs:number,jsonPath:string,mdPath:string):Promise<void> {
-  const baseline=JSON.parse(await readFile(new URL("../../../../docs/codex-queue/578-baseline-slots.json",import.meta.url),"utf8")) as {complete:boolean;runs:SurvivalRun[]};
+  const baseline=JSON.parse(await readFile(new URL("../../tests/sim/fixtures/578-baseline-slots.json",import.meta.url),"utf8")) as {complete:boolean;runs:SurvivalRun[]};
   if(!baseline.complete || baseline.runs.length!==200) throw new Error("Mốc ô 578 chưa đủ 200 trận");
   const report=JSON.parse(await readFile(jsonPath,"utf8")) as GateReport;
   const tasks=matrix();
@@ -430,7 +430,7 @@ function worker(options: SurvivalOptions): Promise<SurvivalRun> {
 /** 602: slots only; pair each legacy run with the same fan header inputs. */
 export async function fanArenaGates(jobs: number): Promise<void> {
   const started = performance.now();
-  const baseline = JSON.parse(await readFile(new URL("../../../../docs/codex-queue/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
+  const baseline = JSON.parse(await readFile(new URL("../../tests/sim/fixtures/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
   const tasks = matrix();
   const old: SurvivalRun[] = [], fan: SurvivalRun[] = [];
   const mismatches: string[] = [];
@@ -497,7 +497,7 @@ export function fanGateMarkdown(old: readonly SurvivalRun[], fan: readonly Survi
 export async function openArenaGates(jobs: number, ticket = "602b"): Promise<void> {
   if (!/^602[bc]$/.test(ticket)) throw new Error("Cổng sân mở: --out-ticket=602b hoặc 602c");
   const started = performance.now();
-  const baseline = JSON.parse(await readFile(new URL("../../../../docs/codex-queue/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
+  const baseline = JSON.parse(await readFile(new URL("../../tests/sim/fixtures/578-baseline-slots.json", import.meta.url), "utf8")) as { runs: SurvivalRun[] };
   const old: SurvivalRun[] = [], fan: SurvivalRun[] = [], open: SurvivalRun[] = [];
   const mismatches: string[] = [], failures: string[] = [];
   const work = matrix().flatMap(options => [
