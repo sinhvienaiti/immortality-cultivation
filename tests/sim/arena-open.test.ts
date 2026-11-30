@@ -93,6 +93,10 @@ describe("602b open arena", () => {
     for(let cell=0;cell<f.blocked.length;cell++) if(inside(cellCenterX(f,cell),cellCenterZ(f,cell))) expect(f.blocked[cell]).toBe(0);
     for(const p of [...arenaSpawnPoints("open").arc,...arenaSpawnPoints("open").left,...arenaSpawnPoints("open").right]) expect(f.blocked[cellAt(f,p.x,p.z)]).toBe(0);
     expect(f.blocked.every(n => n === 0)).toBe(true);
+    // Baseline bytes before skipping redundant line-of-sight checks on this empty grid.
+    const flow = f.flows.A;
+    const bytes = Buffer.concat([f.blocked, flow.steps, flow.waypoint, flow.pathU].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)));
+    expect(sha(bytes)).toBe("331e0d5ba83dea427aff3c42b89c97060b4f1c4b81bc197709d8b6037fa02a4e");
     const dirty={...s,field:{...s.field,blocked:[{from:{xMm:-32000,zMm:-45000},to:{xMm:32000,zMm:0}}],pillars:[{...s.field.pillars[0]!,at:{xMm:0,zMm:-18000},radiusMm:99999}]}};
     expect(blockedCells(dirty,400,{lane:true,pillars:true,arena:"open"})).toEqual(f.blocked);
     const out={x:0,z:0}; resolveBody(dirty,0,u(-18000),out); expect(out).toEqual({x:0,z:u(-18000)});

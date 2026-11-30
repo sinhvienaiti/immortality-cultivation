@@ -4,6 +4,8 @@ import ts from "typescript";
 import { stepStillMind } from "../../src/sim/still-mind";
 import { setup } from "../sim/realm-fixture";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error Node-only .mjs capture tooling is outside the game TypeScript graph.
+import { navigateCapture } from "../../scripts/capture/capture-preflight.mjs";
 
 const source = readFileSync("scripts/capture/arena-demo.mjs", "utf8");
 const file = ts.createSourceFile("arena-demo.mjs", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -43,15 +45,25 @@ describe("615b arena capture synchronization", () => {
 
   it("benchmarks active waves before tick 1200 using real rAF and preserves each arena URL", async () => {
     for (const arena of ["legacy", "open"]) {
-      const benchUrl = new URL("http://localhost:3018/?mode=survival&seed=603");
+      const benchUrl = new URL("http://localhost:3018/?mode=survival&seed=603&debug=1");
       if (arena === "open") benchUrl.searchParams.set("arena", "open");
       const order: string[] = [], waits: string[] = [], writes: { path: string; result: { url: string; medianMs: number; p95Ms: number } }[] = [];
       const state = { paused: false, phase: "wave", live: 2, wave: 1, tick: 60, gpu: "Apple M4" };
-      const window = { __ic: { ready: true, state: () => ({ ...state }) } };
+      const api = { ready: true, state: () => ({ ...state }) };
+      const window = { __ic: api };
+      const navigations: string[] = [];
       const ctx = {
         window, out: "out", summary: [], console: { log: () => {} },
         join: (...parts: string[]) => parts.join("/"),
-        send: async (method: string, params: { url?: string }) => { if (method === "Page.navigate") expect(params.url).toBe(benchUrl.href); },
+        send: async (method: string, params: { url?: string }) => {
+          if (method === "Page.navigate") {
+            expect(window.__ic).toBeUndefined();
+            expect(params.url).toBe(benchUrl.href);
+            navigations.push(params.url!);
+            window.__ic = api;
+          }
+          return {};
+        },
         dismissVeil: async () => { order.push("dismiss"); }, key: async (key: string) => { order.push(key); },
         realUntil: async (expression: string, timeoutMs?: number) => {
           waits.push(expression);
@@ -76,13 +88,15 @@ describe("615b arena capture synchronization", () => {
         },
         writeFile: async (path: string, json: string) => { writes.push({ path, result: JSON.parse(json) }); },
       };
-      const fn = runInNewContext(`${functionSource("frameBench")}\nframeBench`, ctx);
+      const capture = { send: ctx.send, evaluate: ctx.evaluate };
+      const fn = runInNewContext(`${functionSource("frameBench")}\nframeBench`, { ...ctx, capture, navigateCapture });
       const result = await fn(benchUrl, arena);
       expect(result.samples).toBe(300); expect(result.medianMs).toBe(16); expect(result.p95Ms).toBe(16);
       expect(waits.some(w => w.includes("live > 0"))).toBe(true);
       expect(waits.every(w => !w.includes("startedAt") && !w.includes("1200"))).toBe(true);
       expect(writes[0]!.path).toBe(`out/frame-bench-${arena}.json`);
       expect(writes[0]!.result.url).toBe(benchUrl.href);
+      expect(navigations).toEqual([benchUrl.href]);
     }
   });
 });

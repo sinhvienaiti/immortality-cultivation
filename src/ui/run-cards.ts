@@ -35,11 +35,14 @@ export const CARD_ICON_SCALE: Readonly<Record<BaseCardId, number>> = {
   "wide-sky-volley": .8987, "piercing-thread": .8893, "lotus-ward": .8987, "tide-crescent": .894, "heaven-seal": .9035,
   "echo-thread": 1.1416, "qi-circulation": 1.1494, "flawless-edge": 1.408, "calm-mind": 1.1983, "severing-truth": 1.1573,
   "mirror-focus": 1.1043, "flowing-qi": 1.1116, "rhythm-step": 1.1733, "unbroken-barrier": 1.1116, "swift-brush": 1.1573,
-  "deep-incantation": 1.3964, "scholars-echo": 1.0831, "grand-lexicon": 1.0302, "ember-ink": 1.0831, "cull-the-weak": 1.1416,
+  "deep-incantation": 1.3964, "scholars-echo": .9035, "grand-lexicon": 1.0302, "ember-ink": 1.0831, "cull-the-weak": 1.1416,
   "arcing-qi": 1.0901, "shatter-armor": 1.1416, "tribulation-conduit": 1.0831, "iron-skin": 1.1189, "jade-dew": 1.0762,
   "blood-drinker": 1.1043, "rest-pavilion": 1.1189, "golden-body-seal": 1.0494, "merchants-seal": 1.28, "spirit-reserve": 1.2333,
-  "array-resonance": 1.1416, "formation-gift": 1.2333, "binding-lattice": 1.1416, "glass-meridian": 1.1043, "blood-ink": 1.0901,
+  "array-resonance": 1.1416, "formation-gift": 1.2333, "binding-lattice": 1.1416, "glass-meridian": .8893, "blood-ink": 1.0901,
   "avarice-incense": 1.0831, "storm-verse": 1.0901, "eternal-flow": 1.1494, "heaven-splitting-prose": 1.0971,
+};
+const CARD_ART_ICON_SCALE: Readonly<Record<CardIconId, number>> = {
+  ...CARD_ICON_SCALE, "talisman-pouch": .88, "talisman-seeker": .9035,
 };
 
 export const CARD_EXIT = { dismissMs: 300, reducedMs: 150, pickTicks: 24 } as const;
@@ -174,7 +177,7 @@ export const TALISMAN_CARD_ICON_FALLBACK: Readonly<Record<TalismanNewCardId, Car
 export function cardIconId(id: CardId): CardIconId {
   return (TALISMAN_CARD_ICON_FALLBACK as Readonly<Partial<Record<CardId, CardIconId>>>)[id] ?? id as BaseCardId;
 }
-export const cardIconScale = (id: CardId): number => CARD_ICON_SCALE[cardIconId(id) as BaseCardId] ?? 1;
+export const cardIconScale = (id: CardId): number => CARD_ART_ICON_SCALE[cardIconId(id)] ?? 1;
 export const TALISMAN_NEW_CARD_DESCRIPTION: Readonly<Record<TalismanNewCardId, string>> = Object.fromEntries(
   Object.keys(TALISMAN_CARD_ICON_FALLBACK).map(id => [id, cardDefsFor({ header: { mode: "survival", skillMode: "talisman" } })[id as TalismanNewCardId]!.description!]),
 ) as Record<TalismanNewCardId, string>;

@@ -232,10 +232,12 @@ function buildFlow(grid: Grid): FlowField {
       push(value * cellRadix + next);
     }
   }
+  // An obstacle-free rectangle needs no per-cell line-of-sight sampling.
+  const unobstructed = grid.blocked.every(cell => cell === 0);
   for (const cell of order) {
     const cx = cellCenterX(grid, cell);
     const cz = cellCenterZ(grid, cell);
-    if (steps[cell] === 0 || clearLine(grid, cx, cz, 0, 0)) {
+    if (steps[cell] === 0 || unobstructed || clearLine(grid, cx, cz, 0, 0)) {
       waypoint[cell] = HEART;
       pathU[cell] = dist(cx, cz, 0, 0);
       continue;
