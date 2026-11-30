@@ -19,6 +19,7 @@ import { uToM } from "../sim/fixed";
 import type { Renderer3D } from "./renderer";
 import { disposeHeroA3, HERO_A3_SLOT_CLIPS, heroA3SlotClip, loadHeroA3 } from "./hero-a3";
 import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "./presence-kit";
+import { createGroundTalismans } from "./talisman-ground";
 import type { Walker } from "./walker-rig";
 
 /** The placeholder's size (metres): 1.8 m tall meets canon §21.1's 64 px at 1080p at the far edge (tests/view/actors-player.test.ts). */
@@ -133,6 +134,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   let drawnDown = false;
   let walker: Walker | null = null;
   let presence: PresenceKit | null = null;
+  let groundTalismans: Presenter | null = null;
   // Reused by every frame; cast signals survive until the next rendered frame.
   const presenceState: { -readonly [K in keyof PresenceState]: PresenceState[K] } = { typing01: 0, release: false, element: null, reduced: false };
   let heroFloorY = 0;
@@ -182,6 +184,8 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       return count;
     },
     onEvents(events: readonly SimEvent[], world: World): void {
+      if (world.talismans && !groundTalismans) groundTalismans = createGroundTalismans(renderer, seat, reduced);
+      groundTalismans?.onEvents(events, world);
       for (const event of events) {
         if (event.type === "cast" && event.seat === seat && event.state === "resolved") {
           presenceState.release = true;
@@ -214,6 +218,8 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       }
     },
     frame(world: World, info: FrameInfo): void {
+      if (world.talismans && !groundTalismans) groundTalismans = createGroundTalismans(renderer, seat, reduced);
+      groundTalismans?.frame(world, info);
       nowS += info.dt;
       if (walker !== null) {
         walker.setLocomotion("idle");
@@ -311,6 +317,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
     },
     dispose(): void {
       disposed = true;
+      groundTalismans?.dispose();
       presence?.dispose();
       presence = null;
       if (walker !== null) {

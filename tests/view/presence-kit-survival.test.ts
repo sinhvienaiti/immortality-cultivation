@@ -111,8 +111,10 @@ describe("564 survival presence", () => {
     expect(backing.renderOrder).toBeLessThan(sigil.renderOrder);
     expect(backing.material.uniforms.map!.value).toBe(sigil.material.uniforms.map!.value);
     expect(backing.material.blending).toBe(THREE.NormalBlending);
-    expect(backing.material.fragmentShader).toContain("texture2D(map, rot(vUv, uRot), 5.0)");
-    expect(backing.material.fragmentShader).not.toContain("length(");
+    expect(backing.material.fragmentShader).toContain("texture2D(map, uv, min(5.0, maxLod - lod))");
+    // xa22 clips the sampled painting at the quad border, including its coarse mips.
+    expect(backing.material.fragmentShader).toContain("1.0 - smoothstep(0.88, 0.96, length(vUv - 0.5) * 2.0)");
+    expect(backing.material.fragmentShader).toContain("uAlpha * coverage * edge");
     for (const material of [backing.material, sigil.material]) {
       expect(material.depthWrite).toBe(false); expect(material.polygonOffset).toBe(true);
     }

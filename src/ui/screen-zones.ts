@@ -266,3 +266,19 @@ export function keepoutRects(root: HTMLElement, self: HTMLElement): Rect[] {
   }
   return out;
 }
+
+/** 604: viewport anchors, independent of hero movement and camera follow. */
+export function hudWingsLayout(width: number, height: number, capacity = 3) {
+  const scale = Math.min(width / 1920, height / 1080);
+  const smallW = Math.max(140, 180 * scale), smallH = Math.max(124, 150 * scale);
+  const mainW = Math.max(164, 240 * scale), mainH = Math.max(164, 210 * scale);
+  const slot = (dx: number, y: number, main = false) => ({
+    x: width / 2 + dx * scale - (main ? mainW : smallW) / 2, y: height * y,
+    w: main ? mainW : smallW, h: main ? mainH : smallH,
+    icon: main ? Math.max(96, 144 * scale) : Math.max(64, 88 * scale), font: main ? 32 : 28,
+  });
+  const pouchW = Math.max(100, 120 * scale), pouchH = Math.max(96, 130 * scale);
+  return { scale, slots: [slot(0, .67, true), slot(-390, .605), slot(300, .66), slot(525, .605)],
+    pouch: Array.from({ length: 4 }, (_, i) => ({ x: width / 2 - 140 * scale - (Math.min(4, capacity) - i) * pouchW,
+      y: height * .79, w: pouchW, h: pouchH })) };
+}

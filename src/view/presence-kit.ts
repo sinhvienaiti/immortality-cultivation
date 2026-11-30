@@ -15,6 +15,8 @@ export interface PresenceState {
   readonly reduced?: boolean;
   /** Open survival arena; omitted/false keeps the original heart kit. */
   readonly arena?: boolean;
+  /** Item rarity can supply a linear tint without changing the hero palette. */
+  readonly tint?: readonly [number, number, number];
 }
 
 /** Linear rim colours, not HDR cores. Kiếm's metal rim matches line-volley-fx. */
@@ -100,14 +102,17 @@ const ARENA_DECAY_S = 0.56;
 
 // All arena shapes come from the same approved paintings; only grading and masks differ.
 const ARENA_SIGIL_FRAG = /* glsl */ `
-uniform sampler2D map; uniform float uAmt; uniform float uRot; uniform vec3 uTint; uniform float uFlare;
+uniform sampler2D map; uniform float uAmt; uniform float uRot; uniform vec3 uTint; uniform float uFlare; uniform float uRarity;
 varying vec2 vUv;
 ${FLIP}
 void main() {
   vec2 uv = rot(vUv, uRot);
   vec4 crisp = texture2D(map, uv);
   vec4 soft = texture2D(map, uv, 4.0);
-  vec3 body = (crisp.rgb * crisp.a + soft.rgb * soft.a * 0.35) * uTint * min(uAmt, 0.9);
+  crisp.rgb = mix(crisp.rgb, vec3(dot(crisp.rgb, vec3(0.2126, 0.7152, 0.0722))), uRarity);
+  soft.rgb = mix(soft.rgb, vec3(dot(soft.rgb, vec3(0.2126, 0.7152, 0.0722))), uRarity);
+  float energy = uRarity > 0.5 ? min(uAmt, 2.5) : min(uAmt, 0.9);
+  vec3 body = (crisp.rgb * crisp.a + soft.rgb * soft.a * 0.35) * uTint * energy;
   float core = smoothstep(0.6, 0.95, max(crisp.r, max(crisp.g, crisp.b)) * crisp.a);
   // The painted highlights alone go HDR. Body and halo share one 0.9 cap.
   gl_FragColor = vec4(min(body, vec3(0.9)) + core * uTint * 4.0 * uFlare, 1.0);
@@ -118,9 +123,18 @@ uniform sampler2D map; uniform float uAlpha; uniform float uRot;
 varying vec2 vUv;
 ${FLIP}
 void main() {
-  vec4 ink = texture2D(map, rot(vUv, uRot), 5.0);
+  vec2 uv = rot(vUv, uRot);
+  vec2 texSize = vec2(textureSize(map, 0));
+  vec2 dx = dFdx(uv) * texSize, dy = dFdy(uv) * texSize;
+  float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)));
+  // Coarser than 8x8, the biased mip fills the transparent border at 720p.
+  // Keep the original bias wherever its footprint already preserves that border.
+  float maxLod = log2(min(texSize.x, texSize.y) / 8.0);
+  vec4 ink = texture2D(map, uv, min(5.0, maxLod - lod));
   float coverage = smoothstep(0.002, 0.08, max(ink.r, max(ink.g, ink.b)) * ink.a);
-  gl_FragColor = vec4(0.018, 0.022, 0.032, uAlpha * coverage);
+  // Apply after sampling: every mip has zero alpha within 2% UV of the quad edge.
+  float edge = 1.0 - smoothstep(0.88, 0.96, length(vUv - 0.5) * 2.0);
+  gl_FragColor = vec4(0.018, 0.022, 0.032, uAlpha * coverage * edge);
 }`;
 
 const ARENA_WISP_FRAG = /* glsl */ `
@@ -262,15 +276,16 @@ export class PresenceKit {
     this.backing.material.uniforms.uAlpha!.value = 0.4 * this.fade;
     const u = this.sigil.material.uniforms;
     u.uRot!.value = this.time * 0.12;
-    u.uAmt!.value = this.amount;
+    u.uAmt!.value = this.amount * (state.tint ? 1.5 : 1);
     u.uFlare!.value = this.flare;
 
-    const rgb = state.element === null ? DEFAULT_RIM : RIMS[state.element];
+    const rgb = state.tint ?? (state.element === null ? DEFAULT_RIM : RIMS[state.element]);
     const max = Math.max(rgb[0], rgb[1], rgb[2], 1e-3);
     const k = 1 - Math.pow(2, -dt / 0.08);
     this.tint.r += (rgb[0] / max * 0.9 - this.tint.r) * k;
     this.tint.g += (rgb[1] / max * 0.9 - this.tint.g) * k;
     this.tint.b += (rgb[2] / max * 0.9 - this.tint.b) * k;
+    if (state.tint) u.uTint!.value.copy(this.tint);
     this.wispAmount = ease(this.wispAmount, this.fade * 0.8 * this.ready * (1 - 0.4 * this.flare), dt, 0.08);
     for (let i = 0; i < this.wisps.length; i += 1) {
       const wisp = this.wisps[i]!;
@@ -287,7 +302,7 @@ export class PresenceKit {
     if (arena && this.arenaMaterials === null) {
       const sigil = additive(ARENA_SIGIL_FRAG, {
         map: { value: this.textures[0]! }, uAmt: { value: 0 }, uRot: { value: 0 },
-        uTint: { value: new THREE.Color(...DEFAULT_RIM) }, uFlare: { value: 0 },
+        uTint: { value: new THREE.Color(...DEFAULT_RIM) }, uFlare: { value: 0 }, uRarity: { value: 0 },
       });
       const backing = new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: ARENA_BACKING_FRAG,
@@ -336,18 +351,20 @@ export class PresenceKit {
     this.sigil.scale.set(size, size, 1);
     this.backing.scale.set(size * 1.05, size * 1.05, 1);
     const u = this.sigil.material.uniforms;
-    u.uAmt!.value = this.amount;
+    u.uRarity!.value = state.tint ? 1 : 0;
+    u.uAmt!.value = this.amount * (state.tint ? 1.5 : 1);
     u.uRot!.value = this.time * 0.12;
     u.uFlare!.value = this.flare;
     this.backing.material.uniforms.uAlpha!.value = 0.58 * this.fade;
     this.backing.material.uniforms.uRot!.value = u.uRot!.value;
 
-    const rgb = state.element === null ? DEFAULT_RIM : RIMS[state.element];
+    const rgb = state.tint ?? (state.element === null ? DEFAULT_RIM : RIMS[state.element]);
     const max = Math.max(rgb[0], rgb[1], rgb[2], 1e-3);
     const k = 1 - Math.pow(2, -dt / 0.08);
     this.tint.r += (rgb[0] / max * 0.9 - this.tint.r) * k;
     this.tint.g += (rgb[1] / max * 0.9 - this.tint.g) * k;
     this.tint.b += (rgb[2] / max * 0.9 - this.tint.b) * k;
+    if (state.tint) u.uTint!.value.copy(this.tint);
     this.wispAmount = ease(this.wispAmount, this.fade * 0.5 * this.ready * (1 - 0.25 * this.flare), dt, 0.08);
     for (let i = 0; i < this.wisps.length; i += 1) {
       const wisp = this.wisps[i]!;

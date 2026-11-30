@@ -23,6 +23,9 @@ import { createWordFlight } from "./word-flight";
 import type { Rect } from "./screen-zones";
 import { kiemSkill } from "../content/data/school-kiem";
 import { SlotAura, type SlotEffect } from "./slot-aura";
+import { createHudWings } from "./hud-wings";
+import { createTalismanPouch, pouchView } from "./talisman-pouch";
+import { TALISMANS } from "../content/data/talismans";
 
 // ── View model (pure) ───────────────────────────────────────────────────────
 
@@ -387,6 +390,10 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   const motionQuery = doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)");
   const measure = doc.createElement("canvas").getContext("2d");
   let pending: WordSignal[] = [];
+  let wings: ReturnType<typeof createHudWings> | null = null;
+  let pouch: ReturnType<typeof createTalismanPouch> | null = null;
+  let pouchCells: CellNodes[] = [];
+  let wingEvents: SimEvent[] = [];
   const cellsByKey = new Map(slotCells.map((cell, i) => ["slot-" + (i + 1), cell]));
   void doc.fonts?.ready.then(() => { layoutKey = ""; });
 
@@ -396,9 +403,29 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
     },
     onEvents(events: readonly SimEvent[], world: World): void {
       pending.push(...eventFx.read(events, world));
+      if (world.header.skillMode === "talisman" && !!world.talismans) {
+        wingEvents.push(...events);
+        // Pouch entries use the same glyph engine; uid is their stable generation.
+        for (const event of events) {
+          if (event.type !== "word-progress" || event.seat !== seat) continue;
+          const item = world.talismans?.pouch[seat]?.find(item => item.wordIndex === event.word);
+          if (!item) continue;
+          const identity = { key: "pouch-" + item.uid, generation: item.uid };
+          if (event.result === "wrong") pending.push({ ...identity, kind: "wrong", typed: event.typed, letter: String.fromCharCode(97 + event.letter) });
+          else if (event.result === "advance" || event.result === "lock") pending.push({ ...identity, kind: "correct", typed: event.typed });
+        }
+      }
     },
     frame(world: World, info: FrameInfo): void {
-      const view = banQuyetView(world, seat, options.gloss);
+      const talismanMode = world.header.skillMode === "talisman" && !!world.talismans;
+      const baseView = banQuyetView(world, seat, options.gloss);
+      const view = talismanMode ? { ...baseView, slots: baseView.slots.map((cell, i) =>
+        world.talismans?.slotState[seat]?.[i + 1]?.unlocked ? cell : { ...cell, text: "", typed: 0, note: "" }) } : baseView;
+      if (talismanMode && !wings) {
+        wings = createHudWings(root, slotCells.map(cell => cell.root));
+        pouchCells = Array.from({ length: 4 }, () => makeCell(doc));
+        pouch = createTalismanPouch(root, pouchCells.map(cell => cell.root));
+      }
       const now = info.now;
       const reduced = wordMotionReduced(doc.documentElement.dataset.motion, motionQuery?.matches ?? false);
       aura.setReducedMotion(reduced);
@@ -442,15 +469,31 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
         if (cell) cell.generation += 1;
       }
       view.slots.forEach((cell, k) => {
-        if (cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
+        if (!talismanMode && cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
         drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight);
       });
       for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight);
+      if (talismanMode && wings && pouch) {
+        const width = doc.defaultView?.innerWidth ?? 1280, height = doc.defaultView?.innerHeight ?? 720;
+        const items = pouchView(world, seat);
+        pouchCells.forEach((cell, i) => {
+          const item = items[i];
+          cell.generation = item?.uid ?? -1;
+          const model = cellOf(world, seat, item ? world.words.live[item.wordIndex] ?? null : null,
+            item ? "pouch-" + item.uid : "pouch-empty-" + i, item ? TALISMANS[item.talisman].name : "", view.live, options.gloss);
+          drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects);
+        });
+        wings.onEvents(wingEvents, world, seat);
+        wings.frame(world, seat, width, height, now, reduced, view.slots.map(cell => cell.cool), options.keepouts?.(world)[0]);
+        pouch.frame(world, seat, width, height, reduced, now, options.keepouts?.(world)[0]);
+      }
+      wingEvents = [];
       flight.paint(now, reduced, () => options.keepouts?.(world) ?? []);
       eventFx.remember(world, view);
       pending = [];
       root.style.setProperty("--ic-word-count", String(view.slots.length + extras.length));
       view.items.forEach((cell, k) => drawItem(itemCells[k]!, cell, String(k + 1)));
+      if (talismanMode) return;
       const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys].join("|");
       if (nextLayout !== layoutKey) {
         layoutKey = nextLayout;

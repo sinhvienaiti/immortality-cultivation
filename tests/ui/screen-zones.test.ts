@@ -120,3 +120,15 @@ describe("field zones a floating card keeps off", () => {
     expect(chooseSpot([spots[2]!, { x: 700, y: 10, w: 50, h: 50 }], zones, [], view, 1)).toBe(1);
   });
 });
+
+describe("604 viewport wing anchors", () => {
+  it.each([[1920, 1080, 3], [1280, 720, 3], [1920, 1080, 4], [1280, 720, 4]])("keeps every visible word cell disjoint and off the hero at %i × %i with capacity %i", async (w, h, capacity) => {
+    const { hudWingsLayout } = await import("../../src/ui/screen-zones");
+    const layout = hudWingsLayout(w, h, capacity);
+    // xa20 anchors the active pouch beside slot 1; its spare fourth node is hidden.
+    const boxes = [...layout.slots, ...layout.pouch.slice(0, capacity)];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => expect(overlapArea(a, b)).toBe(0)));
+    const hero = { x: 880 * w / 1920, y: 470 * h / 1080, w: 165 * w / 1920, h: 130 * h / 1080 };
+    boxes.forEach(a => expect(overlapArea(a, hero)).toBe(0));
+  });
+});
