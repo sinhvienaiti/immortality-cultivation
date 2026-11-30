@@ -31,6 +31,9 @@ import { groupForRecord, isDeckText } from "../typing/deck";
 import type { NewWordLedger } from "../typing/new-word-ledger";
 import { TRIAL_DECK_WORDS } from "../content/data/trial-set";
 import { gameStorage } from "./storage";
+import type { TrialSheet } from "./trial-build";
+import { scoreItems, type TrialItemScore } from "./trial-score";
+import { eligibleTrialSheet, type TrialRecord } from "./trial-learning";
 
 // ── Rules of a learning event (canon §17) ───────────────────────────────────
 
@@ -50,7 +53,11 @@ export const isRightRecall = (activityType: unknown, result: unknown, hintUsed: 
 
 /** A learning event of this game: the kit's shape with `channel`; drafts carry `dryRun`, bot events `bot`. */
 export type IcLearningEvent = LearningEvent & {
-  readonly channel: Channel;
+  readonly channel: Channel | "card" | "trial";
+  /** Trial learning identity; scripture has one itemIndex per target, not per sentence. */
+  readonly uid?: number;
+  readonly itemIndex?: number;
+  readonly seat?: number;
   /** Built for a gate, never sent (canon §17.2). */
   readonly dryRun?: true;
   /** Made by a bot seat: never sent (D29, D43). */
@@ -72,11 +79,11 @@ interface Marks {
   readonly wave: number;
 }
 
-function mark(event: LearningEvent, channel: Channel, marks: Marks): IcLearningEvent {
+function mark(event: LearningEvent, channel: IcLearningEvent["channel"], marks: Marks): IcLearningEvent {
   return {
     ...event,
     channel,
-    ...(marks.dryRun ? { dryRun: true as const, wave: marks.wave } : {}),
+    ...(marks.dryRun || marks.bot ? { dryRun: true as const, wave: marks.wave } : {}),
     ...(marks.bot ? { bot: true as const } : {}),
   };
 }
@@ -110,6 +117,30 @@ export function recallEvent(
 }
 
 /**
+ * Trial is an additional activity (owner's §17 decision, 25/11), separate from combat's once-per-word rule.
+ * Meaning is extra help in mend/truth, but the question itself in Vấn Tâm, as on Thẻ Ôn.
+ * Pure: time and trial identity come from the caller; no portal or wall clock here.
+ */
+export function trialEvents(sheet: TrialSheet, answers: readonly TrialItemScore[], marks: Marks & {
+  readonly uid: number; readonly seat: number; readonly occurredAt: string;
+}): IcLearningEvent[] {
+  const encountered = new Set(sheet.encounteredWordIds ?? []);
+  const targets = sheet.kind === "scripture"
+    ? sheet.items.flatMap(item => (item.targets ?? []).map(target => ({ wordId: target.wordId, text: item.answer.split(" ")[target.tokenIndex]?.match(/[a-z]+/i)?.[0] ?? "" })))
+    : sheet.items.map(item => ({ wordId: item.wordId, text: item.answer }));
+  return answers.flatMap(answer => {
+    const target = targets[answer.itemIndex];
+    if (!target || target.wordId !== answer.wordId || !encountered.has(answer.wordId)) return [];
+    const activity = sheet.kind === "question" ? REVIEW_ACTIVITY[sheet.items[answer.itemIndex]?.choices ? "meaning-pick" : "meaning-type"] : "typing-skill";
+    const hintUsed = sheet.kind === "mend" || sheet.kind === "truth";
+    const event = recallEvent({ wordId: answer.wordId, text: target.text }, answer.correct, {
+      activity, hintUsed, responseMs: answer.responseMs, userAnswer: "", occurredAt: marks.occurredAt,
+    }, { ...marks, dryRun: marks.dryRun || marks.bot });
+    return [{ ...event, channel: "trial" as const, uid: marks.uid, itemIndex: answer.itemIndex, seat: marks.seat }];
+  });
+}
+
+/**
  * What breaks canon §17 in a list of one match's events (HC7's checker, for
  * the bot report too): an unknown activity type, no `channel`, a second
  * scored typing event of one word, a Học trước event without `hintUsed`
@@ -118,16 +149,24 @@ export function recallEvent(
 export function learningRuleProblems(events: readonly IcLearningEvent[], options: { readonly learnAhead?: ReadonlySet<string>; readonly queued?: boolean } = {}): string[] {
   const problems: string[] = [];
   const typed = new Set<string>();
+  const trialItems = new Set<string>();
   for (const event of events) {
     const id = event.entityId;
     if (!ACTIVITY_TYPES.includes(event.activityType as ActivityType)) problems.push(id + ": unknown activityType " + event.activityType);
-    if (event.channel !== "typing" && event.channel !== "voice" && event.channel !== "hybrid") problems.push(id + ": no channel");
+    if (event.channel !== "typing" && event.channel !== "voice" && event.channel !== "hybrid" && event.channel !== "card" && event.channel !== "trial") problems.push(id + ": no channel");
     if (event.gameId !== GAME_ID) problems.push(id + ": gameId " + event.gameId);
-    if (TYPING_ACTIVITIES.has(event.activityType)) {
+    if (event.channel === "trial") {
+      const key = event.uid + ":" + event.itemIndex;
+      if (!Number.isSafeInteger(event.uid) || !Number.isSafeInteger(event.itemIndex) || event.itemIndex! < 0) problems.push(id + ": missing trial item identity");
+      if (trialItems.has(key)) problems.push(id + ": duplicate trial item " + key);
+      trialItems.add(key);
+    }
+    // Only trial is exempt: it is extra practice, not another scored combat completion (§17, 25/11).
+    if (event.channel !== "trial" && TYPING_ACTIVITIES.has(event.activityType)) {
       if (typed.has(id)) problems.push(id + ": a second scored typing event this match");
       typed.add(id);
     }
-    if (options.learnAhead?.has(id) && event.activityType === "review-card" && event.hintUsed !== true) problems.push(id + ": Học trước without hintUsed");
+    if (event.channel !== "trial" && options.learnAhead?.has(id) && event.activityType === "review-card" && event.hintUsed !== true) problems.push(id + ": Học trước without hintUsed");
     if (options.queued && (event.dryRun === true || event.bot === true)) problems.push(id + ": a " + (event.bot ? "bot" : "dry-run") + " event in the queue");
   }
   return problems;
@@ -422,6 +461,8 @@ export interface LearningSession {
   review(question: ReviewQuestion, correct: boolean, responseMs: number, answer: string): IcLearningEvent;
   /** Up to 3 Thẻ Ôn questions from `wave`; each call moves the kind rotation on. */
   reviewQuestions(wave: number): ReviewQuestion[];
+  /** T6: caller releases local human records at realm-close; bot records always stay drafts. */
+  trial(record: TrialRecord, deck: readonly DeckWord[]): readonly IcLearningEvent[];
   matchWords(): readonly MatchWord[];
   wordBook(): WordBookEntry[];
   dispose(): void;
@@ -449,7 +490,7 @@ export function createLearning(options: LearningOptions): LearningSession {
   const marks = (): Marks => ({ dryRun: options.dryRun, bot: options.bot === true, wave });
   const occurredAt = (): string => new Date(now()).toISOString();
   const out = (event: IcLearningEvent): IcLearningEvent => {
-    if (options.dryRun) drafts.push(event);
+    if (event.dryRun || event.bot) drafts.push(event);
     else pending.push(event);
     return event;
   };
@@ -494,9 +535,17 @@ export function createLearning(options: LearningOptions): LearningSession {
           case "wave-start":
             wave = event.wave;
             break;
-          case "word-first-seen":
+          case "word-first-seen": {
             take(event.wordId, event.channel);
+            if (event.channel === "card") {
+              const word = deckWord(event.wordId);
+              if (word) {
+                matchWord(word.wordId, word.text);
+                out({ ...recallEvent(word, true, { activity: "review-card", hintUsed: true, responseMs: 0, userAnswer: word.text, occurredAt: occurredAt() }, marks()), channel: "card" });
+              }
+            }
             break;
+          }
           case "word-complete": {
             const word = matchWord(event.wordId, event.text);
             word.wave = wave;
@@ -533,6 +582,14 @@ export function createLearning(options: LearningOptions): LearningSession {
       const list = reviewQuestions([...words.values()], forWave, gloss, turn, deckIds);
       turn += list.length;
       return list;
+    },
+
+    trial(record, trialDeck) {
+      const bot = options.bot === true || record.bot;
+      const sheet = eligibleTrialSheet(record.sheet, trialDeck);
+      const answers = record.keys ? scoreItems(sheet, record.keys) : record.answers;
+      const events = trialEvents(sheet, answers, { ...marks(), bot, dryRun: options.dryRun || bot, uid: record.uid, seat: record.seat, occurredAt: occurredAt() });
+      return events.map(out);
     },
 
     matchWords: () => [...words.values()],
