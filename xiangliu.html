@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Xiangliu · Nine Necks Lab</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #101117; color: #f0e9dc; font: 14px system-ui, sans-serif; }
+      #lab { position: absolute; inset: 0; overflow: hidden; }
+      #tools { position: fixed; left: 20px; bottom: 20px; right: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; background: #101117e8; border: 1px solid #81708d; border-radius: 8px; }
+      button, a { color: #f0e9dc; background: #302b3d; border: 1px solid #94829c; padding: 9px 14px; border-radius: 4px; font: inherit; }
+      button { cursor: pointer; }
+      button:disabled { opacity: .5; cursor: default; }
+      :focus-visible { outline: 2px solid #e8b75c; outline-offset: 3px; }
+      #status { flex: 1; min-width: 160px; }
+      #downloads { display: contents; }
+      h1 { position: fixed; top: 18px; left: 24px; margin: 0; font-size: 18px; font-weight: 500; text-shadow: 0 2px 8px #000; pointer-events: none; }
+      small { display: block; margin-top: 5px; color: #cec4d4; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <main id="lab" aria-label="Xiangliu nine-neck animation lab"></main>
+    <h1>Xiangliu · Nine Necks<small>Development lab · game lighting · 55° tilt / 28° FOV</small></h1>
+    <nav id="tools" aria-label="Lab controls">
+      <button id="strike" disabled>Strike</button>
+      <button id="pause" disabled>Pause</button>
+      <button id="photo" disabled>Photo · 1920 × 1080</button>
+      <button id="record" disabled>Record · 10 s</button>
+      <span id="status" role="status" aria-live="polite">Loading rigged models and smoke…</span>
+      <span id="downloads"></span>
+    </nav>
+    <script type="module" src="/src/lab/xiangliu.ts"></script>
+  </body>
+</html>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { serveSharedFolders } from "./src/kit/tools";
+import { copySharedFolders } from "./tools/vite-copy-shared";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 /** The parent repo's shared/ (/vocabulary/, /typing-texts/), served read-only in dev by the kit plugin. */
@@ -24,7 +25,7 @@ const cacheDir = env("IC_VITE_CACHE_DIR") ?? (onWslMount ? join(homedir(), ".cac
 export default defineConfig({
   base: "/",
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [serveSharedFolders({ sharedRoot })],
+  plugins: [serveSharedFolders({ sharedRoot }), copySharedFolders({ sharedRoot })],
   server: {
     host: env("DEV_HOST") ?? "127.0.0.1",
     port: 3008,
