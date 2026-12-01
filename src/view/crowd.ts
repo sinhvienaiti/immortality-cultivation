@@ -104,6 +104,7 @@ export const CROWD_LOOKS: Readonly<Record<SpeciesId, CrowdLook>> = {
   "thiet-giap-tru": { gait: "quadruped", colour: "#3f4047", sizeM: [1.25, 1.2, 2.0], hoverM: 0, shape: "box" },
   "lang-dau-dan": { gait: "quadruped", colour: "#2f4766", sizeM: [1.05, 1.35, 2.4], hoverM: 0, shape: "box" },
   "thiet-boi-lang-vuong": { gait: "quadruped", colour: "#3a3f52", sizeM: [2.6, 3.0, 5.2], hoverM: 0, shape: "box" },
+  "taotie": { gait: "quadruped", colour: "#477e6c", sizeM: [4, 4, 6], hoverM: 0, shape: "box" },
   "tuong-lieu": { gait: "quadruped", colour: "#2a2226", sizeM: [2.6, 3.0, 5.2], hoverM: 0, shape: "box" },
 };
 

@@ -36,12 +36,13 @@ import { CLIP, CROWD_LOOKS, TINT, TINT_HEX, createCrowd, type Crowd, type CrowdD
 import { createBeastMotes } from "./beast-motes";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
 import { bossAttackFor, loadBossModel, type BossModel } from "./boss-model";
+import type { TaotieModel } from "./taotie-boss";
 import type { XiangliuModel } from "./xiangliu-boss";
 import { createHealthBars } from "./health-bars";
 import { VIEW, type Renderer3D } from "./renderer";
 
 /** Layers in use (generals draw on their family's layer). */
-const LAYERS: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "thiet-boi-lang-vuong", "tuong-lieu"];
+const LAYERS: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "thiet-boi-lang-vuong", "tuong-lieu", "taotie"];
 
 /** The sim's flight height (metres, view only: the rules never read it). */
 const FLY_SIM_M = FIELD.flyHeightMm / 1000;
@@ -251,6 +252,9 @@ interface BeastRec {
   colourAt: number;
   hitAt: number;
   frostAt: number;
+  taotieLift: number;
+  taotieScale: number;
+  taotieConsumed: boolean;
   /** xa7 v4: the sim's frost push (m, world x/z) still drawn back from the pushed position. */
   frostDX: number;
   frostDZ: number;
@@ -362,7 +366,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   const loadBoss = (id: BossId): Promise<BossModel> => {
     const presentation = bossOverride ?? BOSS_MODEL_FOR[id];
     // The prep gate awaits both the module and its existing model/GPU warmup.
-    return presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer))
+    return id === "taotie" ? import("./taotie-boss").then(m => m.loadTaotieModel(renderer, reduced))
+      : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer))
       : (options.loadBoss ?? loadBossModel)(presentation, BOSSES[id].placeholder.heightMm);
   };
   /** The same records as an array (indexed loops: no iterator per frame). */
@@ -408,7 +413,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.dying = -1;
     rec.k1At = -1;
     rec.colourAt = rec.hitAt = -1e9;
-    rec.frostAt = -1e9;
+    rec.frostAt = -1e9; rec.taotieLift = 0; rec.taotieScale = 1; rec.taotieConsumed = false;
     rec.frostDX = rec.frostDZ = 0;
     rec.hitTier = 0;
     const length = Math.hypot(x, z) || 1;
@@ -579,6 +584,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         } else if (event.type === "death") {
           const rec = recs.get(event.beast.serial);
           if (rec !== undefined && rec.dying < 0) {
+            if (rec.species === "taotie") rec.bossModel?.cancel();
             if (hitReactions && !reduced()) {
               const spring = hitEnvelope(nowS - rec.hitAt) * (rec.boss || rec.general || rec.elite ? 0.5 : 1);
               rec.deathKick = rec.look.sizeM[1] * rec.size * HIT_PUSH_HEIGHT[rec.hitTier] * spring;
@@ -591,7 +597,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
                 rec.tintR = rgb[0]; rec.tintG = rgb[1]; rec.tintB = rgb[2];
               }
               hitRgb[0] = rec.tintR; hitRgb[1] = rec.tintG; hitRgb[2] = rec.tintB;
-              motes.spawn(event.x, rec.lift + rec.look.sizeM[1] * rec.size * 0.4, event.z, hitRgb, reduced() ? 2 : 6 + Math.min(4, event.tier));
+              if (rec.taotieLift > 0) { hitRgb[0] = .9; hitRgb[1] = .55; hitRgb[2] = .12; }
+              motes.spawn(event.x, rec.lift + rec.taotieLift + rec.look.sizeM[1] * rec.size * rec.taotieScale * 0.4, event.z, hitRgb, reduced() ? 2 : 6 + Math.min(4, event.tier));
             }
             rec.dying = 0;
             rec.cx = rec.px = rec.x = event.x;
@@ -664,8 +671,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         const reach = rec.reach * rec.size;
         const top = rec.lift + rec.look.sizeM[1] * rec.size;
         const tall = top > VIEW.headroomM ? (top - VIEW.headroomM) * COT_TILT : 0;
-        const drawX = clampM(rec.px + (rec.cx - rec.px) * alpha, minX + reach, maxX - reach);
-        const drawZ = clampM(rec.pz + (rec.cz - rec.pz) * alpha, minZ + reach + tall, maxZ - reach);
+        const drawX = beast.species === "taotie" ? rec.px + (rec.cx - rec.px) * alpha : clampM(rec.px + (rec.cx - rec.px) * alpha, minX + reach, maxX - reach);
+        const drawZ = beast.species === "taotie" ? rec.pz + (rec.cz - rec.pz) * alpha : clampM(rec.pz + (rec.cz - rec.pz) * alpha, minZ + reach + tall, maxZ - reach);
         const mx = rec.cx - rec.px;
         const mz = rec.cz - rec.pz;
         const want = mx * mx + mz * mz > 1e-8 ? Math.atan2(mx, mz) : Math.atan2(-drawX, -drawZ);
@@ -689,6 +696,19 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.stride = strideOf(beast.mode);
         instance.lift = rec.lift + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
         if (!reduced()) { const fk = frostKnock(nowS - rec.frostAt); instance.knockX = (instance.knockX ?? 0) + rec.frostDX * fk; instance.knockZ = (instance.knockZ ?? 0) + rec.frostDZ * fk; }
+        let taotiePull = false;
+        for (const t of world.telegraphs?.active ?? []) {
+          const swallowed = t.def === "taotie-swallow" && t.taotieVictims?.some(v => v.serial === beast.serial && v.slot === beast.slot);
+          const vacuum = t.def === "taotie-suction" && !beast.boss && (uToM(beast.x - t.from.x) ** 2 + uToM(beast.z - t.from.z) ** 2 <= 64);
+          if (!swallowed && !vacuum) continue;
+          const u = Math.max(0, Math.min(1, (tick + alpha - t.startTick) / Math.max(1, t.strikeTick - t.startTick)));
+          taotiePull = true;
+          rec.taotieLift = u * u * (3 - 2 * u) * (swallowed ? 8 : 6);
+          rec.taotieScale = swallowed ? 1 - u * .85 : 1;
+          if (swallowed && u >= .88) rec.taotieConsumed = true;
+        }
+        if (!taotiePull) { rec.taotieLift *= Math.exp(-info.worldDt * 9); rec.taotieScale += (1 - rec.taotieScale) * (1 - Math.exp(-info.worldDt * 9)); rec.taotieConsumed = false; }
+        instance.lift += rec.taotieLift; instance.size *= rec.taotieScale;
         instance.outline = rec.elite || beast.general || beast.boss || beast.species === "thiet-giap-tru" ? 1 : 0.75;
         instance.bodyHidden = false;
         if (rec.bossModel !== null) {
@@ -700,7 +720,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             if (attack && attack.strikeTick > tick) {
               const remainingS = (attack.strikeTick - tick) / SIM.tickHz;
               // Xiangliu needs the locked aim and telegraph identity when its model arrives late.
-              if (attack.def.startsWith("tuong-lieu-")) rec.bossModel.attack(remainingS, attack.def, attack.toX, attack.toZ, attack.id);
+              if (attack.def.startsWith("tuong-lieu-") || attack.def.startsWith("taotie-")) rec.bossModel.attack(remainingS, attack.def, attack.toX, attack.toZ, attack.id);
               else rec.bossModel.attack(remainingS);
             }
           }
@@ -712,6 +732,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             for (const h of world.heroes) { const d = (uToM(h.x) - drawX) ** 2 + (uToM(h.z) - drawZ) ** 2; if (d < bestD) { bestD = d; best = h; } }
             aimed.target(uToM(best.x), uToM(best.z));
           }
+          if (beast.species === "taotie") (rec.bossModel as TaotieModel).observe(world);
           rec.bossModel.pose(instance, info.worldDt, speed);
           // Keep the existing contact-shadow record underneath the full GLB.
           if (openArena()) {
@@ -804,12 +825,12 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.flash = Math.max(instance.flash, (hitReactions ? HIT_FLASH_MAX : 1) * (1 - rec.dying * (hitReactions ? 1 / HIT_FLASH_S : 8)));
         instance.tint = TINT.none;
         instance.tintMix = 0;
-        instance.size = rec.size;
+        instance.size = rec.size * rec.taotieScale;
         instance.stride = 0;
         // Flyers sink as they go.
-        instance.lift = rec.lift * (1 - instance.dissolve) + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
+        instance.lift = (rec.lift + rec.taotieLift) * (1 - instance.dissolve) + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
         instance.outline = 0.75;
-        instance.bodyHidden = false;
+        instance.bodyHidden = rec.taotieConsumed;
         if (rec.bossModel !== null) {
           if (!rec.crowdHidden) { rec.crowdHidden = true; crowd.remove(rec.serial); }
           if (openArena() && crowd.has(rec.serial)) crowd.remove(rec.serial);

@@ -55,10 +55,10 @@ const ART_FADE_S = 0.15;
  * (xiangliu-boss.ts), so its strikes draw no ground shape at all; the art path above stays for reuse. The "!" badge
  * is the shared one every telegraph source carries, so it stays.
  */
-export const NO_GROUND_TELEGRAPH: ReadonlySet<string> = new Set(["tuong-lieu-cuu-dau-kich", "tuong-lieu-doc-cau"]);
+export const NO_GROUND_TELEGRAPH: ReadonlySet<string> = new Set(["tuong-lieu-cuu-dau-kich", "tuong-lieu-doc-cau", "taotie-van-phe", "taotie-suction", "taotie-dong-dien-tran", "taotie-phe-hon", "taotie-wave-1", "taotie-wave-2", "taotie-wave-3"]);
 /** 29/11, same rule: Xiangliu's shared Gọi Đàn call (a summon-call ring round the hero) is drawn by its crowned head's
  * own rear-and-call, so nothing it casts draws a ground shape. Other bosses keep theirs. */
-export const NO_GROUND_FROM: ReadonlySet<string> = new Set(["tuong-lieu"]);
+export const NO_GROUND_FROM: ReadonlySet<string> = new Set(["tuong-lieu", "taotie"]);
 
 /** The fan decal's ground quad in the shape frame: across a ∈ [−w/2, w/2], along b ∈ [b0, b0 + length]. */
 export function fanQuad(reach: number, half: number): { w: number; b0: number; length: number } {

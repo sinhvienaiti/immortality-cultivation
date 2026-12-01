@@ -12,6 +12,7 @@
  * Shapes are tested in millimetres so every product stays exact.
  * Owner: Lane 2.
  */
+import { TAOTIE } from "../content/data/taotie";
 import { consumeCardShield } from "./cards";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { FORMATION, PRESETS } from "../content/rules";
@@ -133,8 +134,20 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
   const worldBlocks = new Set<number>();
   for (const event of events) if (event.type === "ward" && event.stage === "block") worldBlocks.add(event.wardId);
   for (const event of events) {
-    if (event.type !== "telegraph" || event.stage !== "strike" || event.id <= local.lastStrikeSeen) continue;
-    local.lastStrikeSeen = event.id;
+    if (event.type === "telegraph" && event.stage === "strike" && event.def === "taotie-suction") {
+      if (event.tick <= (local.lastTaotiePullTick ?? -1)) continue;
+      local.lastTaotiePullTick = event.tick;
+      if (realmInvulnerable(world, local.seat, event.strikeTick) || local.tick < local.dashUntil || !insideShape(event, px, pz)) continue;
+      const dx = mmToU(mm(event.x)) - local.x, dz = mmToU(mm(event.z)) - local.z, length = isqrt(dx * dx + dz * dz);
+      if (length > 0) { const pull = Math.min(mmToU(TAOTIE.pullMm) / msToTicks(TAOTIE.pullMs), length); moveBody(local, world.stage, Math.round(dx * pull / length), Math.round(dz * pull / length), world.heroes !== undefined); }
+      continue;
+    }
+    if (event.type !== "telegraph" || event.stage !== "strike" || (!event.def.startsWith("taotie-wave-") && event.id <= local.lastStrikeSeen)) continue;
+    const wave = event.def.startsWith("taotie-wave-");
+    if (wave) {
+      if (event.id <= (local.lastTaotieWaveSeen ?? -1) || !insideShape(event, px, pz)) continue;
+      local.lastTaotieWaveSeen = event.id;
+    } else local.lastStrikeSeen = event.id;
     if (realmInvulnerable(world, local.seat, event.strikeTick)) continue;
     const def = local.survival ? survivalTelegraphDef(event.def) : TELEGRAPHS[event.def];
     if (!def || !insideShape(event, px, pz)) continue;
@@ -163,8 +176,12 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
     }
     let base = strike.hpMaxPm !== undefined ? mulDiv(local.hpMax, strike.hpMaxPm, 1000)
       : mulDiv(mulDiv(strike.playerHp, world.gPm, 1000), PRESETS[world.preset].damagePm, 1000);
+    const taotie = event.def.startsWith("taotie-") ? world.boss?.taotie : undefined;
+    if (event.def.startsWith("taotie-") && taotie && event.source?.serial === taotie.serial)
+      base = mulDiv(base, 1000 + taotie.meals * TAOTIE.damagePerMealPm, 1000);
     if (halved && !world.talismans) base = mulDiv(base, 1, 2);
     damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans);
     if (strike.knockMm > 0 && local.tick >= local.dashUntil) knock(local, world, event, strike.knockMm);
+
   }
 }

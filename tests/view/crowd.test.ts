@@ -7,7 +7,7 @@ import { MODE_SWITCH, type ImpostorAtlas } from "../../src/view/impostor";
 import { fitCamera } from "../../src/view/renderer";
 import type { Renderer3D } from "../../src/view/renderer";
 
-const SPECIES: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "lang-dau-dan", "thiet-boi-lang-vuong", "tuong-lieu"];
+const SPECIES: readonly SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "lang-dau-dan", "thiet-boi-lang-vuong", "tuong-lieu", "taotie"];
 
 /** The renderer parts the crowd touches (no WebGL in node). */
 function fakeRenderer(): Renderer3D {
@@ -391,6 +391,7 @@ describe("grey-box looks (canon §10.9, §21.1, D27)", () => {
       "nham-vien": "medium",
       "thiet-giap-tru": "medium",
       "tuong-lieu": "boss",
+      "taotie": "boss",
       "lang-dau-dan": "general",
       "thiet-boi-lang-vuong": "boss",
     };

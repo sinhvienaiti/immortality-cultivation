@@ -11,6 +11,7 @@
  * lực người trong 2 m của điểm nhãn"). Summons (Tru Đàn, Gọi Đàn) strike nothing.
  * Owner: Lane 5.
  */
+import { TAOTIE_TELEGRAPHS } from "./taotie";
 import type { TelegraphDef } from "../types";
 
 const NO_STRIKE = { formation: 0, formationPm: 0, playerHp: 0, knockMm: 0 } as const;
@@ -136,6 +137,6 @@ export const SUMMONED_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
 };
 
 export const TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = Object.defineProperties({ ...STAGE_TELEGRAPHS },
-  Object.fromEntries(Object.entries(SUMMONED_TELEGRAPHS).map(([id, def]) => [id, { value: def, enumerable: false }])));
+  Object.fromEntries(Object.entries({ ...SUMMONED_TELEGRAPHS, ...TAOTIE_TELEGRAPHS }).map(([id, def]) => [id, { value: def, enumerable: false }])));
 
 export const SUMMON_TELEGRAPHS: readonly string[] = ["lang-dau-dan-howl", "vuong-goi-dan"];

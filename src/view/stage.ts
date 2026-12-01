@@ -17,6 +17,8 @@ import type { FrameInfo, Presenter } from "../app/contracts";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
 import { FIELD, SURVIVAL, matchMode } from "../content/rules";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
+import { TAOTIE } from "../content/data/taotie";
+import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 import type { MechanismId, MechSlotDef, Phase, SimEvent, StageDef, World } from "../content/types";
 import { HEART_LOW_PCT, SEMANTIC } from "../ui/styles/palette";
 import { slotPoint as simSlotPoint } from "../sim/mechanisms";
@@ -366,7 +368,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     highlight.position.set(at ? uToM(at.x) : slot.at.xMm / 1000, 0.045, at ? uToM(at.z) : slot.at.zMm / 1000);
   };
 
-  const syncMechs = (world: World, dt: number): void => {
+  const syncMechs = (world: World, dt: number, alpha: number): void => {
     const states = world.mechanisms?.slots;
     for (let index = 0; index < field.mechSlots.length; index += 1) {
       const slot = field.mechSlots[index]!;
@@ -401,10 +403,23 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       }
       if (rec.group) {
         rec.group.visible = !survival || index < SURVIVAL.escort.slots;
+        rec.group.scale.set(1, 1 + 0.18 * Math.max(0, level - 1), 1);
+        rec.group.position.set(slot.at.xMm / 1000, 0, slot.at.zMm / 1000);
         if (survival && index < SURVIVAL.escort.slots) {
           const at = simSlotPoint(world, index);
           rec.group.position.set(uToM(at.x), 0, uToM(at.z));
         }
+        const flight = world.telegraphs?.active.find(t => t.def === TAOTIE.devourTravel && t.taotieMechanism?.slot === state?.index);
+        const boss = flight?.source && world.beasts.list[flight.source.slot];
+        if (flight && boss?.alive && boss.serial === flight.source?.serial) {
+          const t = Math.min(1, Math.max(0, (world.tick - 1 + alpha - flight.startTick) / Math.max(1, flight.strikeTick - flight.startTick)));
+          const u = taotieMealProgress(t), shrink = (1 + Math.sin(t * Math.PI) * .5) * (1 - Math.max(0, (u - .7) / .3) * .88);
+          rec.group.position.set(uToM(flight.from.x) * (1 - u) + uToM(boss.x) * u,
+            u * TAOTIE.heightMm / 1000 * .89 + taotieMealLift(t, reduced()),
+            uToM(flight.from.z) * (1 - u) + uToM(boss.z) * u);
+          rec.group.scale.multiplyScalar(shrink);
+          rec.group.rotation.y = slotYaw(slot) + (reduced() ? 0 : t * Math.PI * 2);
+        } else rec.group.rotation.y = slotYaw(slot);
       }
       if (rec.group && (rec.flash > 0 || rec.lit)) {
         rec.flash = Math.max(0, rec.flash - dt * 4);
@@ -470,7 +485,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       marks.visible = show;
       if (survival) {
         placeHighlight();
-        syncMechs(world, info.dt);
+        syncMechs(world, info.dt, info.alpha);
         return;
       }
       const formation = world.formation;
@@ -505,7 +520,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
         runeMaterial.color.set(low ? urgent : STAGE_COLOURS.rune);
       }
       runeMaterial.opacity = low && !reduced() ? 0.65 + 0.3 * Math.sin(time * 5) : 0.9;
-      syncMechs(world, info.dt);
+      syncMechs(world, info.dt, info.alpha);
     },
     dispose(): void {
       if (scene && openBackground && scene.background === openBackground) scene.background = previousBackground ?? null;

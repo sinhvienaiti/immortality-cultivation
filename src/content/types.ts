@@ -65,7 +65,7 @@ export type BeastId = "thach-thu" | "phong-lang" | "hoa-nha" | "nham-vien" | "th
 /** Thú tướng (canon §10.4). */
 export type GeneralId = "lang-dau-dan";
 /** Thú Vương (canon §10.5). */
-export type BossId = "thiet-boi-lang-vuong" | "tuong-lieu";
+export type BossId = "thiet-boi-lang-vuong" | "tuong-lieu" | "taotie";
 export type SpeciesId = BeastId | GeneralId | BossId;
 
 /** Bầy, Nhỏ, Vừa, thú tướng, Thú Vương (canon §10.2 bậc). */
@@ -1631,6 +1631,10 @@ export interface ShareLedger {
 }
 
 export interface ActiveTelegraph {
+  /** xa34: mechanism identity captured during the windup; never retarget a different build. */
+  taotieMechanism?: { slot: number; mech: MechanismId; level: number; paid: number; breakId: number };
+  /** xa32: victims locked at the jaw release; serials prevent slot reuse during the swallow. */
+  taotieVictims?: readonly BeastRef[];
   readonly id: number;
   readonly def: string;
   readonly source: BeastRef | null;
@@ -1651,6 +1655,8 @@ export interface TelegraphsState {
 
 /** Lane 5 boss.ts (canon §10.5). */
 export interface BossState {
+  /** Summoned Taotie only: absent in every other mode, preserving their hashes. */
+  taotie?: { serial: number; nextDevour: number; meals: number; empoweredAt: number };
   beast: BeastRef | null;
   /** 0 before the boss, then 1–3. */
   phase: number;
@@ -1970,6 +1976,9 @@ export interface LocalState {
   autoNext: number;
   /** Highest telegraph id whose strike this layer already handled. */
   lastStrikeSeen: number;
+  /** Allocated only after Taotie waves hit; leaves legacy hashes unchanged. */
+  lastTaotieWaveSeen?: number;
+  lastTaotiePullTick?: number;
   /** Highest world tick whose events this layer has read (never twice). */
   seenTick: number;
   /** Survival only; absent in heart to preserve legacy local hashes. */

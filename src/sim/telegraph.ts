@@ -67,6 +67,8 @@ export function chargeTicks(def: TelegraphDef, preset: Preset, kPm: number): num
     return Math.max(msToTicksUp(tMs), ceilDiv(baseMs * SIM.tickHz, k));
   }
   if (def.chargeMs === "T") throw new Error("telegraph: " + def.id + " has no typed answer, so no T");
+  // xa28: summoned Taotie has explicit charge windows; no legacy dodge-width floor or pace scaling.
+  if (def.id.startsWith("taotie-")) return msToTicksUp(def.chargeMs);
   return Math.max(msToTicksUp(noWordFloorMs(def)), ceilDiv(def.chargeMs * SIM.tickHz, k));
 }
 

@@ -1,3 +1,4 @@
+import { TAOTIE_BOSS } from "../content/data/taotie";
 /**
  * Targets (canon §10.1, §23.3, D07): beasts aim only at the heart, nodes,
  * gates, bots, taunt points or a telegraphed ground zone, never a real
@@ -31,6 +32,7 @@ const HEART: PointU = { x: 0, z: 0 };
 const DEFS: ReadonlyMap<string, BeastDef> = new Map<string, BeastDef>([...Object.values(BEASTS), ...Object.values(GENERALS), ...Object.values(BOSSES), ...Object.values(SUMMONED_BOSSES)].map((def) => [def.id, def]));
 
 export function speciesDef(species: SpeciesId): BeastDef {
+  if (species === "taotie") return TAOTIE_BOSS;
   const def = DEFS.get(species);
   if (def === undefined) throw new Error("beasts: no species " + species);
   return def;

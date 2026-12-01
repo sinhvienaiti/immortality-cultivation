@@ -21,9 +21,11 @@
  * Owner: Lane 5.
  */
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
+import { resolveTaotie, stepTaotie, stepTaotieWaves } from "./taotie";
 import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
+import { TAOTIE } from "../content/data/taotie";
 import { BOSS, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastId, BeastState, BossDef, BossId, BossState, GateId, GeneralDef, PointU, WaveGroupDef, World, WorldInit } from "../content/types";
 import { clamp, mmToU, msToTicks, within } from "./fixed";
@@ -168,6 +170,9 @@ function liveVuong(world: World, def: BossDef): BeastState | null {
 function startRoar(world: World, beast: BeastState, def: BossDef, phase: number): void {
   const state = world.boss;
   state.phase = phase;
+  if (def.id === "taotie" && phase === 3) state.taotie = {
+    serial: beast.serial, nextDevour: world.tick + msToTicks(TAOTIE.devourEveryMs), meals: 0, empoweredAt: -1,
+  };
   state.roarUntil = world.tick + msToTicks(BOSS.roarMs);
   beast.mode = "roar";
   beast.modeUntil = state.roarUntil;
@@ -279,7 +284,8 @@ function stepVuong(world: World): void {
     beast.modeUntil = -1;
   }
   const want = phaseFor(beast, def);
-  if (want > state.phase) return startRoar(world, beast, def, state.phase + 1);
+  if (want > state.phase) return startRoar(world, beast, def, def.id === "taotie" ? want : state.phase + 1);
+  if (def.id === "taotie") { stepTaotie(world, beast); return; }
   const row = def.phases[state.phase - 1]!;
   if ((state.summonTelegraph ?? -1) >= 0 && findTelegraph(world, state.summonTelegraph ?? -1) === null) state.summonTelegraph = -1;
   if ((state.chargeTelegraph ?? -1) >= 0 && findTelegraph(world, state.chargeTelegraph ?? -1) === null) {
@@ -356,6 +362,7 @@ function resolveDue(world: World): void {
       continue;
     }
     if (!beast.boss || def === null || def.bossAct === undefined) continue;
+    if (def.id === "taotie") { resolveTaotie(world, t, beast); continue; }
     if (t.def === def.bossAct.summonCall) resolveGoiDan(world, t, beast, def);
     else if (t.def === def.bossAct.charge) resolveCharge(world, t, beast, def);
     // Vồ Xé and a spit strike players only: the sweep below strikes them.
@@ -376,6 +383,7 @@ function blastBeasts(world: World, t: ActiveTelegraph, bite: boolean): void {
 /** Generals' Tru Đàn, the Vương's phases and mechanics, then the telegraph sweep. */
 export function stepBoss(world: World): void {
   if (world.phase === "victory" || world.phase === "defeat") return;
+  stepTaotieWaves(world);
   resolveDue(world);
   stepGenerals(world);
   stepVuong(world);

@@ -480,7 +480,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const sceneCode = import("../view/stage");
   const firstBoss = options.mode === "survival" && arena === "open" && options.spawn !== "ring" ? OPEN_FRONT_BOSS.boss : stage.boss;
   const bossPresentation = options.boss ?? (firstBoss ? BOSS_MODEL_FOR[firstBoss] : undefined);
-  const bossCode = bossPresentation === "xiangliu" ? import("../view/xiangliu-boss") : Promise.resolve();
+  const bossCode = firstBoss === "taotie" ? import("../view/taotie-boss")
+    : bossPresentation === "xiangliu" ? import("../view/xiangliu-boss") : Promise.resolve();
   let settings: SettingsV1 = loadSettings();
   let speed = options.speed ?? 1;
 

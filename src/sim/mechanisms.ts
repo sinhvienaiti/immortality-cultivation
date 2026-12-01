@@ -18,6 +18,7 @@
  * Owner: Lane 4.
  */
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
+import { TAOTIE } from "../content/data/taotie";
 import { DAMAGE, MECHANISMS, POSTURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, MechSlotState, MechanismDef, MechanismsState, PointU, World, WorldInit } from "../content/types";
 import { isAirborne } from "./beasts";
@@ -187,6 +188,7 @@ export function stepMechanisms(world: World): void {
   if (world.phase === "victory" || world.phase === "defeat") return;
   for (const slot of world.mechanisms.slots) {
     if (slot.mech === null) continue;
+    if (world.telegraphs.active.some(t => t.def === TAOTIE.devourTravel && t.taotieMechanism?.slot === slot.index)) continue;
     const def = MECHANISM_DEFS[slot.mech];
     const at = slotPoint(world, slot.index);
     switch (def.effect.kind) {

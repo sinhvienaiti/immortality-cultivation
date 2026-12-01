@@ -21,7 +21,7 @@ function clips(path: string): string[] {
 
 describe("boss asset ledger (presentation only)", () => {
   it("maps every simulation boss and keeps its GLBs ignored by the media store", () => {
-    expect(Object.keys(BOSS_MODEL_FOR).sort()).toEqual([...Object.keys(BOSSES), ...Object.keys(SUMMONED_BOSSES)].sort());
+    expect(Object.keys(BOSS_MODEL_FOR).sort()).toEqual([...Object.keys(BOSSES), ...Object.keys(SUMMONED_BOSSES), "taotie"].sort());
     // Code-assembled presentations (Xiangliu) have no single GLB entry.
     for (const model of Object.values(BOSS_MODEL_FOR)) if (!(CODE_BOSSES as readonly string[]).includes(model)) expect(BOSS_ASSETS[model as keyof typeof BOSS_ASSETS]).toBeDefined();
     expect(readFileSync(resolve(root, ".gitignore"), "utf8")).toContain("public/assets/**");

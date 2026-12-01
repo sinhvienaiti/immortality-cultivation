@@ -28,4 +28,4 @@ export const CODE_BOSSES = ["xiangliu"] as const;
 export type BossPresentationId = BossModelId | (typeof CODE_BOSSES)[number];
 
 /** Presentation only: the simulation continues to spawn its existing boss. */
-export const BOSS_MODEL_FOR: Record<BossId, BossPresentationId> = { "thiet-boi-lang-vuong": "taotie", "tuong-lieu": "xiangliu" };
+export const BOSS_MODEL_FOR: Record<BossId, BossPresentationId> = { "thiet-boi-lang-vuong": "taotie", "tuong-lieu": "xiangliu", "taotie": "taotie" };
