@@ -22,6 +22,19 @@ describe("URL flags (M0A_PLAN §6.9)", () => {
     expect(optionsFromUrl("?speed=abc", true).speed).toBeUndefined();
   });
 
+  it.each([false, true])("liveCap is opt-in behind debug=1, including built previews (dev=%s)", dev => {
+    for (const cap of [90, 150, 200, 300, 400, 500, 1, 2000]) {
+      expect(optionsFromUrl(`?debug=1&liveCap=${cap}`, dev).liveCap).toBe(cap);
+      expect(optionsFromUrl(`?liveCap=${cap}`, dev)).not.toHaveProperty("liveCap");
+      expect(optionsFromUrl(`?debug=0&liveCap=${cap}`, dev)).not.toHaveProperty("liveCap");
+    }
+    for (const value of ["", " ", "0", "-1", "1.5", "2001", "Infinity", "NaN", "abc"]) {
+      expect(optionsFromUrl(`?debug=1&liveCap=${value}`, dev)).not.toHaveProperty("liveCap");
+    }
+    expect(optionsFromUrl("", dev)).not.toHaveProperty("liveCap");
+    expect(optionsFromUrl("?debug=1", dev)).not.toHaveProperty("liveCap");
+  });
+
   it.each([false, true])("defaults survival to open/front and keeps arena/spawn overrides (dev=%s)", dev => {
     for (const search of ["?mode=survival", "?mode=survival&arena=open", "?mode=survival&arena=unknown&spawn=unknown"]) {
       expect(optionsFromUrl(search, dev)).toMatchObject({ mode: "survival", arena: "open", spawn: "front" });

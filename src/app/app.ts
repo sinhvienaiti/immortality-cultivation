@@ -258,6 +258,8 @@ export interface AppOptions {
   readonly speed?: number;
   /** ?debug=1: window.__ic. */
   readonly debug?: boolean;
+  /** ?debug=1&liveCap=N: benchmark-only live cap (1–2000), outside replay rules. */
+  readonly liveCap?: number;
   /** ?boss=: explicit presentation override, also available in a built review host. */
   readonly boss?: BossPresentationId;
 }
@@ -283,6 +285,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
   };
   const seed = number("seed");
   const speed = number("speed");
+  const liveCap = number("liveCap");
   const mode = params.get("mode") === "survival" ? "survival" : undefined;
   const arena = mode === "survival" ? pick("arena", ["fan", "open"] as const) ?? "open" : undefined;
   return {
@@ -299,6 +302,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
     tamPhap: pick("tam", TAM_PHAPS),
     speed: dev && speed !== undefined && speed > 0 ? Math.min(16, Math.max(0.25, speed)) : undefined,
     debug: params.get("debug") === "1",
+    ...(params.get("debug") === "1" && liveCap !== undefined && Number.isInteger(liveCap) && liveCap >= 1 && liveCap <= 2000 ? { liveCap } : {}),
     boss: pick("boss", [...Object.keys(BOSS_ASSETS), ...CODE_BOSSES] as BossPresentationId[]),
   };
 }
@@ -800,6 +804,10 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       flashEX1000: flashFloorFor(choice.profile, readPaceMemory()),
     });
     const runner = createMatchRunner(loaded.header, stage);
+    // Debug pressure fixtures intentionally do not alter canonical rules or replay headers.
+    if (options.debug === true && options.liveCap !== undefined && Number.isInteger(options.liveCap) && options.liveCap >= 1 && options.liveCap <= 2000) {
+      Object.assign(runner.world, { liveCap: options.liveCap });
+    }
     const ledger = loaded.ledger;
     const learning = createLearning({ dryRun: false, ledger, now: () => Date.now(), gloss, onLedgerChange: (taken) => saveNewWords(taken.snapshot()) });
     const trialLearning = trialSources ? createTrialLearning({ runner, learning, localSeat: SEAT, versions: trialSources.versions }) : null;
