@@ -16,7 +16,7 @@ import { taotieArt, taotieAtlas } from "./taotie-art";
 import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 
 export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
-  art: { hex: THREE.Texture; crack: THREE.Texture; band: THREE.Texture; glint: THREE.Texture; veins: THREE.Texture; ashBook: THREE.Texture; releaseBook: THREE.Texture; orbArt: THREE.Texture },
+  art: { hex: THREE.Texture; crack: THREE.Texture; band: THREE.Texture; glint: THREE.Texture; veins: THREE.Texture; ashBook: THREE.Texture; releaseBook: THREE.Texture; orbArt: THREE.Texture; columnBook: THREE.Texture; flowBook: THREE.Texture },
   sockets: { mouth: THREE.Object3D; cauldron: THREE.Object3D }, reduced: () => boolean) {
   const group = new THREE.Group(); group.name = "taotie-mechanism-devour"; renderer.scene.add(group);
   const geo = new THREE.PlaneGeometry(1, 1), materials: THREE.ShaderMaterial[] = [];
@@ -37,8 +37,11 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
   mouth.mat.depthTest = false; mouth.mesh.renderOrder = 15;
   const veins = card(art.veins, "#ffc05a", 2.5), halo = card(art.hex, "#ffc05a", 1.3);
   const cards = [...glyphs, mouth, release, chargeOrb, swallow, swallowRays, veins, halo];
-  const streams = Array.from({ length: 3 }, (_, i) => {
-    const mat = material(art.band, i === 2 ? "#559a79" : "#ffc05a", i === 0 ? 5 : i === 1 ? 3 : 1.2);
+  const streams = Array.from({ length: 5 }, (_, i) => {
+    const mat = material(i === 0 ? art.columnBook : i < 4 ? art.flowBook : art.band,
+      i === 0 ? "#fff6df" : "#ffac52", i === 0 ? 4 : i < 4 ? 2.5 : .7);
+    if (i < 4) { taotieAtlas(mat, 8, 8, 48); mat.uniforms.rotate!.value = 1; }
+    else { mat.blending = THREE.NormalBlending; mat.uniforms.rgba!.value = 2; }
     mat.uniforms.band!.value = 1;
     mat.depthTest = false;
     const strip = createRibbonStrip(48, mat); strip.mesh.renderOrder = 8; group.add(strip.mesh); return { strip, mat };
@@ -97,10 +100,11 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
           if (!flight) continue;
           strip.set((s, out) => {
             out.lerpVectors(end, moving, s);
-            const wave = Math.sin(s * Math.PI) * (soften ? .1 : i === 0 ? .35 : 1.1), turn = s * 7 - clock * 10 + i * 2.1;
+            const wave = Math.sin(s * Math.PI) * (soften ? .1 : i === 0 || i === 4 ? 0 : 1.2), turn = s * 7 - clock * 10 + i * 2.1;
             out.x += Math.cos(turn) * wave; out.y += Math.sin(turn) * wave; return out;
-          }, s => (i === 0 ? 4.8 : 3.2) * (.6 + Math.sin(s * Math.PI) * .4), camera);
-          mat.uniforms.alpha!.value = (1.3 - i * .2) * (1 - smooth01((u - .85) / .15)); mat.uniforms.scroll!.value = clock * 3.6;
+          }, s => (i === 0 ? 3 : i === 4 ? 6 : 4.2) * (.6 + Math.sin(s * Math.PI) * .4), camera);
+          mat.uniforms.frame!.value = clock * 30 % 47;
+          mat.uniforms.alpha!.value = (i === 4 ? .4 : i === 0 ? 1 : .7) * (1 - smooth01((u - .85) / .15)); mat.uniforms.scroll!.value = clock * 3.6;
         }
         emission += dt;
         if (emission >= 1 / 30) {
@@ -116,7 +120,7 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
         }
         mouth.mat.uniforms.alpha!.value = flight ? .7 + u * .4 : .2 + u * .6;
         chargeOrb.mesh.visible = true; chargeOrb.mesh.position.copy(end); chargeOrb.mesh.quaternion.copy(renderer.camera.quaternion);
-        chargeOrb.mesh.scale.setScalar(4 + u * 3); chargeOrb.mat.uniforms.frame!.value = clock * 24 % 47; chargeOrb.mat.uniforms.alpha!.value = .3 + u * .7;
+        chargeOrb.mesh.scale.setScalar(6 + u * 5); chargeOrb.mat.uniforms.frame!.value = clock * 24 % 47; chargeOrb.mat.uniforms.alpha!.value = .3 + u * .7;
         release.mat.uniforms.frame!.value = Math.min(31, travel * .8 * 44);
       }
       mouth.mesh.visible = !!t || hitAge < 1.3; mouth.mesh.position.copy(end); mouth.mesh.quaternion.copy(renderer.camera.quaternion);
