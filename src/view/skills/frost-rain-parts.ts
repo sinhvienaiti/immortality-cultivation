@@ -252,6 +252,8 @@ export class SpriteBatch {
   private readonly pos: Float32Array;
   private readonly fxA: Float32Array;
   used = 0;
+  private reduced = false;
+  private asked = 0;
   constructor(parent: THREE.Object3D, path: string, readonly count: number, axis: 0 | 1, additive: boolean, tint = new THREE.Color(1, 1, 1), heatBoost = 2.2, cap = 0.9) {
     const geo = new THREE.PlaneGeometry(1, 1);
     if (axis === 0) geo.translate(0, 0.5, 0);
@@ -298,12 +300,13 @@ export class SpriteBatch {
     this.mesh.frustumCulled = false;
     parent.add(this.mesh);
   }
-  begin(): void {
-    this.used = 0;
+  begin(reduced = false): void {
+    this.used = 0; this.asked = 0; this.reduced = reduced;
   }
   /** Adds one sprite this frame (ignored when the batch is full). */
   add(x: number, y: number, z: number, w: number, h: number, rot: number, alpha: number, heat = 0): void {
     if (this.used >= this.count || alpha <= 0.002) return;
+    if (this.reduced && ++this.asked % 2 !== 0) return;
     const k = this.used * 4;
     this.pos[k] = x;
     this.pos[k + 1] = y;
@@ -339,6 +342,8 @@ export class FlakeBatch {
   private readonly b: Float32Array; // rot flip cell alpha
   private readonly c: Float32Array; // heat blur
   used = 0;
+  private reduced = false;
+  private asked = 0;
   constructor(parent: THREE.Object3D, path: string, readonly count: number, cols: number, rows: number, cap = 1.6) {
     const geo = new THREE.PlaneGeometry(1, 1);
     this.a = new Float32Array(count * 4);
@@ -389,11 +394,12 @@ export class FlakeBatch {
     this.mesh.frustumCulled = false;
     parent.add(this.mesh);
   }
-  begin(): void {
-    this.used = 0;
+  begin(reduced = false): void {
+    this.used = 0; this.asked = 0; this.reduced = reduced;
   }
   add(x: number, y: number, z: number, size: number, rot: number, flip: number, cell: number, alpha: number, heat: number, blur: number): void {
     if (this.used >= this.count || alpha <= 0.002) return;
+    if (this.reduced && ++this.asked % 2 !== 0) return;
     const i = this.used;
     this.a.set([x, y, z, size], i * 4);
     this.b.set([rot, flip, cell, alpha], i * 4);

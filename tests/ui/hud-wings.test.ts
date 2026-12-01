@@ -119,12 +119,14 @@ describe("604 frameless wings", () => {
     expect(host.find(cls("ic-hud-wings"))).toBeUndefined(); expect(host.find(cls("ic-talisman-pouch"))).toBeUndefined();
     expect(cell(5).hidden).toBe(false); expect(host.find(cls("ic-bq__items"))!.children).toHaveLength(3);
   });
-  it("reduces motion to opacity with no flashes or travelling wisps", () => {
+  it("keeps pouch art and half the wisps at 0.6 speed while suppressing slot flashes", () => {
     const { doc, host, world, pick, frame, cell } = setup(); pick("swordfall-formation"); frame();
     doc.documentElement.dataset.motion = "reduce"; unlockSlot(world, 0, 3); frame(40);
     expect(cell(3).dataset.flash).toBe("false");
     expect(host.find(cls("ic-hud-wings"))!.dataset.reduced).toBe("true");
-    expect(host.all(cls("ic-pouch-wisp")).every(n => n.hidden)).toBe(true);
+    const wisps = host.all(cls("ic-pouch-wisp")).filter(n => !n.hidden);
+    expect(wisps).toHaveLength(1);
+    expect(wisps[0]!.style.getPropertyValue("--wisp-alpha")).toBe("0.6");
   });
   it("removes all wings and pouch nodes on dispose", () => {
     const { host, frame, presenter } = setup(); frame(); (presenter as Presenter).dispose(); expect(host.children).toHaveLength(0);

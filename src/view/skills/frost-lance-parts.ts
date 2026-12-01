@@ -27,6 +27,7 @@ import type { SimEvent } from "../../content/types";
 import { FROST_LANCE } from "../../content/data/frost-lance";
 import type { Renderer3D } from "../renderer";
 import { createFormation } from "../fx/formation";
+import { reducedVfx } from "../reduced-motion";
 import { clamp01, createPolarRingGeometry, easeInCubic, easeOutBack, easeOutCubic, pulseEnvelope, smoothstep } from "./aaa-vfx";
 import { V, Flipbook, SpriteBatch, FlakeBatch, ShellBatch, PathRibbon, backingMat, stillMat, cellRect, quad, groundQuad, loadTex, loadJobs, ribbonFb, setI, setHole, setScreenHole, DAIS_MASK_GLSL, retainRainTextures, releaseRainTextures, warmRainTextures } from "./frost-rain-parts";
 type Meta = NonNullable<Extract<SimEvent,{type:"skill-fx"}>["frost"]>;
@@ -55,7 +56,7 @@ export function createRainLights(layer: THREE.Group): RainLights {
  const strikes = Array.from({length:4}, () => new THREE.PointLight(0x8fd8ff, 0, 18, 1.5));
  group.add(hand, sky, ...strikes); layer.add(group); return {group, hand, sky, strikes};
 }
-export function createFrostRain(view: Renderer3D, fx: THREE.Group, sharedLights?: RainLights) {
+export function createFrostRain(view: Renderer3D, fx: THREE.Group, sharedLights?: RainLights, reduced: () => boolean = () => false) {
  const lights = sharedLights ?? createRainLights(view.layers.fx);
  retainRainTextures();
  const materialSet = new Set<THREE.Material>();
@@ -595,6 +596,8 @@ function fallAt(k: number, e: number, out: THREE.Vector3): THREE.Vector3 {
 const REL_T = 0.06, OPEN_T = 0.02; // xa7 v4: the column leaves the hand earlier and reaches the seal as it opens
 const wakePt = new THREE.Vector3(), vFwd = new THREE.Vector3(), vScr = new THREE.Vector3(), shTail = new THREE.Vector3();
 function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolean): void {
+  const soft = reduced(), motion = reducedVfx("frostLance", soft), speed = motion.speed;
+  const snowSpeed = reducedVfx("snow", soft).speed;
   if(writeLights) for(const l of [handLight,skyLight,...strikeLights]) l.intensity=0;
   handAnchor.set(HERO_P.x + 0.4, 2.2, HERO_P.z);
   const on = falls.length > 0;
@@ -609,10 +612,10 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
   }
   const hc=heroBounds.getCenter(heroCenter),hs=heroBounds.getSize(heroSize).multiplyScalar(0.5);
   for(const B of blastsFx)for(const m of [B.crownMat,B.crownBackMat]) (m.uniforms.uHeroScr!.value as THREE.Vector4).set(hc.x,hc.y,hs.x,hs.y);
-  for (const b of allBatches) b.begin();
-  flakes.begin();
-  puffs.begin();
-  const time = tick / 60;
+  for (const b of allBatches) b.begin(!clusters.includes(b) && soft);
+  flakes.begin(soft);
+  puffs.begin(soft);
+  const time = tick / 60 * speed;
   const lastFallT = fallTick(falls.length - 1) * TICK;
   const chargeEnd = RAIN.chargeTicks * TICK;
 
@@ -650,8 +653,8 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       const st = (i / 90) * 0.4;
       const a = (t - st) / 0.34;
       if (a < 0 || a > 1) continue;
-      const e = easeInCubic(a);
-      const az = i * 2.39996 + a * 3.2;
+      const e = easeInCubic(a * speed);
+      const az = i * 2.39996 + a * speed * 3.2;
       const r = (3.4 - 3.1 * e) * (0.75 + (i % 4) * 0.12);
       const y = 0.2 + (handAnchor.y - 0.2) * e;
       const tw = Math.pow(Math.max(0, Math.sin(t * 19 + i)), 6);
@@ -681,7 +684,7 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       if (a < 0 || a > 1) continue;
       const az = i * 2.39996;
       const el = ((i * 0.618) % 1) * 1.6 - 0.4;
-      const r = (2.0 + (i % 5) * 0.45) * (1 - easeInCubic(a));
+      const r = (2.0 + (i % 5) * 0.45) * (1 - easeInCubic(a * speed));
       glints.add(handAnchor.x + Math.cos(az) * Math.cos(el) * r, handAnchor.y + Math.sin(el) * r, handAnchor.z + Math.sin(az) * Math.cos(el) * r, 0.42, 0.42, time * 3, Math.sin(a * Math.PI), a);
     }
   }
@@ -698,7 +701,7 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
   formation.setRadius(formationR);
   const beatTick = falls.reduce((last,_,k)=>impactTick(k)/60<=t?impactTick(k):last,-Infinity);
   formation.pulse(beatTick/60);
-  formation.sample(t, rainDim, time);
+  formation.sample(t, rainDim, tick / 60, soft);
   skyShadow.position.copy(rainC); skyShadow.position.y=0.018;
   skyShadow.scale.setScalar(diameter * 1.08); setI(skyShadowMat, skyFade * 0.16);
   groundLight.position.copy(rainC);groundLight.position.y=0.03;
@@ -808,7 +811,7 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       const s1 = f.seeds[(i + 7) % 64]! - 0.5;
       const s2 = f.seeds[(i + 19) % 64]! - 0.5;
       const tw = Math.pow(Math.max(0, Math.sin(age * 22 + i)), 4);
-      glints.add(wakePt.x + s1 * 1.8 + s1 * age * 2.5, wakePt.y + s2 * 1.2 - age * 1.2, wakePt.z + s2 * 1.8, 0.5 + tw * 0.7, 0.5 + tw * 0.7, i, (1 - age / life) * (0.6 + tw * 0.4), tw);
+      glints.add(wakePt.x + s1 * 1.8 + s1 * age * speed * 2.5, wakePt.y + s2 * 1.2 - age * speed * 1.2, wakePt.z + s2 * 1.8, 0.5 + tw * 0.7, 0.5 + tw * 0.7, i, (1 - age / life) * (0.6 + tw * 0.4), tw);
     }
     for (let i = 0; i < 9; i += 1) {
       const fi = 0.08 + (i / 9) * 0.88;
@@ -817,7 +820,7 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       if (!on || age < 0 || age > 0.6) continue;
       fallAt(k, fi, wakePt);
       const g = age / 0.6;
-      mist.add(wakePt.x, wakePt.y - g * 0.6, wakePt.z, 2.0 + g * 2.2, 1.6 + g * 1.8, i * 1.3 + g, Math.sin(g * Math.PI) * 0.3);
+      mist.add(wakePt.x, wakePt.y - g * speed * 0.6, wakePt.z, 2.0 + g * 2.2, 1.6 + g * 1.8, i * 1.3 + g * speed, Math.sin(g * Math.PI) * 0.3);
     }
     // Light pool on the ground under the target, growing as the lance falls (no warning shape beyond this light).
     // Painted ground light appears only after impact; the falling silhouette grows during the final 40%.
@@ -987,8 +990,8 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
         const sa = i * 0.2417 * 6.28 + s;
         const sp = (2.5 + s * 4.5) * sk;
         const h0 = (0.6 + ((i * 0.618) % 1) * 3.2) * sk;
-        const y = Math.max(0.1, h0 + 2.2 * cA - 9 * cA * cA);
-        shards[i % 3]!.add(gx + Math.cos(sa) * (0.6 + sp * cA), y, gz + Math.sin(sa) * (0.6 + sp * cA) * 0.9, 0.6 + s * 0.5, 0.95 + s * 0.6, sa + cA * 9, 0.5 * dim * (1 - cA / 0.6), 0.35);
+        const drift = cA * speed, y = Math.max(0.1, h0 + 2.2 * drift - 9 * drift * drift);
+        shards[i % 3]!.add(gx + Math.cos(sa) * (0.6 + sp * drift), y, gz + Math.sin(sa) * (0.6 + sp * drift) * 0.9, 0.6 + s * 0.5, 0.95 + s * 0.6, sa + drift * 9, 0.5 * dim * (1 - cA / 0.6), 0.35);
       }
     }
     // Painted crystal clusters ring the base of the crown (support), breaking with it.
@@ -1026,12 +1029,13 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       const ang = i * 0.157 + s * 0.5;
       const sp = (8 + s2 * 11) * sk * 1.3;
       const up = (3 + f.seeds[(i + 24) % 64]! * 6) * 1.3;
-      const x = gx + Math.cos(ang) * sp * av;
-      const z = gz + Math.sin(ang) * sp * av * 0.9;
-      const y = Math.max(0.1, 0.8 + up * av - 7 * av * av);
+      const drift = av * speed;
+      const x = gx + Math.cos(ang) * sp * drift;
+      const z = gz + Math.sin(ang) * sp * drift * 0.9;
+      const y = Math.max(0.1, 0.8 + up * drift - 7 * drift * drift);
       const sz = (0.6 + s * 0.8) * sk;
       const tw = Math.pow(Math.max(0, Math.sin(time * 17 + i * 1.3)), 6);
-      shards[i % 3]!.add(x, y, z, sz, sz * 1.7, ang + av * (8 + s * 10), 0.5 * dim * (1 - smoothstep(life * 0.6, life, av)), Math.exp(-av * 5) * 0.7 + tw * 0.5);
+      shards[i % 3]!.add(x, y, z, sz, sz * 1.7, ang + drift * (8 + s * 10), 0.5 * dim * (1 - smoothstep(life * 0.6, life, av)), Math.exp(-av * 5) * 0.7 + tw * 0.5);
     }
     // Frost dust rolling out on the ring front.
     if (a < 1.0) {
@@ -1049,8 +1053,8 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       if (pa2 < 0 || pa2 > 1.7) continue;
       const g = pa2 / 1.7;
       const ang = i * 1.257 + f.rot;
-      const d = s * 2.4 + g * 1.2;
-      puffs.add(gx + Math.cos(ang) * d, 0.25 + g * 0.3, gz + Math.sin(ang) * d * 0.9, (2.2 + 2.4 * easeOutCubic(g)) * sk, ang + g * 0.6, 1, (i + k) % 4, 0.16 * smoothstep(0, 0.12, g) * (1 - smoothstep(0.35, 0.8, g)), 0, 0); // v5: no lingering haze
+      const d = s * 2.4 + g * speed * 1.2;
+      puffs.add(gx + Math.cos(ang) * d, 0.25 + g * speed * 0.3, gz + Math.sin(ang) * d * 0.9, (2.2 + 2.4 * easeOutCubic(g)) * sk, ang + g * speed * 0.6, 1, (i + k) % 4, 0.16 * smoothstep(0, 0.12, g) * (1 - smoothstep(0.35, 0.8, g)), 0, 0); // v5: no lingering haze
     }
     // Glints sparkling over the frozen ground while it holds.
     if (a > 0.1) {
@@ -1086,7 +1090,8 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
     const ba=v.breakAge??-1;
     if(ba>=0 && ba<0.55) for(let j=0;j<10;j++) {
       const ang=j*Math.PI/5, speed=2.5+(j%3);
-      shards[j%3]!.add(v.x+Math.cos(ang)*speed*ba,Math.max(0.1,v.y+2*ba-7*ba*ba),v.z+Math.sin(ang)*speed*ba,0.45,0.8,ang+ba*7,0.5*(1-ba/0.55),0.3);
+      const drift=ba*motion.speed;
+      shards[j%3]!.add(v.x+Math.cos(ang)*speed*drift,Math.max(0.1,v.y+2*drift-7*drift*drift),v.z+Math.sin(ang)*speed*drift,0.45,0.8,ang+drift*7,0.5*(1-ba/0.55),0.3);
     }
   }
   blockEdges.commit(); shells.commit();
@@ -1100,21 +1105,21 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       const s = snow[i]!;
       const a = t - s.t0;
       if (a < 0) continue;
-      let y = s.y0 - s.vy * a;
-      let landA = -1;
-      if (y <= 0.04) {
-        landA = (0.04 - y) / s.vy;
-        y = 0.04;
-        landed += 1;
-      }
+      const drift = a * snowSpeed;
+      let y = s.y0 - s.vy * drift;
+      // Keep the source lifetime while slowing its path, so reduced snow cannot accumulate extra flakes.
+      const sourceY = s.y0 - s.vy * a;
+      const landA = sourceY <= 0.04 ? (0.04 - sourceY) / s.vy : -1;
+      if (landA >= 0) landed += 1;
+      y = Math.max(0.04, y);
       if (landA > 0.6) continue;
-      const swx = Math.sin(a * s.w + s.ph) * s.sway;
-      const swz = Math.cos(a * s.w * 0.8 + s.ph) * s.sway * 0.6;
+      const swx = Math.sin(drift * s.w + s.ph) * s.sway;
+      const swz = Math.cos(drift * s.w * 0.8 + s.ph) * s.sway * 0.6;
       const tw = s.big ? 0 : Math.pow(Math.max(0, Math.sin(time * 6.5 + i * 1.7)), 10) * (s.glint ? 1.6 : 0.5);
       const fadeIn = smoothstep(0, 0.35, a);
       const land = landA < 0 ? 1 : 1 - landA / 0.6;
-      const flip = 0.3 + 0.7 * Math.abs(Math.cos(a * s.flipW + s.ph));
-      flakes.add(s.x + swx, y, s.z + swz, s.size * (landA < 0 ? 1 : 0.7 + 0.3 * land), s.ph + a * s.spin, s.big ? 1 : flip, s.cell, s.alpha * fadeIn * land * snowFade, tw, s.blur);
+      const flip = 0.3 + 0.7 * Math.abs(Math.cos(drift * s.flipW + s.ph));
+      flakes.add(s.x + swx, y, s.z + swz, s.size * (landA < 0 ? 1 : 0.7 + 0.3 * land), s.ph + drift * s.spin, s.big ? 1 : flip, s.cell, s.alpha * fadeIn * land * snowFade, tw, s.blur);
       if (landA >= 0 && s.glint) glints.add(s.x + swx, 0.06, s.z + swz, 0.42, 0.42, i, 0.7 * land * endFade, 0.6);
       else if (s.glint && tw > 0.6) glints.add(s.x + swx, y, s.z + swz, s.size * 1.6, s.size * 1.6, i, (tw - 0.6) * 1.5 * fadeIn * endFade, 0.8);
     }

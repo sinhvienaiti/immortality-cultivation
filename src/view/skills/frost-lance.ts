@@ -5,6 +5,7 @@ import { uToM } from "../../sim/fixed";
 import type { Renderer3D } from "../renderer";
 import { createFrostRain, createRainLights, rainStartTick, type RainVictim } from "./frost-lance-parts";
 import { clamp01, createImpactPostPass, easeOutCubic, resetImpactPostUniforms, setImpactTargetWorldPos, smoothstep } from "./aaa-vfx";
+import { reducedVfx } from "../reduced-motion";
 type Event = Extract<SimEvent,{type:"skill-fx"}>;
 type Meta = NonNullable<Event["frost"]>;
 interface Victim {ref:BeastRef;tick:number;until:number;block:number;deathTick:number|null;bodySize:number;draw:RainVictim}
@@ -21,7 +22,7 @@ export class FrostLance {
  private disposed=false;
  private readonly lights:ReturnType<typeof createRainLights>;
  private readonly point=new THREE.Vector3();
- constructor(private readonly renderer:Renderer3D,private readonly locate?:(ref:BeastRef,out:THREE.Vector3)=>boolean) {this.lights=createRainLights(renderer.layers.fx);}
+ constructor(private readonly renderer:Renderer3D,private readonly locate?:(ref:BeastRef,out:THREE.Vector3)=>boolean,private readonly reduced:()=>boolean=()=>false) {this.lights=createRainLights(renderer.layers.fx);}
  private get postTier():boolean {const q=this.renderer.quality;return (q==="high"||q==="ultra")&&this.renderer.stage.bloom.enabled;}
  prepare(seats:readonly number[]):void {
   for(const seat of seats) {
@@ -44,7 +45,7 @@ export class FrostLance {
  private channel(seat:number):Channel {
   let c=this.channels.get(seat);if(c)return c;
   const group=new THREE.Group();group.name="frost-rain";group.visible=false;this.renderer.layers.fx.add(group);
-  c={group,parts:createFrostRain(this.renderer,group,this.lights),cast:null,victims:[],draw:[],order:0,warmed:false,warming:null};this.channels.set(seat,c);return c;
+  c={group,parts:createFrostRain(this.renderer,group,this.lights,this.reduced),cast:null,victims:[],draw:[],order:0,warmed:false,warming:null};this.channels.set(seat,c);return c;
  }
  onEvent(event:Event,world:World):void {
   if(event.skill!=="frost-lance"||!event.frost||event.stage==="frost-launch")return;
@@ -148,6 +149,7 @@ export class FrostLance {
  }
  private post(c:Channel|null,tick:number):void {
   const stage=this.renderer.stage,m=c?.cast;
+  if(!reducedVfx("frostLance",this.reduced()).motionBlur){this.restore();if(this.pass)this.pass.enabled=false;return;}
   if(!stage.bloom.enabled||!m||tick<m.castTick){this.restore();if(!m)this.baseline=null;return;}
   if(this.baseline===null)this.baseline=stage.bloom.strength;
   const blocks=m.blocks!, k=blocks.reduce((last,b,i)=>tick>=b.impactTick?i:last,-1), b=blocks[k];

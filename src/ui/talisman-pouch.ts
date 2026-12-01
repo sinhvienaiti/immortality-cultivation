@@ -3,6 +3,7 @@ import { TALISMANS } from "../content/data/talismans";
 import type { TalismanTier, World } from "../content/types";
 import { hudWingsLayout, type Rect } from "./screen-zones";
 import { TALISMAN_ART } from "../view/talisman-art";
+import { reducedParticleCount, reducedVfx } from "../view/reduced-motion";
 
 export const WINGS_ART = "/assets/immortality-cultivation/ui/hud-wings/";
 export const TIER_COLOUR: Readonly<Record<TalismanTier, string>> = { mortal: "#c6d3dc", spirit: "#80bfff", heaven: "#e5bd68" };
@@ -78,12 +79,12 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
         n.action.hidden = !item; n.quantity.hidden = !item;
         const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman place";
         if (n.cell.getAttribute("aria-label") !== label) n.cell.setAttribute("aria-label", label);
-        const phase = (now / 80) % 16, current = Math.floor(phase), blend = phase - current;
+        const phase = (now / 80 * reducedVfx("hudPouch", reduced).speed) % 16, current = Math.floor(phase), blend = phase - current;
         n.wisps.forEach((w, k) => {
           const frame = (current + k) % 16;
-          w.hidden = !item || reduced || item.dim;
+          w.hidden = !item || k >= reducedParticleCount(n.wisps.length, reduced) || item.dim;
           w.style.setProperty("background-position", `${frame % 4 * 100 / 3}% ${Math.floor(frame / 4) * 100 / 3}%`);
-          w.style.setProperty("--wisp-alpha", String(k === 0 ? 1 - blend : blend));
+          w.style.setProperty("--wisp-alpha", String(reduced ? 0.6 : k === 0 ? 1 - blend : blend));
         });
         setImageSource(n.edge, WINGS_ART + `edge-${item?.tier ?? "mortal"}.png`);
         if (item) {

@@ -31,6 +31,7 @@ import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
 import { queueGpuWarmup } from "./warm-textures";
 import { createGpuNeck, type GpuNeck } from "./gpu-neck";
 import { retainCurveScratch } from "./curve-scratch";
+import { reducedParticleCount, reducedVfx } from "./reduced-motion";
 
 /** Runtime copies (scripts/copy-xiangliu-assets.mjs): heads, sculpted necks and the owner-picked lava pit. */
 const ASSET = "/assets/immortality-cultivation/beasts/kings/xiangliu/";
@@ -60,7 +61,7 @@ export interface XiangliuModel extends BossModel {
   target(x: number, z: number): void;
 }
 
-export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<XiangliuModel> {
+export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false): Promise<XiangliuModel> {
   const group = new THREE.Group();
   group.name = "xiangliu-pit";
   group.scale.setScalar(WORLD_SCALE);
@@ -1099,33 +1100,36 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       }
       strikeRise = strikeHook = strikeArc = flinchYaw = 0;
     }
-    for (const layer of smoke) {
+    const soft = reduced(), particleSeconds = seconds * reducedVfx("xiangliu", soft).speed;
+    for (const [index, layer] of smoke.entries()) {
+      layer.mesh.visible = !soft || index % 2 === 0 && index < 2 * reducedParticleCount(smoke.length, soft);
       const u = layer.mesh.material.uniforms;
       if (layer.ring) {
         // A death ring is not a loop: reset only while this copy is invisible.
-        const life = ((seconds / 5 + layer.phase) % 1 + 1) % 1;
+        const life = ((particleSeconds / 5 + layer.phase) % 1 + 1) % 1;
         u.frame!.value = 2 + life * 24;
         u.alpha!.value = .36 * smooth(life / .22) * smooth((1 - life) / .28);
       } else {
         // Slow dark column: rises from the rim over 9 s, drifts and curls, swells, fades in and out.
-        const life = ((seconds / 9 + layer.phase) % 1 + 1) % 1;
+        const life = ((particleSeconds / 9 + layer.phase) % 1 + 1) % 1;
         const r = RADIUS * (.92 + life * .12), curl = Math.sin(life * 4 + layer.phase * 5) * .35;
         layer.mesh.position.set(Math.sin(layer.angle + curl * .1) * r, -.3 + life * 4.2, Math.cos(layer.angle + curl * .1) * r);
         layer.mesh.quaternion.copy(camQ);
         layer.mesh.rotateZ(curl * .5);
         layer.mesh.scale.setScalar(3.4 + life * 4.6);
-        u.frame!.value = layer.spec.fps === 0 ? Math.min(layer.spec.frames - 1.01, 2 + life * 26) : (seconds * layer.spec.fps + layer.phase * layer.spec.frames) % layer.spec.frames;
+        u.frame!.value = layer.spec.fps === 0 ? Math.min(layer.spec.frames - 1.01, 2 + life * 26) : (particleSeconds * layer.spec.fps + layer.phase * layer.spec.frames) % layer.spec.frames;
         u.alpha!.value = .6 * smooth(life / .2) * smooth((1 - life) / .45);
       }
     }
-    for (const e of embers) {
+    for (const [index, e] of embers.entries()) {
+      e.mesh.visible = !soft || index % 2 === 0 && index < 2 * reducedParticleCount(embers.length, soft);
       // Each mote band drifts upward out of the pit (band rotated to stream vertically), varied size, fading at the top.
       const u = e.mesh.material.uniforms, r = RADIUS * (.35 + .45 * ((e.phase * 7.3) % 1));
-      const rise = ((seconds / (5 + 3 * ((e.phase * 3.1) % 1)) + e.phase) % 1);
+      const rise = ((particleSeconds / (5 + 3 * ((e.phase * 3.1) % 1)) + e.phase) % 1);
       e.mesh.position.set(Math.sin(e.angle) * r, .4 + rise * 6, Math.cos(e.angle) * r);
       e.mesh.quaternion.copy(camQ); e.mesh.rotateZ(Math.PI / 2 + .25 * Math.sin(e.phase * 9));
       e.mesh.scale.setScalar(3 + 3.5 * ((e.phase * 5.7) % 1));
-      u.frame!.value = (seconds * 18 + e.phase * 48) % 48;
+      u.frame!.value = (particleSeconds * 18 + e.phase * 48) % 48;
       u.alpha!.value = .55 * smooth(rise / .15) * smooth((1 - rise) / .4);
     }
     const IMPACT: Record<ImpactKind, { dur: number; y: number; s0: number; s1: number; a: number }> = {
@@ -1792,7 +1796,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
   try {
     const [, loadedSkill] = await Promise.all([buildNecks(), (async () => {
       const [, , , loaded] = await Promise.all([buildSmoke(), buildSpit(), buildPitDecal(),
-        createXiangliuSkillFx(VFX, (url) => texture(url), camera)]);
+        createXiangliuSkillFx(VFX, (url) => texture(url), camera, reduced)]);
       // Upload library art while the worker resizes model maps, before the first charge can start.
       await preloadTextures(textures);
       return loaded;
@@ -1865,7 +1869,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
         sharedLight.intensity = blastLight.intensity; sharedLight.distance = blastLight.distance; sharedLight.decay = blastLight.decay;
         sharedLight.updateMatrixWorld(true);
       }
-      if (!root.visible || (shakeNow <= 0 && punchNow <= 0 && liftNow <= 0)) return;
+      if (!reducedVfx("xiangliu", reduced()).screenShake || !root.visible || (shakeNow <= 0 && punchNow <= 0 && liftNow <= 0)) return;
       shaken = true; savedPos.copy(camera.position); savedFov = camera.fov;
       // v11: the blast lifts the camera a little (straight up and back along its view), then it settles.
       camera.position.y += liftNow; camera.position.addScaledVector(tmp.set(0, 0, 1).applyQuaternion(camera.quaternion), liftNow * .8);
@@ -1982,7 +1986,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       sinkPos.set(0, 0, 0);
       const fade = 1 - sink;
       group.visible = fade > .01;
-      heatHaze.enabled = group.visible;
+      heatHaze.enabled = group.visible && reducedVfx("xiangliu", reduced()).motionBlur;
       for (const e of embers) e.mesh.material.uniforms.alpha!.value *= rise * fade;
       for (const l of smoke) l.mesh.material.uniforms.alpha!.value *= rise * fade;
       decalOpacity(rise * fade);

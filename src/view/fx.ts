@@ -298,7 +298,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       frost = new FrostLance(renderer, (ref, out) => {
         if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
         out.set(point.x, point.y, point.z); return true;
-      });
+      }, reduced);
       frost.prepare(seats);
       await frost.ready();
     }).catch(error => { frostLoading = null; throw error; });

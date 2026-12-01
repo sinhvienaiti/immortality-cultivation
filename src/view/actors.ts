@@ -367,7 +367,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     const presentation = bossOverride ?? BOSS_MODEL_FOR[id];
     // The prep gate awaits both the module and its existing model/GPU warmup.
     return id === "taotie" ? import("./taotie-boss").then(m => m.loadTaotieModel(renderer, reduced))
-      : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer))
+      : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer, reduced))
       : (options.loadBoss ?? loadBossModel)(presentation, BOSSES[id].placeholder.heightMm);
   };
   /** The same records as an array (indexed loops: no iterator per frame). */

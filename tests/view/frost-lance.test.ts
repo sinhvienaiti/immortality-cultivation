@@ -31,6 +31,27 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 function mesh(group:THREE.Group,name:string):THREE.Mesh {return group.getObjectByName(name) as THREE.Mesh;}
 
 describe("Frost rain runtime xa4",()=>{
+ it("reduced motion keeps every lance and damage ring on sim ticks, halves snow and disables the optical pass live",async()=>{
+  let reduced=false;
+  const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g,undefined,()=>reduced);
+  const host=new FrostLance(r,undefined,()=>reduced);
+  try{
+   await p.ready;p.configure(charge().frost!,2,4);host.onEvent(charge(),world(0));
+   p.evaluate(70);const ring=mesh(g,"frost-rain-ring-0"),radius=ring.scale.x;
+   const crown=mesh(g,"frost-rain-crown-0"),crownSize=crown.scale.x;
+   const count=(mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count;
+   p.evaluate(240);const tailCount=(mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count;
+   host.update(world(55),0,0);
+   reduced=true;p.evaluate(70);host.update(world(55),0,0);
+   expect(ring.scale.x).toBe(radius);expect(crown.scale.x).toBe(crownSize);
+   expect((mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count).toBe(Math.floor(count/2));
+   p.evaluate(240);expect((mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count).toBe(Math.floor(tailCount/2));
+   expect(r.stage.bloom.strength).toBe(.37);
+   for(const pass of r.stage.composer.passes.slice(0,-1))expect(pass.enabled).toBe(false);
+   for(const b of blocks){p.evaluate(b.impactTick-.001);expect(mesh(g,`frost-rain-lance-${blocks.indexOf(b)}`).visible).toBe(true);p.evaluate(b.impactTick);expect(mesh(g,`frost-rain-lance-${blocks.indexOf(b)}`).visible).toBe(false);}
+   reduced=false;host.update(world(55),0,0);expect(r.stage.composer.passes.some(pass=>pass.enabled)).toBe(true);
+  }finally{p.dispose();host.dispose();}
+ });
  it("matches every ringMm tick and fractional front for each authoritative 5m block",async()=>{
   const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
   try{

@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { emitViewSound } from "../../audio/skill-cues";
 import { warmTextures } from "../warm-textures";
+import { reducedParticleCount, reducedVfx } from "../reduced-motion";
 
 export const FORMATION_ELEMENTS = ["blood", "dark", "earth", "fire", "ice", "light", "poison", "star", "thunder", "void", "water", "wind", "wood", "metal", "sword"] as const;
 export type FormationElement = typeof FORMATION_ELEMENTS[number];
@@ -42,6 +43,7 @@ export interface FormationLayer {
   mono?: number;
 }
 export interface FormationOptions {
+  reduced?: () => boolean;
   audioEnemy?: boolean;
   element: FormationElement;
   radiusM: number;
@@ -80,6 +82,7 @@ export function createFormation(opts: FormationOptions) {
   const geometry = plane ??= new THREE.PlaneGeometry(1, 1); planeUsers++;
   const urls: string[] = [], materials: THREE.ShaderMaterial[] = [], jobs: Promise<unknown>[] = [];
   let radius = opts.radiusM;
+  let reduced = false;
   let disposed = false, clock = 0, start = Infinity, end = Infinity, pulseAt = -Infinity;
   let openSeconds = 0.5, closeSeconds = 0.9, closeFrom = 1;
   let audioOpen = false, audioClosed = false, audioPulse = -Infinity;
@@ -193,8 +196,11 @@ export function createFormation(opts: FormationOptions) {
   }
   const ready = Promise.all(jobs);
   /** Absolute sampling keeps replays and before/after captures independent of render frame rate. */
-  function sample(time: number, strength = 1, rotationTime = time): void {
+  function sample(time: number, strength = 1, rotationTime = time, soft = opts.reduced?.() ?? reduced): void {
     if (disposed || !Number.isFinite(time)) return;
+    reduced = soft;
+    const motion = reducedVfx("formation", reduced), particleTime = rotationTime * motion.speed;
+    moteGeo.instanceCount = reducedParticleCount(60, reduced);
     clock = time;
     const age = time - start, opened = 1 - Math.pow(1 - clamp(age / openSeconds), 3);
     if (age >= 0 && end >= start) {
@@ -214,7 +220,7 @@ export function createFormation(opts: FormationOptions) {
       const delay = (spec.id === "core" ? 0 : spec.id === "grid" ? 0.06 : spec.id === "arcs" ? 0.12 : 0.16) * openSeconds / 0.5;
       const unfolding = custom ? 1 : (0.04 + 0.96 * (1 - Math.pow(1 - clamp((age - delay) / (openSeconds - delay)), 3))) / (0.08 + 0.92 * opened);
       mesh.scale.setScalar(diameter * (spec.ratio ?? 1) * unfolding);
-      mesh.rotation.z = rotationTime * (spec.rotation ?? 0) + spin * (spec.unfoldSpin ?? (i % 2 ? -1 : 1));
+      mesh.rotation.z = reduced ? 0 : rotationTime * (spec.rotation ?? 0) + spin * (spec.unfoldSpin ?? (i % 2 ? -1 : 1));
       mat.uniforms.uI!.value = envelope * (spec.id === "back" ? 1 : strength) * (spec.intensity ?? 0.5) * (1 + flash * 0.65 + (spec.id === "core" ? beat * (custom ? 0.9 : 1.1) : beat * (custom ? 0.12 : 0.45)));
       // A ring burst is a one-shot source: hold its energy peak, then crossfade its living middle frames.
       mat.uniforms.uFrame!.value = spec.hold === false ? Math.min(Math.max(0, spec.frameTime === "world" ? rotationTime : age) * fps, frames - 1.001)
@@ -240,11 +246,11 @@ export function createFormation(opts: FormationOptions) {
     const mistReady = images.get(mistSpec.image)?.loaded;
     mistMat.uniforms.uI!.value = mistReady ? Math.min(0.4, envelope * 0.35) : 0;
     for (let i = 0; i < mist.length; i++) {
-      const drift = custom ? 0 : Math.sin(time * 0.6 + i * 1.7) * radius * 0.08;
-      const a = i * Math.PI / 8 + rotationTime * (custom ? 0.035 : 0.06), mesh = mist[i]!;
-      mesh.visible = Boolean(mistReady);
+      const drift = custom ? 0 : Math.sin(particleTime * 0.6 + i * 1.7) * radius * 0.08;
+      const a = i * Math.PI / 8 + particleTime * (custom ? 0.035 : 0.06), mesh = mist[i]!;
+      mesh.visible = Boolean(mistReady) && (!reduced || i % 2 === 0);
       mesh.position.x = Math.cos(a) * (radius * opened * closingScale + drift); mesh.position.z = Math.sin(a) * (radius * opened * closingScale + drift);
-      const width = mistSpec.ratio ?? radius * (0.6 + 0.12 * Math.sin(time * 1.6 + i));
+      const width = mistSpec.ratio ?? radius * (0.6 + 0.12 * Math.sin(particleTime * 1.6 + i));
       mesh.scale.set(width, width * 0.5, 1); mesh.rotation.z = a;
     }
     moteMat.uniforms.uI!.value = images.get(moteSpec.image)?.loaded ? envelope * (moteSpec.intensity ?? 1.1) : 0;
@@ -252,8 +258,8 @@ export function createFormation(opts: FormationOptions) {
     const orbitSpeed = element === "wind" || element === "water" ? 0.26 : 0.06;
     const rise = element === "fire" || element === "thunder" ? 0.32 : element === "earth" || element === "water" ? 0.1 : 0.2;
     for (let i = 0; i < 60; i++) {
-      const life = (rotationTime * 0.32 + i * 0.618) % 1;
-      const a = i * 2.399963 + rotationTime * orbitSpeed * (i % 3 === 0 ? -1 : 1), tw = Math.pow(Math.max(0, Math.sin(rotationTime * 6 + i * 1.7)), 6);
+      const life = (particleTime * 0.32 + i * 0.618) % 1;
+      const a = i * 2.399963 + particleTime * orbitSpeed * (i % 3 === 0 ? -1 : 1), tw = Math.pow(Math.max(0, Math.sin(particleTime * 6 + i * 1.7)), 6);
       const drift = radius * opened * closingScale * (1 + life * 0.12);
       liftData[i] = life * radius * rise;
       const j = i * 4;

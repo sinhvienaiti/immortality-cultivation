@@ -58,5 +58,4 @@ export const HUD_WINGS_CSS = `
 [data-tier="spirit"] .ic-pouch-wisp { background-image: url("${WINGS_ART}wisps-spirit.png"); opacity: calc(.4 * var(--wisp-alpha, 1)); }
 [data-tier="heaven"] .ic-pouch-wisp { background-image: url("${WINGS_ART}wisps-heaven.png"); opacity: calc(.5 * var(--wisp-alpha, 1)); }
 .ic-hud-wings img[hidden], .ic-hud-wings i[hidden] { display: none; }
-.ic-hud-wings[data-reduced="true"] .ic-pouch-wisp { display: none; }
 `;

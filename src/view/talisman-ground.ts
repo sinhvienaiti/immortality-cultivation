@@ -1,5 +1,6 @@
 /** xa19: read-only ground reconciliation, painted presence and pooled HUD flights. */
 import * as THREE from "three";
+import { reducedParticleCount, reducedVfx } from "./reduced-motion";
 import type { FrameInfo, Presenter, ScreenPoint } from "../app/contracts";
 import { TALISMANS } from "../content/data/talismans";
 import type { SimEvent, TalismanTier, World } from "../content/types";
@@ -140,7 +141,7 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
     },
     frame(world: World, info: FrameInfo): void {
       const soft = reduced();
-      if (!soft) time += info.worldDt;
+      time += info.worldDt * reducedVfx("groundTalisman", soft).speed;
       const ground = world.talismans?.ground ?? [];
       for (const rec of records) if (!ground.some(item => item.uid === rec.uid)) { rec.uid = -1; rec.root.visible = false; }
       for (const item of ground) {
@@ -187,10 +188,10 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
         rec.ring.rotation.z = soft ? 0 : time * .12;
         rec.ring.material.color.set(tint); rec.ring.material.opacity = .45 * blink;
         rec.motes.forEach((mote, i) => {
-          const a = (soft ? 0 : time * .65) + i * 2.399 + item.uid;
+          const a = time * .65 + i * 2.399 + item.uid;
           const r = .9 + rank * .2;
-          mote.visible = i < (soft ? 2 : 5 + rank * 3);
-          mote.position.set(Math.cos(a) * r, .3 + (soft ? i * .55 : ((time * .45 + i * .29) % (2.1 + rank * .45))), Math.sin(a) * r);
+          mote.visible = i < reducedParticleCount(5 + rank * 3, soft);
+          mote.position.set(Math.cos(a) * r, .3 + ((time * .45 + i * .29) % (2.1 + rank * .45)), Math.sin(a) * r);
           mote.material.color.set(tint);
           const life = (time * .45 + i * .29) % (2.1 + rank * .45) / (2.1 + rank * .45);
           mote.material.opacity = blink * (soft ? .35 : Math.sin(life * Math.PI) * (.5 + .2 * Math.sin(time * 2 + i) ** 2));

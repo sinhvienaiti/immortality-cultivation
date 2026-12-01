@@ -71,6 +71,7 @@ import * as THREE from "three";
 import { createFormation, type FormationElement } from "../fx/formation";
 import { createPolarRingGeometry, createRibbonStrip, type RibbonStrip } from "./kit";
 import { BLAST_BOOK, blastScaleFor, type BlastBook, type XiangliuElement } from "./blast-table";
+import { reducedParticleCount, reducedVfx } from "../reduced-motion";
 export type { XiangliuElement } from "./blast-table";
 
 type LoadTexture = (url: string) => Promise<THREE.Texture>;
@@ -198,12 +199,13 @@ interface Particle {
   s0: number; s1: number; r: number; g: number; b: number; a: number; grav: number; drag: number;
   rot: number; spin: number; row: number; frames: number; first: number; fade: number;
 }
-class SpriteBatch {
+export class SpriteBatch {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly pos: Float32Array; private readonly vel: Float32Array; private readonly col: Float32Array; private readonly misc: Float32Array;
   private readonly attrs: THREE.InstancedBufferAttribute[];
   private readonly live: Particle[] = []; private readonly free: Particle[] = [];
   private n = 0;
+  private reduced = false;
   constructor(readonly max: number, readonly grid: [number, number], additive: boolean, stretch: number, name: string) {
     const base = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
     geo.index = base.index; geo.setAttribute("position", base.getAttribute("position")); geo.setAttribute("uv", base.getAttribute("uv"));
@@ -231,7 +233,9 @@ class SpriteBatch {
     const i = this.n++;
     this.pos.set([x, y, z], i * 3); this.vel.set([vx, vy, vz], i * 3); this.col.set([r, g, b, a], i * 4); this.misc.set([size, rot, frame], i * 3);
   }
-  step(dt: number): void {
+  step(dt: number, reduced = false): void {
+    this.reduced = reduced;
+    const motionDt = dt * reducedVfx("xiangliu", reduced).speed;
     this.n = 0;
     for (let k = this.live.length - 1; k >= 0; k -= 1) {
       const p = this.live[k]!;
@@ -239,9 +243,9 @@ class SpriteBatch {
       if (p.age >= p.life) { this.live[k] = this.live[this.live.length - 1]!; this.live.pop(); this.free.push(p); continue; }
       const d = Math.max(0, 1 - p.drag * dt);
       p.vx *= d; p.vy = p.vy * d + p.grav * dt; p.vz *= d;
-      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      p.x += p.vx * motionDt; p.y += p.vy * motionDt; p.z += p.vz * motionDt;
       if (p.y < .05) { p.y = .05; p.vy = Math.abs(p.vy) * .25; p.vx *= .6; p.vz *= .6; }
-      p.rot += p.spin * dt;
+      p.rot += p.spin * motionDt;
       const x = p.age / p.life, fadeIn = Math.min(1, x / .08), fadeOut = Math.min(1, (1 - x) / p.fade);
       const i = this.n++;
       this.pos.set([p.x, p.y, p.z], i * 3); this.vel.set([p.vx, p.vy, p.vz], i * 3);
@@ -250,9 +254,13 @@ class SpriteBatch {
     }
   }
   flush(): void {
-    this.mesh.geometry.instanceCount = this.n;
-    this.mesh.visible = this.n > 0;
-    for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    const count = reducedParticleCount(this.n, this.reduced);
+    if (this.reduced) for (const a of this.attrs) for (let i = 0; i < count; i++) {
+      a.array.copyWithin(i * a.itemSize, i * 2 * a.itemSize, (i * 2 + 1) * a.itemSize);
+    }
+    this.mesh.geometry.instanceCount = count;
+    this.mesh.visible = count > 0;
+    for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, count * a.itemSize); a.needsUpdate = true; }
   }
   clear(): void { while (this.live.length) this.free.push(this.live.pop()!); this.n = 0; this.flush(); }
   dispose(): void { this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
@@ -452,7 +460,7 @@ const HOT_LIFT = new THREE.Color(.4, .33, .24);
 /** The fire-pillar clip's cell (256 × 456): width / height. */
 const PILLAR_ASPECT = 256 / 456;
 
-export async function createXiangliuSkillFx(base: string, load: LoadTexture, camera: THREE.Camera): Promise<XiangliuSkillFx> {
+export async function createXiangliuSkillFx(base: string, load: LoadTexture, camera: THREE.Camera, reduced: () => boolean = () => false): Promise<XiangliuSkillFx> {
   const group = new THREE.Group();
   group.name = "xiangliu-skill-fx";
   const files = [...Object.values(ART), BOOM, ...Object.values(BLAST_BOOK)].map((s) => s.file);
@@ -1072,8 +1080,8 @@ export async function createXiangliuSkillFx(base: string, load: LoadTexture, cam
       light.intensity = 0;
       for (const m of stripMeshes) m.visible = false;
       for (const m of quads) m.visible = false;
-      glints.step(dt); sparks.step(dt); smoke.step(dt); leaves.step(dt); spores.step(dt);
-      clock += dt; for (const m of warped) m.uniforms.uTime!.value = clock;
+      glints.step(dt, reduced()); sparks.step(dt, reduced()); smoke.step(dt, reduced()); leaves.step(dt, reduced()); spores.step(dt, reduced());
+      clock += dt * reducedVfx("xiangliu", reduced()).speed; for (const m of warped) m.uniforms.uTime!.value = clock;
       shockwave.k = 0;
     },
     charge(at, q, t, size, bite): void {
@@ -1754,7 +1762,7 @@ export async function createXiangliuSkillFx(base: string, load: LoadTexture, cam
       wasCharging = charging;
       for (const f of formations) {
         if (f.open && formationClock >= f.closeAt) closeFormation(f, f.closeAt);
-        f.fx.sample(formationClock);
+        f.fx.sample(formationClock, 1, formationClock, reduced());
         // The pit decal is 17.7 m wide: expose the painted outer bands beyond its opaque rim.
         for (const o of f.fx.group.children) if (o instanceof THREE.Mesh && o.name !== "" && !o.name.startsWith("formation-mist-")) o.scale.multiplyScalar(1.35);
       }

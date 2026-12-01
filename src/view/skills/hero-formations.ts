@@ -67,7 +67,7 @@ export class HeroFormations {
       if (time >= f.closeAt) { f.fx.close(f.closeAt, 0.35); f.closeAt = Infinity; }
       f.fx.group.position.set(x, 0.085, z);
       f.fx.setHole(x, z, 1.25);
-      f.fx.sample(time, 0.85, reduced ? 0 : time);
+      f.fx.sample(time, 0.85, time, reduced);
       // Keep the approved sword silhouettes at the perimeter, away from the hero's body.
       if (f.sword) {
         const beat = time >= f.pulseAt ? Math.exp(-(time - f.pulseAt) * 12) : 0;
