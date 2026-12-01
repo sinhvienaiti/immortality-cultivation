@@ -125,8 +125,8 @@ describe("xa34 Taotie phase 3 mechanism devour", () => {
     again.taotieMechanism = flight.taotieMechanism; m.boss.telegraph = again.id; m.world.tick = again.strikeTick; stepBoss(m.world);
     expect(m.world.boss.taotie!.meals).toBe(6);
     m.local.x = at.x; m.local.z = at.z; m.local.tick = m.world.tick;
-    const hit = telegraph(m.world, telegraphDef(TAOTIE.pull), m.boss, at, at);
-    const events = [{ type: "telegraph", stage: "strike", id: hit.id, def: TAOTIE.pull, source: hit.source, shape: "circle", x: 0, z: 0,
+    const hit = telegraph(m.world, telegraphDef("taotie-suction"), m.boss, at, at);
+    const events = [{ type: "telegraph", stage: "strike", id: hit.id, def: "taotie-suction", source: hit.source, shape: "circle", x: 0, z: 0,
       toX: at.x / 60000, toZ: at.z / 60000, reachM: 8, widthM: 16, strikeTick: m.world.tick, tick: m.world.tick, answers: ["move", "ward"] } as SimEvent];
     const hp = m.local.hp; strikePlayer(m.local, m.world, events);
     expect(hp - m.local.hp).toBe(19); // 15 * 1.24 = 18.6 -> 19

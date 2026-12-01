@@ -53,103 +53,134 @@ describe("xa28 Taotie, summoned stationary boss", () => {
     expect(hashWorldHex(a.world)).toBe(hashWorldHex(b.world)); expect(hashLocalHex(a.local)).toBe(hashLocalHex(b.local));
     expect(hashedFloats(a.world)).toEqual([]); expect(hashedFloats(a.local)).toEqual([]);
   });
-  it("charges exactly 1.5 s; pulls hero and beasts 2.5 m over .5 s, excludes outside 8 m and other bosses", () => {
-    const m = setup();
+  it("locks the remote hero area for a 1.5 s charge, then pulls 2.5 m in 8 m and explodes", () => {
+    const m = setup(34);
     m.until(() => m.starts().some(e => e.def === TAOTIE.pull));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.pull)!;
     expect(t.strikeTick - t.startTick).toBe(msToTicks(1500));
-    const inside = spawnBeast(m.world, "phong-lang", "A", { wave: 0, x: mToU(7), z: m.beast.z });
-    const edge = spawnBeast(m.world, "hoa-nha", "A", { wave: 0, x: mToU(-8), z: m.beast.z });
-    const outside = spawnBeast(m.world, "hoa-nha", "A", { wave: 0, x: mToU(8) + 1, z: m.beast.z });
-    // Hold walking/ordinary attacks so this isolates the displacement of the actual boss step.
-    for (const b of [inside, edge, outside]) b.hardUntil = 10000;
-    const initialHp = inside.hp, outsideHp = outside.hp, initialZ = m.local.z;
-    m.until(() => m.world.tick > t.strikeTick + msToTicks(500) + 1);
-    expect(initialZ - m.local.z).toBe(mToU(2.5));
-    expect(inside.x).toBe(mToU(4.5)); expect(edge.x).toBe(mToU(-5.5)); expect(outside.x).toBe(mToU(8) + 1);
-    expect(inside.hp).toBe(initialHp - 15); expect(outside.hp).toBe(outsideHp);
+    expect(t.from).toEqual({ x: m.local.x, z: m.local.z });
+    expect(Math.abs(t.from.z - m.beast.z)).toBe(mToU(34));
+    const foe = (x: number) => { const b = spawnBeast(m.world, "phong-lang", "A", { wave: 0, x: t.from.x + mToU(x), z: t.from.z }); b.hardUntil = 10000; return b; };
+    const inside = foe(7), edge = foe(-8), outside = foe(8 + 1 / 60000);
+    const hp = inside.hp, outsideHp = outside.hp;
+    m.local.z += mToU(6); const z = m.local.z;
+    m.until(() => m.world.tick > t.strikeTick);
+    expect(inside.hp).toBe(hp);
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(TAOTIE.pullMs) + 1);
+    expect(z - m.local.z).toBe(mToU(2.5));
+    expect(inside.x - t.from.x).toBe(mToU(4.5)); expect(edge.x - t.from.x).toBe(mToU(-5.5));
+    expect(outside.x - t.from.x).toBe(mToU(8) + 1);
+    expect(inside.hp).toBe(hp - 15); expect(outside.hp).toBe(outsideHp);
     expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([15]);
   });
-  it("sends exactly three expanding waves, deals 20 each once at the hero's radius, never beyond 8.5 m", () => {
-    const m = setup(7); m.world.boss.strikes = 1;
+  it("lobs three bronze blocks to distinct locked targets, with staggered 5 m diameter waves", () => {
+    const m = setup(34); m.world.boss.strikes = 1;
     m.until(() => m.starts().some(e => e.def === TAOTIE.stomp));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.stomp)!;
     expect(t.strikeTick - t.startTick).toBe(msToTicks(2200));
-    m.until(() => m.world.tick > t.strikeTick + msToTicks(1950) + 1);
+    const center = { ...t.from };
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(2000));
+    const flights = m.starts().filter(e => e.def.startsWith("taotie-lob-"));
+    expect(flights.map(e => e.strikeTick - e.tick)).toEqual([36, 54, 72]);
     const waves = m.starts().filter(e => e.def.startsWith("taotie-wave-"));
     expect(waves.map(e => e.def)).toEqual(["taotie-wave-1", "taotie-wave-2", "taotie-wave-3"]);
-    expect(waves[1]!.tick - waves[0]!.tick).toBe(msToTicks(650));
-    const hits = m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked);
-    expect(hits.map(e => e.amount)).toEqual([20, 20, 20]);
-    expect(hits[0]!.tick).toBeGreaterThan(t.strikeTick);
-    const far = createLocal(0, stage, m.world.gPm, "survival"); far.x = t.from.x + mToU(8.501); far.z = t.from.z;
+    expect(waves.map(e => [e.x, e.z])).toEqual(TAOTIE.lobOffsetsMm.map(([x, z]) => [center.x / 60000 + x / 1000, center.z / 60000 + z / 1000]));
+    expect(waves.every(e => e.reachM === 2.5 && e.widthM === 5)).toBe(true);
+    expect(waves[1]!.tick - waves[0]!.tick).toBe(msToTicks(300));
+    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([20, 20, 20]);
+    const far = createLocal(0, stage, m.world.gPm, "survival"); far.x = center.x + mToU(8); far.z = center.z;
     const hp = far.hp; strikePlayer(far, m.world, m.events); expect(far.hp).toBe(hp);
   });
-  it("locks a full 60-degree cone, deals Xiangliu's 60 damage inside, excludes the side and back", () => {
-    const m = setup(20); m.world.boss.strikes = 2;
+  it("pays overlapping waves once each even when wave 2 reaches the hero before wave 1", () => {
+    const m = setup(34); m.world.boss.strikes = 1;
+    m.until(() => m.starts().some(e => e.def === TAOTIE.stomp));
+    const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.stomp)!;
+    m.local.x = t.from.x + mToU(.45); m.local.z = t.from.z - mToU(1);
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(2000));
+    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([20, 20]);
+    expect(m.local.taotieStrikeHits).toHaveLength(2);
+  });
+  it("never suppresses an older enemy strike when a remote helper or explosion lands first", () => {
+    const m = setup(34);
+    const event = (id: number, def: string, reachM = 8): EventOf<"telegraph"> => ({
+      type: "telegraph", stage: "strike", id, def, source: { slot: m.beast.slot, serial: m.beast.serial }, shape: "circle",
+      x: 0, z: -5, toX: 0, toZ: -5, reachM, widthM: reachM * 2, strikeTick: m.world.tick, tick: m.world.tick, answers: ["move", "ward"],
+    });
+    const cursor = m.local.lastStrikeSeen, hp = m.local.hp;
+    strikePlayer(m.local, m.world, [event(100, "taotie-lob-1"), event(101, "taotie-suction")]);
+    expect(m.local.lastStrikeSeen).toBe(cursor); expect(hp - m.local.hp).toBe(15);
+    strikePlayer(m.local, m.world, [event(99, "nham-vien-throw-node", 2)]);
+    expect(hp - m.local.hp).toBe(25); // Survival stone throw: 10 HP.
+    strikePlayer(m.local, m.world, [event(101, "taotie-suction")]); expect(hp - m.local.hp).toBe(25); // Survival stone throw: 10 HP.
+  });
+  it("never pulls a hero who dodged the beam's impact and entered its fading trail later", () => {
+    const m = setup(34); m.world.boss.strikes = 2;
+    m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
+    const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
+    m.local.x += mToU(3);
+    m.until(() => m.starts().some(e => e.def === "taotie-beam-pull"));
+    const pull = m.world.telegraphs.active.find(t => t.def === "taotie-beam-pull")!;
+    m.step(); // Local pays the previous world tick before entering the fading trail.
+    m.local.x = t.from.x; const z = m.local.z;
+    m.until(() => m.world.tick > pull.strikeTick + 1);
+    expect(m.local.z).toBe(z); expect(m.local.taotieBeamHit).toBeUndefined();
+    expect(m.events.some(e => e.type === "player-hit")).toBe(false);
+  });
+  it("charges a 3.5 m straight beam for .8 s and damages only after its .6 s flight", () => {
+    const m = setup(34); m.world.boss.strikes = 2;
     m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
     const locked = { ...t.to };
-    expect(inTelegraph(t, t.from.x + mToU(5.7), t.from.z + mToU(10))).toBe(true);
-    expect(inTelegraph(t, t.from.x + mToU(5.9), t.from.z + mToU(10))).toBe(false);
+    expect(t.strikeTick - t.startTick).toBe(msToTicks(800)); expect(t.widthU).toBe(mToU(3.5));
+    expect(inTelegraph(t, t.from.x + mToU(1.75), t.from.z + mToU(10))).toBe(true);
+    expect(inTelegraph(t, t.from.x + mToU(1.751), t.from.z + mToU(10))).toBe(false);
     expect(inTelegraph(t, t.from.x, t.from.z - mToU(1))).toBe(false);
-    m.until(() => m.world.tick > t.strikeTick + 1);
-    expect(t.to).toEqual(locked);
+    const hp = m.local.hp, z = m.local.z;
+    m.until(() => m.world.tick > t.strikeTick); expect(m.local.hp).toBe(hp);
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(TAOTIE.flightMs) + msToTicks(TAOTIE.swallowMs) + 1);
+    expect(t.to).toEqual(locked); expect(z - m.local.z).toBe(mToU(2.5));
     expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([60]);
-    expect(TAOTIE_TELEGRAPHS[TAOTIE.cone]!.strike.playerHp).toBe(TELEGRAPHS["tuong-lieu-cuu-dau-kich"]!.strike.playerHp);
+    expect(TAOTIE_TELEGRAPHS["taotie-beam-travel"]!.strike.playerHp).toBe(TELEGRAPHS["tuong-lieu-cuu-dau-kich"]!.strike.playerHp);
   });
-  it("keeps the jaw and cone facing the locked direction when a hero is closer than the jaw offset", () => {
-    const m=setup(4);m.world.boss.strikes=2;
-    m.until(()=>m.starts().some(e=>e.def===TAOTIE.cone));
-    const t=m.world.telegraphs.active.find(t=>t.def===TAOTIE.cone)!;
-    expect(t.from.z).toBeGreaterThan(m.beast.z);expect(t.to.z).toBeGreaterThan(t.from.z);
-  });
-  it("pulls cone victims into the jaw over .8 s, consumes them and excludes side, back and other bosses", () => {
-    const m = setup(24); m.world.boss.strikes = 2;
+  it("keeps the beam forward even when the hero is closer than the source rig's jaw", () => {
+    const m = setup(4); m.world.boss.strikes = 2;
     m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
-    expect(t.from.z - m.beast.z).toBe(mToU(TAOTIE.mouthForwardMm / 1000));
+    expect(t.from.z).toBeGreaterThan(m.beast.z); expect(t.to.z).toBeGreaterThan(t.from.z); expect(inTelegraph(t, m.local.x, m.local.z)).toBe(true);
+  });
+  it("pulls beam victims a short distance, cancels their attacks, and never executes or consumes them", () => {
+    const m = setup(34); m.world.boss.strikes = 2;
+    m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
+    const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
     const foe = (x: number, z: number, species: "phong-lang" | "taotie" = "phong-lang") => {
-      const f = spawnBeast(m.world, species, "A", {wave:0,x:t.from.x+mToU(x),z:t.from.z+mToU(z)});f.hardUntil=10000;return f;
+      const f = spawnBeast(m.world, species, "A", { wave: 0, x: t.from.x + mToU(x), z: t.from.z + mToU(z) }); f.hardUntil = 10000; return f;
     };
-    const a=foe(2,10), side=foe(6,10), back=foe(0,-2), otherBoss=foe(-2,10,"taotie");
-    const initial=a.z, sideHome={x:side.x,z:side.z}, otherHome={x:otherBoss.x,z:otherBoss.z};
-    m.until(()=>m.world.tick>t.strikeTick+msToTicks(400));
-    expect(a.alive).toBe(true);expect(a.z).toBeLessThan(initial-mToU(4));
-    m.until(()=>m.world.tick>t.strikeTick+msToTicks(TAOTIE.swallowMs)+1);
-    expect(a.alive).toBe(false);expect(side.alive).toBe(true);expect(back.alive).toBe(true);expect(otherBoss.alive).toBe(true);
-    expect({x:side.x,z:side.z}).toEqual(sideHome);expect({x:otherBoss.x,z:otherBoss.z}).toEqual(otherHome);
-    expect(m.events.some(e=>e.type==='death' && e.beast.serial===a.serial)).toBe(true);
+    const victim = foe(0, 15), side = foe(1.751, 15), back = foe(0, -2), otherBoss = foe(0, 14, "taotie");
+    const z = victim.z, hp = victim.hp, sideHp = side.hp, bossHp = otherBoss.hp;
+    const attack = telegraph(m.world, TAOTIE_TELEGRAPHS[TAOTIE.stomp]!, victim, victim, victim); victim.telegraph = attack.id;
+    m.until(() => m.starts().some(e => e.def === "taotie-beam-pull"));
+    expect(m.world.telegraphs.active.some(t => t.id === attack.id)).toBe(false);
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(TAOTIE.flightMs + TAOTIE.swallowMs) + 1);
+    expect(victim.alive).toBe(true); expect(victim.hp).toBe(hp - 60); expect(z - victim.z).toBe(mToU(2.5));
+    expect(side.hp).toBe(sideHp); expect(back.alive).toBe(true); expect(otherBoss.hp).toBe(bossHp);
   });
-  it("finishes off-axis devours despite integer rounding near the jaw", () => {
-    const m=setup(24);m.local.x=m.beast.x+mToU(30);m.local.z=m.beast.z+mToU(17);m.world.boss.strikes=2;
-    m.until(()=>m.starts().some(e=>e.def===TAOTIE.cone));
-    const t=m.world.telegraphs.active.find(t=>t.def===TAOTIE.cone)!;
-    const dx=t.to.x-t.from.x,dz=t.to.z-t.from.z,len=Math.hypot(dx,dz);
-    const victims=[-4,0,4].map(side=>{const f=spawnBeast(m.world,"phong-lang","A",{wave:0,x:t.from.x+Math.round((dx*9+dz*side)/len*mToU(1)),z:t.from.z+Math.round((dz*9-dx*side)/len*mToU(1))});f.hardUntil=10000;return f;});
-    m.until(()=>m.world.tick>t.strikeTick+msToTicks(TAOTIE.swallowMs)+1);
-    expect(victims.map(f=>f.alive)).toEqual([false,false,false]);
+  it("never pulls a replacement beast reusing a beam victim's pool slot", () => {
+    const m = setup(34); m.world.boss.strikes = 2;
+    m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
+    const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
+    const victim = spawnBeast(m.world, "phong-lang", "A", { wave: 0, x: t.from.x, z: t.from.z + mToU(15) }); victim.hardUntil = 10000;
+    m.until(() => m.starts().some(e => e.def === "taotie-beam-pull"));
+    const pull = m.world.telegraphs.active.find(t => t.def === "taotie-beam-pull")!;
+    const slot = victim.slot, serial = victim.serial; victim.alive = false; victim.hp = 0; victim.killedBy = "formation"; m.step();
+    const replacement = spawnBeast(m.world, "phong-lang", "A", { wave: 0, x: t.from.x, z: t.from.z + mToU(15) }); replacement.hardUntil = 10000;
+    expect(replacement.slot).toBe(slot); expect(replacement.serial).not.toBe(serial); const z = replacement.z;
+    m.until(() => m.world.tick > pull.strikeTick + 1); expect(replacement.z).toBe(z); expect(replacement.alive).toBe(true);
   });
-  it("cancels victim windups and never consumes a replacement reusing its pool slot", () => {
-    const m=setup(24);m.world.boss.strikes=2;
-    m.until(()=>m.starts().some(e=>e.def===TAOTIE.cone));
-    const t=m.world.telegraphs.active.find(t=>t.def===TAOTIE.cone)!;
-    const victim=spawnBeast(m.world,"phong-lang","A",{wave:0,x:t.from.x,z:t.from.z+mToU(8)});
-    const attack=telegraph(m.world,TAOTIE_TELEGRAPHS[TAOTIE.stomp]!,victim,victim,victim);victim.telegraph=attack.id;
-    m.until(()=>m.starts().some(e=>e.def==="taotie-swallow"));
-    const swallow=m.world.telegraphs.active.find(t=>t.def==="taotie-swallow")!;
-    expect(victim.hardUntil).toBeGreaterThanOrEqual(swallow.strikeTick);
-    expect(m.world.telegraphs.active.some(t=>t.id===attack.id)).toBe(false);
-    const oldSerial=victim.serial,slot=victim.slot;victim.alive=false;victim.hp=0;victim.killedBy="formation";m.step();
-    const replacement=spawnBeast(m.world,"phong-lang","A",{wave:0,x:t.from.x,z:t.from.z});replacement.hardUntil=10000;
-    expect(replacement.slot).toBe(slot);expect(replacement.serial).not.toBe(oldSerial);
-    m.until(()=>m.world.tick>swallow.strikeTick+1);expect(replacement.alive).toBe(true);
-  });
-  it("cancels a wave when its source dies and never emits a damaging tail", () => {
-    const m = setup(); m.world.boss.strikes = 1;
-    m.until(() => m.starts().some(e => e.def === "taotie-wave-1"));
+  it.each([TAOTIE.pull, TAOTIE.stomp, TAOTIE.cone])("cancels %s when its source dies, with no damaging tail", def => {
+    const m = setup(34); m.world.boss.strikes = TAOTIE.sequence.indexOf(def);
+    m.until(() => m.starts().some(e => e.def === def));
     cancelSourceTelegraphs(m.world, m.beast); m.beast.alive = false;
-    const n = m.events.length; for (let i = 0; i < 100; i++) m.step();
+    const n = m.events.length; for (let i = 0; i < 200; i++) m.step();
     expect(m.events.slice(n).filter(e => e.type === "telegraph" && e.stage === "strike" && e.def.startsWith("taotie"))).toEqual([]);
   });
 });

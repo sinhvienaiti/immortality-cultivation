@@ -5,8 +5,10 @@ import { XIANGLIU_POSITION } from "./boss-position";
 
 export const TAOTIE = {
   pull: "taotie-van-phe", stomp: "taotie-dong-dien-tran", cone: "taotie-phe-hon",
-  heightMm: 13_230, mouthForwardMm: 10_100, stompForwardMm: 6000, swallowMs: 800,
-  pullMm: 2500, pullMs: 500, radiusMm: 8000, waveRadiusMm: 8500, waveMs: 650, recoveryMs: 2400,
+  heightMm: 13_230, mouthForwardMm: 10_100, stompForwardMm: 6000, swallowMs: 500,
+  pullMm: 2500, pullMs: 500, radiusMm: 8000, waveRadiusMm: 2500, waveMs: 650, recoveryMs: 2400,
+  flightMs: 600, lobStaggerMs: 300, beamWidthMm: 3500,
+  lobOffsetsMm: [[-1800, 0], [1500, -1400], [700, 1900]],
   sequence: ["taotie-van-phe", "taotie-dong-dien-tran", "taotie-phe-hon"],
   // xa34: final-boss escalation, +4% damage per meal, capped at +24% (60 HP -> 74 HP).
   devour: "taotie-devour-mechanism", devourTravel: "taotie-mechanism-travel",
@@ -16,20 +18,24 @@ export const TAOTIE = {
   devourWardMarginMm: 1000,
 } as const;
 export const isTaotieWave = (id: string): boolean => /^taotie-wave-[123]$/.test(id);
-const tell = (id: string, shape: "circle" | "cone", reach: number, width: number, chargeMs: number, hp: number): TelegraphDef => ({
+const tell = (id: string, shape: "circle" | "cone" | "line", reach: number, width: number, chargeMs: number, hp: number): TelegraphDef => ({
   id, shape, sizeMm: { reach, width }, chargeMs, typedAnswer: false, answers: ["move", "ward"],
   strike: { formation: 0, formationPm: 0, playerHp: hp, knockMm: 0 },
 });
 export const TAOTIE_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
   [TAOTIE.devour]: tell(TAOTIE.devour, "circle", 0, 0, TAOTIE.devourChargeMs, 0),
   [TAOTIE.devourTravel]: tell(TAOTIE.devourTravel, "circle", 0, 0, TAOTIE.devourTravelMs, 0),
-  [TAOTIE.pull]: tell(TAOTIE.pull, "circle", 8000, 16000, 1500, 15),
-  "taotie-swallow": tell("taotie-swallow", "cone", 12000, 13856, 800, 0),
-  "taotie-suction": tell("taotie-suction", "circle", 8000, 16000, 500, 0),
-  [TAOTIE.stomp]: tell(TAOTIE.stomp, "circle", 8500, 17000, 2200, 0),
-  // Full angle 60 degrees: half-width / reach = tan(30 degrees), rounded to mm.
-  [TAOTIE.cone]: tell(TAOTIE.cone, "cone", 12000, 13856, 2200, 60),
-  ...Object.fromEntries([1, 2, 3].map(n => [`taotie-wave-${n}`, tell(`taotie-wave-${n}`, "circle", 8500, 17000, TAOTIE.waveMs, 20)])),
+  [TAOTIE.pull]: tell(TAOTIE.pull, "circle", 8000, 16000, 1500, 0),
+  "taotie-suction": tell("taotie-suction", "circle", 8000, 16000, TAOTIE.pullMs, 15),
+  "taotie-pull-tick": tell("taotie-pull-tick", "circle", 8000, 16000, 0, 0),
+  [TAOTIE.stomp]: tell(TAOTIE.stomp, "circle", 2500, 5000, 2200, 0),
+  [TAOTIE.cone]: tell(TAOTIE.cone, "line", 40000, TAOTIE.beamWidthMm, 800, 0),
+  "taotie-beam-travel": tell("taotie-beam-travel", "line", 40000, TAOTIE.beamWidthMm, TAOTIE.flightMs, 60),
+  "taotie-beam-pull": tell("taotie-beam-pull", "line", 40000, TAOTIE.beamWidthMm, TAOTIE.swallowMs, 0),
+  ...Object.fromEntries([1, 2, 3].flatMap(n => [
+    [`taotie-lob-${n}`, tell(`taotie-lob-${n}`, "line", 40000, 0, TAOTIE.flightMs + (n - 1) * TAOTIE.lobStaggerMs, 0)],
+    [`taotie-wave-${n}`, tell(`taotie-wave-${n}`, "circle", TAOTIE.waveRadiusMm, TAOTIE.waveRadiusMm * 2, TAOTIE.waveMs, 20)],
+  ])),
 };
 export const TAOTIE_BOSS: BossDef = {
   id: "taotie", code: "V01T", name: "Taotie, the Devouring Maw (temporary model)", family: "thu", tier: "boss",

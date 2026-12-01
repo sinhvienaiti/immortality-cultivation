@@ -1976,8 +1976,9 @@ export interface LocalState {
   autoNext: number;
   /** Highest telegraph id whose strike this layer already handled. */
   lastStrikeSeen: number;
-  /** Allocated only after Taotie waves hit; leaves legacy hashes unchanged. */
-  lastTaotieWaveSeen?: number;
+  /** Allocated only after Taotie strikes hit; leaves legacy hashes unchanged. */
+  taotieStrikeHits?: number[];
+  taotieBeamHit?: { source: BeastRef | null; untilTick: number };
   lastTaotiePullTick?: number;
   /** Highest world tick whose events this layer has read (never twice). */
   seenTick: number;

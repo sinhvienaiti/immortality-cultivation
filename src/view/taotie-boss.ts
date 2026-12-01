@@ -1,15 +1,15 @@
-/** xa32: the existing bronze rig at 2.7x v1, Xiangliu pit art and painted library components.
+/** xa40: the existing bronze rig at 2.7x v1, Xiangliu pit art and painted library components.
  * VFX_STANDARD / SKILL_VFX_RECIPE §§6,9: charge, caster release, inward travel, contact, aftermath.
- * Geometry only places art. Metres match the deterministic 8 m pull / 8.5 m waves / 60-degree cone.
+ * Geometry only places art. Remote vortex, three lobbed bronze blocks and a 3.5 m golden beam; sim owns every contact.
  */
 import * as THREE from "three";
+import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { World } from "../content/types";
-import { uToM } from "../sim/fixed";
 import { TAOTIE } from "../content/data/taotie";
 import { emitViewSound } from "../audio/skill-cues";
 import { loadBossModel, type BossModel } from "./boss-model";
 import { createFormation, FORMATION_ROOT } from "./fx/formation";
-import { SpritePool, lifeFade, smooth01 } from "./skills/fxkit";
+import { SpritePool, smooth01 } from "./skills/fxkit";
 import { createPolarRingGeometry, createRibbonStrip } from "./xiangliu-fx/kit";
 import type { Renderer3D } from "./renderer";
 import { createTaotieDevourFx } from "./taotie-devour";
@@ -47,17 +47,18 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     FX + "xm11/bite-band-ash.png", FX + "xm11/blast-ash.png", FX + "metal-ult/impact-crack-b-glow.png",
     "/assets/immortality-cultivation/beasts/kings/xiangliu/lava-pit.png",
     FX + "earth/earth-ground-impact.atlas.png", FX + "orb/earth-orb-loop.atlas.png", FX + "orb/earth-impact.atlas.png",
+    FX + "light/light-column-loop-w2.atlas.png", FX + "fire/strip-fire-sheath-flow-w2.atlas.png",
     FX + "blast/blast-ash.atlas.png", FX + "earth/earth-ring-burst-v2.atlas.png", FX + "earth/earth-release.atlas.png", FX + "blast/blast-fire.atlas.png",
   ].map(async file => { const t = await loader.loadAsync(file); t.name = file; t.colorSpace = THREE.SRGBColorSpace;
     if (loadFailed) t.dispose(); else loadedTextures.push(t);
     return t;
   })).catch(error => { loadFailed = true; loadedTextures.forEach(t => t.dispose()); body.dispose(); throw error; });
-  const [hex, crack, glint, dust, band, blast, groundCrack, pitArt, debris, orbArt, impactArt, ashBook, waveBook, releaseBook, fireBook] = textures as THREE.Texture[];
+  const [hex, crack, glint, dust, band, blast, groundCrack, pitArt, debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook] = textures as THREE.Texture[];
   // Every entry is loaded by the fixed list above.
-  if (!hex || !crack || !glint || !dust || !band || !blast || !groundCrack || !pitArt || !debris || !orbArt || !impactArt || !ashBook || !waveBook || !releaseBook || !fireBook) throw new Error("Incomplete Taotie art");
+  if (!hex || !crack || !glint || !dust || !band || !blast || !groundCrack || !columnBook || !flowBook || !pitArt || !debris || !orbArt || !impactArt || !ashBook || !waveBook || !releaseBook || !fireBook) throw new Error("Incomplete Taotie art");
   const devour = createTaotieDevourFx(renderer, body.root, { hex, crack, band, glint, veins: groundCrack, ashBook, releaseBook, orbArt }, bronzeMaterials, reduced);
   band.wrapS = THREE.RepeatWrapping;
-  for (const t of [debris, orbArt, impactArt, ashBook, waveBook, releaseBook, fireBook]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+  for (const t of [debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   const group = new THREE.Group(); group.name = "taotie-painted-vfx"; body.root.add(group);
   const geo = new THREE.PlaneGeometry(1, 1), materials: THREE.Material[] = [];
   function material(texture: THREE.Texture, tint: THREE.Color, additive = true): THREE.ShaderMaterial {
@@ -103,7 +104,11 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   const mouthImpact = card(fireBook, new THREE.Color(1.5, 1, .45), false, false); taotieAtlas(mouthImpact.mat, 8, 8, 36); mouthImpact.mat.uniforms.rgba!.value = 1;
   const furnace = card(hex, BRONZE.clone().multiplyScalar(2.3), true);
   furnace.mesh.position.copy(cauldron);
-  const vortex = Array.from({ length: 4 }, (_, n) => card(n % 2 ? hex : crack, (n % 2 ? BRONZE : JADE).clone().multiplyScalar(n ? .8 : 1.2), true));
+  const vortex = Array.from({ length: 4 }, (_, n) => {
+    const c = card(n < 2 ? n ? hex : crack : waveBook, (n % 2 ? BRONZE : JADE).clone().multiplyScalar(n ? 1.5 : 1.1), true);
+    if (n >= 2) taotieAtlas(c.mat, 8, 4, 32);
+    return c;
+  });
   const rings = Array.from({ length: 3 }, (_, n) => {
     const geom = createPolarRingGeometry(.6, 1, 128, 5, .24, .78);
     const layers = [BRONZE.clone().multiplyScalar(3.6), BRONZE.clone().multiplyScalar(5.5), JADE.clone().multiplyScalar(1.2)].map((colour, i) => {
@@ -124,57 +129,47 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     rocks: Array.from({ length: 7 }, () => { const c = card(debris, new THREE.Color("#d4a974"), false, false); taotieAtlas(c.mat, 8, 4, 32); return c; }),
   }));
   const streams = Array.from({ length: 5 }, (_, i) => {
-    const mat = material(band, (i % 3 ? BRONZE : JADE).clone().multiplyScalar(i % 3 ? 2.8 : .85));
+    const mat = material(i === 0 ? columnBook : flowBook, BRONZE.clone().multiplyScalar(i === 0 ? 5 : 2.4));
+    taotieAtlas(mat, 8, 8, 48); mat.uniforms.rotate!.value = 1;
     mat.uniforms.band!.value = 1; mat.depthTest = false;
     const strip = createRibbonStrip(40, mat); strip.mesh.renderOrder = 10; group.add(strip.mesh); return { strip, mat };
   });
-  // A rounded 60-degree volume, apex at the jaw. Its painted surface flows continuously inward.
-  const coneGeo = new THREE.BufferGeometry(), vertices: number[] = [], uvs: number[] = [], indices: number[] = [];
-  const ROWS = 24, COLS = 24;
-  for (let r = 0; r <= ROWS; r++) for (let c = 0; c <= COLS; c++) {
-    const s = r / ROWS, a = (c / COLS - .5) * Math.PI / 3, z = s * 12;
-    vertices.push(Math.tan(a) * z, jaw.y * (1 - s) + Math.sin(c / COLS * Math.PI) * s * 2, jaw.z + z);
-    uvs.push(1 - s, c / COLS);
-    if (r < ROWS && c < COLS) { const k = r * (COLS + 1) + c; indices.push(k, k + 1, k + COLS + 1, k + 1, k + COLS + 2, k + COLS + 1); }
-  }
-  coneGeo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3)); coneGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); coneGeo.setIndex(indices); coneGeo.computeVertexNormals();
-  const coneMat = material(band, BRONZE.clone().multiplyScalar(2.1)), cone = new THREE.Mesh(coneGeo, coneMat); group.add(cone);
+  // The flight bodies, sheaths and shadows all sample approved library art.
+  const projectileModels = Array.from({ length: 3 }, () => {
+    const model = cloneSkeleton(bodySource); model.name = "taotie-lobbed-bronze-cauldron";
+    model.scale.multiplyScalar(6 / body.heightM); model.visible = false; group.add(model); return model;
+  });
+  const beamGround = card(blast, BRONZE.clone().multiplyScalar(.7), true);
+  const projectiles = Array.from({ length: 3 }, () => ({
+    body: (() => { const c = card(orbArt, BRONZE.clone().multiplyScalar(2.6)); taotieAtlas(c.mat, 8, 8, 48); return c; })(),
+    shell: card(glint, BRONZE.clone().multiplyScalar(4)),
+    shadow: card(blast, BRONZE.clone().multiplyScalar(.75), true),
+  }));
   const sparks = new SpritePool(1400, glint, "add", "camera", 10, { pull: 0, fadeIn: .025 });
   const dusts = new SpritePool(450, dust, "ink", "camera", 8, { pull: 0, fadeIn: .05 });
   group.add(sparks.mesh, dusts.mesh);
   const cameraPos = new THREE.Vector3(), cameraQ = new THREE.Quaternion(), invRoot = new THREE.Quaternion(), localQ = new THREE.Quaternion();
   const worldPoint = new THREE.Vector3(), velocity = new THREE.Vector3(), point = new THREE.Vector3(), target = new THREE.Vector3();
-  let clock = 0, t0 = -Infinity, charge = 0, kind: string = TAOTIE.pull, active = false, slot = -1, released = false, ingested = false, lastRing = -1;
+  let clock = 0, t0 = -Infinity, charge = 0, kind: string = TAOTIE.pull, active = false, slot = -1, released = false, lastRing = -1;
+  const lockedTarget = new THREE.Vector3(), destination = new THREE.Vector3(), flightPoint = new THREE.Vector3();
   let aimX = 0, aimZ = 0, heading = 0, emitClock = 0, shake = 0, flash = 0, dim = 0;
   const cue = (phase: "charge" | "launch" | "impact" | "bite-release", final = false) => emitViewSound({ kind: "boss", phase, element: "earth", final });
   function pulse(position: THREE.Vector3, strength = 12): void { body.root.localToWorld(worldPoint.copy(position)); renderer.stage.flash(worldPoint, "#ffc366", strength); }
   function billboard(mesh: THREE.Mesh): void { mesh.quaternion.copy(invRoot).multiply(cameraQ); }
-  function particles(coneAttack: boolean, pull: boolean): void {
-    target.copy(coneAttack ? jaw : cauldron); body.root.localToWorld(target);
-    for (let n = 0; n < 28; n++) {
-      const a = coneAttack ? (n / 27 - .5) * Math.PI / 3 : n * 2.399963 + clock * 2;
-      const r = pull ? 8 : coneAttack ? 5 + (n % 8) : 2 + (n % 5);
-      point.set(Math.sin(a) * r, .4 + (n % 4) * .4, (coneAttack ? jaw.z : 0) + Math.cos(a) * r);
-      body.root.localToWorld(point);
-      const swallow = coneAttack ? observed?.telegraphs.active.find(t => t.def === "taotie-swallow") : undefined;
-      if (swallow?.taotieVictims?.length) {
-        const ref = swallow.taotieVictims[n % swallow.taotieVictims.length]!;
-        const victim = observed!.beasts.list[ref.slot];
-        if (victim?.serial === ref.serial && victim.alive) {
-          const u = smooth01((observed!.tick - swallow.startTick) / Math.max(1, swallow.strikeTick - swallow.startTick));
-          point.set(uToM(victim.x) + Math.sin(a) * .35, .5 + u * 8, uToM(victim.z) + Math.cos(a) * .35);
-        }
-      }
-      const inhale = pull || coneAttack, life = inhale ? .5 : .8;
-      velocity.subVectors(target, point).multiplyScalar(inhale ? 1 / life : -1.5);
-      const s = sparks.spec.reset(); s.x = point.x; s.y = point.y; s.z = point.z;
-      s.vx = velocity.x; s.vy = inhale ? velocity.y : 5; s.vz = velocity.z;
-      s.life = life; s.size0 = n % 6 ? .2 : .45; s.size1 = .03;
-      s.r = 3.4; s.g = 1.7; s.b = .22; s.a = .9; s.stretch = .07; sparks.emit();
+  function particles(at: THREE.Vector3, inward: boolean): void {
+    for (let n = 0; n < (reduced() ? 6 : 18); n++) {
+      const a = n * 2.399963 + clock * 2, r = inward ? 3 + n % 5 : .4;
+      point.set(at.x + Math.sin(a) * r, at.y + .3 + n % 4 * .25, at.z + Math.cos(a) * r);
+      target.copy(at); body.root.localToWorld(point); body.root.localToWorld(target);
+      velocity.subVectors(target, point).multiplyScalar(inward ? 2 : -5);
+      const spark = sparks.spec.reset(); spark.x = point.x; spark.y = point.y; spark.z = point.z;
+      spark.vx = velocity.x; spark.vy = inward ? velocity.y : 1 + n % 3; spark.vz = velocity.z;
+      spark.life = .5; spark.size0 = n % 5 ? .16 : .4; spark.size1 = .02;
+      spark.r = 3.1; spark.g = 1.8; spark.b = .35; spark.a = .85; spark.stretch = .035; sparks.emit();
       if (n % 4 === 0) {
         const d = dusts.spec.reset(); d.x = point.x; d.y = point.y; d.z = point.z;
-        d.vx = velocity.x; d.vy = inhale ? velocity.y : 2.5; d.vz = velocity.z; d.life = life;
-        d.size0 = 1; d.size1 = .05; d.r = .24; d.g = .19; d.b = .09; d.a = .3; dusts.emit();
+        d.vx = velocity.x * .4; d.vy = .5; d.vz = velocity.z * .4; d.life = .85;
+        d.size0 = .6; d.size1 = 1.6; d.r = .25; d.g = .19; d.b = .08; d.a = .25; dusts.emit();
       }
     }
   }
@@ -197,7 +192,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   const ownBefore = scene.onBeforeRender, ownAfter = scene.onAfterRender;
   const restores: (()=>void)[] = [];
   renderer.scene.traverse(o => {
-    if (!/^(open-formation-disc|presence-kit-(sigil|wisp)|still-mind-(lotus-pad|halo))$/.test(o.name)) return;
+    if (!/^(open-formation-disc|presence-kit-(sigil|wisp|backing)|still-mind-(lotus-pad|halo))$/.test(o.name)) return;
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     const before = mesh.onBeforeRender, afterRender = mesh.onAfterRender;
@@ -227,7 +222,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       for (const f of formations) f.close(clock, .15);
       slot = (slot + 1) % 2; formations[slot]!.open(clock, Math.min(.75, seconds * .6));
       t0 = clock; charge = seconds; kind = def; aimX = x ?? body.root.position.x; aimZ = z ?? body.root.position.z + 1;
-      active = true; released = false; ingested = false; lastRing = -1; cue("charge");
+      active = true; released = false; lastRing = -1; cue("charge");
     },
     cancel(): void { body.cancel(); active = false; shake = flash = 0; for (const f of formations) f.close(clock, .3); },
     pose(instance, dt, speed): void {
@@ -238,121 +233,155 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       renderer.camera.getWorldQuaternion(cameraQ); body.root.getWorldQuaternion(invRoot).invert(); localQ.copy(invRoot).multiply(cameraQ);
       renderer.camera.getWorldPosition(cameraPos); body.root.worldToLocal(cameraPos);
       const age = clock - t0, after = age - charge, charging = active && after < 0;
-      const end = kind === TAOTIE.stomp ? 1.95 : kind === TAOTIE.cone ? .8 : .5;
-      if (active && after > end + 1.3) active = false;
+      const stomp = kind === TAOTIE.stomp, beam = kind === TAOTIE.cone;
+      const flightS = TAOTIE.flightMs / 1000, staggerS = TAOTIE.lobStaggerMs / 1000;
+      const end = stomp ? flightS + 2 * staggerS + TAOTIE.waveMs / 1000 : beam ? flightS + TAOTIE.swallowMs / 1000 : TAOTIE.pullMs / 1000;
+      if (active && after > end + 1.5) active = false;
+      lockedTarget.set(aimX, 0, aimZ); body.root.worldToLocal(lockedTarget);
       const devouring = observed?.telegraphs.active.some(t => t.def === TAOTIE.devour || t.def === TAOTIE.devourTravel) ?? false;
       dim += ((active || devouring ? 1 : 0) - dim) * (1 - Math.exp(-dt * 8));
-      const q = smooth01(age / Math.max(.01, charge)), fade = active ? lifeFade(Math.max(0, after) / (end + 1.2)) : 0;
+      const q = smooth01(age / Math.max(.01, charge));
+      const sink = beam ? jaw : cauldron;
       flash = active && after >= 0 ? Math.exp(-after * 35) : 0;
+      shake = flash * .16;
       if (active && after >= 0 && !released) {
-        released = true; cue(kind === TAOTIE.cone ? "bite-release" : "launch");
-        if (kind !== TAOTIE.stomp) pulse(kind === TAOTIE.pull ? cauldron : jaw, 8);
-        formations[slot]!.pulse(clock); formations[slot]!.close(clock, .5);
+        released = true; cue(beam ? "bite-release" : "launch"); pulse(sink, 14);
+        formations[slot]!.pulse(clock); formations[slot]!.close(clock, .55);
       }
-      if (active && kind !== TAOTIE.stomp && after >= end && !ingested) {
-        ingested = true; cue("impact", kind === TAOTIE.cone); pulse(kind === TAOTIE.pull ? cauldron : jaw, 24);
-      }
-      for (const f of formations) f.sample(clock, charging ? .35 + q * .65 : 1);
-      const throat = charging && kind === TAOTIE.cone ? smooth01((after + .75) / .75) : charging ? q * .7 : fade * .3 + flash;
-      mouth.mesh.visible = active && (kind !== TAOTIE.stomp || charging);
-      mouth.mesh.position.copy(kind === TAOTIE.pull ? cauldron : jaw); billboard(mouth.mesh);
-      mouth.mesh.scale.setScalar(1.2 + throat * 2.6 + flash * 2); mouth.mat.uniforms.alpha!.value = throat;
-      throatOrb.mesh.visible = active && (kind === TAOTIE.cone || kind === TAOTIE.pull) && after > -.8 && after < .9;
-      throatOrb.mesh.position.copy(kind === TAOTIE.pull ? cauldron : jaw); billboard(throatOrb.mesh); throatOrb.mesh.scale.setScalar(3.2 + throat * 3.8);
-      throatOrb.mat.uniforms.frame!.value = (clock * 24) % 47; throatOrb.mat.uniforms.alpha!.value = throatOrb.mesh.visible ? Math.max(throat, after >= 0 ? .8 : 0) : 0;
-      furnace.mesh.visible = active && kind === TAOTIE.pull; furnace.mesh.scale.setScalar(3.8 + q * 1.2); furnace.mesh.rotation.z = clock * .45;
-      furnace.mat.uniforms.alpha!.value = charging ? .3 + q * .55 : fade * .5;
-      const vacuum = active && kind === TAOTIE.pull && after < .85;
+      for (const f of formations) f.sample(clock, charging ? .16 + q * .34 : .45);
+      const throat = charging ? q : after >= 0 ? Math.exp(-after * 8) : 0;
+      mouth.mesh.visible = active && (charging || after < .4);
+      mouth.mesh.position.copy(sink); billboard(mouth.mesh);
+      mouth.mesh.scale.setScalar(1.2 + throat * 3); mouth.mat.uniforms.alpha!.value = throat;
+      throatOrb.mesh.visible = active && charging;
+      throatOrb.mesh.position.copy(sink); billboard(throatOrb.mesh); throatOrb.mesh.scale.setScalar(2 + q * 4);
+      throatOrb.mat.uniforms.frame!.value = clock * 24 % 47; throatOrb.mat.uniforms.alpha!.value = q * .85;
+      furnace.mesh.visible = active && !beam && charging; furnace.mesh.scale.setScalar(3.8 + q * 1.2); furnace.mesh.rotation.z = clock * .45;
+      furnace.mat.uniforms.alpha!.value = q * .75;
+      mouthRelease.mesh.visible = active && after >= 0 && after < .55;
+      mouthRelease.mesh.position.copy(sink); billboard(mouthRelease.mesh); mouthRelease.mesh.scale.setScalar(8 + Math.max(0, after) * 8);
+      mouthRelease.mat.uniforms.frame!.value = Math.max(0, after) * 55; mouthRelease.mat.uniforms.alpha!.value = 1 - smooth01(after / .55);
+      inhaleBook.mesh.visible = false; mouthImpact.mesh.visible = false;
+      const vacuum = active && !stomp && !beam && after >= 0 && after < .9;
       for (let i = 0; i < vortex.length; i++) {
-        const c = vortex[i]!, power = charging ? smooth01(age / .65) : 1 - smooth01(after / .85);
-        c.mesh.visible = vacuum; c.mesh.position.set(0, cauldron.y + .2 + i * .42, cauldron.z);
-        c.mesh.rotation.z = clock * (i % 2 ? -1.2 : .8) + i * .7;
-        c.mesh.scale.setScalar((16 - i * 2.5) * (.5 + .5 * power)); c.mat.uniforms.alpha!.value = power * (i ? .48 : .7);
+        const c = vortex[i]!, power = smooth01(after / .08) * (1 - smooth01((after - .48) / .42));
+        c.mesh.visible = vacuum; c.mesh.position.copy(lockedTarget); c.mesh.position.y = .12 + (i < 2 ? i * .15 : .05);
+        c.mesh.rotation.z = clock * (i % 2 ? -1.7 : 1.2) + i * .7;
+        c.mesh.scale.setScalar((i < 2 ? 16 - i * 3 : 16 / .52 * (i === 2 ? 1 : .75)) * (1 - Math.max(0, after) * .2));
+        c.mat.uniforms.alpha!.value = power * (i < 2 ? .42 : .75); if (i >= 2) c.mat.uniforms.frame!.value = Math.min(31, Math.max(0, after) * 40);
       }
-      const inhale = active && (kind === TAOTIE.pull || kind === TAOTIE.cone) && after > -.75 && after < end;
-      cone.visible = inhale && kind === TAOTIE.cone && after >= 0;
-      coneMat.uniforms.alpha!.value = cone.visible ? .065 * (1 - smooth01((after - .5) / .3)) : 0; coneMat.uniforms.scroll!.value = -clock * 1.8;
+      for (let n = 0; n < projectiles.length; n++) {
+        const p = projectiles[n]!, flyAge = after - n * staggerS, u = Math.max(0, Math.min(1, flyAge / flightS));
+        destination.copy(lockedTarget);
+        if (stomp) {
+          destination.set(aimX + TAOTIE.lobOffsetsMm[n]![0] / 1000, 0, aimZ + TAOTIE.lobOffsetsMm[n]![1] / 1000);
+          body.root.worldToLocal(destination);
+        }
+        const live = active && after >= 0 && (stomp ? flyAge >= 0 && flyAge < flightS : beam ? n === 0 && after < flightS : n === 0 && after < .18);
+        const v = stomp ? u : Math.min(1, after / (beam ? flightS : .18));
+        flightPoint.copy(sink).lerp(destination, v); flightPoint.y += stomp ? Math.sin(v * Math.PI) * 10 : .6;
+        for (const c of [p.body, p.shell]) { c.mesh.visible = live; c.mesh.position.copy(flightPoint); billboard(c.mesh); }
+        const mini = projectileModels[n]!; mini.visible = live && stomp; mini.position.copy(flightPoint); mini.position.y -= 1.8;
+        mini.rotation.set(Math.sin(v * Math.PI) * .3, clock * 2 + n * 2, Math.sin(v * Math.PI * 2) * .2);
+        p.body.mesh.scale.setScalar(stomp ? 4.5 : beam ? 3.5 : 2.5);
+        p.body.mat.uniforms.frame!.value = clock * 30 % 47; p.body.mat.uniforms.alpha!.value = live ? stomp ? .28 : 1 : 0;
+        p.shell.mesh.scale.setScalar(stomp ? 6 : 4.8); p.shell.mat.uniforms.alpha!.value = live ? stomp ? .2 : .55 : 0;
+        p.shadow.mesh.visible = live; p.shadow.mesh.position.copy(flightPoint); p.shadow.mesh.position.y = .1;
+        p.shadow.mesh.scale.setScalar(4.5); p.shadow.mat.uniforms.alpha!.value = live ? .5 : 0;
+        if (live && emitClock >= 1 / 30) particles(flightPoint, false);
+      }
+      beamGround.mesh.visible = active && beam && after >= 0 && after < end;
+      beamGround.mesh.position.copy(sink).lerp(lockedTarget, .5); beamGround.mesh.position.y = .09;
+      beamGround.mesh.scale.set(9, sink.distanceTo(lockedTarget), 1); beamGround.mesh.rotation.z = 0;
+      beamGround.mat.uniforms.alpha!.value = .3 * (1 - smooth01((after - .9) / .2));
+      // A thick straight devour beam with inward scrolling veins; the lob trails follow their real arcs.
       for (let i = 0; i < streams.length; i++) {
-        const { strip, mat } = streams[i]!; strip.mesh.visible = inhale;
-        if (!inhale) continue;
-        const conical = kind === TAOTIE.cone, power = after < 0 ? smooth01((after + .75) / .75) : 1 - smooth01((after - end * .65) / (end * .35));
-        const a = conical ? (i / (streams.length - 1) - .5) * Math.PI / 3 : i / streams.length * Math.PI * 2;
-        const sink = conical ? jaw : cauldron;
+        const { strip, mat } = streams[i]!;
+        const n = stomp ? i % 3 : 0, launch = stomp ? n * staggerS : 0;
+        const u = Math.max(0, Math.min(1, (after - launch) / flightS));
+        const live = active && after >= launch && (stomp ? after < launch + flightS : beam ? after < end : after < .5);
+        strip.mesh.visible = live;
+        if (!live) continue;
+        destination.copy(lockedTarget);
+        if (stomp) { destination.set(aimX + TAOTIE.lobOffsetsMm[n]![0] / 1000, 0, aimZ + TAOTIE.lobOffsetsMm[n]![1] / 1000); body.root.worldToLocal(destination); }
+        const front = stomp || beam ? u : Math.min(1, after / .18);
+        const tail = stomp ? Math.max(0, front - .34) : beam ? 0 : Math.max(0, front - .6);
         strip.set((s, out) => {
-          const turn = a + (conical ? Math.sin(s * 5 + clock * 3) * .035 : s * 2.2 + clock * .5);
-          const gather = after < 0 ? 1 : 1 - (conical ? .95 : .3125) * smooth01(after / end);
-          const r = (conical ? s * 12 / Math.cos(a) : s * 8) * gather;
-          return out.set(Math.sin(turn) * r, sink.y * (1 - s) + .35 * s + Math.sin(s * Math.PI) * (conical ? 1 : 8), sink.z * (1 - s) + Math.cos(turn) * r + (conical ? jaw.z * s : 0));
-        }, s => (1.8 + s * (conical ? 1.4 : 2)) * power, cameraPos);
-        mat.uniforms.alpha!.value = power * 1.35; mat.uniforms.scroll!.value = clock * 3.6;
+          if (!stomp && !beam) {
+            const turn = i / streams.length * Math.PI * 2 + s * 4.8 - clock * 7;
+            const r = (1 - s) * 8;
+            return out.set(lockedTarget.x + Math.cos(turn) * r, .2 + Math.sin(s * Math.PI) * 1.3, lockedTarget.z + Math.sin(turn) * r);
+          }
+          const t = front + (tail - front) * s;
+          out.copy(sink).lerp(destination, t);
+          out.y += stomp ? Math.sin(t * Math.PI) * 10 : .4;
+          if (i >= 3 || beam && i > 0) { const a = t * 28 + clock * 12 + i * Math.PI / 2; out.x += Math.cos(a) * .65; out.y += Math.sin(a) * .65; }
+          return out;
+        }, s => (beam ? i === 0 ? 5 : 1.2 : stomp ? i < 3 ? 3.2 : 1 : .85) * (1 - s * .25), cameraPos);
+        mat.uniforms.frame!.value = clock * 30 % 47;
+        mat.uniforms.alpha!.value = beam ? (i === 0 ? 1.3 : .5) * (1 - smooth01((after - .9) / .2)) : .9;
+        mat.uniforms.scroll!.value = clock * (beam ? -3.6 : 2.5);
       }
-      const sink = kind === TAOTIE.pull ? cauldron : jaw;
-      mouthRelease.mesh.visible = active && kind !== TAOTIE.stomp && after >= 0 && after < .7;
-      mouthRelease.mesh.position.copy(sink); billboard(mouthRelease.mesh); mouthRelease.mesh.scale.setScalar(10 + Math.max(0, after) * 10);
-      mouthRelease.mat.uniforms.frame!.value = Math.max(0, after) * 44; mouthRelease.mat.uniforms.alpha!.value = 1 - smooth01((after - .35) / .35);
-      inhaleBook.mesh.visible = inhale;
-      inhaleBook.mesh.position.copy(sink); billboard(inhaleBook.mesh); inhaleBook.mesh.scale.setScalar(5 + q * 3);
-      inhaleBook.mat.uniforms.frame!.value = clock * 24 % 47; inhaleBook.mat.uniforms.alpha!.value = inhale ? .8 : 0;
-      const mealAge = after - end;
-      mouthImpact.mesh.visible = active && kind !== TAOTIE.stomp && mealAge >= .033 && mealAge < 1.3;
-      mouthImpact.mesh.position.copy(sink); billboard(mouthImpact.mesh); mouthImpact.mesh.scale.setScalar(15);
-      mouthImpact.mat.uniforms.frame!.value = 6 + Math.max(0, mealAge - .033) * 22;
-      mouthImpact.mat.uniforms.alpha!.value = 1 - smooth01((mealAge - .8) / .5);
-      const stomp = active && kind === TAOTIE.stomp && after >= 0;
-      shake = flash * (kind === TAOTIE.stomp ? 0 : .18);
       for (let n = 0; n < rings.length; n++) {
-        const waveAge = after - n * TAOTIE.waveMs / 1000, u = waveAge / (TAOTIE.waveMs / 1000), live = stomp && u >= 0 && waveAge < 1.65;
-        const gain = .65 + n * .22, radius = Math.min(1, Math.max(0, u)) * TAOTIE.waveRadiusMm / 1000;
+        const impactAt = stomp ? flightS + n * staggerS : beam ? flightS : TAOTIE.pullMs / 1000;
+        const waveAge = after - impactAt, live = active && (stomp || n === 0) && waveAge >= 0 && waveAge < 1.5;
+        const radiusM = stomp ? TAOTIE.waveRadiusMm / 1000 : beam ? 1.75 : TAOTIE.radiusMm / 1000;
+        contact.copy(lockedTarget);
+        if (stomp) { contact.set(aimX + TAOTIE.lobOffsetsMm[n]![0] / 1000, 0, aimZ + TAOTIE.lobOffsetsMm[n]![1] / 1000); body.root.worldToLocal(contact); }
+        const radius = radiusM * Math.min(1, Math.max(0, waveAge / .65));
+        const gain = stomp ? 1 : .9;
+        if (live && lastRing < n) { lastRing = n; cue("impact", beam || n === 2); pulse(contact, stomp ? 18 : 26); }
+        const pop = live ? Math.exp(-waveAge * 34) : 0;
+        shake = Math.max(shake, live ? .35 * (1 - smooth01(waveAge / .3)) : 0);
         for (let i = 0; i < rings[n]!.layers.length; i++) {
-          const layer = rings[n]!.layers[i]!; layer.mesh.visible = live && waveAge < .74;
-          layer.mesh.scale.setScalar(radius * (i === 1 ? 1 : i === 2 ? 1.45 : 1.9)); layer.mesh.rotation.y = clock * (i % 2 ? -.5 : .3);
-          layer.mat.uniforms.alpha!.value = live ? gain * smooth01(waveAge / .035) * (1 - smooth01((waveAge - .56) / .18)) * (i === 1 ? .9 : .65) : 0;
-          layer.mat.uniforms.scroll!.value = -clock * .7;
+          const layer = rings[n]!.layers[i]!;
+          layer.mesh.visible = live && waveAge < .8; layer.mesh.position.copy(contact); layer.mesh.position.y = .13 + i * .1;
+          layer.mesh.scale.setScalar(radius * (i === 2 ? .92 : 1)); layer.mesh.rotation.y = clock * (i % 2 ? -.5 : .3);
+          layer.mat.uniforms.alpha!.value = live ? smooth01(waveAge / .035) * (1 - smooth01((waveAge - .55) / .25)) * (i === 1 ? 1 : .7) : 0;
+          layer.mat.uniforms.scroll!.value = -clock * .8;
         }
         const impact = impacts[n]!;
-        if (live && lastRing < n) { lastRing = n; cue("impact", n === 2); pulse(contact, 12 + n * 7); formations[slot]!.pulse(clock); }
-        const pop = live ? Math.exp(-Math.max(0, waveAge) * 34) * gain : 0;
-        shake = Math.max(shake, live ? (.28 + n * .19) * (1 - smooth01(waveAge / .43)) : 0);
-        for (const c of [impact.eruption, impact.shadow, impact.scar]) { c.mesh.visible = live; c.mesh.position.copy(contact); }
-        impact.shadow.mesh.position.y = .055; impact.scar.mesh.position.y = .075; impact.eruption.mesh.position.y = .13;
-        impact.eruption.mesh.scale.setScalar((7 + radius * 1.8) * gain); impact.shadow.mesh.scale.copy(impact.eruption.mesh.scale);
-        impact.eruption.mat.uniforms.alpha!.value = live ? gain * Math.exp(-waveAge * 3.5) * .4 : 0;
-        impact.shadow.mat.uniforms.alpha!.value = live ? .32 * (1 - smooth01(waveAge / 1.1)) : 0;
-        impact.scar.mesh.scale.setScalar(Math.max(0, radius) * 2); impact.scar.mesh.rotation.z = n * 1.8;
-        impact.scar.mat.uniforms.alpha!.value = live ? .7 * gain * (1 - smooth01((waveAge - .55) / .65)) : 0;
-        impact.core.mesh.visible = pop > .03; impact.core.mesh.position.copy(contact); impact.core.mesh.position.y = 1;
-        billboard(impact.core.mesh); impact.core.mesh.scale.setScalar(4 + n * 1.5 + Math.max(0, waveAge) * 30); impact.core.mat.uniforms.alpha!.value = pop;
-        // Same ash flipbook and alpha convention as Xiangliu, tinted bronze. Its painted fill reaches 8.5 m.
-        impact.burst.mesh.visible = live && waveAge >= .033 && waveAge < 1.6;
-        impact.burst.mesh.position.copy(contact); impact.burst.mesh.position.y = .19 + n * .018;
-        const blastSize = TAOTIE.waveRadiusMm / 1000 * 2 * 1.15 * 1.35;
-        impact.burst.mesh.scale.setScalar(blastSize);
-        impact.burst.mat.uniforms.frame!.value = (n === 2 ? 6 : 0) + Math.max(0, waveAge - .033) * (n === 2 ? 18 : 16);
-        impact.burst.mat.uniforms.alpha!.value = 1 - smooth01((waveAge - 1.25) / .35);
-        impact.wave.mesh.visible = live && waveAge > .05 && waveAge < .8;
-        impact.wave.mesh.position.copy(contact); impact.wave.mesh.position.y = .26 + n * .02;
-        // The library ring occupies about 52% of its cell; compensate so its visible diameter is 17 m.
-        impact.wave.mesh.scale.setScalar((17 / .52) * (.3 + .7 * smooth01(waveAge / .65)));
-        impact.wave.mat.uniforms.frame!.value = Math.max(0, waveAge - .05) * 40;
-        impact.wave.mat.uniforms.alpha!.value = gain * (1 - smooth01((waveAge - .6) / .2));
-        impact.rise.mesh.visible = live && waveAge > .05 && waveAge < .8;
-        impact.rise.mesh.position.copy(contact); impact.rise.mesh.position.y = 3.5;
-        billboard(impact.rise.mesh); impact.rise.mesh.scale.setScalar(14 + n * 2);
-        impact.rise.mat.uniforms.frame!.value = Math.max(0, waveAge - .05) * 40;
-        impact.rise.mat.uniforms.alpha!.value = gain * (1 - smooth01((waveAge - .5) / .3));
+        for (const c of [impact.eruption, impact.shadow, impact.scar, impact.burst, impact.wave]) { c.mesh.visible = live; c.mesh.position.copy(contact); }
+        impact.shadow.mesh.position.y = .055; impact.scar.mesh.position.y = .075; impact.eruption.mesh.position.y = .13; impact.burst.mesh.position.y = .17; impact.wave.mesh.position.y = .2;
+        impact.eruption.mesh.scale.setScalar(radiusM * 2); impact.shadow.mesh.scale.copy(impact.eruption.mesh.scale);
+        impact.eruption.mat.uniforms.alpha!.value = live ? Math.exp(-waveAge * 4) * .5 : 0;
+        impact.shadow.mat.uniforms.alpha!.value = live ? .18 * (1 - smooth01(waveAge / 1.3)) : 0;
+        impact.scar.mesh.scale.setScalar(radiusM * 2); impact.scar.mesh.rotation.z = n * 1.8;
+        impact.scar.mat.uniforms.alpha!.value = live ? .65 * (1 - smooth01((waveAge - .7) / .8)) : 0;
+        impact.core.mesh.visible = live && pop > .03; impact.core.mesh.position.copy(contact); impact.core.mesh.position.y = 1;
+        billboard(impact.core.mesh); impact.core.mesh.scale.setScalar(radiusM * .9 + Math.max(0, waveAge) * 12); impact.core.mat.uniforms.alpha!.value = pop;
+        impact.burst.mesh.scale.setScalar(radiusM * 2 * 1.35);
+        impact.burst.mat.uniforms.frame!.value = Math.max(0, waveAge) * (n === 2 ? 24 : 18);
+        impact.burst.mat.uniforms.alpha!.value = (stomp ? .35 : .6) * (1 - smooth01((waveAge - 1) / .5));
+        impact.wave.mesh.visible = live && waveAge < .8;
+        impact.wave.mesh.scale.setScalar((radiusM * 2 / .52) * Math.min(1, Math.max(.05, waveAge / .65)));
+        impact.wave.mat.uniforms.frame!.value = Math.max(0, waveAge) * 40; impact.wave.mat.uniforms.alpha!.value = gain * (1 - smooth01((waveAge - .55) / .25));
+        impact.rise.mesh.visible = live && waveAge < .8; impact.rise.mesh.position.copy(contact); impact.rise.mesh.position.y = 1.5;
+        billboard(impact.rise.mesh); impact.rise.mesh.scale.setScalar(stomp ? 7 : beam ? 6 : 12);
+        impact.rise.mat.uniforms.frame!.value = Math.max(0, waveAge) * 40; impact.rise.mat.uniforms.alpha!.value = .85 * (1 - smooth01((waveAge - .5) / .3));
         for (let k = 0; k < impact.rocks.length; k++) {
           const c = impact.rocks[k]!, a = k / impact.rocks.length * Math.PI * 2 + n;
-          c.mesh.visible = live && waveAge > .04 && waveAge < 1;
-          c.mesh.position.set(Math.sin(a) * radius * 1.6, .4 + Math.sin(Math.min(1, Math.max(0, waveAge)) * Math.PI) * (2 + n), contact.z + Math.cos(a) * radius * 1.6);
-          billboard(c.mesh); c.mesh.scale.setScalar(4 + n * .6);
-          c.mat.uniforms.frame!.value = Math.min(31, Math.max(0, waveAge * 32)); c.mat.uniforms.alpha!.value = .85 * (1 - smooth01((waveAge - .7) / .3));
+          c.mesh.visible = live && waveAge < .9;
+          c.mesh.position.set(contact.x + Math.sin(a) * radius, .4 + Math.sin(Math.min(1, Math.max(0, waveAge)) * Math.PI) * 2, contact.z + Math.cos(a) * radius);
+          billboard(c.mesh); c.mesh.scale.setScalar(stomp ? 1.6 : 3);
+          c.mat.uniforms.frame!.value = Math.min(31, Math.max(0, waveAge * 35)); c.mat.uniforms.alpha!.value = .75 * (1 - smooth01((waveAge - .6) / .3));
         }
       }
       emitClock += dt;
-      if (active && emitClock >= 1 / 30 && (inhale || stomp)) { emitClock %= 1 / 30; particles(kind === TAOTIE.cone, kind === TAOTIE.pull); }
+      if (active && beam && after >= 0 && after < end && emitClock >= 1 / 30) {
+        for (let n = 0; n < (reduced() ? 4 : 14); n++) {
+          const u = (n + .5) / 14, a = n * 2.4 + clock * 4;
+          point.copy(sink).lerp(lockedTarget, u); point.x += Math.cos(a) * .9; point.y += Math.sin(a) * .9;
+          target.copy(sink); body.root.localToWorld(point); body.root.localToWorld(target);
+          velocity.subVectors(target, point).multiplyScalar(2.5);
+          const s = sparks.spec.reset(); s.x = point.x; s.y = point.y; s.z = point.z; s.vx = velocity.x; s.vy = velocity.y; s.vz = velocity.z;
+          s.life = .4; s.size0 = .26; s.size1 = .06; s.r = 3; s.g = 1.8; s.b = .3; s.a = .9; s.stretch = .04; sparks.emit();
+        }
+      }
+      if (active && emitClock >= 1 / 30) { if (vacuum) particles(lockedTarget, true); else if (charging) particles(sink, true); emitClock %= 1 / 30; }
       sparks.update(dt); dusts.update(dt);
       if (reduced()) shake = 0;
-      bodySource.position.y = bodyY + (charging ? -q * .45 : stomp && after < 1.95 ? -.5 * Math.exp(-(after % .65) * 18) + .2 * Math.sin(Math.min(.4, after % .65) / .4 * Math.PI) : 0);
+      bodySource.position.y = bodyY + (charging ? -q * .45 : active && stomp && after < .35 ? -.5 * Math.exp(-after * 12) : 0);
       devour.sample((instance.dissolve ?? 0) > 0 ? null : observed, dt);
     },
     dispose(): void {
@@ -361,7 +390,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       if (scene.onAfterRender === ownAfter) scene.onAfterRender = afterRender;
       restores.forEach(restore => restore()); observed = null; group.removeFromParent(); formations.forEach(f => f.dispose()); rings.forEach(r => r.geom.dispose()); streams.forEach(s => s.strip.dispose());
       sparks.clear(); dusts.clear(); sparks.mesh.geometry.dispose(); (sparks.mesh.material as THREE.Material).dispose(); dusts.mesh.geometry.dispose(); (dusts.mesh.material as THREE.Material).dispose();
-      coneGeo.dispose(); geo.dispose(); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose()); body.dispose();
+      geo.dispose(); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose()); body.dispose();
     },
   };
 }

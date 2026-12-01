@@ -34,36 +34,41 @@ export function stepTaotie(world: World, boss: BeastState): void {
   if (!hero) return;
   const id = TAOTIE.sequence[(world.boss.strikes ?? 0) % 3]!;
   // Leave room for the whole sequence (including waves/swallow) before the next scheduled meal.
-  const lengthMs = id === TAOTIE.stomp ? 2200 + 3 * TAOTIE.waveMs : id === TAOTIE.cone ? 2200 + TAOTIE.swallowMs : 2000;
+  const lengthMs = id === TAOTIE.stomp ? 2200 + TAOTIE.flightMs + 2 * TAOTIE.lobStaggerMs + TAOTIE.waveMs : id === TAOTIE.cone ? 800 + TAOTIE.flightMs + TAOTIE.swallowMs : 1500 + TAOTIE.pullMs;
   if (world.boss.phase === 3 && state?.serial === boss.serial && world.tick + msToTicks(lengthMs) >= state.nextDevour) return;
   const dx = hero.x - boss.x, dz = hero.z - boss.z, len = isqrt(dx * dx + dz * dz);
-  const offset = mmToU(id === TAOTIE.cone ? TAOTIE.mouthForwardMm : id === TAOTIE.stomp ? TAOTIE.stompForwardMm : 0);
+  const offset = Math.min(mmToU(TAOTIE.mouthForwardMm), Math.max(0, len - mmToU(1000)));
   const origin = { x: boss.x + (len ? Math.round(dx * offset / len) : 0), z: boss.z + (len ? Math.round(dz * offset / len) : offset) };
-  // Lock the direction before moving the apex: a nearby hero must not turn the jaw cone backwards.
-  const reach = mmToU(12000);
-  const aim = id === TAOTIE.cone ? { x: origin.x + (len ? Math.round(dx * reach / len) : 0), z: origin.z + (len ? Math.round(dz * reach / len) : reach) } : hero;
-  boss.telegraph = telegraph(world, telegraphDef(id), boss, origin, aim).id;
+  // Lock a hero-area snapshot; only the beam starts at the jaw. Extend beyond the hero for a clean line hit.
+  const aim = { x: hero.x + (len ? Math.round(dx * mmToU(2000) / len) : 0), z: hero.z + (len ? Math.round(dz * mmToU(2000) / len) : mmToU(2000)) };
+  boss.telegraph = telegraph(world, telegraphDef(id), boss, id === TAOTIE.cone ? origin : hero, id === TAOTIE.cone ? aim : hero).id;
   world.boss.strikes = (world.boss.strikes ?? 0) + 1;
   boss.attackAt = world.tick + msToTicks(6000);
 }
 
-/** Emits the expanding wave on each world tick; a local pays each wave once, when its front arrives. */
+/** Fixed-tick displacement and expanding fronts. Each wave pays each beast once by serial. */
 export function stepTaotieWaves(world: World): void {
   for (const t of [...world.telegraphs.active]) {
-    const suction = t.def === "taotie-suction", swallow = t.def === "taotie-swallow";
-    if (!isTaotieWave(t.def) && !suction && !swallow) continue;
+    const suction = t.def === "taotie-suction", beam = t.def === "taotie-beam-pull", wave = isTaotieWave(t.def);
+    if (!wave && !suction && !beam) continue;
     const boss = t.source && beastAt(world, t.source);
     if (!boss || controlled(world, boss)) { cancelTelegraph(world, t.id); continue; }
-    if (suction || swallow) for (const beast of world.beasts.list) {
-      if (!beast.alive || beast.boss || !(swallow ? t.taotieVictims?.some(v => v.slot === beast.slot && v.serial === beast.serial) : within(beast.x, beast.z, t.from.x, t.from.z, t.reachU))) continue;
-      const dx = t.from.x - beast.x, dz = t.from.z - beast.z, len = isqrt(dx * dx + dz * dz);
-      const pull = swallow ? Math.ceil(len / Math.max(1, t.strikeTick - world.tick)) : Math.min(mmToU(TAOTIE.pullMm) / msToTicks(TAOTIE.pullMs), len);
-      if (len > 0) { insideField(world, beast.x + Math.round(dx * pull / len), beast.z + Math.round(dz * pull / len), beast); beast.cell = -1; }
+    const reach = wave ? Math.floor(t.reachU * Math.min(world.tick - t.startTick, t.strikeTick - t.startTick) / Math.max(1, t.strikeTick - t.startTick)) : t.reachU;
+    for (const beast of world.beasts.list) {
+      if (!beast.alive || beast.boss) continue;
+      if (wave) {
+        if (!within(beast.x, beast.z, t.from.x, t.from.z, reach) || t.taotieVictims?.some(v => v.slot === beast.slot && v.serial === beast.serial)) continue;
+        t.taotieVictims = [...(t.taotieVictims ?? []), { slot: beast.slot, serial: beast.serial }];
+        damageBeast(world, beast, 20, "physical", { seat: -1, source: "formation", grade: null, scaled: true });
+      } else {
+        if (beam ? !t.taotieVictims?.some(v => v.slot === beast.slot && v.serial === beast.serial) : !inTelegraph(t, beast.x, beast.z)) continue;
+        const dx = t.from.x - beast.x, dz = t.from.z - beast.z, len = isqrt(dx * dx + dz * dz);
+        const pull = Math.min(mmToU(TAOTIE.pullMm) / msToTicks(TAOTIE.pullMs), len);
+        if (len > 0) { insideField(world, beast.x + Math.round(dx * pull / len), beast.z + Math.round(dz * pull / len), beast); beast.cell = -1; }
+      }
     }
-    if (swallow) continue;
-    const reach = suction ? t.reachU : Math.floor(t.reachU * Math.min(world.tick - t.startTick, t.strikeTick - t.startTick) / Math.max(1, t.strikeTick - t.startTick));
-    emit(world, { type: "telegraph", stage: "strike", id: t.id, def: t.def, shape: "circle", source: t.source,
-      x: uToM(t.from.x), z: uToM(t.from.z), toX: uToM(t.from.x), toZ: uToM(t.from.z), reachM: uToM(reach), widthM: uToM(reach * 2),
+    emit(world, { type: "telegraph", stage: "strike", id: t.id, def: suction ? "taotie-pull-tick" : t.def, shape: beam ? "line" : "circle", source: t.source,
+      x: uToM(t.from.x), z: uToM(t.from.z), toX: uToM(t.to.x), toZ: uToM(t.to.z), reachM: uToM(reach), widthM: beam ? uToM(t.widthU) : uToM(reach * 2),
       strikeTick: world.tick, answers: ["move", "ward"] });
   }
 }
@@ -99,30 +104,36 @@ export function resolveTaotie(world: World, t: ActiveTelegraph, boss: BeastState
     return;
   }
   strikeTelegraph(world, t);
-  if (t.def === "taotie-swallow") {
-    for (const beast of world.beasts.list) if (beast.alive && !beast.boss && t.taotieVictims?.some(v => v.slot === beast.slot && v.serial === beast.serial))
-      damageBeast(world, beast, beast.hp, "typed", { seat: -1, source: "formation", grade: null, scaled: true });
-  }
-  if (t.def === TAOTIE.cone) {
-    const swallow = telegraph(world, telegraphDef("taotie-swallow"), boss, t.from, t.to);
-    swallow.taotieVictims = world.beasts.list.filter(b => b.alive && !b.boss && inTelegraph(t, b.x, b.z)).map(b => ({slot:b.slot,serial:b.serial}));
-    for (const victim of swallow.taotieVictims) {
-      const beast = beastAt(world, victim);
-      if (!beast) continue;
-      cancelSourceTelegraphs(world, beast); beast.hardUntil = Math.max(beast.hardUntil, swallow.strikeTick);
-    }
-    boss.telegraph = swallow.id;
+  if (t.def === TAOTIE.pull) {
+    boss.telegraph = telegraph(world, telegraphDef("taotie-suction"), boss, t.from, t.from).id;
     return;
   }
-  if (t.def === TAOTIE.pull) {
-    for (const beast of world.beasts.list) {
-      if (!beast.alive || beast.boss || !within(beast.x, beast.z, t.from.x, t.from.z, t.reachU)) continue;
-      // A small environmental hit through the existing formation damage bucket; no typed posture damage.
-      damageBeast(world, beast, 15, "physical", { seat: -1, source: "formation", grade: null, scaled: true });
+  if (t.def === TAOTIE.cone) {
+    boss.telegraph = telegraph(world, telegraphDef("taotie-beam-travel"), boss, t.from, t.to).id;
+    return;
+  }
+  if (t.def === TAOTIE.stomp) {
+    for (let n = 0; n < 3; n++) {
+      const offset = TAOTIE.lobOffsetsMm[n]!;
+      const at = { x: t.from.x + mmToU(offset[0]), z: t.from.z + mmToU(offset[1]) };
+      boss.telegraph = telegraph(world, telegraphDef(`taotie-lob-${n + 1}`), boss, boss, at).id;
+    }
+    return;
+  }
+  if (t.def.startsWith("taotie-lob-")) {
+    boss.telegraph = telegraph(world, telegraphDef(`taotie-wave-${t.def.slice(-1)}`), boss, t.to, t.to).id;
+    return;
+  }
+  if (t.def === "taotie-suction" || t.def === "taotie-beam-travel") {
+    const victims = world.beasts.list.filter(b => b.alive && !b.boss && inTelegraph(t, b.x, b.z));
+    for (const beast of victims) damageBeast(world, beast, t.def === "taotie-suction" ? 15 : 60, "physical", { seat: -1, source: "formation", grade: null, scaled: true });
+    if (t.def === "taotie-beam-travel") {
+      const pull = telegraph(world, telegraphDef("taotie-beam-pull"), boss, t.from, t.to);
+      pull.taotieVictims = victims.filter(b => b.alive).map(b => ({ slot: b.slot, serial: b.serial }));
+      for (const beast of victims) if (beast.alive) { cancelSourceTelegraphs(world, beast); beast.hardUntil = Math.max(beast.hardUntil, pull.strikeTick); }
+      boss.telegraph = pull.id;
+      return;
     }
   }
-  if (t.def === TAOTIE.pull) { boss.telegraph = telegraph(world, telegraphDef("taotie-suction"), boss, boss, boss).id; return; }
-  const next = t.def === TAOTIE.stomp ? 1 : isTaotieWave(t.def) ? Number(t.def.slice(-1)) + 1 : 4;
-  if (next <= 3) boss.telegraph = telegraph(world, telegraphDef(`taotie-wave-${next}`), boss, t.from, t.from).id;
-  else boss.attackAt = world.tick + msToTicks(TAOTIE.recoveryMs);
+  boss.attackAt = world.tick + msToTicks(TAOTIE.recoveryMs);
 }

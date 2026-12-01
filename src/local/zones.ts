@@ -134,20 +134,27 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
   const worldBlocks = new Set<number>();
   for (const event of events) if (event.type === "ward" && event.stage === "block") worldBlocks.add(event.wardId);
   for (const event of events) {
-    if (event.type === "telegraph" && event.stage === "strike" && event.def === "taotie-suction") {
+    if (event.type === "telegraph" && event.stage === "strike" && (event.def === "taotie-pull-tick" || event.def === "taotie-beam-pull")) {
       if (event.tick <= (local.lastTaotiePullTick ?? -1)) continue;
       local.lastTaotiePullTick = event.tick;
-      if (realmInvulnerable(world, local.seat, event.strikeTick) || local.tick < local.dashUntil || !insideShape(event, px, pz)) continue;
+      const beam = event.def === "taotie-beam-pull", hit = local.taotieBeamHit;
+      const eligible = beam ? hit && event.tick <= hit.untilTick && hit.source?.slot === event.source?.slot && hit.source?.serial === event.source?.serial : insideShape(event, px, pz);
+      if (realmInvulnerable(world, local.seat, event.strikeTick) || local.tick < local.dashUntil || !eligible) continue;
       const dx = mmToU(mm(event.x)) - local.x, dz = mmToU(mm(event.z)) - local.z, length = isqrt(dx * dx + dz * dz);
       if (length > 0) { const pull = Math.min(mmToU(TAOTIE.pullMm) / msToTicks(TAOTIE.pullMs), length); moveBody(local, world.stage, Math.round(dx * pull / length), Math.round(dz * pull / length), world.heroes !== undefined); }
       continue;
     }
-    if (event.type !== "telegraph" || event.stage !== "strike" || (!event.def.startsWith("taotie-wave-") && event.id <= local.lastStrikeSeen)) continue;
-    const wave = event.def.startsWith("taotie-wave-");
-    if (wave) {
-      if (event.id <= (local.lastTaotieWaveSeen ?? -1) || !insideShape(event, px, pz)) continue;
-      local.lastTaotieWaveSeen = event.id;
-    } else local.lastStrikeSeen = event.id;
+    if (event.type !== "telegraph" || event.stage !== "strike") continue;
+    if (event.def.startsWith("taotie-")) {
+      const hit = survivalTelegraphDef(event.def)?.strike;
+      if (!hit || (hit.playerHp <= 0 && (hit.hpMaxPm ?? 0) <= 0 && hit.knockMm <= 0)) continue;
+      // Remote phases may land out of ID order; never advance the other beasts' strike cursor.
+      if (local.taotieStrikeHits?.includes(event.id) || !insideShape(event, px, pz)) continue;
+      local.taotieStrikeHits = [...(local.taotieStrikeHits ?? []).slice(-11), event.id];
+    } else {
+      if (event.id <= local.lastStrikeSeen) continue;
+      local.lastStrikeSeen = event.id;
+    }
     if (realmInvulnerable(world, local.seat, event.strikeTick)) continue;
     const def = local.survival ? survivalTelegraphDef(event.def) : TELEGRAPHS[event.def];
     if (!def || !insideShape(event, px, pz)) continue;
@@ -181,6 +188,7 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
       base = mulDiv(base, 1000 + taotie.meals * TAOTIE.damagePerMealPm, 1000);
     if (halved && !world.talismans) base = mulDiv(base, 1, 2);
     damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans);
+    if (event.def === "taotie-beam-travel") local.taotieBeamHit = { source: event.source, untilTick: event.tick + msToTicks(TAOTIE.swallowMs) };
     if (strike.knockMm > 0 && local.tick >= local.dashUntil) knock(local, world, event, strike.knockMm);
 
   }

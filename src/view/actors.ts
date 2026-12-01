@@ -698,14 +698,14 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         if (!reduced()) { const fk = frostKnock(nowS - rec.frostAt); instance.knockX = (instance.knockX ?? 0) + rec.frostDX * fk; instance.knockZ = (instance.knockZ ?? 0) + rec.frostDZ * fk; }
         let taotiePull = false;
         for (const t of world.telegraphs?.active ?? []) {
-          const swallowed = t.def === "taotie-swallow" && t.taotieVictims?.some(v => v.serial === beast.serial && v.slot === beast.slot);
+          const swallowed = t.def === "taotie-beam-pull" && t.taotieVictims?.some(v => v.serial === beast.serial && v.slot === beast.slot);
           const vacuum = t.def === "taotie-suction" && !beast.boss && (uToM(beast.x - t.from.x) ** 2 + uToM(beast.z - t.from.z) ** 2 <= 64);
           if (!swallowed && !vacuum) continue;
           const u = Math.max(0, Math.min(1, (tick + alpha - t.startTick) / Math.max(1, t.strikeTick - t.startTick)));
           taotiePull = true;
-          rec.taotieLift = u * u * (3 - 2 * u) * (swallowed ? 8 : 6);
-          rec.taotieScale = swallowed ? 1 - u * .85 : 1;
-          if (swallowed && u >= .88) rec.taotieConsumed = true;
+          rec.taotieLift = u * u * (3 - 2 * u) * (swallowed ? .7 : 1.2);
+          rec.taotieScale = 1;
+          rec.taotieConsumed = false;
         }
         if (!taotiePull) { rec.taotieLift *= Math.exp(-info.worldDt * 9); rec.taotieScale += (1 - rec.taotieScale) * (1 - Math.exp(-info.worldDt * 9)); rec.taotieConsumed = false; }
         instance.lift += rec.taotieLift; instance.size *= rec.taotieScale;
