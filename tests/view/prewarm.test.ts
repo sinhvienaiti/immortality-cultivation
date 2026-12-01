@@ -1,0 +1,145 @@
+import * as THREE from "three";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Renderer3D } from "../../src/view/renderer";
+import { beginSceneWarmup } from "../../src/view/prewarm";
+
+afterEach(() => vi.unstubAllGlobals());
+
+function fixture() {
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
+  vi.stubGlobal("HTMLImageElement", class {});
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const material = new THREE.MeshBasicMaterial({ map: texture });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(), material, 2);
+  mesh.count = 0; mesh.visible = false; scene.add(mesh);
+  const target = new THREE.WebGLRenderTarget(20, 10, { type: THREE.HalfFloatType, samples: 4 });
+  const gl = Object.assign(Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer, {
+    initTexture: vi.fn(), compileAsync: vi.fn(async (object: THREE.Object3D, _camera: THREE.Camera) => object), render: vi.fn(),
+    getRenderTarget: vi.fn(() => target), setRenderTarget: vi.fn(), getContext: vi.fn(() => ({ finish: vi.fn() })),
+    properties: { get: vi.fn(() => ({ currentProgram: { getUniforms: vi.fn() } })) },
+  });
+  const view = { scene, camera, stage: { renderer: gl, composer: { readBuffer: target, passes: [] } } } as unknown as Renderer3D;
+  return { view, gl, mesh, texture, target };
+}
+
+it("waits for chained image requests and warms hidden geometry without changing the live scene", async () => {
+  const { view, gl, mesh, texture, target } = fixture();
+  const manager = THREE.DefaultLoadingManager, start = manager.itemStart, end = manager.itemEnd;
+  const warm = beginSceneWarmup(view)!;
+  manager.itemStart("xa29-model");
+  const ready = warm();
+  await new Promise(resolve => setTimeout(resolve, 8));
+  expect(gl.compileAsync).not.toHaveBeenCalled();
+  manager.itemStart("xa29-image"); manager.itemEnd("xa29-model"); manager.itemEnd("xa29-image");
+  await ready;
+  expect(gl.initTexture).toHaveBeenCalledExactlyOnceWith(texture);
+  const snapshot = vi.mocked(gl.compileAsync).mock.calls[0]![0];
+  const hidden = snapshot.children[0] as THREE.InstancedMesh;
+  expect(hidden.visible).toBe(true); expect(hidden.count).toBe(1);
+  expect(hidden.geometry).toBe(mesh.geometry); expect(hidden.material).toBe(mesh.material);
+  expect(mesh.visible).toBe(false); expect(mesh.count).toBe(0);
+  const warmTarget = vi.mocked(gl.setRenderTarget).mock.calls[0]![0]!;
+  expect(warmTarget.texture.type).toBe(THREE.HalfFloatType); expect(warmTarget.samples).toBe(4);
+  expect([warmTarget.width, warmTarget.height]).toEqual([20, 10]);
+  expect([target.width, target.height]).toEqual([20, 10]);
+  expect(gl.setRenderTarget).toHaveBeenLastCalledWith(target);
+  expect(manager.itemStart).toBe(start); expect(manager.itemEnd).toBe(end);
+});
+
+it("draws empty instance pools offscreen without changing their live buffers or draw range", async () => {
+  const { view, gl } = fixture();
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  geometry.instanceCount = 0; geometry.setDrawRange(0, 0);
+  view.scene.add(new THREE.Mesh(geometry, new THREE.ShaderMaterial()));
+  let draws = 0, disposed = 0;
+  geometry.addEventListener("dispose", () => disposed++);
+  vi.mocked(gl.render).mockImplementation(object => {
+    const warmed = (object.children[1] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+    expect(warmed).toBe(geometry);
+    expect(warmed.instanceCount).toBe(1); expect(warmed.drawRange.count).toBe(Infinity);
+    draws++;
+  });
+  await beginSceneWarmup(view)!();
+  const scene = vi.mocked(gl.compileAsync).mock.calls[0]![0];
+  const warmed = (scene.children[1] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+  expect(warmed).toBe(geometry); expect(draws).toBe(1); expect(disposed).toBe(0);
+  expect(geometry.instanceCount).toBe(0); expect(geometry.drawRange.count).toBe(0);
+});
+
+it("uploads original instance buffers and detaches them before clone disposal", async () => {
+  const { view, gl, mesh } = fixture();
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(6), 3);
+  const matrix = mesh.instanceMatrix, color = mesh.instanceColor;
+  let deletedMatrix: THREE.InstancedBufferAttribute | undefined;
+  vi.mocked(gl.render).mockImplementation(object => {
+    const copy = object.children[0] as THREE.InstancedMesh;
+    expect(copy.instanceMatrix).toBe(matrix); expect(copy.instanceColor).toBe(color);
+    copy.addEventListener("dispose", () => { deletedMatrix = copy.instanceMatrix; });
+  });
+  await beginSceneWarmup(view)!();
+  expect(deletedMatrix).toBeDefined(); expect(deletedMatrix).not.toBe(matrix);
+  expect(mesh.instanceMatrix).toBe(matrix); expect(mesh.instanceColor).toBe(color);
+  expect(mesh.count).toBe(0);
+});
+
+it("restores an empty pool after a failed GPU draw", async () => {
+  const { view, gl } = fixture();
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.instanceCount = 0; geometry.setDrawRange(3, 0);
+  view.scene.add(new THREE.Mesh(geometry, new THREE.ShaderMaterial()));
+  vi.mocked(gl.render).mockImplementation(() => { throw new Error("draw failed"); });
+  await expect(beginSceneWarmup(view)!()).rejects.toThrow("draw failed");
+  expect(geometry.instanceCount).toBe(0); expect(geometry.drawRange).toEqual({ start: 3, count: 0 });
+});
+
+it("prepares disabled post passes and separate screen overlays without enabling them", async () => {
+  const { view, gl } = fixture();
+  const material = new THREE.ShaderMaterial(), getUniforms = vi.fn();
+  const pass = { material, enabled: false };
+  view.stage.composer.passes.push(pass as never);
+  gl.properties = { get: (m: unknown) => ({ currentProgram: { getUniforms: m === material ? getUniforms : vi.fn() } }) } as never;
+  view.prewarmOverlays = vi.fn(async () => {});
+  await beginSceneWarmup(view)!();
+  expect(gl.compileAsync).toHaveBeenCalledTimes(2);
+  expect(getUniforms).toHaveBeenCalledOnce();
+  expect(pass.enabled).toBe(false);
+  expect(view.prewarmOverlays).toHaveBeenCalledOnce();
+});
+
+it("warms the actual post pass with separate HDR buffers and restores its input and screen state", async () => {
+  const { view, gl, target, texture } = fixture();
+  const material = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: texture } } });
+  const pass = { material, enabled: false, renderToScreen: true,
+    render: vi.fn((_gl: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) => {
+      expect(pass.renderToScreen).toBe(false);
+      expect(write).not.toBe(read); expect(read).not.toBe(target);
+      expect(read.texture.type).toBe(THREE.HalfFloatType); expect(write.samples).toBe(4);
+      material.uniforms.tDiffuse!.value = read.texture;
+    }) };
+  view.stage.composer.passes.push(pass as never);
+  await beginSceneWarmup(view)!();
+  expect(pass.render).toHaveBeenCalledOnce(); expect(pass.enabled).toBe(false);
+  expect(pass.renderToScreen).toBe(true); expect(material.uniforms.tDiffuse!.value).toBe(texture);
+});
+
+it("warms a hidden sprite outside the camera without changing its live visibility or culling", async () => {
+  const { view, gl } = fixture();
+  const sprite = new THREE.Sprite(); sprite.visible = false; sprite.position.x = 10000; view.scene.add(sprite);
+  await beginSceneWarmup(view)!();
+  const scene = vi.mocked(gl.compileAsync).mock.calls[0]![0];
+  expect(scene.children[1]!.visible).toBe(true); expect(scene.children[1]!.frustumCulled).toBe(false);
+  expect(sprite.visible).toBe(false); expect(sprite.frustumCulled).toBe(true);
+});
+
+it("restores loading hooks after overlapping restart preparation and a failed compile", async () => {
+  const first = fixture(), next = fixture();
+  vi.mocked(first.gl.compileAsync).mockRejectedValueOnce(new Error("compile failed"));
+  const manager = THREE.DefaultLoadingManager, start = manager.itemStart;
+  const a = beginSceneWarmup(first.view)!, b = beginSceneWarmup(next.view)!;
+  const results = await Promise.allSettled([a(), b()]);
+  expect(results.map(r => r.status)).toEqual(["rejected", "fulfilled"]);
+  expect(manager.itemStart).toBe(start);
+  expect(first.mesh.visible).toBe(false); expect(next.mesh.count).toBe(0);
+});

@@ -55,9 +55,9 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       });
       const passes = view.stage.composer.passes.flatMap(pass => {
         const material: unknown = (pass as { material?: unknown }).material;
-        return material instanceof THREE.ShaderMaterial ? [material] : [];
+        return material instanceof THREE.ShaderMaterial ? [{ pass, material }] : [];
       });
-      for (const material of passes) for (const uniform of Object.values(material.uniforms)) take(uniform.value);
+      for (const { material } of passes) for (const uniform of Object.values(material.uniforms)) take(uniform.value);
       take(view.scene.background); take(view.scene.environment);
       // Chrome can defer PNG/JPEG decode until texSubImage2D, blocking the first skill frame.
       await Promise.all([...textures].map(async texture => {
@@ -70,6 +70,8 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
 
       // A detached clone shares the actual geometry/materials while revealing hidden FX only offscreen.
       const scene = view.scene.clone(true);
+      const originals: THREE.Object3D[] = [];
+      view.scene.traverse(object => originals.push(object));
       const lights: boolean[] = [];
       view.scene.traverse(object => {
         if (!(object instanceof THREE.Light)) return;
@@ -77,12 +79,18 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
         for (let parent: THREE.Object3D | null = object; parent; parent = parent.parent) visible &&= parent.visible;
         lights.push(visible);
       });
-      let light = 0;
-      const geometries: THREE.BufferGeometry[] = [];
+      let light = 0, index = 0;
+      const instances: { mesh: THREE.InstancedMesh; matrix: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute | null; morph: THREE.DataTexture | null }[] = [];
+      const empty = new Map<THREE.BufferGeometry, { start: number; count: number; instances?: number }>();
       scene.traverse(object => {
+        const source = originals[index++];
         object.visible = object instanceof THREE.Light ? lights[light++] ?? false : true;
         if (object instanceof THREE.Sprite || object instanceof THREE.Line || object instanceof THREE.Points) object.frustumCulled = false;
-        if (object instanceof THREE.InstancedMesh) {
+        if (object instanceof THREE.InstancedMesh && source instanceof THREE.InstancedMesh) {
+          // InstancedMesh.clone copies these attributes. Upload the live buffers, then detach them
+          // before disposing the clone so its dispose listener cannot delete the prepared buffers.
+          instances.push({ mesh: object, matrix: object.instanceMatrix, color: object.instanceColor, morph: object.morphTexture });
+          object.instanceMatrix = source.instanceMatrix; object.instanceColor = source.instanceColor; object.morphTexture = source.morphTexture;
           object.count = Math.max(1, object.count);
         }
         if (object instanceof THREE.Mesh) {
@@ -90,9 +98,7 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
           const geometry = object.geometry as THREE.BufferGeometry;
           // Empty pools must issue a real draw to prepare the driver's render pipeline too.
           if (geometry.drawRange.count === 0 || (geometry instanceof THREE.InstancedBufferGeometry && geometry.instanceCount === 0)) {
-            object.geometry = geometry.clone(); geometries.push(object.geometry);
-            object.geometry.setDrawRange(0, Infinity);
-            if (object.geometry instanceof THREE.InstancedBufferGeometry) object.geometry.instanceCount = Math.max(1, object.geometry.instanceCount);
+            empty.set(geometry, { ...geometry.drawRange, ...(geometry instanceof THREE.InstancedBufferGeometry ? { instances: geometry.instanceCount } : {}) });
           }
         }
       });
@@ -110,12 +116,24 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
           state.currentProgram?.getUniforms();
         }
         gl.setRenderTarget(target);
-        gl.render(scene, view.camera);
+        // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
+        try {
+          for (const geometry of empty.keys()) {
+            geometry.setDrawRange(0, Infinity);
+            if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+          }
+          gl.render(scene, view.camera);
+        } finally {
+          for (const [geometry, state] of empty) {
+            geometry.setDrawRange(state.start, state.count);
+            if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
+          }
+        }
         // Disabled ShaderPasses (boss haze, impact optics) do not belong to the main scene.
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-        const geometry = new THREE.PlaneGeometry(2, 2);
+        const geometry = new THREE.PlaneGeometry(2, 2), write = target.clone();
         try {
-          for (const material of passes) {
+          for (const { pass, material } of passes) {
             gl.setRenderTarget(target);
             const quad = new THREE.Mesh(geometry, material);
             const compiled = gl.compileAsync(quad, camera);
@@ -124,12 +142,22 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
             const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
             state.currentProgram?.getUniforms();
             gl.setRenderTarget(target);
-            gl.render(quad, camera);
+            // Use the pass's actual fullscreen geometry, HDR input and render state. A replacement
+            // plane with a null sampler only links GLSL; it can miss Metal's first-use pipeline.
+            if (typeof pass.render === "function") {
+              const screen = pass.renderToScreen;
+              const uniforms = Object.values(material.uniforms).map(uniform => ({ uniform, value: uniform.value as unknown }));
+              try { pass.renderToScreen = false; pass.render(gl, write, target, 0, false); }
+              finally {
+                pass.renderToScreen = screen;
+                for (const { uniform, value } of uniforms) uniform.value = value;
+              }
+            } else gl.render(quad, camera);
           }
-        } finally { geometry.dispose(); }
+        } finally { geometry.dispose(); write.dispose(); }
       } finally {
         gl.setRenderTarget(previous); target.dispose();
-        for (const geometry of geometries) geometry.dispose();
+        for (const { mesh, matrix, color, morph } of instances) { mesh.instanceMatrix = matrix; mesh.instanceColor = color; mesh.morphTexture = morph; }
         scene.traverse(object => {
           if (object instanceof THREE.InstancedMesh) object.dispose();
           if (object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight || object instanceof THREE.PointLight) object.shadow.dispose();

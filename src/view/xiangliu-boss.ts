@@ -28,6 +28,8 @@ import { createXiangliuSkillFx, RAIN_SLOTS, type Residue, type XiangliuElement, 
 import { HEAD_ELEMENT } from "./xiangliu-fx/blast-table";
 import { emitViewSound, bossSoundElement } from "../audio/skill-cues";
 import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
+import { createGpuNeck, type GpuNeck } from "./gpu-neck";
+import { retainCurveScratch } from "./curve-scratch";
 
 /** Runtime copies (scripts/copy-xiangliu-assets.mjs): heads, sculpted necks and the owner-picked lava pit. */
 const ASSET = "/assets/immortality-cultivation/beasts/kings/xiangliu/";
@@ -144,6 +146,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
   }
 
   interface Neck {
+    gpu: GpuNeck | null;
     head: THREE.Object3D; jaw: THREE.Object3D; jawRest: THREE.Quaternion; cut: number; scale: number;
     tube: THREE.Mesh; rest: Float32Array; restN: Float32Array; tubeLength: number; visibleLength: number; slide: number;
     lip: THREE.Vector3; deep: THREE.Vector3; height: number; lean: number; spread: number;
@@ -495,7 +498,6 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       geometry.morphAttributes = {};
       // Normals from the sculpted rest shape (keel and scute steps shade as form).
       (position.array as Float32Array).set(rest); position.needsUpdate = true; geometry.computeVertexNormals();
-      position.setUsage(THREE.DynamicDrawUsage);
       // Head and tube share the dark material settings; each keeps its own maps.
       head.traverse(o => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -503,6 +505,9 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
           { map: (source.tube.material as Standard).map!, tileH: pieceH, height: JOINT_BLEND, vPhase }); o.frustumCulled = false;
       });
       const tubeMaterial = darkMaterial(source.tube.material as Standard, "tube", look, undefined, true);
+      const gl = renderer?.stage.renderer.getContext();
+      const gpu = gl && gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) >= 512 ? createGpuNeck(tubeMaterial, SAMPLES) : null;
+      position.setUsage(gpu ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage);
       const mesh = new THREE.Mesh(geometry, tubeMaterial); mesh.frustumCulled = false;
       mesh.name = `${file}-slot${i}-tube`;
       head.name = `${file}-slot${i}-head`;
@@ -524,7 +529,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       const lip = dir.clone().multiplyScalar(spot.r * RADIUS * .9).setY(.2);
       const deep = dir.clone().multiplyScalar(spot.r * RADIUS * .75).setY(-1.6);
       const tubeLength = total * k, visibleLength = (total - visibleFrom) * k;
-      necks.push({ head, jaw, jawRest: jaw.quaternion.clone(), cut, scale, tube: mesh, rest, restN: Float32Array.from((geometry.getAttribute("normal") as THREE.BufferAttribute).array), tubeLength, visibleLength, slide: 0,
+      necks.push({ head, jaw, jawRest: jaw.quaternion.clone(), cut, scale, tube: mesh, gpu, rest, restN: Float32Array.from((geometry.getAttribute("normal") as THREE.BufferAttribute).array), tubeLength, visibleLength, slide: 0,
         lip, deep, height: spot.h, lean: spot.lean, spread: spot.a, phase: i * 2.39996, index: i,
         biteLocal: tipLocal, contact: new THREE.Vector3(), strikeReach: 0, tip: new THREE.Vector3(), aim: new THREE.Vector3(), king, lungeNow: 0, fan: (spot as { fan?: number }).fan ?? 1, minBend: 0, diameter: 2 * radius * k * 1.05, hinge: new THREE.Vector3(0, 0, 1), flare, file, roll: 0, persona: PERSONAS[i]!, depthPrev: 0, tubeCuts: total });
       group.add(head, mesh);
@@ -774,7 +779,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
   const pts = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
   // Neck path = straight shaft segment (deep → lip, vertical) + one cubic Bézier (lip → collar).
   // A Bézier can't kink: its tangents at both ends are fixed (up at the lip, crown axis at the collar).
-  const curve = new THREE.CurvePath<THREE.Vector3>();
+  const curve = retainCurveScratch(new THREE.CurvePath<THREE.Vector3>());
   const shaftLine = new THREE.LineCurve3(new THREE.Vector3(), new THREE.Vector3());
   const neckBez = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
   /** Second segment (coordinator 28/11): the lip→collar cubic is split at t = .5 (identical curve at idle); on the
@@ -812,6 +817,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       rotation.setFromAxisAngle(samplesT[k]!, twist * k / SAMPLES);
       samplesD[k]!.applyQuaternion(rotation); samplesZ[k]!.crossVectors(samplesD[k]!, samplesT[k]!).normalize();
     }
+    if (neck.gpu) { neck.gpu.update(samplesP, samplesD, samplesZ, samplesT, curve.getLength(), neck.slide); return; }
     const position = neck.tube.geometry.getAttribute("position") as THREE.BufferAttribute;
     const out = position.array as Float32Array, rest = neck.rest, curveLen = curve.getLength(), restN = neck.restN;
     const normalAttr = neck.tube.geometry.getAttribute("normal") as THREE.BufferAttribute, outN = normalAttr.array as Float32Array;
@@ -1995,5 +2001,23 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
       heatHaze.dispose();
     },
   };
+  if (renderer) {
+    // Seed the hidden render with a real, risen pose. Keep the birth clock, anchor and solver state
+    // pristine: the first live pose still starts the same rise and follows the same neck trajectory.
+    const heroStart = heroWorld.clone(), rootStart = root.position.clone();
+    const scalars = necks.map(neck => Object.fromEntries(Object.entries(neck).filter(([, value]) => typeof value === "number")));
+    const vectors: [THREE.Vector3, THREE.Vector3][] = [];
+    for (const neck of necks) for (const value of Object.values(neck)) if (value instanceof THREE.Vector3) vectors.push([value, value.clone()]);
+    const birth = riseT, sinkStart = sinkY, hazeEnabled = heatHaze.enabled;
+    try {
+      riseT = RISE_S;
+      model.pose({ x: 0, y: 0, z: 0, heading: 0, clip: 0, clipTime: 0, flash: 0, squash: 1, dissolve: 0, tint: 0, size: 1 }, 0, 0);
+    } finally {
+      riseT = birth; sinkY = sinkStart; anchored = false; heroWorld.copy(heroStart); root.position.copy(rootStart);
+      root.visible = false; heatHaze.enabled = hazeEnabled;
+      for (let i = 0; i < necks.length; i++) Object.assign(necks[i]!, scalars[i]);
+      for (const [value, saved] of vectors) value.copy(saved);
+    }
+  }
   return model;
 }

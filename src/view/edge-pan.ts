@@ -82,11 +82,13 @@ export class EdgePan {
   private pointer: { x: number; y: number } | null = null;
   private readonly doc: Document;
   private readonly win: Window | null;
+  private readonly reducedMotion: MediaQueryList | null;
   private readonly move = (e: PointerEvent): void => { this.pointer = { x: e.clientX, y: e.clientY }; };
   private readonly leave = (): void => { this.pointer = null; this.state = { ...this.state, vx: 0, vz: 0, dwell: 0 }; };
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.doc = canvas.ownerDocument;
     this.win = this.doc.defaultView;
+    this.reducedMotion = this.win?.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
     this.doc.addEventListener("pointermove", this.move);
     this.doc.documentElement.addEventListener("mouseleave", this.leave);
     this.win?.addEventListener("blur", this.leave);
@@ -119,7 +121,7 @@ export class EdgePan {
     const rect = this.canvas.getBoundingClientRect();
     const panel = this.doc.querySelector("#ic-quyet .ic-bq") ?? this.doc.getElementById("ic-quyet");
     const panelRect = panel?.getBoundingClientRect();
-    this.state = stepEdgePan(this.state, { pointer: this.pointer, viewport: rect, banQuyet: panelRect && panelRect.height > 0 ? panelRect : null, dt, focused: this.doc.hasFocus(), enabled: status.enabled, zoom: status.zoom ?? this.zoom, cutIn: status.cutIn ?? this.cutIn, reducedMotion: (status.reducedMotion ?? false) || (this.win?.matchMedia("(prefers-reduced-motion: reduce)").matches ?? false) }, limits);
+    this.state = stepEdgePan(this.state, { pointer: this.pointer, viewport: rect, banQuyet: panelRect && panelRect.height > 0 ? panelRect : null, dt, focused: this.doc.hasFocus(), enabled: status.enabled, zoom: status.zoom ?? this.zoom, cutIn: status.cutIn ?? this.cutIn, reducedMotion: (status.reducedMotion ?? false) || (this.reducedMotion?.matches ?? false) }, limits);
   }
   dispose(): void {
     this.doc.removeEventListener("pointermove", this.move);

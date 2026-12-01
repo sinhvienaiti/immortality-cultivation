@@ -143,7 +143,7 @@ class NodePort extends EventTarget {
   context = {
     globalAlpha: 1, filter: "none", scale: vi.fn(),
     drawImage: (...args: unknown[]) => this.drawn.push({ alpha: this.context.globalAlpha, filter: this.context.filter, args }),
-    getImageData: () => ({ data: this.data.slice() }),
+    getImageData: vi.fn(() => ({ data: this.data.slice() })),
     putImageData: (pixels: { data: Uint8ClampedArray }) => { this.data = pixels.data; },
   };
   constructor(readonly ownerDocument: DocPort) { super(); }
@@ -160,7 +160,7 @@ class DocPort {
   viewport = { left: 80, top: 30, width: 1920, height: 1080 };
   panelTop: number | null = null;
   wordTop: number | null = null;
-  defaultView = { devicePixelRatio: 1, matchMedia: () => ({ matches: this.reduced }) };
+  defaultView = { devicePixelRatio: 1, matchMedia: () => { const doc = this; return { get matches() { return doc.reduced; } }; } };
   createElement() { return new NodePort(this); }
   querySelector() {
     return this.panelTop === null ? null : { getBoundingClientRect: () => ({ top: this.viewport.top + this.panelTop!, height: 150 }) };
@@ -249,17 +249,23 @@ describe("647g presenter", () => {
     const visible = () => overlay.children.filter(b => b.style.display === "block");
     presenter.frame(world, { now: 0 } as FrameInfo);
     expect(visible()).toHaveLength(2);
+    const source = visible()[0]!.children[0]!.drawn.at(-1)!.args[0] as NodePort;
+    expect(source.context.getImageData).toHaveBeenCalledTimes(1);
     second.x = mToU(-48);
     for (let i = 0; i < 3; i++) {
       presenter.frame(world, { now: i * 100 } as FrameInfo);
       expect(visible()).toHaveLength(1);
       expect(visible()[0]!.children[1]!.textContent).toBe("2");
     }
+    doc.defaultView.devicePixelRatio = 2;
+    presenter.frame(world, { now: 400 } as FrameInfo);
+    expect(source.context.getImageData).toHaveBeenCalledTimes(1);
     presenter.dispose();
   });
 
   it("paints opaque typed colours and a bounded halo; puts a circular counter behind the tail and keeps click-pan", () => {
     const doc = new DocPort(), overlay = new NodePort(doc), canvas = new NodePort(doc), pan = vi.fn();
+    const media = vi.spyOn(doc.defaultView, "matchMedia");
     const presenter = createOffscreenFoeArrows(overlay as unknown as HTMLElement, canvas as unknown as HTMLCanvasElement, project, 0, pan);
     const world = openWorld();
     const beast = addBeast(world, "phong-lang", { x: 15, z: -18, elite: "cuong" });
@@ -286,11 +292,28 @@ describe("647g presenter", () => {
     button.dispatchEvent(new Event("click"));
     expect(pan).toHaveBeenCalledWith(15, -18);
     const paints = art.drawn.length;
+    const labelWrites = vi.spyOn(button, "setAttribute");
+    let countWrites = 0, text = badge.textContent;
+    Object.defineProperty(badge, "textContent", { get: () => text, set: value => { text = value; countWrites++; } });
     doc.reduced = true;
     presenter.frame(world, { ...info, now: 600 });
     expect(art.style.transform).toContain("scale(1)");
+    expect(media).toHaveBeenCalledTimes(1);
     expect(art.drawn).toHaveLength(paints);
+    expect(countWrites).toBe(0);
+    expect(labelWrites).not.toHaveBeenCalled();
+    beast.telegraph = -1; beast.attackAt = -1;
+    presenter.frame(world, info);
+    expect(button.title).toBe("View 1 offscreen elite group");
+    expect(button.getAttribute("aria-label")).toBe(button.title);
+    expect(labelWrites).toHaveBeenCalledTimes(1);
+    addBeast(world, "phong-lang", { x: 15, z: -18 });
+    presenter.frame(world, info);
+    expect(badge.textContent).toBe("2");
+    expect(countWrites).toBe(1);
+    expect(labelWrites).toHaveBeenCalledTimes(2);
     beast.alive = false;
+    for (const b of world.beasts.list) b.alive = false;
     presenter.frame(world, info);
     expect(button.style.display).toBe("none");
     presenter.dispose();

@@ -117,8 +117,10 @@ export function colorizeArrowPixels(data: Uint8ClampedArray, hex: string): void 
 export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanvasElement, project: Projector, seat = 0,
   panTo?: (x: number, z: number) => void): Presenter {
   const doc = overlay.ownerDocument, win = doc.defaultView;
-  const markers: { button: HTMLButtonElement; art: HTMLCanvasElement; count: HTMLSpanElement; point?: FoeDirection; key: string }[] = [];
+  const reducedMotion = win?.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+  const markers: { button: HTMLButtonElement; art: HTMLCanvasElement; count: HTMLSpanElement; point?: FoeDirection; key: string; countValue: number }[] = [];
   const sources = new Map<string, HTMLImageElement>(), tinted = new Map<string, HTMLCanvasElement>();
+  const bounds = new Map<HTMLCanvasElement, { left: number; top: number; width: number; height: number }>();
   const tintedArt = (url: string, colour: string): HTMLCanvasElement | null => {
     const key = url + colour, cached = tinted.get(key);
     if (cached) return cached;
@@ -127,10 +129,17 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
     if (!source.complete || !source.naturalWidth) return null;
     const result = doc.createElement("canvas");
     result.width = source.naturalWidth; result.height = source.naturalHeight;
-    const ctx = result.getContext("2d");
+    // This canvas is read on the CPU; avoid a synchronous GPU readback in the match loop.
+    const ctx = result.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
     ctx.drawImage(source, 0, 0);
     const pixels = ctx.getImageData(0, 0, result.width, result.height);
+    let left = result.width, top = result.height, right = 0, bottom = 0;
+    for (let y = 0; y < result.height; y++) for (let x = 0; x < result.width; x++) {
+      if (pixels.data[(y * result.width + x) * 4 + 3]! < 32) continue;
+      left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+    }
+    bounds.set(result, { left, top, width: right - left + 1, height: bottom - top + 1 });
     colorizeArrowPixels(pixels.data, colour); ctx.putImageData(pixels, 0, 0);
     tinted.set(key, result);
     return result;
@@ -143,7 +152,7 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
     count.style.cssText = "position:absolute;display:grid;place-items:center;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:50%;background:#101820;border:2px solid #DDB85C;color:#FFF1C6;font:700 20px/1 var(--kit-font-battle,sans-serif);font-variant-numeric:tabular-nums;pointer-events:none";
     art.setAttribute("aria-hidden", "true"); count.setAttribute("aria-hidden", "true");
     button.append(art, count); overlay.append(button);
-    const marker = { button, art, count, point: undefined as FoeDirection | undefined, key: "" };
+    const marker = { button, art, count, point: undefined as FoeDirection | undefined, key: "", countValue: -1 };
     button.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });
     button.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); if (marker.point) panTo?.(marker.point.worldX, marker.point.worldZ); });
     button.addEventListener("focus", () => { button.style.outline = "2px solid currentColor"; });
@@ -161,23 +170,19 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
       const directions = offscreenFoeDirections(world, project, viewport.width, viewport.height, bottom, seat);
       const size = offscreenArrowSize(viewport.height);
       const dpr = win?.devicePixelRatio ?? 1, url = offscreenArrowArt(size, dpr);
-      const reduced = win?.matchMedia("(prefers-reduced-motion: reduce)").matches ?? false;
+      if (world.phase === "prep") for (const colour of Object.values(OFFSCREEN_FOE_COLOUR)) tintedArt(url, colour);
+      const reduced = reducedMotion?.matches ?? false;
       while (markers.length < directions.length) markers.push(makeMarker());
       markers.forEach((marker, i) => {
-        const p = directions[i]; marker.point = p;
+        const p = directions[i], previous = marker.point; marker.point = p;
         marker.button.style.display = p ? "block" : "none";
         if (!p) return;
         const colour = OFFSCREEN_FOE_COLOUR[p.kind];
         const art = tintedArt(url, colour), key = url + colour + size + dpr;
         if (art && key !== marker.key) {
           // The approved PNGs include transparent padding: fit their visible height, not the square file.
-          const pixels = art.getContext("2d")!.getImageData(0, 0, art.width, art.height).data;
-          let left = art.width, top = art.height, right = 0, bottom = 0;
-          for (let y = 0; y < art.height; y++) for (let x = 0; x < art.width; x++) {
-            if (pixels[(y * art.width + x) * 4 + 3]! < 32) continue;
-            left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
-          }
-          const sw = right - left + 1, sh = bottom - top + 1, drawWidth = size * sw / sh;
+          const { left, top, width: sw, height: sh } = bounds.get(art)!;
+          const drawWidth = size * sw / sh;
           const extent = size + 20, x = (extent - drawWidth) / 2;
           marker.art.width = marker.art.height = Math.ceil(extent * dpr);
           const ctx = marker.art.getContext("2d");
@@ -211,11 +216,16 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
         marker.count.style.top = `${size / 2 - Math.sin(heading) * tail}px`;
         marker.count.style.width = marker.count.style.height = `${badgeSize}px`;
         marker.count.style.fontSize = `${fontSize}px`;
-        marker.count.textContent = String(p.count);
-        marker.button.setAttribute("aria-label", `View ${p.count} offscreen ${p.danger ? "attacking " : ""}${p.kind === "normal" ? "foes" : p.kind === "boss" ? "boss group" : "elite group"}`);
-        marker.button.title = marker.button.getAttribute("aria-label")!;
+        // textContent replaces the Text node even when the count has not changed.
+        if (marker.countValue !== p.count) {
+          marker.count.textContent = String(p.count); marker.countValue = p.count;
+        }
+        if (!previous || previous.count !== p.count || previous.kind !== p.kind || previous.danger !== p.danger) {
+          const label = `View ${p.count} offscreen ${p.danger ? "attacking " : ""}${p.kind === "normal" ? "foes" : p.kind === "boss" ? "boss group" : "elite group"}`;
+          marker.button.setAttribute("aria-label", label); marker.button.title = label;
+        }
       });
     },
-    dispose() { for (const marker of markers) marker.button.remove(); sources.clear(); tinted.clear(); },
+    dispose() { for (const marker of markers) marker.button.remove(); sources.clear(); tinted.clear(); bounds.clear(); },
   };
 }

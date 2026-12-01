@@ -57,7 +57,8 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
       const overlaps = hero && hero.x < last.x + last.w && hero.x + hero.w > first.x
         && hero.y < first.y + first.h && hero.y + hero.h > first.y;
       const shift = overlaps ? Math.min(0, hero!.y - first.h - 12 - first.y) : 0;
-      count.textContent = `Talismans ${items.length} / ${capacity}`;
+      const countText = `Talismans ${items.length} / ${capacity}`;
+      if (count.textContent !== countText) count.textContent = countText;
       count.style.setProperty("left", layout.pouch[0]!.x + "px");
       count.style.setProperty("top", Math.max(0, layout.pouch[0]!.y + shift - 24) + "px");
       nodes.forEach((n, i) => {
@@ -75,7 +76,8 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
         n.cell.style.setProperty("--tier-color", TIER_COLOUR[item?.tier ?? "mortal"]);
         n.icon.hidden = !item; n.halo.hidden = !item; n.seal.hidden = !item?.sealed;
         n.action.hidden = !item; n.quantity.hidden = !item;
-        n.cell.setAttribute("aria-label", item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman place");
+        const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman place";
+        if (n.cell.getAttribute("aria-label") !== label) n.cell.setAttribute("aria-label", label);
         const phase = (now / 80) % 16, current = Math.floor(phase), blend = phase - current;
         n.wisps.forEach((w, k) => {
           const frame = (current + k) % 16;

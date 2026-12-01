@@ -241,6 +241,7 @@ interface CellNodes {
   generation: number;
   lastAction: number;
   key: string;
+  itemLabelKey?: string;
 }
 
 function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): CellNodes {
@@ -352,9 +353,9 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
   const key = [view.label, view.state, view.preview, view.fresh, view.note, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
   nodes.key = key;
-  nodes.name.textContent = view.label;
-  nodes.note.textContent = view.note;
-  nodes.note.title = view.note;
+  if (nodes.name.textContent !== view.label) nodes.name.textContent = view.label;
+  if (nodes.note.textContent !== view.note) nodes.note.textContent = view.note;
+  if (nodes.note.title !== view.note) nodes.note.title = view.note;
   nodes.root.classList.toggle("is-typing", view.state === "typing");
   nodes.root.classList.toggle("is-held", view.state === "held");
   nodes.root.classList.toggle("is-ultimate-ready", view.state === "ultimate-ready");
@@ -367,16 +368,20 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
 }
 
 function drawItem(nodes: CellNodes, view: ItemCellView, hotkey: string): void {
-  const key = [view.label, view.count, view.empty, Math.round(view.cool * 40)].join("|");
+  const key = [hotkey, view.label, view.count, view.empty, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
   nodes.key = key;
-  nodes.name.replaceChildren();
-  const keyCap = nodes.root.ownerDocument.createElement("span");
-  keyCap.className = "ic-bq__key";
-  keyCap.textContent = hotkey;
-  nodes.name.append(keyCap, nodes.root.ownerDocument.createTextNode(" " + (view.label === "" ? "Empty" : view.label)));
-  nodes.root.title = view.label || "Empty item slot";
-  nodes.word.textContent = view.empty ? "–" : "×" + view.count;
+  const labelKey = hotkey + "|" + view.label;
+  if (nodes.itemLabelKey !== labelKey) {
+    nodes.itemLabelKey = labelKey;
+    const keyCap = nodes.root.ownerDocument.createElement("span");
+    keyCap.className = "ic-bq__key";
+    keyCap.textContent = hotkey;
+    nodes.name.replaceChildren(keyCap, nodes.root.ownerDocument.createTextNode(" " + (view.label === "" ? "Empty" : view.label)));
+    nodes.root.title = view.label || "Empty item slot";
+  }
+  const count = view.empty ? "–" : "×" + view.count;
+  if (nodes.word.textContent !== count) nodes.word.textContent = count;
   nodes.root.classList.toggle("is-empty", view.empty);
   nodes.ring.hidden = view.cool <= 0;
   nodes.ring.style.setProperty("--cool", view.cool.toFixed(3));

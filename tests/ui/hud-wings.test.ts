@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo, Presenter } from "../../src/app/contracts";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { createWorld } from "../../src/sim/world";
@@ -81,6 +81,38 @@ describe("604 frameless wings", () => {
     expect(cell(1).find(cls("is-done"))).toBeDefined();
     for (let i = 1; i <= 120; i++) frame(320 + i * 16);
     expect(doc.created).toBe(created); expect(host.all(() => true).length).toBe(count);
+  });
+  it("retains pouch text while counts are unchanged and updates capacity and accessible item labels", () => {
+    const { world, host, frame, pick } = setup(); frame();
+    const count = host.find(cls("ic-pouch-count"))!, cells = host.all(cls("ic-pouch-cell"));
+    const writes = vi.spyOn(count, "textContent", "set");
+    const labels = cells.map(cell => vi.spyOn(cell, "setAttribute"));
+    for (let i = 1; i <= 120; i++) frame(i * 16);
+    expect(writes).not.toHaveBeenCalled();
+    expect(labels.every(spy => spy.mock.calls.every(([name]) => name !== "aria-label"))).toBe(true);
+    world.talismans!.pouchSize[0] = 4; frame(2000);
+    expect(count.textContent).toBe("Talismans 0 / 4");
+    expect(writes).toHaveBeenCalledTimes(1);
+    pick("cloudpiercer"); frame(2100);
+    expect(count.textContent).toBe("Talismans 1 / 4");
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(cells[0]!.getAttribute("aria-label")).toContain("type ");
+    expect(cells[0]!.getAttribute("aria-label")).not.toBe("Empty talisman place");
+  });
+  it("retains item label nodes while their cooldown changes", () => {
+    const { world, host, frame } = setup("slots");
+    Object.assign(world, { consumables: { seats: [{ slots: [{ item: "hoi-xuan-dan", count: 2 }], cooldownUntil: world.tick + 240 }] } });
+    frame();
+    const name = host.find(cls("ic-bq__items"))!.find(cls("ic-bq__name"))!;
+    const children = [...name.children], created = name.ownerDocument.created;
+    for (let i = 1; i <= 100; i++) { world.tick++; frame(i * 16); }
+    expect(name.children).toEqual(children);
+    expect(name.ownerDocument.created).toBe(created);
+    expect(name.textContent).toContain("Healing pill");
+    world.consumables!.seats[0]!.slots[0]!.item = null;
+    world.consumables!.seats[0]!.slots[0]!.count = 0; frame(1700);
+    expect(name.textContent).toContain("Empty");
+    expect(name.children[0]).not.toBe(children[0]);
   });
   it("keeps the legacy mode DOM and its five cells intact", () => {
     const { host, frame, cell } = setup("slots"); frame();
