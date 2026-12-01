@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const files = [
-  "taotie.rig-m2m.glb", "xuanwu-turtle.rig-ours.glb", "xuanwu-snake.runtime.glb",
+  "taotie-a.rig-ours.glb", "xuanwu-turtle.rig-ours.glb", "xuanwu-snake.runtime.glb",
   "ninetails-body.rig-m2m.glb", "ninetails-tail.runtime.glb", "baihu.rig-m2m.glb",
   "chiyou.rig-m2m.glb", "zhulong.runtime.glb",
 ];

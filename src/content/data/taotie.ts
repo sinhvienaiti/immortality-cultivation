@@ -38,7 +38,7 @@ export const TAOTIE_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
   ])),
 };
 export const TAOTIE_BOSS: BossDef = {
-  id: "taotie", code: "V01T", name: "Taotie, the Devouring Maw (temporary model)", family: "thu", tier: "boss",
+  id: "taotie", code: "V01T", name: "Taotie, the Devouring Maw", family: "thu", tier: "boss",
   w100: 6400, speedMm: 700, flying: false, armour: 0, resist: 0, element: "tho", groupSize: [1, 1],
   bitePerS: 0, attacks: TAOTIE.sequence, standOffMm: 0, capturesNodes: false, posture: 100, act: BITE_ONLY,
   placeholder: { gait: "quadruped", colour: "#477e6c", heightMm: 4000, lengthMm: 6000, widthMm: 4000 },

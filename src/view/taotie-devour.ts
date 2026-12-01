@@ -17,7 +17,7 @@ import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 
 export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
   art: { hex: THREE.Texture; crack: THREE.Texture; band: THREE.Texture; glint: THREE.Texture; veins: THREE.Texture; ashBook: THREE.Texture; releaseBook: THREE.Texture; orbArt: THREE.Texture },
-  bronzeMaterials: THREE.MeshStandardMaterial[], reduced: () => boolean) {
+  sockets: { mouth: THREE.Object3D; cauldron: THREE.Object3D }, reduced: () => boolean) {
   const group = new THREE.Group(); group.name = "taotie-mechanism-devour"; renderer.scene.add(group);
   const geo = new THREE.PlaneGeometry(1, 1), materials: THREE.ShaderMaterial[] = [];
   function material(texture: THREE.Texture, colour: string, strength = 1) {
@@ -35,20 +35,8 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
   const swallow = card(art.ashBook, "#ffcb76", 1.8); taotieAtlas(swallow.mat, 8, 4, 26); swallow.mat.blending = THREE.NormalBlending; swallow.mat.uniforms.rgba!.value = 1;
   const swallowRays = card(art.releaseBook, "#ffc257", 5); taotieAtlas(swallowRays.mat, 8, 4, 32);
   mouth.mat.depthTest = false; mouth.mesh.renderOrder = 15;
-  const cards = [...glyphs, mouth, release, chargeOrb, swallow, swallowRays];
-  for (const mat of bronzeMaterials) {
-    mat.emissiveMap = art.veins;
-    const compile = mat.onBeforeCompile, cacheKey = mat.customProgramCacheKey.bind(mat);
-    mat.onBeforeCompile = function(shader, renderer) {
-      compile.call(this, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `
-        #ifdef USE_EMISSIVEMAP
-          vec3 mealVeins=texture2D(emissiveMap,vEmissiveMapUv).rgb;
-          totalEmissiveRadiance*=smoothstep(.12,.7,max(mealVeins.r,max(mealVeins.g,mealVeins.b)))*texture2D(emissiveMap,vEmissiveMapUv).a*1.5;
-        #endif`);
-    };
-    mat.customProgramCacheKey = () => cacheKey() + ":taotie-meal-gold-veins"; mat.needsUpdate = true;
-  }
+  const veins = card(art.veins, "#ffc05a", 2.5), halo = card(art.hex, "#ffc05a", 1.3);
+  const cards = [...glyphs, mouth, release, chargeOrb, swallow, swallowRays, veins, halo];
   const streams = Array.from({ length: 3 }, (_, i) => {
     const mat = material(art.band, i === 2 ? "#559a79" : "#ffc05a", i === 0 ? 5 : i === 1 ? 3 : 1.2);
     mat.uniforms.band!.value = 1;
@@ -68,10 +56,9 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
       if (!world || !group.visible) { motes.clear(); return; }
       const state = world.boss.taotie, boss = world.boss.beast && world.beasts.list[world.boss.beast.slot];
       if (!boss?.alive || boss.species !== "taotie" || boss.serial !== state?.serial) {
-        for (const mat of bronzeMaterials) { mat.emissive.set("#8c692a"); mat.emissiveIntensity = .18; }
         motes.clear(); return;
       }
-      end.set(0, TAOTIE.heightMm / 1000 * .89, -.7); root.localToWorld(end);
+      sockets.mouth.getWorldPosition(end);
       const t = world.telegraphs.active.find(t => (t.def === TAOTIE.devour || t.def === TAOTIE.devourTravel) && t.source?.serial === boss.serial);
       const hitAge = state.empoweredAt < 0 ? Infinity : (world.tick - state.empoweredAt) / SIM.tickHz;
       if (state.empoweredAt >= 0 && state.empoweredAt !== lastEmpowered) {
@@ -79,9 +66,11 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
       }
       const flash = Math.exp(-hitAge * 32), aftermath = (1 - smooth01(hitAge / 1.3)) * .35;
       const soften = reduced();
-      for (const mat of bronzeMaterials) {
-        mat.emissive.set(state.meals ? "#ffc05a" : "#8c692a");
-        mat.emissiveIntensity = state.meals ? .35 + state.meals * .35 + (1 - smooth01(hitAge / 1.5)) * (soften ? .5 : 1.7) : .18;
+      sockets.cauldron.getWorldPosition(p);
+      for (const c of [veins, halo]) {
+        c.mesh.visible = world.boss.phase === 3; c.mesh.position.copy(p); c.mesh.quaternion.copy(renderer.camera.quaternion);
+        c.mesh.scale.setScalar(c === veins ? 5 : 8); c.mesh.rotateZ(clock * (c === veins ? -.16 : .12));
+        c.mat.uniforms.alpha!.value = .16 + state.meals * .035 + flash * (soften ? .15 : .4);
       }
       renderer.camera.getWorldPosition(camera);
       if (t?.taotieMechanism) {

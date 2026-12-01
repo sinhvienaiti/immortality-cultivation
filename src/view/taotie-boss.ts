@@ -1,9 +1,8 @@
-/** xa40: the existing bronze rig at 2.7x v1, Xiangliu pit art and painted library components.
+/** Approved Taotie A rig, Xiangliu pit art and painted library components.
  * VFX_STANDARD / SKILL_VFX_RECIPE §§6,9: charge, caster release, inward travel, contact, aftermath.
  * Geometry only places art. Remote vortex, three lobbed bronze blocks and a 3.5 m golden beam; sim owns every contact.
  */
 import * as THREE from "three";
-import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { World } from "../content/types";
 import { TAOTIE } from "../content/data/taotie";
 import { emitViewSound } from "../audio/skill-cues";
@@ -14,6 +13,7 @@ import { createPolarRingGeometry, createRibbonStrip } from "./xiangliu-fx/kit";
 import type { Renderer3D } from "./renderer";
 import { createTaotieDevourFx } from "./taotie-devour";
 import { taotieArt, taotieAtlas } from "./taotie-art";
+import { taotieCauldron } from "./taotie-cauldron";
 
 const FX = "/assets/immortality-cultivation/fx/xiangliu/";
 const BRONZE = new THREE.Color("#ffc15a"), JADE = new THREE.Color("#5bba83");
@@ -21,24 +21,18 @@ export interface TaotieModel extends BossModel { observe(world: World): void }
 export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boolean = () => false): Promise<TaotieModel> {
   let observed: World | null = null;
   const body = await loadBossModel("taotie", TAOTIE.heightMm);
-  body.root.name = "boss-taotie-temporary-existing-53-bones";
+  body.root.name = "boss-taotie-approved-31-bones";
   const bodySource = body.root.children[0]!;
-  // Preserve the source's silhouette and +Z jaw axis; never scale the root containing metre-sized effects.
-  bodySource.scale.x *= 1.15;
-  const bronzeMaterials: THREE.MeshStandardMaterial[] = [];
+  let bronzeMaterial: THREE.Material | THREE.Material[] | undefined;
   body.root.traverse(o => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || mesh.name === "boss-outline") return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
-      if (!bronzeMaterials.includes(mat)) bronzeMaterials.push(mat);
-      mat.color.set("#b6c3a3"); mat.metalness = .42; mat.roughness = .38;
-      mat.emissive.set("#8c692a"); mat.emissiveIntensity = .18;
-    }
+    if (mesh.isMesh && mesh.name !== "boss-outline") bronzeMaterial ??= mesh.material;
   });
+  const sockets = { mouth: bodySource.getObjectByName("FX_MOUTH")!, cauldron: bodySource.getObjectByName("FX_CAULDRON")!, hand: bodySource.getObjectByName("hand_r")! };
+  if (!sockets.mouth || !sockets.cauldron || !sockets.hand || !bronzeMaterial) throw new Error("Taotie rig is missing its sockets/material");
   body.root.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(bodySource), extent = bounds.getSize(new THREE.Vector3());
-  const formationRadius = Math.hypot(extent.x, extent.z) / 2 + 2;
+  const formationRadius = Math.max(extent.x, extent.z) / 2 + 2;
   const loader = new THREE.TextureLoader();
   const loadedTextures: THREE.Texture[] = []; let loadFailed = false;
   const textures = await Promise.all([
@@ -56,7 +50,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   const [hex, crack, glint, dust, band, blast, groundCrack, pitArt, debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook] = textures as THREE.Texture[];
   // Every entry is loaded by the fixed list above.
   if (!hex || !crack || !glint || !dust || !band || !blast || !groundCrack || !columnBook || !flowBook || !pitArt || !debris || !orbArt || !impactArt || !ashBook || !waveBook || !releaseBook || !fireBook) throw new Error("Incomplete Taotie art");
-  const devour = createTaotieDevourFx(renderer, body.root, { hex, crack, band, glint, veins: groundCrack, ashBook, releaseBook, orbArt }, bronzeMaterials, reduced);
+  const devour = createTaotieDevourFx(renderer, body.root, { hex, crack, band, glint, veins: groundCrack, ashBook, releaseBook, orbArt }, sockets, reduced);
   band.wrapS = THREE.RepeatWrapping;
   for (const t of [debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   const group = new THREE.Group(); group.name = "taotie-painted-vfx"; body.root.add(group);
@@ -94,8 +88,8 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   });
   await Promise.all(formations.map(f => f.ready));
   for (const f of formations) f.setLook("earth", "#c99c35");
-  const cauldron = new THREE.Vector3(0, body.heightM * .89, -.7);
-  const jaw = new THREE.Vector3(0, body.heightM * .625, TAOTIE.mouthForwardMm / 1000);
+  const cauldron = new THREE.Vector3(), jaw = new THREE.Vector3();
+  const anchor = (socket: THREE.Object3D, out: THREE.Vector3): void => { socket.getWorldPosition(out); body.root.worldToLocal(out); };
   const mouth = card(glint, BRONZE.clone().multiplyScalar(6));
   const mouthRelease = card(releaseBook, BRONZE.clone().multiplyScalar(5)); taotieAtlas(mouthRelease.mat, 8, 4, 32);
   const inhaleBook = card(orbArt, BRONZE.clone().multiplyScalar(3)); taotieAtlas(inhaleBook.mat, 8, 8, 48);
@@ -135,10 +129,12 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     const strip = createRibbonStrip(40, mat); strip.mesh.renderOrder = 10; group.add(strip.mesh); return { strip, mat };
   });
   // The flight bodies, sheaths and shadows all sample approved library art.
+  const cauldronGeometry = taotieCauldron(bodySource);
   const projectileModels = Array.from({ length: 3 }, () => {
-    const model = cloneSkeleton(bodySource); model.name = "taotie-lobbed-bronze-cauldron";
-    model.scale.multiplyScalar(6 / body.heightM); model.visible = false; group.add(model); return model;
+    const model = new THREE.Mesh(cauldronGeometry, bronzeMaterial); model.name = "taotie-lobbed-bronze-cauldron";
+    model.visible = false; group.add(model); return model;
   });
+  const launchTimes = [-Infinity, -Infinity, -Infinity], origins = Array.from({ length: 3 }, () => new THREE.Vector3());
   const beamGround = card(blast, BRONZE.clone().multiplyScalar(.7), true);
   const projectiles = Array.from({ length: 3 }, () => ({
     body: (() => { const c = card(orbArt, BRONZE.clone().multiplyScalar(2.6)); taotieAtlas(c.mat, 8, 8, 48); return c; })(),
@@ -212,13 +208,26 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     const ownedBefore = mesh.onBeforeRender, ownedAfter = mesh.onAfterRender;
     restores.push(()=>{if(mesh.onBeforeRender===ownedBefore)mesh.onBeforeRender=before;if(mesh.onAfterRender===ownedAfter)mesh.onAfterRender=afterRender;});
   });
-  const bodyY = bodySource.position.y, contact = new THREE.Vector3(0, .2, TAOTIE.stompForwardMm / 1000);
+  const contact = new THREE.Vector3();
+  let lastPhase = 0, lastMeal = -1;
   return {
-    observe(world): void { observed = world; },
-    root: body.root, animator: body.animator, heightM: body.heightM, reachM: body.reachM,
+    observe(world): void {
+      observed = world;
+      const meal = world.boss.taotie?.empoweredAt ?? -1;
+      if ((world.boss.phase === 3 && lastPhase !== 3) || (meal >= 0 && meal !== lastMeal)) {
+        body.animator.roar(); active = false; for (const f of formations) f.close(clock, .3);
+      }
+      lastPhase = world.boss.phase; lastMeal = meal;
+    },
+    root: body.root, animator: body.animator, heightM: body.heightM, reachM: body.reachM, deathS: body.deathS,
+    hit(): void { body.hit?.(); },
+    release(def): void {
+      if (!active || def !== kind) return;
+      body.release?.(def); t0 = clock - charge;
+    },
     attack(seconds, def = TAOTIE.pull, x, z): void {
       if (!TAOTIE.sequence.includes(def as typeof TAOTIE.sequence[number])) return;
-      body.cancel(); body.attack(seconds);
+      body.cancel(); body.attack(seconds, def); launchTimes.fill(-Infinity);
       for (const f of formations) f.close(clock, .15);
       slot = (slot + 1) % 2; formations[slot]!.open(clock, Math.min(.75, seconds * .6));
       t0 = clock; charge = seconds; kind = def; aimX = x ?? body.root.position.x; aimZ = z ?? body.root.position.z + 1;
@@ -227,12 +236,14 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     cancel(): void { body.cancel(); active = false; shake = flash = 0; for (const f of formations) f.close(clock, .3); },
     pose(instance, dt, speed): void {
       clock += Math.max(0, dt);
-      if (active && (instance.dissolve ?? 0) > 0) { body.cancel(); active = false; for (const f of formations) f.close(clock, .2); }
+      if ((instance.dissolve ?? 0) > 0) { active = false; for (const f of formations) f.close(clock, .2); }
       if (active && Math.abs(aimX - instance.x) + Math.abs(aimZ - instance.z) > .01) heading = Math.atan2(aimX - instance.x, aimZ - instance.z); else heading = instance.heading;
       body.pose({ ...instance, heading }, dt, speed); body.root.updateMatrixWorld(true);
+      anchor(sockets.cauldron, cauldron); anchor(sockets.mouth, jaw);
       renderer.camera.getWorldQuaternion(cameraQ); body.root.getWorldQuaternion(invRoot).invert(); localQ.copy(invRoot).multiply(cameraQ);
       renderer.camera.getWorldPosition(cameraPos); body.root.worldToLocal(cameraPos);
-      const age = clock - t0, after = age - charge, charging = active && after < 0;
+      const age = clock - t0, waiting = body.animator.waitingForStrike;
+      const after = waiting ? -Math.max(.001, charge - age) : age - charge, charging = active && waiting;
       const stomp = kind === TAOTIE.stomp, beam = kind === TAOTIE.cone;
       const flightS = TAOTIE.flightMs / 1000, staggerS = TAOTIE.lobStaggerMs / 1000;
       const end = stomp ? flightS + 2 * staggerS + TAOTIE.waveMs / 1000 : beam ? flightS + TAOTIE.swallowMs / 1000 : TAOTIE.pullMs / 1000;
@@ -242,6 +253,10 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       dim += ((active || devouring ? 1 : 0) - dim) * (1 - Math.exp(-dt * 8));
       const q = smooth01(age / Math.max(.01, charge));
       const sink = beam ? jaw : cauldron;
+      for (const marker of body.animator.takeMarkers()) {
+        const n = marker === "release" ? 0 : marker === "release_2" ? 1 : marker === "release_3" ? 2 : -1;
+        if (n >= 0 && active) { launchTimes[n] = after; origins[n]!.copy(cauldron); }
+      }
       flash = active && after >= 0 ? Math.exp(-after * 35) : 0;
       shake = flash * .16;
       if (active && after >= 0 && !released) {
@@ -257,6 +272,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       throatOrb.mesh.position.copy(sink); billboard(throatOrb.mesh); throatOrb.mesh.scale.setScalar(2 + q * 4);
       throatOrb.mat.uniforms.frame!.value = clock * 24 % 47; throatOrb.mat.uniforms.alpha!.value = q * .85;
       furnace.mesh.visible = active && !beam && charging; furnace.mesh.scale.setScalar(3.8 + q * 1.2); furnace.mesh.rotation.z = clock * .45;
+      furnace.mesh.position.copy(cauldron);
       furnace.mat.uniforms.alpha!.value = q * .75;
       mouthRelease.mesh.visible = active && after >= 0 && after < .55;
       mouthRelease.mesh.position.copy(sink); billboard(mouthRelease.mesh); mouthRelease.mesh.scale.setScalar(8 + Math.max(0, after) * 8);
@@ -271,7 +287,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
         c.mat.uniforms.alpha!.value = power * (i < 2 ? .42 : .75); if (i >= 2) c.mat.uniforms.frame!.value = Math.min(31, Math.max(0, after) * 40);
       }
       for (let n = 0; n < projectiles.length; n++) {
-        const p = projectiles[n]!, flyAge = after - n * staggerS, u = Math.max(0, Math.min(1, flyAge / flightS));
+        const p = projectiles[n]!, flyAge = after - launchTimes[n]!, u = Math.max(0, Math.min(1, flyAge / flightS));
         destination.copy(lockedTarget);
         if (stomp) {
           destination.set(aimX + TAOTIE.lobOffsetsMm[n]![0] / 1000, 0, aimZ + TAOTIE.lobOffsetsMm[n]![1] / 1000);
@@ -279,9 +295,9 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
         }
         const live = active && after >= 0 && (stomp ? flyAge >= 0 && flyAge < flightS : beam ? n === 0 && after < flightS : n === 0 && after < .18);
         const v = stomp ? u : Math.min(1, after / (beam ? flightS : .18));
-        flightPoint.copy(sink).lerp(destination, v); flightPoint.y += stomp ? Math.sin(v * Math.PI) * 10 : .6;
+        flightPoint.copy(stomp ? origins[n]! : sink).lerp(destination, v); flightPoint.y += stomp ? Math.sin(v * Math.PI) * 10 : .6;
         for (const c of [p.body, p.shell]) { c.mesh.visible = live; c.mesh.position.copy(flightPoint); billboard(c.mesh); }
-        const mini = projectileModels[n]!; mini.visible = live && stomp; mini.position.copy(flightPoint); mini.position.y -= 1.8;
+        const mini = projectileModels[n]!; mini.visible = live && stomp; mini.position.copy(flightPoint);
         mini.rotation.set(Math.sin(v * Math.PI) * .3, clock * 2 + n * 2, Math.sin(v * Math.PI * 2) * .2);
         p.body.mesh.scale.setScalar(stomp ? 4.5 : beam ? 3.5 : 2.5);
         p.body.mat.uniforms.frame!.value = clock * 30 % 47; p.body.mat.uniforms.alpha!.value = live ? stomp ? .28 : 1 : 0;
@@ -297,7 +313,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       // A thick straight devour beam with inward scrolling veins; the lob trails follow their real arcs.
       for (let i = 0; i < streams.length; i++) {
         const { strip, mat } = streams[i]!;
-        const n = stomp ? i % 3 : 0, launch = stomp ? n * staggerS : 0;
+        const n = stomp ? i % 3 : 0, launch = stomp ? launchTimes[n]! : 0;
         const u = Math.max(0, Math.min(1, (after - launch) / flightS));
         const live = active && after >= launch && (stomp ? after < launch + flightS : beam ? after < end : after < .5);
         strip.mesh.visible = live;
@@ -313,7 +329,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
             return out.set(lockedTarget.x + Math.cos(turn) * r, .2 + Math.sin(s * Math.PI) * 1.3, lockedTarget.z + Math.sin(turn) * r);
           }
           const t = front + (tail - front) * s;
-          out.copy(sink).lerp(destination, t);
+          out.copy(stomp ? origins[n]! : sink).lerp(destination, t);
           out.y += stomp ? Math.sin(t * Math.PI) * 10 : .4;
           if (i >= 3 || beam && i > 0) { const a = t * 28 + clock * 12 + i * Math.PI / 2; out.x += Math.cos(a) * .65; out.y += Math.sin(a) * .65; }
           return out;
@@ -381,7 +397,6 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       if (active && emitClock >= 1 / 30) { if (vacuum) particles(lockedTarget, true); else if (charging) particles(sink, true); emitClock %= 1 / 30; }
       sparks.update(dt); dusts.update(dt);
       if (reduced()) shake = 0;
-      bodySource.position.y = bodyY + (charging ? -q * .45 : active && stomp && after < .35 ? -.5 * Math.exp(-after * 12) : 0);
       devour.sample((instance.dissolve ?? 0) > 0 ? null : observed, dt);
     },
     dispose(): void {
@@ -390,7 +405,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       if (scene.onAfterRender === ownAfter) scene.onAfterRender = afterRender;
       restores.forEach(restore => restore()); observed = null; group.removeFromParent(); formations.forEach(f => f.dispose()); rings.forEach(r => r.geom.dispose()); streams.forEach(s => s.strip.dispose());
       sparks.clear(); dusts.clear(); sparks.mesh.geometry.dispose(); (sparks.mesh.material as THREE.Material).dispose(); dusts.mesh.geometry.dispose(); (dusts.mesh.material as THREE.Material).dispose();
-      geo.dispose(); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose()); body.dispose();
+      geo.dispose(); cauldronGeometry.dispose(); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose()); body.dispose();
     },
   };
 }

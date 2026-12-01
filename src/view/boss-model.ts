@@ -27,6 +27,15 @@ export const TAIL_PITCH_RAD = 0.1;
 const TAIL_LENGTH = 0.7;
 const CONTACT: Readonly<Record<string, number>> = { m2m_bite: 0.5, Attack_Ground_Pound: 0.275 };
 
+type ClipMetadata = Record<string, { events?: Record<string, number> }>;
+/** GLTFLoader r170 keeps scene extras, but drops animation extras. */
+export function bossClipMetadata(model: THREE.Object3D): ClipMetadata {
+  const raw: unknown = model.userData.anim;
+  if (!raw) return {};
+  try { return (typeof raw === "string" ? JSON.parse(raw) : raw) as ClipMetadata; }
+  catch { return {}; }
+}
+
 export class BossAnimator {
   readonly mixer: THREE.AnimationMixer;
   state: BossClipState = "idle";
@@ -37,11 +46,28 @@ export class BossAnimator {
   private delay = -1;
   private pendingRate = 1;
   private attacking = false;
+  private readonly shots = new Map<string, THREE.AnimationAction>();
+  private readonly metadata: ClipMetadata;
+  private readonly attackDefs: BossAssetDef["attacks"];
+  private keyed: { def: string; action: THREE.AnimationAction; windup: number; release: number; waiting: boolean } | null = null;
+  private readonly markers: string[] = [];
+  private readonly roarAction: THREE.AnimationAction | null;
+  private readonly hitAction: THREE.AnimationAction | null;
+  private readonly deathAction: THREE.AnimationAction | null;
+  private dead = false;
+  private hitAge = Infinity;
+
+  get clipName(): string | null { return this.current?.getClip().name ?? null; }
+  get clipTime(): number { return this.current?.time ?? 0; }
+  get waitingForStrike(): boolean { return this.keyed?.waiting ?? false; }
+  takeMarkers(): string[] { return this.markers.splice(0); }
 
   get attackRate(): number { return this.pendingRate; }
 
   constructor(private readonly model: THREE.Object3D, clips: readonly THREE.AnimationClip[], def: BossAssetDef) {
     this.mixer = new THREE.AnimationMixer(model);
+    this.metadata = bossClipMetadata(model);
+    this.attackDefs = def.attacks;
     const find = (name: string | null): THREE.AnimationClip | undefined => clips.find((c) => name !== null && c.name === name);
     const idle = find(def.clips.idle) ?? find(def.clips.walk);
     const walk = find(def.clips.walk) ?? idle;
@@ -52,6 +78,20 @@ export class BossAnimator {
     const attack = find(def.clips.attack);
     this.shot = attack ? this.mixer.clipAction(attack.clone()).setLoop(THREE.LoopOnce, 1) : null;
     if (this.shot) this.shot.clampWhenFinished = true;
+    const once = (name: string | undefined): THREE.AnimationAction | null => {
+      const clip = name ? find(name) : undefined;
+      if (!clip) return null;
+      const action = this.mixer.clipAction(clip.clone()).setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true; return action;
+    };
+    for (const [key, move] of Object.entries(def.attacks ?? {})) {
+      const action = once(move.clip); if (action) this.shots.set(key, action);
+    }
+    this.roarAction = once(def.clips.roar);
+    this.deathAction = once(def.clips.death);
+    const hit = def.clips.hit ? find(def.clips.hit) : undefined;
+    this.hitAction = hit && idle ? this.mixer.clipAction(THREE.AnimationUtils.makeClipAdditive(hit.clone(), 0, idle, 60))
+      .setLoop(THREE.LoopOnce, 1).setEffectiveWeight(0) : null;
     this.current = this.loops.idle;
     this.current?.play();
     this.mixer.addEventListener("finished", this.finished);
@@ -59,7 +99,8 @@ export class BossAnimator {
   }
 
   private readonly finished = (event: THREE.AnimationMixerEventMap["finished"]): void => {
-    if (event.action !== this.shot) return;
+    if (this.dead || (event.action !== this.shot && event.action !== this.keyed?.action && event.action !== this.roarAction)) return;
+    this.keyed = null;
     this.attacking = false;
     this.transition(this.loops[this.base], 0.3);
     this.state = this.base;
@@ -76,13 +117,26 @@ export class BossAnimator {
   }
 
   move(speed: number): void {
+    if (this.dead) return;
     const next = bossLocomotion(speed);
     if (next === this.base) return;
     this.base = next;
     if (!this.attacking && this.delay < 0) { this.transition(this.loops[next], 0.25); this.state = next; }
   }
 
-  attack(strikeInS: number): void {
+  attack(strikeInS: number, def?: string): void {
+    if (this.dead) return;
+    const move = def ? this.attackDefs?.[def] : undefined, action = def ? this.shots.get(def) : undefined;
+    if (move && action) {
+      this.delay = -1; this.attacking = true; this.state = "attack"; this.markers.length = 0;
+      const events = this.metadata[move.clip]?.events;
+      this.keyed = { def: def!, action, windup: events?.windup_end ?? move.windupEnd,
+        release: events?.release ?? action.getClip().duration * move.release, waiting: true };
+      // Reach the authored hold early; only the sim's strike is allowed to unlock it.
+      this.pendingRate = Math.max(1, this.keyed.windup / Math.max(.01, strikeInS));
+      if (this.current === action) action.reset().play(); else this.transition(action, .12);
+      action.setEffectiveTimeScale(this.pendingRate); return;
+    }
     this.state = "attack";
     if (!this.shot) { this.delay = -1; return; }
     const contact = this.shot.getClip().duration * (CONTACT[this.shot.getClip().name] ?? 0.5);
@@ -91,6 +145,8 @@ export class BossAnimator {
   }
 
   cancel(): void {
+    if (this.dead) return;
+    this.keyed = null; this.markers.length = 0;
     this.delay = -1;
     this.attacking = false;
     this.transition(this.loops[this.base], 0.3);
@@ -98,6 +154,17 @@ export class BossAnimator {
   }
 
   update(dt: number): void {
+    if (this.hitAction && this.hitAge < this.hitAction.getClip().duration) {
+      this.hitAge += dt;
+      this.hitAction.setEffectiveWeight(Math.min(1, this.hitAge / .05) * Math.min(1, Math.max(0, (this.hitAction.getClip().duration - this.hitAge) / .3)));
+    }
+    const keyed = this.keyed;
+    if (keyed?.waiting) {
+      const advance = Math.min(Math.max(0, keyed.windup - keyed.action.time), dt * this.pendingRate);
+      keyed.action.setEffectiveTimeScale(dt > 0 ? advance / dt : 0);
+      this.mixer.update(dt); return;
+    }
+    const previousTime = keyed?.action.time ?? 0;
     if (this.delay >= 0) {
       const wait = Math.min(dt, this.delay);
       this.mixer.update(wait);
@@ -114,6 +181,34 @@ export class BossAnimator {
       }
     } else this.mixer.update(dt);
     if (!this.shot && this.state === "attack") this.state = this.base;
+    if (keyed) for (const [name, time] of Object.entries(this.metadata[keyed.action.getClip().name]?.events ?? {})) {
+      if (time > previousTime && time <= keyed.action.time) this.markers.push(name);
+    }
+  }
+
+  /** The sim's strike opens the release on this frame; markers never move a sim hit. */
+  release(def?: string): void {
+    const keyed = this.keyed;
+    if (!keyed?.waiting || (def && keyed.def !== def)) return;
+    keyed.waiting = false; keyed.action.time = keyed.release;
+    keyed.action.setEffectiveTimeScale(1); this.markers.push("release"); this.mixer.update(0);
+  }
+
+  roar(): void {
+    if (this.dead || !this.roarAction) return;
+    this.keyed = null; this.delay = -1; this.attacking = true; this.state = "attack";
+    if (this.current === this.roarAction) this.roarAction.reset().play(); else this.transition(this.roarAction, .15);
+  }
+
+  hit(): void {
+    if (this.dead || !this.hitAction) return;
+    this.hitAge = 0; this.hitAction.reset().setEffectiveWeight(0).play();
+  }
+
+  die(): void {
+    if (this.dead || !this.deathAction) return;
+    this.dead = true; this.keyed = null; this.delay = -1; this.markers.length = 0;
+    this.hitAction?.stop(); this.transition(this.deathAction, .1);
   }
 
   dispose(): void {
@@ -128,8 +223,11 @@ export interface BossModel {
   readonly animator: BossAnimator;
   readonly heightM: number;
   readonly reachM: number;
+  readonly deathS?: number;
   /** `def`: the telegraph that started the strike (a model may play a different move per telegraph); `toX`, `toZ`: its target (m). */
   attack(strikeInS: number, def?: string, toX?: number, toZ?: number, id?: number): void;
+  release?(def: string, id?: number): void;
+  hit?(): void;
   cancel(): void;
   pose(instance: CrowdInstance, dt: number, speed: number): void;
   dispose(): void;
@@ -272,7 +370,7 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
     }
     if (!spine) {
       source.scale.multiplyScalar(fit);
-      source.position.set(-(box.min.x + box.max.x) / 2 * fit, -box.min.y * fit, -(box.min.z + box.max.z) / 2 * fit);
+      if (id !== "taotie") source.position.set(-(box.min.x + box.max.x) / 2 * fit, -box.min.y * fit, -(box.min.z + box.max.z) / 2 * fit);
       source.rotation.y += def.yawOffsetRad;
     }
     const animator = new BossAnimator(source, gltf.animations, def);
@@ -295,7 +393,10 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
     const reach = spine ? spine.length * 0.6 : Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) * fit / 2;
     const model: BossModel = {
       root, animator, heightM: targetHeight, reachM: reach,
-      attack(seconds): void { animator.attack(seconds); pendingAttack = seconds; },
+      ...(def.clips.death ? { deathS: 5.8 } : {}),
+      attack(seconds, telegraph): void { animator.attack(seconds, telegraph); pendingAttack = seconds; },
+      release(telegraph): void { animator.release(telegraph); },
+      hit(): void { animator.hit(); },
       cancel(): void { pendingAttack = null; animator.cancel(); spine?.cancel(); coil?.cancel(); },
       pose(instance, dt, speed): void {
         root.visible = true;
@@ -304,6 +405,7 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
         root.scale.setScalar(instance.size ?? 1);
         outline(instance.outline ?? 1);
         elapsed += dt;
+        if ((instance.dissolve ?? 0) > 0) animator.die();
         animator.move(speed); animator.update(dt);
         if (spine && deform) {
           const half = spine.length / 2;
@@ -318,7 +420,7 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
         if (coil && coilDeform) { if (pendingAttack !== null) coil.attack(pendingAttack); coil.update(dt); coilDeform.update(0, 0, 0); }
         pendingAttack = null;
         tails.forEach((tail, i) => { tail.rotation.y = (i / 8 - 0.5) * TAIL_SPREAD_RAD + Math.sin(elapsed * 1.4 + i * 0.7) * 0.10471975511965977; });
-        const dissolve = instance.dissolve ?? 0;
+        const dissolve = def.clips.death ? Math.max(0, ((instance.dissolve ?? 0) * 5.8 - 5.0) / .8) : instance.dissolve ?? 0;
         if (dissolve > 0 || died) {
           died = true;
           for (const { material, opacity } of surfaces) {

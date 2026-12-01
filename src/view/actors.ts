@@ -501,20 +501,25 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     async preloadBoss(world): Promise<void> {
       const id = world.stage.boss;
       if (!id || options.loadBoss || typeof document === "undefined") return;
-      const key = bossKey(id);
-      for (const [other, pending] of bossPreloads) if (other !== key) {
+      // Survival can summon Taotie too. Prepare its 4K rig during the same loading gate.
+      const ids: BossId[] = world.header?.mode === "survival" && id !== "taotie" ? [id, "taotie"] : [id];
+      const keys = ids.map(bossKey);
+      for (const [other, pending] of bossPreloads) if (!keys.includes(other)) {
         bossPreloads.delete(other);
         void pending.then(model => model.dispose(), () => {});
       }
-      let loading = bossPreloads.get(key);
-      if (!loading) {
-        loading = loadBoss(id);
-        bossPreloads.set(key, loading);
+      for (const candidate of ids) {
+        const key = bossKey(candidate);
+        let loading = bossPreloads.get(key);
+        if (!loading) {
+          loading = loadBoss(candidate);
+          bossPreloads.set(key, loading);
+        }
+        const model = await loading;
+        if (disposed || bossPreloads.get(key) !== loading) return;
+        model.root.visible = false;
+        renderer.layers.actors.add(model.root);
       }
-      const model = await loading;
-      if (disposed || bossPreloads.get(key) !== loading) return;
-      model.root.visible = false;
-      renderer.layers.actors.add(model.root);
     },
     get drawn(): number {
       return recs.size;
@@ -538,6 +543,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             attacks.set(beast.serial, { id: event.id, strikeTick: event.strikeTick, def: event.def, toX: event.toX, toZ: event.toZ });
             const model = recs.get(beast.serial)?.bossModel;
             if (model) model.attack(Math.max(0, (event.strikeTick - _world.tick) / SIM.tickHz), event.def, event.toX, event.toZ, event.id);
+          } else if (event.stage === "strike" && attacks.get(event.source.serial)?.id === event.id) {
+            recs.get(event.source.serial)?.bossModel?.release?.(event.def, event.id);
           } else if (event.stage === "cancel" && attacks.get(event.source.serial)?.id === event.id) {
             attacks.delete(event.source.serial);
             recs.get(event.source.serial)?.bossModel?.cancel();
@@ -558,6 +565,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             if (event.source !== "slot1") rec.colourAt = nowS;
             rec.hitAt = nowS;
             rec.hitTier = event.tier;
+            rec.bossModel?.hit?.();
             const length = Math.hypot(event.x, event.z) || 1;
             rec.hitDirX = event.x / length;
             rec.hitDirZ = event.z / length;

@@ -26,7 +26,7 @@ describe("boss clips and the real actors handoff", () => {
   it("blends idle/walk and aligns a one-shot contact with the strike, then recovers", () => {
     const root = new THREE.Group();
     const clips = ["m2m_idle", "m2m_trot", "m2m_bite"].map((name) => new THREE.AnimationClip(name, 1, [new THREE.NumberKeyframeTrack(".position[y]", [0, 0.5, 1], [0, 1, 0])]));
-    const animator = new BossAnimator(root, clips, BOSS_ASSETS.taotie);
+    const animator = new BossAnimator(root, clips, BOSS_ASSETS.baihu);
     animator.move(0); expect(animator.state).toBe("idle");
     animator.move(1); animator.update(0.25); expect(animator.state).toBe("walk");
     animator.attack(2); expect(animator.state).toBe("attack");
@@ -79,7 +79,7 @@ describe("boss clips and the real actors handoff", () => {
   it("swaps once after load, routes attack/cancel by serial, and never resurrects a disposed view", async () => {
     let resolve!: (model: BossModel) => void;
     const pending = new Promise<BossModel>((r) => { resolve = r; });
-    const model = { root: new THREE.Group(), heightM: 2.5, reachM: 2, attack: vi.fn(), cancel: vi.fn(), pose: vi.fn(), dispose: vi.fn() } as unknown as BossModel;
+    const model = { root: new THREE.Group(), heightM: 2.5, reachM: 2, attack: vi.fn(), release: vi.fn(), cancel: vi.fn(), pose: vi.fn(), dispose: vi.fn() } as unknown as BossModel;
     const r = renderer();
     const actors = createActors(r, { loadBoss: () => pending });
     actors.setBossModel("baihu");
@@ -92,6 +92,9 @@ describe("boss clips and the real actors handoff", () => {
     expect(model.pose).toHaveBeenCalled(); expect(model.attack).toHaveBeenCalledWith(2);
     actors.onEvents([{ ...event, stage: "strike" } as SimEvent], world());
     expect(model.attack).toHaveBeenCalledTimes(1);
+    expect(model.release).toHaveBeenCalledWith("vuong-vo-xe", 7);
+    actors.onEvents([{ ...event, id: 8, stage: "strike" } as SimEvent], world());
+    expect(model.release).toHaveBeenCalledTimes(1);
     actors.onEvents([{ ...event, stage: "cancel" } as SimEvent], world());
     expect(model.cancel).toHaveBeenCalledTimes(1);
     actors.dispose(); expect(model.dispose).toHaveBeenCalledTimes(1);

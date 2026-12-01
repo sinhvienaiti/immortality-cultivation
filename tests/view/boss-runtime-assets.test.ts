@@ -6,6 +6,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { describe, expect, it } from "vitest";
 import { BOSS_ASSETS } from "../../src/content/boss-assets";
 import { loadBossModel } from "../../src/view/boss-model";
+import { taotieCauldron } from "../../src/view/taotie-cauldron";
 import type { CrowdInstance } from "../../src/view/crowd";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -28,6 +29,17 @@ describe("actual boss GLBs (CPU integration; not visual acceptance)", () => {
       const instance: CrowdInstance = { x: 0, y: 0, z: -10, heading: 0.2, size: 1, clip: 0, clipTime: 0, flash: 0, squash: 1, dissolve: 0, tint: 0 };
       model.pose(instance, 1 / 60, 0);
       expect(model.root.visible).toBe(true);
+      if (def.id === "taotie") {
+        const cauldron = taotieCauldron(model.root);
+        expect(cauldron.getAttribute("position").count).toBeGreaterThan(100);
+        expect(cauldron.getAttribute("position").count).toBeLessThan(134279 * 3 / 2);
+        expect(cauldron.getAttribute("skinIndex")).toBeUndefined();
+        expect(cauldron.getAttribute("uv")).toBeDefined();
+        expect(cauldron.boundingBox!.max.x - cauldron.boundingBox!.min.x).toBeCloseTo(2.8, 4);
+        expect(model.root.getObjectByName("FX_MOUTH")).toBeDefined();
+        expect(model.root.getObjectByName("FX_CAULDRON")).toBeDefined();
+        cauldron.dispose();
+      }
       if (def.id === "ninetails") {
         const mount = model.root.getObjectByName("tail_1")!.children.find((c) => (c as THREE.Group).isGroup)!;
         expect(mount.children).toHaveLength(9);

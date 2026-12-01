@@ -368,6 +368,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     highlight.position.set(at ? uToM(at.x) : slot.at.xMm / 1000, 0.045, at ? uToM(at.z) : slot.at.zMm / 1000);
   };
 
+  const mealEnd = new THREE.Vector3();
   const syncMechs = (world: World, dt: number, alpha: number): void => {
     const states = world.mechanisms?.slots;
     for (let index = 0; index < field.mechSlots.length; index += 1) {
@@ -414,9 +415,11 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
         if (flight && boss?.alive && boss.serial === flight.source?.serial) {
           const t = Math.min(1, Math.max(0, (world.tick - 1 + alpha - flight.startTick) / Math.max(1, flight.strikeTick - flight.startTick)));
           const u = taotieMealProgress(t), shrink = (1 + Math.sin(t * Math.PI) * .5) * (1 - Math.max(0, (u - .7) / .3) * .88);
-          rec.group.position.set(uToM(flight.from.x) * (1 - u) + uToM(boss.x) * u,
-            u * TAOTIE.heightMm / 1000 * .89 + taotieMealLift(t, reduced()),
-            uToM(flight.from.z) * (1 - u) + uToM(boss.z) * u);
+          const socket = renderer.layers.actors.getObjectByName("boss-taotie-approved-31-bones")?.getObjectByName("FX_MOUTH");
+          if (socket) { socket.getWorldPosition(mealEnd); group.worldToLocal(mealEnd); }
+          else mealEnd.set(uToM(boss.x), TAOTIE.heightMm / 1000 * .625, uToM(boss.z));
+          rec.group.position.set(uToM(flight.from.x), .7, uToM(flight.from.z)).lerp(mealEnd, u);
+          rec.group.position.y += taotieMealLift(t, reduced());
           rec.group.scale.multiplyScalar(shrink);
           rec.group.rotation.y = slotYaw(slot) + (reduced() ? 0 : t * Math.PI * 2);
         } else rec.group.rotation.y = slotYaw(slot);
