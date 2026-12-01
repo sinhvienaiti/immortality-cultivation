@@ -1,9 +1,21 @@
 import * as THREE from "three";
 import type { Renderer3D } from "./renderer";
+import { uploadSpread } from "./xiangliu-fx/preload";
+import { warmTextures } from "./warm-textures";
 
 interface Loads { active: Map<string, number>; revision: number }
 const watchers = new Set<Loads>();
 let restoreLoads: (() => void) | null = null;
+function warmSnapshot(source: THREE.Object3D): THREE.Object3D {
+  let copy: THREE.Object3D;
+  if (source instanceof THREE.InstancedMesh) {
+    // InstancedMesh.clone copies capacity-sized arrays, only to replace them below.
+    copy = new THREE.InstancedMesh(source.geometry, source.material, 0);
+    THREE.Object3D.prototype.copy.call(copy, source, false);
+  } else copy = source.clone(false);
+  for (const child of source.children) copy.add(warmSnapshot(child));
+  return copy;
+}
 function watchLoads(): { loads: Loads; stop(): void } {
   const loads: Loads = { active: new Map(), revision: 0 };
   if (watchers.size === 0) {
@@ -60,16 +72,10 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       for (const { material } of passes) for (const uniform of Object.values(material.uniforms)) take(uniform.value);
       take(view.scene.background); take(view.scene.environment);
       // Chrome can defer PNG/JPEG decode until texSubImage2D, blocking the first skill frame.
-      await Promise.all([...textures].map(async texture => {
-        const image: unknown = texture.image;
-        if (image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) {
-          await image.decode().catch(() => undefined);
-        }
-      }));
-      for (const texture of textures) { if (texture.image) gl.initTexture(texture); await frame(); }
+      await warmTextures(gl, textures);
 
       // A detached clone shares the actual geometry/materials while revealing hidden FX only offscreen.
-      const scene = view.scene.clone(true);
+      const scene = warmSnapshot(view.scene) as THREE.Scene;
       const originals: THREE.Object3D[] = [];
       view.scene.traverse(object => originals.push(object));
       const lights: boolean[] = [];
@@ -80,11 +86,16 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
         lights.push(visible);
       });
       let light = 0, index = 0;
+      const draws: THREE.Object3D[] = [];
+      const masks = new Map<THREE.Object3D, number>();
       const instances: { mesh: THREE.InstancedMesh; matrix: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute | null; morph: THREE.DataTexture | null }[] = [];
       const empty = new Map<THREE.BufferGeometry, { start: number; count: number; instances?: number }>();
       scene.traverse(object => {
         const source = originals[index++];
         object.visible = object instanceof THREE.Light ? lights[light++] ?? false : true;
+        if ((object as THREE.Mesh).material) {
+          draws.push(object); masks.set(object, object.layers.mask); object.layers.mask = 0;
+        }
         if (object instanceof THREE.Sprite || object instanceof THREE.Line || object instanceof THREE.Points) object.frustumCulled = false;
         if (object instanceof THREE.InstancedMesh && source instanceof THREE.InstancedMesh) {
           // InstancedMesh.clone copies these attributes. Upload the live buffers, then detach them
@@ -107,28 +118,45 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       // Use the real pixel workload: a tiny target links shaders but does not touch the texture pages
       // and driver render paths that the first full-size boss draw needs.
       try {
+        // compileAsync submits the entire traversal synchronously before it starts waiting.
+        // Submit small groups first; the final async call only waits for the cached programs.
+        await uploadSpread(draws, object => {
+          const children = object.children;
+          gl.setRenderTarget(target);
+          try { object.children = []; gl.compile(object, view.camera, scene); }
+          finally { object.children = children; gl.setRenderTarget(previous); }
+        }, frame);
         gl.setRenderTarget(target);
-        const compiled = gl.compileAsync(scene, view.camera);
-        gl.setRenderTarget(previous);
+        let compiled: Promise<THREE.Object3D>;
+        try { compiled = gl.compileAsync(scene, view.camera); }
+        finally { gl.setRenderTarget(previous); }
         await compiled;
-        for (const material of materials) {
+        await uploadSpread(materials, material => {
           const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
           state.currentProgram?.getUniforms();
-        }
-        gl.setRenderTarget(target);
+        }, frame);
         // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
-        try {
-          for (const geometry of empty.keys()) {
-            geometry.setDrawRange(0, Infinity);
-            if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+        await uploadSpread(draws, object => {
+          const geometry = (object as THREE.Mesh).geometry;
+          const state = empty.get(geometry);
+          gl.setRenderTarget(target);
+          try {
+            object.layers.mask = masks.get(object)!;
+            if (state) {
+              geometry.setDrawRange(0, Infinity);
+              if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+            }
+            gl.render(scene, view.camera);
+          } finally {
+            object.layers.mask = 0;
+            if (state) {
+              geometry.setDrawRange(state.start, state.count);
+              if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
+            }
+            gl.setRenderTarget(previous);
           }
-          gl.render(scene, view.camera);
-        } finally {
-          for (const [geometry, state] of empty) {
-            geometry.setDrawRange(state.start, state.count);
-            if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
-          }
-        }
+        }, frame);
+        for (const [object, mask] of masks) object.layers.mask = mask;
         // Disabled ShaderPasses (boss haze, impact optics) do not belong to the main scene.
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
         const geometry = new THREE.PlaneGeometry(2, 2), write = target.clone();

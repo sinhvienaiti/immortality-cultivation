@@ -24,7 +24,7 @@ function renderer(enabled=true,quality="high"):Renderer3D {
 const urls:string[]=[];
 beforeEach(()=>{
  urls.length=0;
- vi.spyOn(THREE.TextureLoader.prototype,"load").mockImplementation((url,onLoad)=>{urls.push(String(url));const t=new THREE.Texture();t.userData.url=String(url);queueMicrotask(()=>onLoad?.(t));return t;});
+ vi.spyOn(THREE.TextureLoader.prototype,"load").mockImplementation((url,onLoad)=>{urls.push(String(url));const t=new THREE.Texture();t.image={width:1,height:1};t.userData.url=String(url);queueMicrotask(()=>onLoad?.(t));return t;});
  vi.stubGlobal("fetch",vi.fn(async(url:string)=>({ok:true,json:async()=>JSON.parse(readFileSync(new URL("../../public"+url,import.meta.url),"utf8"))})));
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -138,18 +138,19 @@ describe("Frost rain runtime xa4",()=>{
    expect(snapshot(r)).toEqual(snapshot(reference));
   }finally{f.dispose();single.dispose();}
  });
- it("uploads every rain texture and compiles hidden meshes and the high-tier post pass during prepare",async()=>{
+ it("awaits rain texture uploads and prepares the post pass before the battle scene warmup",async()=>{
   const r=renderer(),buffer=new THREE.WebGLRenderTarget(2,2);let active:THREE.WebGLRenderTarget|null=null;
   const compile=vi.fn(()=>expect(active).not.toBe(null)),initTexture=vi.fn(),render=vi.fn();
   Object.defineProperty(r.stage,"renderer",{value:{compile,render,initTexture,getRenderTarget:()=>active,setRenderTarget:(target:THREE.WebGLRenderTarget|null)=>{active=target;}}});
   Object.defineProperties(r.stage.composer,{readBuffer:{value:buffer},writeBuffer:{value:buffer}});
   const f=new FrostLance(r);f.prepare([0]);
   try {
-   await vi.waitFor(()=>expect(compile).toHaveBeenCalledTimes(2));
+   await f.ready();
+   expect(compile).toHaveBeenCalledTimes(1);
    const uploaded=initTexture.mock.calls.map(([t])=>(t as THREE.Texture).userData.url as string);
    for(const suffix of ["ice-ult/cracked-surface.png","ice-ult/dust.png","ice/ice-vortex-loop.atlas.png","sigils/ice/ice-crack.png"])expect(uploaded).toContain(V+suffix);
    expect(r.layers.fx.getObjectByName("frost-rain")!.visible).toBe(false);
-   f.prepare([0]);expect(compile).toHaveBeenCalledTimes(2);expect(render).toHaveBeenCalledTimes(1);expect(active).toBe(null);
+   f.prepare([0]);await f.ready();expect(compile).toHaveBeenCalledTimes(1);expect(render).not.toHaveBeenCalled();expect(active).toBe(null);
   }finally{f.dispose();buffer.dispose();}
  });
  it("retains dead victims at their final position, pops a shell then shatters it",()=>{

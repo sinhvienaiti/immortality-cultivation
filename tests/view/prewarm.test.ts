@@ -15,7 +15,7 @@ function fixture() {
   mesh.count = 0; mesh.visible = false; scene.add(mesh);
   const target = new THREE.WebGLRenderTarget(20, 10, { type: THREE.HalfFloatType, samples: 4 });
   const gl = Object.assign(Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer, {
-    initTexture: vi.fn(), compileAsync: vi.fn(async (object: THREE.Object3D, _camera: THREE.Camera) => object), render: vi.fn(),
+    initTexture: vi.fn(), compile: vi.fn(), compileAsync: vi.fn(async (object: THREE.Object3D, _camera: THREE.Camera) => object), render: vi.fn(),
     getRenderTarget: vi.fn(() => target), setRenderTarget: vi.fn(), getContext: vi.fn(() => ({ finish: vi.fn() })),
     properties: { get: vi.fn(() => ({ currentProgram: { getUniforms: vi.fn() } })) },
   });
@@ -58,13 +58,17 @@ it("draws empty instance pools offscreen without changing their live buffers or 
   vi.mocked(gl.render).mockImplementation(object => {
     const warmed = (object.children[1] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
     expect(warmed).toBe(geometry);
-    expect(warmed.instanceCount).toBe(1); expect(warmed.drawRange.count).toBe(Infinity);
+    if (object.children[1]!.layers.mask !== 0) {
+      expect(warmed.instanceCount).toBe(1); expect(warmed.drawRange.count).toBe(Infinity);
+    } else {
+      expect(warmed.instanceCount).toBe(0); expect(warmed.drawRange.count).toBe(0);
+    }
     draws++;
   });
   await beginSceneWarmup(view)!();
   const scene = vi.mocked(gl.compileAsync).mock.calls[0]![0];
   const warmed = (scene.children[1] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
-  expect(warmed).toBe(geometry); expect(draws).toBe(1); expect(disposed).toBe(0);
+  expect(warmed).toBe(geometry); expect(draws).toBe(2); expect(disposed).toBe(0);
   expect(geometry.instanceCount).toBe(0); expect(geometry.drawRange.count).toBe(0);
 });
 
@@ -72,6 +76,7 @@ it("uploads original instance buffers and detaches them before clone disposal", 
   const { view, gl, mesh } = fixture();
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(6), 3);
   const matrix = mesh.instanceMatrix, color = mesh.instanceColor;
+  const cloneMatrix = vi.spyOn(matrix, "clone"), cloneColor = vi.spyOn(color, "clone");
   let deletedMatrix: THREE.InstancedBufferAttribute | undefined;
   vi.mocked(gl.render).mockImplementation(object => {
     const copy = object.children[0] as THREE.InstancedMesh;
@@ -82,6 +87,28 @@ it("uploads original instance buffers and detaches them before clone disposal", 
   expect(deletedMatrix).toBeDefined(); expect(deletedMatrix).not.toBe(matrix);
   expect(mesh.instanceMatrix).toBe(matrix); expect(mesh.instanceColor).toBe(color);
   expect(mesh.count).toBe(0);
+  expect(cloneMatrix).not.toHaveBeenCalled(); expect(cloneColor).not.toHaveBeenCalled();
+});
+
+it("submits one drawable at a time with the scene lighting and preserves the live layers", async () => {
+  const { view, gl, mesh } = fixture();
+  const child = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+  mesh.add(child);
+  const light = new THREE.PointLight(); view.scene.add(light);
+  vi.mocked(gl.compile).mockImplementation((object, camera, lighting) => {
+    expect(object.children).toEqual([]); expect(camera).toBe(view.camera);
+    expect(lighting!.children[1]).toBeInstanceOf(THREE.PointLight);
+    return new Set();
+  });
+  vi.mocked(gl.render).mockImplementation(scene => {
+    const shown: THREE.Object3D[] = [];
+    scene.traverse((object: THREE.Object3D) => { if ((object as THREE.Mesh).material && object.layers.test(view.camera.layers)) shown.push(object); });
+    expect(shown).toHaveLength(1);
+    expect(mesh.layers.mask).toBe(1); expect(child.layers.mask).toBe(1);
+  });
+  await beginSceneWarmup(view)!();
+  expect(gl.compile).toHaveBeenCalledTimes(2); expect(gl.render).toHaveBeenCalledTimes(2);
+  expect(mesh.children).toEqual([child]); expect(mesh.visible).toBe(false);
 });
 
 it("restores an empty pool after a failed GPU draw", async () => {

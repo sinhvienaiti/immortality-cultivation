@@ -48,6 +48,13 @@ export function createSpawnPortals(parent: THREE.Group, loadTexture: (url: strin
   let cursor = 0;
   let active = 0;
 
+  const prepare = (): void => {
+    if (texture !== null) return;
+    texture = loadTexture(SPAWN_PORTAL.texture);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    for (const rec of pool) { rec.mesh.material.map = texture; rec.mesh.material.needsUpdate = true; }
+  };
+
   const update = (tick: number, alpha = 0): void => {
     const now = tick + Math.max(0, Math.min(1, alpha));
     active = 0;
@@ -78,11 +85,7 @@ export function createSpawnPortals(parent: THREE.Group, loadTexture: (url: strin
       if (matchMode(world.header ?? {}) !== "survival") return;
       for (const event of events) {
         if (event.type !== "spawn-portal") continue;
-        if (texture === null) {
-          texture = loadTexture(SPAWN_PORTAL.texture);
-          texture.colorSpace = THREE.SRGBColorSpace;
-          for (const rec of pool) { rec.mesh.material.map = texture; rec.mesh.material.needsUpdate = true; }
-        }
+        prepare();
         for (const point of event.points) {
           let rec = pool[cursor]!;
           for (let i = 0; i < pool.length; i += 1) {
@@ -100,7 +103,11 @@ export function createSpawnPortals(parent: THREE.Group, loadTexture: (url: strin
         }
       }
     },
-    frame(world: World, info: FrameInfo): void { update(world.tick, info.alpha); },
+    frame(world: World, info: FrameInfo): void {
+      // Include the first warning's image and map shader in the match's prep warmup.
+      if (matchMode(world.header ?? {}) === "survival") prepare();
+      update(world.tick, info.alpha);
+    },
     dispose(): void {
       group.removeFromParent();
       geometry.dispose();

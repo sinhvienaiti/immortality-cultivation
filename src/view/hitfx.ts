@@ -875,6 +875,29 @@ export class IcNumberSprites {
     renderer.autoClear = clear;
   }
 
+  async warm(renderer: THREE.WebGLRenderer): Promise<void> {
+    // These glyphs render after OutputPass, directly to the screen rather than into the HDR scene.
+    const previous = renderer.getRenderTarget();
+    let compiled: Promise<THREE.Object3D>;
+    try { renderer.setRenderTarget(null); compiled = renderer.compileAsync(this.scene, this.camera); }
+    finally { renderer.setRenderTarget(previous); }
+    await compiled;
+    const state = renderer.properties.get(this.mesh.material) as { currentProgram?: { getUniforms(): unknown } };
+    state.currentProgram?.getUniforms();
+    renderer.initTexture(this.mesh.material.uniforms.uAtlas!.value as THREE.Texture);
+    // A zero-area, zero-alpha glyph submits the real backbuffer pipeline without painting a number.
+    const count = this.mesh.geometry.instanceCount, clear = renderer.autoClear;
+    try {
+      renderer.setRenderTarget(null);
+      this.mesh.geometry.instanceCount = Math.max(1, count);
+      this.render(renderer);
+    } finally {
+      this.mesh.geometry.instanceCount = count;
+      renderer.autoClear = clear;
+      renderer.setRenderTarget(previous);
+    }
+  }
+
   dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material.uniforms.uAtlas!.value as THREE.Texture).dispose();
@@ -913,6 +936,11 @@ class DamageNumbersImpl implements DamageNumbers, Overlay {
 
   get live(): number {
     return this.field.live;
+  }
+
+  async warm(gl: THREE.WebGLRenderer): Promise<void> {
+    this.sprites ??= new IcNumberSprites(IC_NUMBERS);
+    await this.sprites.warm(gl);
   }
 
   show(target: number, amount: number, x: number, y: number, z: number, tier: number, style?: number): void {
@@ -1109,6 +1137,11 @@ class SkillNumbersImpl implements SkillNumbers, Overlay {
 
   get live(): number {
     return this.field.live;
+  }
+
+  async warm(gl: THREE.WebGLRenderer): Promise<void> {
+    this.sprites ??= new IcNumberSprites(IC_SKILL_NUMBERS, this.look);
+    await this.sprites.warm(gl);
   }
 
   /** Is number i one of the headlines? */

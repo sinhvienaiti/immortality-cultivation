@@ -1,6 +1,7 @@
 /** Painted formation components, recipe §9. View only; time is supplied by the caller in seconds. */
 import * as THREE from "three";
 import { emitViewSound } from "../../audio/skill-cues";
+import { warmTextures } from "../warm-textures";
 
 export const FORMATION_ELEMENTS = ["blood", "dark", "earth", "fire", "ice", "light", "poison", "star", "thunder", "void", "water", "wind", "wood", "metal", "sword"] as const;
 export type FormationElement = typeof FORMATION_ELEMENTS[number];
@@ -264,6 +265,7 @@ export function createFormation(opts: FormationOptions) {
   }
   return {
     group, ready,
+    textures: (): THREE.Texture[] => urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }),
     open(t0 = 0, seconds = 0.5): void { if (Number.isFinite(t0) && Number.isFinite(seconds) && seconds > 0) { openSeconds = seconds; closeFrom = 1; start = clock = t0; end = Infinity; pulseAt = -Infinity; audioOpen = audioClosed = false; audioPulse = -Infinity; sample(clock); } },
     pulse(t0 = clock): void { pulseAt = t0; sample(clock); },
     close(t0 = clock, seconds = 0.9): void { if (Number.isFinite(t0) && Number.isFinite(seconds) && seconds > 0) { closeFrom *= 1 - smooth((t0 - end) / closeSeconds); closeSeconds = seconds; end = t0; sample(clock); } },
@@ -275,7 +277,9 @@ export function createFormation(opts: FormationOptions) {
     },
     setRadius(value: number): void { if (Number.isFinite(value) && value > 0) radius = value; },
     setHole(x: number, z: number, radius: number): void { for (const mat of materials) mat.uniforms.uHole!.value.set(x, z, radius); },
-    warm(renderer: THREE.WebGLRenderer): void { for (const url of urls) { const image = images.get(url); if (image?.loaded) renderer.initTexture(image.texture); } },
+    warm(renderer: THREE.WebGLRenderer): Promise<void> {
+      return warmTextures(renderer, urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }));
+    },
     dispose(): void {
       if (disposed) return; disposed = true; group.removeFromParent(); group.clear();
       for (const mat of materials) mat.dispose(); moteGeo.dispose(); for (const url of urls) releaseImage(url);

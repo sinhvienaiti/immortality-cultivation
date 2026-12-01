@@ -37,15 +37,17 @@ function pickupAt(t: number, sx: number, sy: number, tx: number, ty: number, out
 export function createGroundTalismans(renderer: Renderer3D, seat: number, reduced: () => boolean): Presenter {
   const doc = renderer.canvas.ownerDocument;
   const loader = new THREE.TextureLoader();
+  // The pool changes maps by rarity later; warm every owned scroll while prep tracks its image loads.
+  const upload = (texture: THREE.Texture): void => { renderer.stage?.renderer?.initTexture?.(texture); };
   const textures = TIERS.map((tier, i) => {
-    const texture = loader.load(TALISMAN_ART[tier].ground); texture.colorSpace = THREE.SRGBColorSpace;
+    const texture = loader.load(TALISMAN_ART[tier].ground, upload); texture.colorSpace = THREE.SRGBColorSpace;
     const [x, y, width, height] = BOUNDS[i]!;
     texture.offset.set(x / 1024, (1024 - y - height) / 1024);
     texture.repeat.set(width / 1024, height / 1024);
     return texture;
   });
-  const glint = loader.load(TALISMAN_GLINT); glint.colorSpace = THREE.SRGBColorSpace;
-  const column = loader.load(TALISMAN_COLUMN); column.colorSpace = THREE.SRGBColorSpace;
+  const glint = loader.load(TALISMAN_GLINT, upload); glint.colorSpace = THREE.SRGBColorSpace;
+  const column = loader.load(TALISMAN_COLUMN, upload); column.colorSpace = THREE.SRGBColorSpace;
   const plane = new THREE.PlaneGeometry(1, 1);
   const cameraPoint = new THREE.Vector3();
   const billboardUp = new THREE.Vector3();

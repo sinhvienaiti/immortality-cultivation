@@ -1,5 +1,5 @@
 /** Browser-side diagnostic: compare actual draw state against the preparation draws. */
-export function pipelineMeter() {
+export function pipelineMeter(from = 12000, to = 18000) {
   const m = window.__matchMeter, p = WebGL2RenderingContext.prototype;
   const ids = new WeakMap(); let serial = 0;
   const id = o => !o ? 0 : ids.get(o) ?? (ids.set(o, ++serial), serial);
@@ -39,7 +39,7 @@ export function pipelineMeter() {
   wrap("depthFunc", a => { state.depth[1] = a[0]; }); wrap("cullFace", a => { state.cull = a; }); wrap("frontFace", a => { state.front = a; });
   for (const name of ["drawElements","drawArrays","drawElementsInstanced","drawArraysInstanced"]) wrap(name, function(a) {
     const at = performance.now() - m.started;
-    if (m.enabled && (at < 12000 || at > 18000)) return;
+    if (m.enabled && (at < from || at > to)) return;
     const attachments = framebuffer ? Object.entries(fb.get(framebuffer) ?? {}).map(([slot,v]) => [slot,(v.kind === "t" ? tex : rb).get(v.object)]) : "screen";
     const normalized = structuredClone(state);
     normalized.caps = Object.fromEntries([2884,2929,2960,3042,3089,32823,32926].map(c => [c,!!state.caps[c]]));

@@ -23,6 +23,7 @@
  */
 // Source: games/immortality-cultivation/src/lab/frost-rain/{main,parts}.ts (29/11/2026; adapted: authoritative world ticks, runtime assets, no lab host).
 import * as THREE from "three";
+import { warmTextures } from "../warm-textures";
 
 export const V = "/assets/immortality-cultivation/fx/frost-lance/";
 export const ICE = new THREE.Color("#9fdcff");
@@ -615,8 +616,8 @@ export function backingMat(path: string, color: THREE.Color, gain = 1.2, cell: [
 }
 
 /** Upload shared atlas and still textures during prep, including non-material masks. */
-export function warmRainTextures(gl: THREE.WebGLRenderer): void {
-  for (const texture of texCache.values()) gl.initTexture(texture);
+export function warmRainTextures(gl: THREE.WebGLRenderer): Promise<void> {
+  return warmTextures(gl, texCache.values());
 }
 
 let users = 0;

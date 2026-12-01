@@ -82,7 +82,7 @@ export class HeroFormations {
   }
   async preload(renderer: THREE.WebGLRenderer): Promise<void> {
     await this.ready;
-    for (const item of this.pool) item.fx.warm(renderer);
+    for (const item of this.pool) await item.fx.warm(renderer);
   }
   dispose(): void { for (const f of this.pool) f.fx.dispose(); }
 }

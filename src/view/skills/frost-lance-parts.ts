@@ -1249,22 +1249,10 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
  }
  return {ready,configure,
    evaluate(worldTick:number, victims:readonly RainVictim[]=[], writeLights=true):void {tick=worldTick;evaluate((tick-castTick)/60,victims,writeLights);},
-   warm():void {
+   async warm():Promise<void> {
      const gl=view.stage.renderer; if(!gl) return;
-     warmRainTextures(gl); formation.warm(gl);
-     const states=new Map<THREE.Object3D,boolean>(),counts=new Map<THREE.InstancedMesh,number>();
-     fx.traverse(o=>{states.set(o,o.visible);o.visible=true;const m=o as THREE.InstancedMesh;if(m.isInstancedMesh){counts.set(m,m.count);m.count=Math.max(1,m.count);}});
-     const target=new THREE.WebGLRenderTarget(4,4), previous=gl.getRenderTarget?.()??null;
-     gl.setRenderTarget(target);
-     try {
-       // Compile the real scene's light/material variants, then execute the hidden draws once.
-       gl.compile(view.stage.scene,view.camera);
-       gl.render?.(view.stage.scene,view.camera);
-     } finally {
-       gl.setRenderTarget(previous);target.dispose();
-       for(const [o,shown] of states)o.visible=shown;
-       for(const [m,count] of counts)m.count=count;
-     }
+     await warmRainTextures(gl); await formation.warm(gl);
+     // The battle gate warms these meshes with the real HDR target, lights and instance buffers.
    },
    get latestImpact():number {return latestImpact;},
    get tip():THREE.Vector3 {return lanceTip;},

@@ -1,12 +1,26 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { SimEvent } from "../../src/content/types";
+import type { FrameInfo } from "../../src/app/contracts";
 import { SPAWN_PORTAL, createSpawnPortals } from "../../src/view/spawn-portals";
 import { makeWorld } from "../sim/combat-fixture";
 
 const event = (count = 2): Extract<SimEvent, { type: "spawn-portal" }> => ({ type: "spawn-portal", tick: 100, atTick: 148, x: 1, z: -10, count, species: "thach-thu", points: Array.from({ length: count }, (_, i) => ({ x: 1 + i * .3, z: -10 })) });
 
 describe("spawn portals", () => {
+  it("prepares survival warnings before wave one without showing or allocating a portal", () => {
+    const { world } = makeWorld({ mode: "survival" });
+    const loader = vi.fn(() => new THREE.Texture());
+    const view = createSpawnPortals(new THREE.Group(), loader);
+    view.frame(world, { alpha: 0 } as FrameInfo);
+    expect(loader).toHaveBeenCalledExactlyOnceWith(SPAWN_PORTAL.texture);
+    expect(view.active).toBe(0);
+    expect(view.group.children.every(mesh => !mesh.visible)).toBe(true);
+    view.onEvents([event()], world);
+    expect(loader).toHaveBeenCalledTimes(1);
+    view.dispose();
+  });
+
   it("loads only the existing sigil, reuses at most 24 quads and keeps tint channels ≤ 0.9", () => {
     const { world } = makeWorld({ mode: "survival" });
     const texture = new THREE.Texture(), loader = vi.fn(() => texture);

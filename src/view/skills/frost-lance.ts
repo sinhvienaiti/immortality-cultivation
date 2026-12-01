@@ -26,7 +26,7 @@ export class FrostLance {
  prepare(seats:readonly number[]):void {
   for(const seat of seats) {
    const c=this.channel(seat);if(c.warmed)continue;c.warmed=true;
-   c.warming=c.parts.ready.then(()=>{if(!this.disposed)c.parts.warm();});
+   c.warming=c.parts.ready.then(()=>{if(!this.disposed)return c.parts.warm();});
   }
   if(seats.length&&this.postTier&&!this.pass)this.ensurePass();
  }

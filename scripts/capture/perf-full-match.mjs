@@ -227,7 +227,7 @@ function bot() {
 
 const quant = (a, p) => { const s = [...a].sort((x,y) => x-y); return s[Math.min(s.length - 1, Math.floor(s.length * p))] ?? 0; };
 const summary = a => ({ p50: quant(a,.5), p95: quant(a,.95), p99: quant(a,.99), worst: a.reduce((n,x)=>Math.max(n,x),0) });
-let tracing = false, traceDone;
+let tracing = false, traceDone, nativeSample;
 async function stopTrace() {
   if (!tracing) return;
   const done = new Promise(r => { traceDone = r; });
@@ -258,7 +258,7 @@ try { await (async () => {
   }
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${meter.toString()})()` });
   if (diagnostic) await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${stallMeter.toString()})()` });
-  if (process.env.PIPELINES === "1") await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pipelineMeter.toString()})()` });
+  if (process.env.PIPELINES === "1") await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pipelineMeter.toString()})(${Number(process.env.PIPELINE_FROM ?? 12000)},${Number(process.env.PIPELINE_TO ?? 18000)})` });
   await send("Page.navigate", { url: `http://127.0.0.1:3022/?mode=survival&${scenario === "match" ? "skills=talisman" : `boss=${scenario}`}&arena=open&debug=1&q=${quality}&seed=1&wpm=70&review=0&speech=0` });
   await wait("window.__ic?.ready");
   const initialReadyMs = await evaluate("performance.now()");
@@ -296,6 +296,12 @@ try { await (async () => {
   } else {
     await evaluate(`(() => { const s=document.querySelector('canvas').captureStream(30),chunks=[]; const rec=new MediaRecorder(s,{mimeType:'video/webm;codecs=vp9',videoBitsPerSecond:6000000});window.__video={rec,chunks};rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start(250); })()`);
   }
+  if (process.env.SAMPLE_GPU === "1") {
+    const { processInfo } = await send("SystemInfo.getProcessInfo", {}, true);
+    const gpu = processInfo.find(process => process.type.toLowerCase() === "gpu");
+    if (!gpu) throw Error("No GPU process to sample");
+    nativeSample = spawn("/usr/bin/sample", [String(gpu.id), "25", "1", "-file", join(out, `native-${label}-${quality}-${scenario}.txt`)], { stdio: "ignore" });
+  }
   let elapsed = traceDelay, latest;
   while (elapsed < seconds) {
     await sleep(Math.min(15000, (seconds - elapsed) * 1000)); elapsed += Math.min(15, seconds - elapsed);
@@ -332,6 +338,7 @@ try { await (async () => {
   const shot=await send("Page.captureScreenshot",{format:"jpeg",quality:85});await writeFile(join(out,`${label}-${quality}-${scenario}.jpg`),Buffer.from(shot.data,"base64"));
   console.log(JSON.stringify({result:{...result,frames:result.frames.length,uploads:result.uploads.length,shaders:result.shaders.length}}));
 })() } finally {
+  if (nativeSample?.exitCode === null) nativeSample.kill("SIGTERM");
   try { await stopTrace(); } catch {}
   try { await send("Browser.close",{},true); } catch {}
   if(chrome.exitCode===null) { chrome.kill("SIGTERM"); await Promise.race([once(chrome,"exit"),sleep(2000)]); }

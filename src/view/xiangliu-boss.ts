@@ -28,6 +28,7 @@ import { createXiangliuSkillFx, RAIN_SLOTS, type Residue, type XiangliuElement, 
 import { HEAD_ELEMENT } from "./xiangliu-fx/blast-table";
 import { emitViewSound, bossSoundElement } from "../audio/skill-cues";
 import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
+import { queueGpuWarmup } from "./warm-textures";
 import { createGpuNeck, type GpuNeck } from "./gpu-neck";
 import { retainCurveScratch } from "./curve-scratch";
 
@@ -96,12 +97,12 @@ export async function loadXiangliuModel(renderer: Renderer3D | null): Promise<Xi
     uploads = uploads.then(async () => {
       await nextFrame();
       const start = performance.now();
-      const result = await uploadSpread(batch, async (t) => {
+      const result = await queueGpuWarmup(gl, () => uploadSpread(batch, async (t) => {
         const img = t.image as HTMLImageElement | undefined;
         if (img && typeof img.decode === "function") await img.decode().catch(() => {});
         gl.initTexture(t);
       }, nextFrame, 6, () => performance.now(), 40,
-      (t) => ({ name: t.name || t.image?.src?.split("/").pop() || t.uuid, w: t.image?.width ?? 0, h: t.image?.height ?? 0 }));
+      (t) => ({ name: t.name || t.image?.src?.split("/").pop() || t.uuid, w: t.image?.width ?? 0, h: t.image?.height ?? 0 })));
       preload.uploadMs += performance.now() - start;
       preload.count += result.count;
       preload.maxSliceMs = Math.max(preload.maxSliceMs, result.maxSliceMs);

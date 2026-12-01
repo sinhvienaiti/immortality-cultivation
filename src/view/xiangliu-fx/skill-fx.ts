@@ -1045,7 +1045,10 @@ export async function createXiangliuSkillFx(base: string, load: LoadTexture, cam
 
   return {
     group, light, shockwave,
-    textures: () => tex.values(),
+    *textures() {
+      yield* tex.values();
+      for (const formation of formations) yield* formation.fx.textures();
+    },
     setLook(look): void {
       cur.colour.copy(look.colour); cur.spark.copy(look.spark); cur.smoke.copy(look.smoke);
       // Round 3: the hot core is the element (or a pale element's ember) only part-way to white, so no element blooms to a
