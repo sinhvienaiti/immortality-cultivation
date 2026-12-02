@@ -4,7 +4,7 @@ import { TYPING_PALETTE } from "./palette";
 import type { TypingFxSetting } from "../app/storage";
 
 /** Presentation clock only: it never schedules, holds or dispatches a Cast. */
-export const WORD_FX = { enterMs: 220, promoteMs: 95, earlyMs: 40, staggerMs: 1000 / 60, keyMs: 120, keyPeakMs: 28, keyScale: 1.18, errorMs: 190, flashMs: 40, exitMs: 640, reducedMs: 120, replaceMs: 80, flights: 5, motes: 8, motePx: 36, moteOpacity: .9 } as const;
+export const WORD_FX = { enterMs: 220, promoteMs: 95, earlyMs: 40, staggerMs: 1000 / 60, keyMs: 120, keyPeakMs: 28, keyScale: 1.18, errorMs: 190, flashMs: 40, exitMs: 640, reducedMs: 120, replaceMs: 80, flights: 16, motes: 8, motePx: 36, moteOpacity: .9 } as const;
 export type WordPhase = "empty" | "enter" | "steady";
 export type WordDirection = "attack" | "defence";
 export interface WordParticle { x: number; y: number; turn: number; opacity: number }

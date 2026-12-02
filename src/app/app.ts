@@ -642,7 +642,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── Panels and the key router (canon §5.1) ──
   const menu = createMenu(overlay, {
     onSound: id => match?.sound.playUi(id),
-    settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, typingFx: settings.typingFx, keySounds: settings.keySounds, keymap: settings.keymap }),
+    settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, typingFx: settings.typingFx, wordStyle: settings.wordStyle, letterEffect: settings.letterEffect, keySounds: settings.keySounds, keymap: settings.keymap }),
     onSettings: (patch) => changeSettings(patch),
     onContinue: () => startCountdownIfLive(),
     onPace: () => paceFromMenu(),
@@ -677,6 +677,14 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       return true;
     }
     if (veilMode !== "none" && liftVeil()) return true;
+    // Settings must open without Esc first clearing a partially typed word (IN_GAME_SETTINGS §1).
+    if (event.code === "F1" && match && !finished() && !world()?.talismans?.realm && (menu.isOpen || activePanel() === null)) {
+      if (!event.repeat) {
+        if (menu.isOpen) { menu.close(); startCountdownIfLive(); }
+        else menu.open();
+      }
+      return true;
+    }
     return countdownUntil > view.performance.now();
   };
 
@@ -822,6 +830,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
     const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss,
       typingFx: () => settings.typingFx,
+      wordStyle: () => settings.wordStyle,
+      letterEffect: () => settings.letterEffect,
       hintsPaused: () => loop.paused || pausedNow(view!.performance.now()) || !!runner.world.talismans?.realm || doc.hidden ||
         !!doc.querySelector(".kit-qs__corner[aria-expanded='true'], .kit-qs__count:not([hidden])"),
       keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });

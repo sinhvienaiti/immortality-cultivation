@@ -106,7 +106,7 @@ describe("587 live words and independent outgoing snapshots", () => {
     frame(400);
     const floating = cell("slot-1").find(hasClass("ic-bq__word-float"))!;
     expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
-    expect(draws.map(d => d.text).join("")).toBe(text);
+    expect(draws.map(d => d.text).join("")).toBe(text.at(-1));
     frame(500); expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
     frame(1100); expect(draws).toEqual([]); expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
     read.mockReturnValueOnce([{ kind: "assigned", key: "slot-1", generation: 2 }]);
@@ -159,19 +159,20 @@ describe("587 live words and independent outgoing snapshots", () => {
     expect(word().children.some(hasClass("is-done"))).toBe(false);
   });
 
-  it("holds a targetless cast without flight, then departs once when its target resolves", () => {
+  it("departs per letter while targetless and never replays when the held cast resolves", () => {
     const { world, complete, frame, draws, word, cell } = setup();
     vi.mocked(resolveCast).mockReturnValue(false);
     const text = complete(2);
     frame(400);
     expect(word("slot-2").textContent).toBe(text);
     expect(cell("slot-2").find(hasClass("ic-bq__note"))!.textContent).toBe("Waiting for target");
-    expect(draws).toEqual([]);
+    expect(draws.map(d => d.text).join("")).toBe(text);
+    frame(1040); expect(draws).toEqual([]);
     vi.mocked(resolveCast).mockReturnValue(true);
     world.tick += 1;
     stepCasts(world);
-    frame(500);
-    expect(draws.map(draw => draw.text).join("")).toBe(text);
+    frame(1100);
+    expect(draws).toEqual([]);
   });
 
   it("shows a reduced-motion replacement immediately and draws only the outgoing 120 ms fade", () => {
@@ -283,26 +284,23 @@ describe("587 live words and independent outgoing snapshots", () => {
     expect(flight.has("slot-1", 320)).toBe(false);
   });
 
-  it("uses five fixed flight slots; the sixth fades the oldest in 80 ms before replacing it", () => {
+  it("caps the shared letter pool and immediately replaces its oldest letter", () => {
     const { doc, draws, host } = canvasSetup();
     const flight = createWordFlight(host as unknown as HTMLElement);
     const word = doc.createElement("span"), glyph = doc.createElement("span");
-    const capture = (actionId: number, now: number, generation = actionId) => {
-      const text = String(actionId);
-      glyph.textContent = text;
-      const release: WordRelease = { key: "slot-1", seat: 0, generation, actionId, text, direction: "attack" };
-      flight.capture(release, word as unknown as HTMLElement, [glyph as unknown as HTMLElement], now);
+    const capture = (id: number) => {
+      glyph.textContent = String.fromCharCode(97 + id);
+      flight.capture({key:"slot-1",seat:0,generation:1,actionId:id,letterIndex:id,text:glyph.textContent,direction:"attack"},word as unknown as HTMLElement,[glyph as unknown as HTMLElement],id*5);
     };
-    for (let i = 1; i <= 5; i += 1) capture(i, i * 10);
+    for(let i=0;i<WORD_FX.flights;i++) capture(i);
     const created = doc.created;
-    capture(6, 60);
-    const paint = (now: number) => { draws.length = 0; flight.paint(now, false, () => []); return draws.map(draw => draw.text).join(""); };
-    expect(paint(100)).toBe("12345");
-    expect(draws.find(draw => draw.text === "1")!.alpha).toBeCloseTo(.5);
-    expect(paint(140)).toBe("62345");
-    // Same identity is idempotent, even when recaptured with mutated DOM.
-    capture(6, 145);
-    expect(paint(160)).toBe("62345");
+    capture(WORD_FX.flights);
+    flight.paint(100,false,()=>[]);
+    expect(draws).toHaveLength(WORD_FX.flights);
+    expect(draws.some(draw=>draw.text==="a")).toBe(false);
+    expect(draws.some(draw=>draw.text===String.fromCharCode(97+WORD_FX.flights))).toBe(true);
+    capture(WORD_FX.flights);draws.length=0;flight.paint(110,false,()=>[]);
+    expect(draws).toHaveLength(WORD_FX.flights);
     expect(doc.created).toBe(created);
     expect(host.children).toHaveLength(1);
   });

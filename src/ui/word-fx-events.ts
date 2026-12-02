@@ -3,13 +3,15 @@ import type { BanQuyetView } from "./ban-quyet";
 
 type WordIdentity = { readonly key: string; readonly generation: number };
 export type WordSignal = WordIdentity & (
-  | { readonly kind: "correct"; readonly typed: number }
+  | { readonly kind: "correct"; readonly typed: number; readonly text?: string }
+  | { readonly kind: "back"; readonly typed: number }
   | { readonly kind: "wrong"; readonly typed: number; readonly letter: string }
   | { readonly kind: "assigned" }
   | { readonly kind: "finish"; readonly text: string; readonly action: number; readonly seat: number });
 
 /** Capture event identity before a released store index is recycled or a Seal disappears. */
 export class WordFxEvents {
+  private readonly texts = new Map<number, string>();
   private readonly routes = new Map<number, string>();
   private readonly completed = new Map<string, { wordId: string; text: string; generation: number }>();
   private readonly generations = new Map<string, number>();
@@ -26,6 +28,11 @@ export class WordFxEvents {
     }
     words.seals.forEach(index => this.routes.set(index, "seal-" + index));
     if (words.cleanse >= 0) this.routes.set(words.cleanse, "cleanse");
+    for (const item of world.talismans?.pouch[this.seat] ?? []) {
+      this.routes.set(item.wordIndex, "pouch-" + item.uid);
+      this.generations.set("pouch-" + item.uid, item.uid);
+      const entry = world.words.live[item.wordIndex]; if(entry) this.texts.set(item.wordIndex,entry.text);
+    }
     for (const [key, done] of this.completed) {
       if (!world.casts.held.some(cast => cast.seat === this.seat && cast.wordId === done.wordId) &&
           world.casts.prepared[this.seat]?.wordId !== done.wordId &&
@@ -38,21 +45,26 @@ export class WordFxEvents {
     for (const event of events) {
       if (!("seat" in event) || event.seat !== this.seat) continue;
       if (event.type === "word-assigned") {
-        const key = event.kind === "slot" ? "slot-" + event.slot : event.kind === "cleanse" ? "cleanse" : "seal-" + event.word;
+        const talisman = event.kind === "talisman" ? _world.talismans?.pouch[this.seat]?.find(item => item.wordIndex === event.word) : undefined;
+        const key = talisman ? "pouch-" + talisman.uid : event.kind === "slot" ? "slot-" + event.slot : event.kind === "cleanse" ? "cleanse" : "seal-" + event.word;
         this.routes.set(event.word, key);
-        const generation = (this.generations.get(key) ?? 0) + 1;
+        this.texts.set(event.word, event.text);
+        const generation = talisman?.uid ?? (this.generations.get(key) ?? 0) + 1;
         this.generations.set(key, generation);
         signals.push({ key, generation, kind: "assigned" });
       } else if (event.type === "word-progress") {
         const key = this.routes.get(event.word);
         if (!key) continue;
         if (event.result === "wrong") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "wrong", typed: event.typed, letter: String.fromCharCode(97 + event.letter) });
-        else if (event.result === "advance" || event.result === "lock") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "correct", typed: event.typed });
+        else if (event.result === "advance" || event.result === "lock") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "correct", typed: event.typed, text: this.texts.get(event.word) });
+        else if (event.result === "back") signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "back", typed: event.typed });
       } else if (event.type === "word-complete") {
         const key = this.routes.get(event.word);
+        if (key) signals.push({ key, generation: this.generations.get(key) ?? 0, kind: "correct", typed: event.text.length, text: event.text });
         if (key) this.completed.set(key, { wordId: event.wordId, text: event.text, generation: this.generations.get(key) ?? 0 });
       } else if (event.type === "word-released") {
         this.routes.delete(event.word);
+        this.texts.delete(event.word);
       } else if (event.type === "cast" && event.state !== "held") {
         const key = typeof event.slot === "number" ? "slot-" + event.slot : event.slot === "cleanse" ? "cleanse" :
           [...this.completed].find(([k, done]) => k.startsWith("seal-") && done.wordId === event.wordId)?.[0];

@@ -19,7 +19,8 @@ import type { ConsumableId, LiveWord, SimEvent, SlotId, World } from "../content
 import { isBanQuyetLive, shownWord, slotEntry } from "../sim/words";
 import { WordFx, WORD_FX } from "./word-fx";
 import { motionReduced } from "./skin";
-import type { TypingFxSetting } from "../app/storage";
+import { installWordStyles, drawWordInk, wordInkCache } from "./word-style";
+import type { WordStyleSetting, LetterEffectSetting, TypingFxSetting } from "../app/storage";
 import { WORD_FX_CSS } from "./styles/word-fx-css";
 import { WordFxEvents, type WordSignal } from "./word-fx-events";
 import { createWordFlight } from "./word-flight";
@@ -234,13 +235,16 @@ interface CellNodes {
   readonly badge: HTMLElement;
   readonly fx: WordFx;
   readonly letters: HTMLElement[];
-  readonly glyphPool: readonly { readonly node: HTMLElement; readonly text: Text }[];
+  readonly glyphPool: readonly { readonly node: HTMLElement; readonly text: Text; readonly ink: HTMLCanvasElement; inkKey: string }[];
   readonly sprites: readonly TypingFxNodes[];
   readonly idleNodes: TypingIdleNodes | null;
   readonly idle: WordIdleHints;
   readonly motes: HTMLElement[];
   generation: number;
   lastAction: number;
+  letterAction: number;
+  captured: number;
+  captureText: string;
   departed?: { readonly text: string; readonly generation: number };
   key: string;
   itemLabelKey?: string;
@@ -274,15 +278,16 @@ function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): Cel
     node.className = "ic-bq__letter";
     node.setAttribute("aria-hidden", "true");
     node.hidden = true;
-    node.append(text); word.append(node);
-    return { node, text };
+    const ink = doc.createElement("canvas"); ink.className = "ic-word-ink"; ink.hidden = true;
+    node.append(text, ink); word.append(node);
+    return { node, text, ink, inkKey: "" };
   });
   const sprites = capacity ? createTypingFxNodes(wordFloat) : [];
   const idleNodes = capacity ? createTypingIdleNodes(wordFloat) : null;
-  return { root, name, word, wordFloat, note, ring, badge, key: "", fx: new WordFx(), letters: [], glyphPool, sprites, idleNodes, idle: new WordIdleHints(), motes: [], generation: 0, lastAction: -1 };
+  return { root, name, word, wordFloat, note, ring, badge, key: "", fx: new WordFx(), letters: [], glyphPool, sprites, idleNodes, idle: new WordIdleHints(), motes: [], generation: 0, lastAction: -1, letterAction: 0, captured: 0, captureText: "" };
 }
 
-function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean, clock: TypingHintClock, effects: TypingFxSetting): void {
+function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting): void {
   const fx = nodes.fx;
   if (nodes.word.getAttribute("aria-label") !== fx.text) {
     nodes.word.setAttribute("aria-label", fx.text);
@@ -312,7 +317,9 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
   const idleY = nodes.idle.idleY(clock, reduced || effects === "off");
   setStyle(nodes.wordFloat, "transform", idleY === 0 ? "none" : `translateY(${idleY}px)`);
   const warm = nodes.idle.warm(clock);
-  nodes.glyphPool.forEach(({ node: glyph }, i) => {
+  const size = parseFloat(doc.defaultView!.getComputedStyle(nodes.word).fontSize);
+  nodes.glyphPool.forEach((entry, i) => {
+    const { node: glyph, ink } = entry;
     glyph.classList.toggle("is-done", !glyph.hidden && i < fx.typed);
     glyph.classList.toggle("is-lead", i === 0 && fx.typed === 0 && !fx.preview);
     glyph.classList.toggle("is-next", fx.locked && i === fx.typed && !fx.preview);
@@ -320,6 +327,18 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     const colour = fx.letterColor(i, now, warm);
     const frameless = nodes.root.parentElement?.parentElement?.classList.contains("ic-hud-wings") ?? false;
     setStyle(glyph, "color", frameless ? hudTextColour(colour) : colour);
+    // visibility preserves advance width and the next-letter caret, including on the exact key frame.
+    setStyle(glyph, "visibility", !glyph.hidden && i < fx.typed ? "hidden" : "visible");
+    const inkKey = `${wordStyle}:${size}:${glyph.dataset.letter}:${wordInkCache.epoch}`;
+    if (entry.inkKey !== inkKey) {
+      entry.inkKey = inkKey;
+      const painted = !!glyph.dataset.letter && drawWordInk(ink, glyph.dataset.letter, wordStyle, size);
+      glyph.classList.toggle("has-word-ink", painted); ink.hidden = !painted;
+    }
+    // Wrong-key feedback stays on the remaining live letter, never on a departure.
+    const wrong = fx.error(now) > 0 && i === fx.typed;
+    setStyle(ink, "visibility", wrong ? "hidden" : "inherit");
+    glyph.classList.toggle("has-word-ink", !ink.hidden && !wrong);
     setStyle(glyph, "opacity", String(style.opacity));
     setStyle(glyph, "transform", style.transform);
   });
@@ -336,18 +355,40 @@ function setStyle(node: HTMLElement, name: string, value: string): void {
   if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
 }
 
-function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: number, reduced: boolean, signals: readonly WordSignal[], flight: ReturnType<typeof createWordFlight>, clock: TypingHintClock, effects: TypingFxSetting): void {
+function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: number, reduced: boolean, signals: readonly WordSignal[], flight: ReturnType<typeof createWordFlight>, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting, seat: number): void {
   nodes.root.dataset.wordKey = view.key;
   nodes.fx.setEffects(effects);
-  // Resolved casts are consumed before show(): a zero-cooldown replacement cannot erase the old word.
-  for (const signal of signals) if (signal.key === view.key && signal.kind === "finish" && signal.action !== nodes.lastAction) {
-    nodes.lastAction = signal.action;
-    flight.capture({ seat: signal.seat, key: signal.key, generation: signal.generation, actionId: signal.action,
-      text: signal.text, direction: view.key === "slot-3" || view.key === "cleanse" ? "defence" : "attack" },
-      nodes.word, nodes.letters, now, reduced);
-    // The snapshot owns the outgoing ink from this point, including a stale sim view.
-    nodes.departed = { text: signal.text, generation: signal.generation };
-    setStyle(nodes.wordFloat, "visibility", "hidden");
+  nodes.word.dataset.wordStyle = wordStyle;
+  const captureTo = (text: string, typed: number, generation: number): void => {
+    if (nodes.captureText !== text) { nodes.captureText = text; nodes.captured = 0; }
+    for (let i = nodes.captured; i < Math.min(typed, text.length); i += 1) {
+      const glyph = nodes.letters[i];
+      flight.capture({ seat, key: view.key, generation, actionId: ++nodes.letterAction,
+        letterIndex: i, text: text[i]!, direction: "attack" }, nodes.word, glyph ? [glyph] : [], now, reduced);
+      if (glyph) setStyle(glyph, "visibility", "hidden");
+    }
+    nodes.captured = typed;
+  };
+  // Consume in order before changing text. The last key arrives as word-complete, even for held/Ultimate words.
+  for (const signal of signals) if (signal.key === view.key) {
+    if (signal.kind === "assigned") {
+      nodes.generation = signal.generation; nodes.captured = 0; nodes.captureText = "";
+    } else if (signal.kind === "back") {
+      nodes.captured = signal.typed; flight.cancel(view.key, signal.generation, signal.typed);
+    } else if (signal.kind === "correct") {
+      captureTo(signal.text ?? (nodes.fx.text || view.text), signal.typed, signal.generation);
+    } else if (signal.kind === "finish" && signal.action !== nodes.lastAction) {
+      nodes.lastAction = signal.action;
+      // Compatibility for a finish without a progress signal: only its last letter, never the word again.
+      if (nodes.captureText !== signal.text) { nodes.captureText = signal.text; nodes.captured = Math.max(0, signal.text.length - 1); }
+      captureTo(signal.text, signal.text.length, signal.generation);
+      nodes.departed = { text: signal.text, generation: signal.generation };
+      setStyle(nodes.wordFloat, "visibility", "hidden");
+    }
+  }
+  if (view.text && view.state === "typing" && view.typed > nodes.captured) captureTo(view.text, view.typed, nodes.generation);
+  if (view.typed < nodes.captured && nodes.captureText === view.text && view.state === "typing") {
+    nodes.captured = view.typed; flight.cancel(view.key, nodes.generation, view.typed);
   }
   const departed = nodes.departed;
   const outgoing = departed?.generation === nodes.generation && departed.text === view.text;
@@ -359,7 +400,7 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
     else if (signal.kind === "correct") nodes.fx.correct(signal.typed, now);
     if (signal.kind === "wrong" || signal.kind === "correct") nodes.idle.press(clock);
   }
-  drawWord(doc, nodes, now, reduced, clock, effects);
+  drawWord(doc, nodes, now, reduced, clock, effects, wordStyle);
   setStyle(nodes.wordFloat, "visibility", outgoing ? "hidden" : "visible");
   const key = [view.label, view.state, view.preview, view.fresh, view.note, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
@@ -404,9 +445,10 @@ export interface BanQuyetPresenter extends Presenter {
 }
 
 /** The bar for this machine's `seat` in `host` (#ic-quyet). */
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterEffect?: () => LetterEffectSetting } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
+  installWordStyles(doc);
   const root = doc.createElement("div");
   root.className = "ic-bq is-dim";
   root.setAttribute("role", "group");
@@ -419,7 +461,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   itemsRow.className = "ic-bq__items";
   root.append(wordsRow, extrasRow, itemsRow);
   host.append(root);
-  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full");
+  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic");
   const aura = new SlotAura(doc);
   const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => makeCell(doc, "", aura.add(slot, kiemSkill(slot).effect.kind)));
   wordsRow.append(...slotCells.map((cell) => cell.root));
@@ -449,15 +491,6 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       pending.push(...eventFx.read(events, world));
       if (world.header.skillMode === "talisman" && !!world.talismans) {
         wingEvents.push(...events);
-        // Pouch entries use the same glyph engine; uid is their stable generation.
-        for (const event of events) {
-          if (event.type !== "word-progress" || event.seat !== seat) continue;
-          const item = world.talismans?.pouch[seat]?.find(item => item.wordIndex === event.word);
-          if (!item) continue;
-          const identity = { key: "pouch-" + item.uid, generation: item.uid };
-          if (event.result === "wrong") pending.push({ ...identity, kind: "wrong", typed: event.typed, letter: String.fromCharCode(97 + event.letter) });
-          else if (event.result === "advance" || event.result === "lock") pending.push({ ...identity, kind: "correct", typed: event.typed });
-        }
       }
     },
     frame(world: World, info: FrameInfo): void {
@@ -475,6 +508,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       for (const signal of pending) if (signal.kind === "correct") hintClock.recordKey();
       const reduced = motionReduced(doc.documentElement);
       const effects = options.typingFx?.() ?? "full";
+      const wordStyle = options.wordStyle?.() ?? "classic";
       aura.setReducedMotion(reduced);
       last = view;
       if (view.live !== live) {
@@ -511,15 +545,11 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
         }
         extrasRow.replaceChildren(...extras.map((cell) => extraCells.get(cell.key)!.root));
       }
-      for (const signal of pending) if (signal.kind === "assigned") {
-        const cell = cellsByKey.get(signal.key);
-        if (cell) cell.generation = signal.generation;
-      }
       view.slots.forEach((cell, k) => {
         if (!talismanMode && cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
-        drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight, hintClock, effects);
+        drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
       });
-      for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight, hintClock, effects);
+      for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
       if (talismanMode && wings && pouch) {
         const width = doc.defaultView?.innerWidth ?? 1280, height = doc.defaultView?.innerHeight ?? 720;
         const items = pouchView(world, seat);
@@ -528,7 +558,11 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
           cell.generation = item?.uid ?? -1;
           const model = cellOf(world, seat, item ? world.words.live[item.wordIndex] ?? null : null,
             item ? "pouch-" + item.uid : "pouch-empty-" + i, item ? TALISMANS[item.talisman].name : "", view.live, options.gloss);
-          drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects);
+          const previousKey = cell.root.dataset.wordKey;
+          if (previousKey && previousKey !== model.key && pending.some(signal => signal.key === previousKey)) {
+            drawCell(doc, cell, {key:previousKey,label:"",text:"",typed:0,errors:0,state:"empty",preview:false,cool:0,fresh:false,note:""}, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
+          }
+          drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
         });
         wings.onEvents(wingEvents, world, seat);
         const layout = wings.frame(world, seat, width, height, now, reduced, view.slots.map(cell => cell.cool), options.keepouts?.(world)[0], extras.length);
@@ -547,7 +581,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       root.style.setProperty("--ic-word-count", String(view.slots.length + extras.length));
       view.items.forEach((cell, k) => drawItem(itemCells[k]!, cell, String(k + 1)));
       if (talismanMode) return;
-      const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys].join("|");
+      const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys, wordStyle, wordInkCache.epoch].join("|");
       if (nextLayout !== layoutKey) {
         layoutKey = nextLayout;
         const cells = [...slotCells, ...extras.map(cell => extraCells.get(cell.key)!)];
@@ -557,7 +591,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
         const widths = cells.map((cell, i) => {
           if (!measure) return cell.word.getBoundingClientRect().width;
           const style = doc.defaultView?.getComputedStyle(cell.word);
-          measure.font = `700 ${sizes[i]}px ${style?.fontFamily ?? "sans-serif"}`;
+          measure.font = `${style?.fontWeight ?? "700"} ${sizes[i]}px ${style?.fontFamily ?? "sans-serif"}`;
           const maxLen = i < 5 ? SLOTS[(i + 1) as SlotId].maxLen : extras[i - 5]?.key === "cleanse" ? 4 : 7;
           const candidates = world.header.deck.filter(word => word.text.length <= maxLen).map(word => word.text);
           candidates.push(cell.fx.text);

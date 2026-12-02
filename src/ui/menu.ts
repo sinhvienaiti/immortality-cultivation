@@ -16,7 +16,11 @@ import type { UiSound } from "../audio/hooks";
 import type { KeyPanel } from "../app/input-router";
 import { ACCESS, KEYS, KEYS_UNUSED, SHOP_MODE, type KeyAction } from "../content/rules";
 import { el, keyCap, setClass, setShown, setText, uiButton, type MotionSetting, type TextScale } from "./skin";
-import type { TypingFxSetting } from "../app/storage";
+import { WORD_STYLES, LETTER_EFFECTS, type WordStyleSetting, type LetterEffectSetting, type TypingFxSetting } from "../app/storage";
+import { installWordStyles, createWordPreview, WORD_STYLE_NAMES } from "./word-style";
+import { LETTER_EFFECT_NAMES } from "./word-fx-effect";
+import { createWordFlight } from "./word-flight";
+import { motionReduced } from "./skin";
 
 export type PauseMenu = KeyPanel & { open(): void; close(): void; dispose(): void };
 
@@ -24,6 +28,8 @@ export interface MenuSettings {
   readonly motion: MotionSetting;
   readonly textScale: TextScale;
   readonly typingFx: TypingFxSetting;
+  readonly wordStyle: WordStyleSetting;
+  readonly letterEffect: LetterEffectSetting;
   readonly keySounds: boolean;
   /** Action → event.code overrides (canon §5.1 "đổi phím"). */
   readonly keymap: Readonly<Record<string, string>>;
@@ -39,7 +45,7 @@ export interface MenuCallbacks {
   onRetreat?(): void;
 }
 
-export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "keySounds" | "keys" | "retreat";
+export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "wordStyle" | "letterEffect" | "keySounds" | "keys" | "retreat";
 
 export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: string }[] = [
   { id: "continue", label: "Resume" },
@@ -47,6 +53,8 @@ export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: str
   { id: "motion", label: "Reduce motion" },
   { id: "text", label: "Text size" },
   { id: "typingFx", label: "Typing effects" },
+  { id: "wordStyle", label: "Word Style" },
+  { id: "letterEffect", label: "Letter Effect" },
   { id: "keySounds", label: "Key sounds" },
   { id: "keys", label: "Key bindings" },
   { id: "retreat", label: "Retreat" },
@@ -87,7 +95,7 @@ export function bindable(code: string): boolean {
   return !(KEYS_UNUSED as readonly string[]).includes(code);
 }
 
-const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", keySounds: true, keymap: {} };
+const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", keySounds: true, keymap: {} };
 const TYPING_EFFECTS: readonly TypingFxSetting[] = ["full", "soft", "off"];
 const EFFECT_LABELS = { full: "Full", soft: "Soft", off: "Off" } as const;
 
@@ -128,6 +136,8 @@ export class MenuModel {
     if (id === "motion") return MOTION_LABELS[s.motion];
     if (id === "text") return s.textScale + " %";
     if (id === "typingFx") return EFFECT_LABELS[s.typingFx];
+    if (id === "wordStyle") return WORD_STYLE_NAMES[s.wordStyle];
+    if (id === "letterEffect") return LETTER_EFFECT_NAMES[s.letterEffect];
     if (id === "keySounds") return s.keySounds ? "On" : "Off";
     return "";
   }
@@ -214,6 +224,10 @@ export class MenuModel {
     } else if (id === "typingFx") {
       const next = TYPING_EFFECTS[(TYPING_EFFECTS.indexOf(s.typingFx) + step + TYPING_EFFECTS.length) % TYPING_EFFECTS.length]!;
       this.callbacks.onSettings?.({ typingFx: next });
+    } else if (id === "wordStyle") {
+      this.callbacks.onSettings?.({ wordStyle: WORD_STYLES[(WORD_STYLES.indexOf(s.wordStyle) + step + WORD_STYLES.length) % WORD_STYLES.length]! });
+    } else if (id === "letterEffect") {
+      this.callbacks.onSettings?.({ letterEffect: LETTER_EFFECTS[(LETTER_EFFECTS.indexOf(s.letterEffect) + step + LETTER_EFFECTS.length) % LETTER_EFFECTS.length]! });
     } else if (id === "keySounds") {
       this.callbacks.onSettings?.({ keySounds: !s.keySounds });
     }
@@ -233,6 +247,8 @@ export class MenuModel {
       case "motion":
       case "text":
       case "typingFx":
+      case "wordStyle":
+      case "letterEffect":
       case "keySounds":
         this.change(1);
         return;
@@ -279,6 +295,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
     return true;
   };
   const doc = host.ownerDocument;
+  installWordStyles(doc);
   const veil = el(doc, "div", "ic-menu-veil");
   veil.hidden = true;
   const panel = el(doc, "section", "ic-panel ic-menu");
@@ -292,6 +309,31 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
   veil.append(panel);
   host.append(veil);
 
+  let previewEffect: LetterEffectSetting = "fly-up", previewId = 0, raf = 0;
+  let previewStart = 0, previewTyped = 0;
+  const previewFlight = createWordFlight(veil, () => "full", () => previewEffect, () => model.settings().wordStyle);
+  const stopPreview = (): void => {
+    if (raf) doc.defaultView!.cancelAnimationFrame(raf);
+    raf = 0;
+    previewFlight.cancel("preview",previewId,0); previewFlight.paint(now(),true,()=>[]);
+  };
+  const animatePreview = (word: HTMLElement, effect: LetterEffectSetting): void => {
+    stopPreview(); previewEffect = effect; previewStart = now(); previewTyped = 0; previewId += 1;
+    const frame = (): void => {
+      if (!model.isOpen || !word.isConnected) { stopPreview(); return; }
+      const at = now(), letters = [...word.children] as HTMLElement[];
+      while (previewTyped < letters.length && at - previewStart >= previewTyped * 110) {
+        const i = previewTyped++;
+        previewFlight.capture({key:"preview",seat:0,generation:previewId,actionId:i,letterIndex:i,text:"blade"[i]!,direction:"attack"},word,[letters[i]!],at,motionReduced(doc.documentElement));
+        letters[i]!.style.visibility = "hidden";
+      }
+      previewFlight.paint(at,motionReduced(doc.documentElement),()=>[]);
+      if (at - previewStart < 1200) raf = doc.defaultView!.requestAnimationFrame(frame);
+      else { letters.forEach(letter => {letter.style.visibility="visible";}); stopPreview(); }
+    };
+    raf = doc.defaultView!.requestAnimationFrame(frame);
+  };
+
   const draw = (): void => {
     setShown(veil, model.isOpen);
     if (!model.isOpen) return;
@@ -300,6 +342,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
     setShown(list, model.page === "main");
     setShown(keys, model.page === "keys");
     if (model.page === "main") {
+      stopPreview();
       list.replaceChildren(
         ...MENU_ITEMS.map((item, k) => {
           const button = uiButton(doc, "ic-menu__item" + (k === model.cursor ? " is-cursor" : ""), () => {
@@ -308,7 +351,24 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
             draw();
           });
           button.append(el(doc, "span", "", item.label), el(doc, "span", "ic-menu__value", model.valueOf(item.id)));
-          return button;
+          if (item.id !== "wordStyle" && item.id !== "letterEffect") return button;
+          const group = el(doc,"div","ic-word-picker"), choices = el(doc,"div","ic-word-choices");
+          choices.setAttribute("role","group"); choices.setAttribute("aria-label",item.label);
+          const stylePicker = item.id === "wordStyle";
+          for (const id of stylePicker ? WORD_STYLES : LETTER_EFFECTS) {
+            const preview = createWordPreview(doc,stylePicker ? id as WordStyleSetting : s.wordStyle);
+            const choice = uiButton(doc,"ic-word-choice",()=>{
+              options.onSettings?.(stylePicker ? {wordStyle:id as WordStyleSetting}:{letterEffect:id as LetterEffectSetting});
+              options.onSound?.("ui-confirm"); draw();
+              const selected = list.querySelector(`[data-choice="${id}"] .ic-word-preview`) as HTMLElement | null;
+              if (selected && !stylePicker) animatePreview(selected,id as LetterEffectSetting);
+            });
+            choice.dataset.choice=id;
+            choice.setAttribute("aria-pressed",String(id === (stylePicker?s.wordStyle:s.letterEffect)));
+            choice.append(preview,el(doc,"span","",stylePicker?WORD_STYLE_NAMES[id as WordStyleSetting]:LETTER_EFFECT_NAMES[id as LetterEffectSetting]));
+            choices.append(choice);
+          }
+          group.append(button,choices);return group;
         }),
       );
     } else {
@@ -358,6 +418,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
       return used;
     },
     dispose(): void {
+      stopPreview(); previewFlight.dispose();
       veil.remove();
     },
   };
