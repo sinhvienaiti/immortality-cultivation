@@ -28,10 +28,17 @@ export class WordFxEvents {
     }
     words.seals.forEach(index => this.routes.set(index, "seal-" + index));
     if (words.cleanse >= 0) this.routes.set(words.cleanse, "cleanse");
+    const pouchKeys = new Set<string>();
     for (const item of world.talismans?.pouch[this.seat] ?? []) {
+      pouchKeys.add("pouch-" + item.uid);
       this.routes.set(item.wordIndex, "pouch-" + item.uid);
       this.generations.set("pouch-" + item.uid, item.uid);
       const entry = world.words.live[item.wordIndex]; if(entry) this.texts.set(item.wordIndex,entry.text);
+    }
+    // Released/dim pouch words may have no word-released event. Retain only current UIDs;
+    // queued signals and held completions already own their immutable generation.
+    for (const key of this.generations.keys()) {
+      if (key.startsWith("pouch-") && !pouchKeys.has(key)) this.generations.delete(key);
     }
     for (const [key, done] of this.completed) {
       if (!world.casts.held.some(cast => cast.seat === this.seat && cast.wordId === done.wordId) &&
