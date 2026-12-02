@@ -29,9 +29,9 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
     mesh.visible = false; mesh.renderOrder = 9; group.add(mesh); return { mesh, mat };
   }
   const glyphs = Array.from({ length: 3 }, (_, i) => { const c = card(i === 1 ? art.hex : art.crack, i === 1 ? "#60b993" : "#ffbd52", i ? 1.5 : 2.8); c.mat.depthTest = false; return c; });
-  const mouth = card(art.glint, "#ffc653", 6), release = card(art.releaseBook, "#ffb43b", 4);
+  const mouth = card(art.glint, "#ffb444", 3.6), release = card(art.releaseBook, "#ffb43b", 4);
   taotieAtlas(release.mat, 8, 4, 32);
-  const chargeOrb = card(art.orbArt, "#ffc653", 4.5); chargeOrb.mat.depthTest = false; taotieAtlas(chargeOrb.mat, 8, 8, 48);
+  const chargeOrb = card(art.orbArt, "#ffad3c", 2.6); chargeOrb.mat.depthTest = false; taotieAtlas(chargeOrb.mat, 8, 8, 48);
   const swallow = card(art.ashBook, "#ffcb76", 1.8); taotieAtlas(swallow.mat, 8, 4, 26); swallow.mat.blending = THREE.NormalBlending; swallow.mat.uniforms.rgba!.value = 1;
   const swallowRays = card(art.releaseBook, "#ffc257", 5); taotieAtlas(swallowRays.mat, 8, 4, 32);
   mouth.mat.depthTest = false; mouth.mesh.renderOrder = 15;
@@ -120,7 +120,7 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
         }
         mouth.mat.uniforms.alpha!.value = flight ? .7 + u * .4 : .2 + u * .6;
         chargeOrb.mesh.visible = true; chargeOrb.mesh.position.copy(end); chargeOrb.mesh.quaternion.copy(renderer.camera.quaternion);
-        chargeOrb.mesh.scale.setScalar(6 + u * 5); chargeOrb.mat.uniforms.frame!.value = clock * 24 % 47; chargeOrb.mat.uniforms.alpha!.value = .3 + u * .7;
+        chargeOrb.mesh.scale.setScalar(3.5 + u * 3); chargeOrb.mat.uniforms.frame!.value = clock * 24 % 47; chargeOrb.mat.uniforms.alpha!.value = .25 + u * .5;
         release.mat.uniforms.frame!.value = Math.min(31, travel * .8 * 44);
       }
       mouth.mesh.visible = !!t || hitAge < 1.3; mouth.mesh.position.copy(end); mouth.mesh.quaternion.copy(renderer.camera.quaternion);
