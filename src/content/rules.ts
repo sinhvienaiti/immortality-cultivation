@@ -932,7 +932,8 @@ export const SURVIVAL = {
   // Totals include up to six general adds and, in the last wave, one boss + one nine-beast call.
   waveCounts: [20, 28, 36, 42, 47, 50] as readonly number[],
   bossSummonCalls: 1,
-  balance: { beastHpPm: 1000, damagePm: 5000 },
+  // xa53: owner 02/12 chose the balance values from xa52 round 2.
+  balance: { beastHpPm: 1100, damagePm: 3000 },
   spawn: {
     ellipse: {
       rxMinMm: 16_000, // SURVIVAL_PIVOT §2.2.

@@ -3,7 +3,7 @@ import { matchRulesHash } from "../../src/app/app";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import { BEASTS, GENERALS } from "../../src/content/data/beasts";
 import { BOSSES } from "../../src/content/data/boss";
-import { OPEN_ARENA_TUNING } from "../../src/content/rules";
+import { OPEN_ARENA_TUNING, SURVIVAL } from "../../src/content/rules";
 import { maxHpOf } from "../../src/sim/elites";
 import { createWorld, stepMatch } from "../../src/sim/world";
 import { createLocal } from "../../src/local/index";
@@ -13,22 +13,23 @@ import { coldDeck } from "../typing/world-fixture";
 import { testHeader } from "../local/fakes";
 
 describe("641 open talisman HP isolation", () => {
-  it("scales beasts, generals and bosses only in open talismans", () => {
+  it("applies xa53 open survival HP before the talisman-only scaling", () => {
     for (const preset of ["balanced", "challenge"] as const) {
       for (const skillMode of [undefined, "slots", "talisman"] as const) {
         const world = createWorld(stage, 1, testHeader({ mode: "survival", preset, skillMode, deck: coldDeck() }));
         for (const species of [...Object.values(BEASTS), ...Object.values(GENERALS), ...Object.values(BOSSES)]) for (const elite of [null, "thiet-bi"] as const) {
           const old = maxHpOf(world, species.id, elite);
           expect(maxHpOf({ ...world, arena: "fan" }, species.id, elite)).toBe(old);
-          expect(maxHpOf({ ...world, arena: "open" }, species.id, elite)).toBe(skillMode === "talisman" ? Math.round(old * OPEN_ARENA_TUNING.beastHpPm / 1000) : old);
+          const survivalHp = Math.round(old * SURVIVAL.balance.beastHpPm / 1000);
+          expect(maxHpOf({ ...world, arena: "open" }, species.id, elite)).toBe(skillMode === "talisman" ? Math.round(survivalHp * OPEN_ARENA_TUNING.beastHpPm / 1000) : survivalHp);
         }
       }
     }
   });
 
-  it("pins the xa52 talisman header and tick-600 world", () => {
+  it("pins the xa53 talisman header and tick-600 world", () => {
     const header = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman" });
-    expect(header.rulesHash).toBe("8116abf2");
+    expect(header.rulesHash).toBe("76361657");
     const world = createWorld(stage, header.seed, header), local = createLocal(0, stage, world.gPm, "survival");
     for (let tick = 0; tick < 600; tick++) stepMatch(world, local, [], tick === 0 ? [{ type: "start" }] : []);
     expect([hashWorldHex(world), hashLocalHex(local)]).toEqual(["a12c195c", "05039150"]);
