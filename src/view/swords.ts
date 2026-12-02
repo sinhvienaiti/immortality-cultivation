@@ -84,6 +84,8 @@ export interface SwordPool {
   /** L1 of the ladder: 0.5 halves the trails and keeps the glow on half the swords. */
   setVfxShare(share: number): void;
   readPoses?(visit: SwordPoseVisitor): void;
+  /** The bridge replaces the old continuous glow with its dressed flight after a three-frame peak. */
+  dress?(realDt: number): void;
   update(dt: number): void;
   drawCalls(): number;
   triangles(): number;
@@ -136,6 +138,10 @@ class SwordPoolImpl implements SwordPool {
   private readonly flat: Uint8Array;
   private flatLive = 0;
   private disposed = false;
+  private dressed = false;
+  private visualTime = 0;
+  private readonly born: Float64Array;
+  private readonly peakExpired: Uint8Array;
   private readonly t: Float32Array;
   private readonly delay: Float32Array;
   private readonly dur: Float32Array;
@@ -181,7 +187,7 @@ class SwordPoolImpl implements SwordPool {
     this.rand = randomTable(options.seed ?? 12_345);
     this.poseMatrices = new Float32Array(n * 16);
     this.phase = new Uint8Array(n);
-    this.fxKind = new Uint8Array(n);
+    this.fxKind = new Uint8Array(n); this.born = new Float64Array(n); this.peakExpired = new Uint8Array(n);
     this.generation = new Uint32Array(n);
     this.plannedDuration = new Float32Array(n);
     this.flat = new Uint8Array(n);
@@ -295,7 +301,7 @@ class SwordPoolImpl implements SwordPool {
       }
       if (i < 0) break;
       this.radii[i] = radiusM;
-      this.fxKind[i] = fxKind; this.plannedDuration[i] = durationS;
+      this.fxKind[i] = fxKind; this.plannedDuration[i] = durationS; this.born[i] = this.visualTime; this.peakExpired[i] = 0;
       this.generation[i] = this.generation[i]! + 1;
       this.flat[i] = flat ? 1 : 0;
       this.order[i * 4] = x;
@@ -474,7 +480,11 @@ class SwordPoolImpl implements SwordPool {
       h[i * 4 + 1] = this.py + fy * tip;
       h[i * 4 + 2] = this.pz + fz * tip;
       // Ô 1's flat swords keep a thin pale wake so the blade itself reads (judges 23/11: a cyan pillar).
-      h[i * 4 + 3] = this.flat[i] ? 1.2 : s;
+      // Keep the original peak, then let the bridge's art sheath/silk take over. A scale of 2.4
+      // used as alpha on every rain sword otherwise squared into a sustained white column.
+      const peakOver = this.dressed && this.fxKind[i] !== 0 && this.visualTime - this.born[i]! >= 3 / 60;
+      if (peakOver && !this.peakExpired[i]) { this.trails.reset(i); this.peakExpired[i] = 1; }
+      h[i * 4 + 3] = peakOver ? 0 : this.flat[i] ? 1.2 : s;
     }
   }
 
@@ -493,13 +503,16 @@ class SwordPoolImpl implements SwordPool {
     let full = 0, far = 0;
     const camera = this.renderer.camera, view = camera?.matrixWorldInverse.elements;
     const pixelScale = camera ? camera.projectionMatrix.elements[5]! * (this.renderer.stage?.size.height ?? 1080) * 0.5 : 0;
+    // xa63: the 200-beast probe exceeded the Medium GPU budget. Keep four full-detail
+    // leaders there; secondary rain swords retain the existing 2,000-triangle LOD/maps.
+    const fullLeaders = this.renderer.quality === "medium" || this.renderer.quality === "low" ? 4 : 8;
     for (let i = 0; i < this.high; i++) {
       const o = i * 16, m = this.poseMatrices;
       const scale = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!);
       if (scale < 0.001) continue;
       const depth = view ? -(view[2]! * m[o + 12]! + view[6]! * m[o + 13]! + view[10]! * m[o + 14]! + view[14]!) : 1;
       const pixels = VAN_KIEM.lengthM * scale * pixelScale / Math.max(1, depth);
-      const useLod = this.lodMesh !== null && this.fxKind[i] === 5 && full >= 8 && (this.plannedDuration[i]! > 0 || pixels < 40);
+      const useLod = this.lodMesh !== null && this.fxKind[i] === 5 && full >= fullLeaders && (this.plannedDuration[i]! > 0 || pixels < 40);
       const target = (useLod ? this.lodMesh! : this.mesh).instanceMatrix.array as Float32Array;
       const at = (useLod ? far++ : full++) * 16;
       for (let j = 0; j < 16; j++) target[at + j] = m[o + j]!;
@@ -513,6 +526,8 @@ class SwordPoolImpl implements SwordPool {
       this.trails.sync();
     }
   }
+
+  dress(realDt: number): void { this.dressed = true; this.visualTime += Math.max(0, realDt); }
 
   readPoses(visit: SwordPoseVisitor): void {
     const m = this.poseMatrices;

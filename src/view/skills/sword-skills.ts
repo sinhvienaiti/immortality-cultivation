@@ -728,6 +728,12 @@ export class SwordSkillFx {
     for (const s of this.sigils) L.add(s.mesh);
     for (const p of this.pools) L.add(p.mesh);
     L.add(this.blades.mesh, this.ribbons.mesh, this.beams.mesh);
+    // Painted sword-light stays legible across a large target's silhouette; sword models still depth-test.
+    if (this.worldMode) {
+      const material = this.ribbons.mesh.material;
+      for (const m of Array.isArray(material) ? material : [material]) m.depthTest = false;
+      if (this.ribbons.modedProgram) this.ribbons.modedProgram.depthTest = false;
+    }
     L.add(this.gate.mesh, this.gateSwords.mesh, this.worldGate.mesh, this.heaven.mesh, this.rainStrips.mesh, this.rainMarks.mesh);
     this.heaven.mesh.renderOrder = 4;
     for (let i = 0; i < 24; i += 1) {
@@ -2016,8 +2022,9 @@ export class SwordSkillFx {
     const r = this.nextRibbon();
     const l = m.silkLight;
     const k = 0.22 / Math.max(l[0], l[1], l[2], 1e-3);
-    this.ribbons.start(r, x, y, z, 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9, fadeIn);
+    this.ribbons.start(r, x, y, z, this.worldMode ? 1.1 : 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9, fadeIn);
     this.ribbons.setRim(r, l[0], l[1], l[2]);
+    if (this.worldMode) this.ribbons.setSilk(r, m.silkDeep, m.silkLight, 8);
     return r;
   }
 
@@ -2041,7 +2048,8 @@ export class SwordSkillFx {
     const uy = sz * dx - sx * dz;
     const uz = sx * dy;
     const t = this.time;
-    const f = Math.sin(t * 15 + phase) * 0.2 + Math.sin(t * 23 + phase * 1.7) * 0.06;
+    const curl = this.worldMode ? 3.2 : 1;
+    const f = (Math.sin(t * 15 + phase) * 0.2 + Math.sin(t * 23 + phase * 1.7) * 0.06) * curl;
     const v = Math.cos(t * 11 + phase) * 0.06;
     this.ribbons.push(r, x - dx * back + sx * f + ux * v, y - dy * back + uy * v, z - dz * back + sz * f + uz * v);
   }
@@ -2168,7 +2176,7 @@ export class SwordSkillFx {
       return;
     }
     const rot = this.rand.range(0, Math.PI);
-    this.starPair(at.x, at.y, at.z, 3.8 * scale, 0.12, rot);
+    this.starPair(at.x, at.y, at.z, 3.8 * scale, this.worldMode ? 0.05 : 0.12, rot);
     const x = this.star.spec.reset();
     x.x = at.x;
     x.y = at.y;
@@ -2232,7 +2240,7 @@ export class SwordSkillFx {
       this.groundInk.emit();
     }
     if (big) {
-      this.pillar(at.x, at.z, 4.2 * scale, 0.75 * scale, 0.4, 0.9);
+      this.pillar(at.x, at.z, 4.2 * scale, 0.75 * scale, this.worldMode ? 0.05 : 0.4, 0.9);
       this.groundShockAt(at.x, at.z, 0.2, 1.8 * scale, 0.35, 0.7);
     }
     this.motifAt(at.x, at.z, scale);
@@ -2247,7 +2255,7 @@ export class SwordSkillFx {
    */
   private basicImpact(at: THREE.Vector3, scale: number, dx: number, dz: number, power: number): void {
     const rot = this.rand.range(0, Math.PI);
-    this.starPair(at.x, at.y, at.z, 2.2 * scale, 0.1, rot);
+    this.starPair(at.x, at.y, at.z, 2.2 * scale, this.worldMode ? 0.05 : 0.1, rot);
     this.darkDisc(at.x, at.z, 1.0 * scale, 0.4, 0.45);
     this.rays(at.x, at.y, at.z, this.n(6), 1.5 * scale, 0.1, 0.12, 0.5);
     this.groundShockAt(at.x, at.z, 0.2, 1.4 * scale, 0.26, 0.75);
@@ -2818,7 +2826,7 @@ export class SwordSkillFx {
    * word; the seal blazes at each key and at the release, then fades.
    */
   /** Game-owned timelines. Only these visual helpers run: no target.hit(), target search, cast or damage clock. */
-  updateWorld(dt: number, draw: () => void): void {
+  updateWorld(dt: number, draw: () => void, realDt = dt): void {
     this.time += dt;
     for (const p of this.pools) p.dropOneFrame();
     this.beams.dropOneFrame();
@@ -2839,8 +2847,9 @@ export class SwordSkillFx {
     this.settleBlades(dt);
     this.blades.sync();
     this.hooks.frame?.(dt);
-    for (const p of this.pools) p.update(dt);
-    this.beams.update(dt);
+    // White contact peaks expire in display time even during the game's hit-stop.
+    for (const p of this.pools) p.update(realDt);
+    this.beams.update(realDt);
     this.ribbons.setModed(this.auraOn);
     this.ribbons.update(dt, this.host.camera);
   }
@@ -2867,8 +2876,9 @@ export class SwordSkillFx {
       this.ribbons.setRim(r, this.pal.rim[0] * tr.rimK, this.pal.rim[1] * tr.rimK, this.pal.rim[2] * tr.rimK);
       if (tr.silk && motif?.silk) {
         const l = motif.silkLight, k = 0.22 / Math.max(...l, 1e-3);
-        this.ribbons.start(silk, x, y, z, 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9 * alpha, 0.05);
+        this.ribbons.start(silk, x, y, z, slot === "k1" ? 0.48 : 1.1, l[0] * k, l[1] * k, l[2] * k, 0.9 * alpha, 0.05);
         this.ribbons.setRim(silk, l[0], l[1], l[2]);
+        this.ribbons.setSilk(silk, motif.silkDeep, motif.silkLight, slot === "k5" ? 5 : 10);
       }
     }
     this.ribbons.push(r, x - dx * back, y - dy * back, z - dz * back);
@@ -2913,7 +2923,7 @@ export class SwordSkillFx {
 
   stopSwordWorld(id: number): void {
     this.ribbons.stop(RIBBONS + id * 2, 0.18);
-    this.ribbons.stop(RIBBONS + id * 2 + 1, 0.32);
+    this.ribbons.stop(RIBBONS + id * 2 + 1, 0.55);
   }
 
   /** A real sim contact. This emits only artwork; actors and the existing feedback profile own the reaction. */
@@ -2924,7 +2934,13 @@ export class SwordSkillFx {
       this.areaHitMetal(dx, dz, 0.5, true);
     } else {
       this.impact(at, slot === "auto" || slot === "k1" ? 1 : 1.2, dx, dz, 0.9, slot === "k5");
-      this.slashAt(at, this.cutAngle(dx, dz), slot === "k2" ? 3.4 : 1.5);
+      if (slot !== "k1") {
+        const angle = this.cutAngle(dx, dz), size = slot === "k5" ? 6.2 : slot === "k2" ? 4.8 : 3.2;
+        this.slashAt(at, angle, size);
+        if (slot === "k4" || slot === "k5") this.slashAt(at, angle + Math.PI * 0.55, size * 0.8);
+      }
+      this.hitSparks(at.x, at.y, at.z, dx, dz, this.n(slot === "k5" ? 24 : 12), 1.6, true);
+      this.groundShockAt(at.x, at.z, 0.35, slot === "k5" ? 6 : 3, 0.55, 0.9);
     }
     // The lab makes one aftermath per area blow, not an overlapping glow/emitter at every victim.
     if (!light) this.aftermath(at.x, at.z, 1.1, 1.2, 18);
@@ -3176,6 +3192,7 @@ export class SwordSkillFx {
       seal.uniforms.uColor.value.copy(this.sealCol);
       seal.uniforms.uCore.value.copy(this.sealCore);
     }
+    if (this.worldMode) seal.hide();
     if (a <= 0.01) return;
     // The element's gathering layers (its hook) in place of the halo, glows and motes below; the seal stays.
     const hook = this.hooks.chargeFrame;
@@ -3195,6 +3212,20 @@ export class SwordSkillFx {
     }
     const x = this.c.x;
     const z = this.c.z;
+    if (this.worldMode) {
+      this.host.hand(this.v);
+      this.twinkle(this.v.x, this.v.y, this.v.z, 0.65 + 0.55 * a, -1, 1, this.time * 2);
+      this.glowDisc(x, z, 0.65 + 0.35 * a, 0.3 * vis, -1);
+      this.gatherAcc += (18 + 30 * a) * this.dens * dt;
+      while (this.gatherAcc >= 1) {
+        this.gatherAcc--;
+        const k = this.qmNext; this.qmNext = (k + 1) % QI_MOTES;
+        this.qmOn[k] = 1; this.qmA[k] = this.rand.range(0, Math.PI * 2);
+        this.qmR[k] = this.rand.range(2.2, 3.8) * scale; this.qmY[k] = this.rand.range(0.2, 2.2);
+        this.qmAge[k] = 0; this.qmLife[k] = this.rand.range(0.38, 0.62); this.qmSpin[k] = 3.6;
+      }
+      return;
+    }
     // Radiant halo behind the body: placed round the head, then pushed along its view ray to behind the
     // feet (same place and size on screen), so the body hides it; the pool fades it out at the ground.
     this.host.camera.getWorldPosition(this.camW);
@@ -3286,8 +3317,8 @@ export class SwordSkillFx {
       s.vy = (y - q.y) * inv;
       s.vz = (z - q.z) * inv;
       s.life = 0;
-      s.size0 = s.size1 = 0.06 + 0.06 * e;
-      s.stretch = 0.03;
+      s.size0 = s.size1 = this.worldMode ? 0.34 + 0.18 * e : 0.06 + 0.06 * e;
+      s.stretch = this.worldMode ? 0.065 : 0.03;
       this.col(s, this.pal.core, 0.45 + 0.9 * e);
       s.a = smooth01(e / 0.18);
       this.spark.emit();
@@ -3628,6 +3659,7 @@ export class SwordSkillFx {
 
   private updateFlights(dt: number): void {
     const T = this.host.targets;
+    const flightScale = FLIGHT_SCALE * (this.worldMode ? 1.35 : 1);
     for (const f of this.flights) {
       if (!f.active) continue;
       this.use(f.slot);
@@ -3647,9 +3679,9 @@ export class SwordSkillFx {
           continue;
         }
         const back = 0.2 * easeOutCubic(clamp01(f.hit / (FLIGHT_HOLD_S + FLIGHT_FOLD_S)));
-        this.show(f.blade, f.tx - f.ldx * back, f.ty - f.ldy * back, f.tz - f.ldz * back, f.ldx, f.ldy, f.ldz, FLIGHT_SCALE * (1 - fold), false, 1 - fold);
+        this.show(f.blade, f.tx - f.ldx * back, f.ty - f.ldy * back, f.tz - f.ldz * back, f.ldx, f.ldy, f.ldz, flightScale * (1 - fold), false, 1 - fold);
         // The aura is struck with it, then melts before the blade as it folds into light.
-        if (f.slot === "k1") this.markAura(f.blade, f.hit < FLIGHT_HOLD_S ? AURA_STRIKE : AURA_FADE, 1, f.t, fold);
+        if (f.slot === "k1" || this.worldMode) this.markAura(f.blade, f.hit < FLIGHT_HOLD_S ? AURA_STRIKE : AURA_FADE, 1, f.t, fold);
         continue;
       }
       f.t += dt;
@@ -3692,9 +3724,9 @@ export class SwordSkillFx {
       f.ldx = dx;
       f.ldy = dy;
       f.ldz = dz;
-      this.show(f.blade, x, y, z, dx, dy, dz, FLIGHT_SCALE);
-      if (f.slot === "k1") this.markAura(f.blade, AURA_FLY, 1, f.t, 0);
-      const back = this.pommelBack(FLIGHT_SCALE);
+      this.show(f.blade, x, y, z, dx, dy, dz, flightScale);
+      if (f.slot === "k1" || this.worldMode) this.markAura(f.blade, AURA_FLY, 1, f.t, 0);
+      const back = this.pommelBack(flightScale);
       if (f.tail) this.pushSilk(f.ribbon, x, y, z, dx, dy, dz, back, f.blade * 1.3);
       else this.ribbons.push(f.ribbon, x - dx * back, y - dy * back, z - dz * back);
       if (f.silk >= 0) this.pushSilk(f.silk, x, y, z, dx, dy, dz, back, f.blade * 1.3);
@@ -3709,7 +3741,7 @@ export class SwordSkillFx {
         a.dx = dx;
         a.dy = dy;
         a.dz = dz;
-        a.tipM = FLIGHT_SCALE * 1.1;
+        a.tipM = flightScale * 1.1;
         a.u = u;
         a.dt = dt;
         a.pal = this.pal;
@@ -3718,7 +3750,7 @@ export class SwordSkillFx {
       if (u < 1 && (travel === undefined || !travel(this.aTravel))) {
         // A small glint riding the very tip (turning steadily, not a random angle a frame; small, so the blade
         // itself reads) and sparkle shed along the path. With the aura on, its tip star takes the glint's place.
-        const tip = FLIGHT_SCALE * 1.1;
+        const tip = flightScale * 1.1;
         if (!(this.auraOn && f.slot === "k1")) this.twinkle(x + dx * tip, y + dy * tip, z + dz * tip, 0.42, -1, 0.9, this.time * 2.5 + f.blade);
         // Sparkle shed at a rate (per second, by tier), not one a frame: the same at any frame rate.
         f.acc += SHED_RATE * this.dens * dt;
@@ -3758,7 +3790,7 @@ export class SwordSkillFx {
         this.bladeTint(f.blade, 2.6);
         // The silk tail lingers as the silk did (0.32 s); the sword-light retracts in 0.18 s.
         this.ribbons.stop(f.ribbon, f.tail ? 0.32 : 0.18);
-        if (f.silk >= 0) this.ribbons.stop(f.silk, 0.32);
+        if (f.silk >= 0) this.ribbons.stop(f.silk, this.worldMode ? 0.55 : 0.32);
         f.silk = -1;
       }
     }

@@ -119,9 +119,12 @@ export class SwordFxBridge {
   private zoneBeat = false;
   private dimUntil = -1;
   private backdrop = 1;
+  private visualTime = 0;
+  private readonly releasedAt = new Float64Array(POSES);
   private legacyPresence: THREE.Object3D | undefined;
   private legacyDisc: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
   private readonly discColour = new THREE.Color();
+  private readonly discEmission = new THREE.Color();
 
   /** LineVolleyFx calls after writing the exact blade matrix. Its existing models/path/wake stay in place. */
   readonly lineSword: SwordPoseVisitor = (id, gen, kind, x, y, z, dx, dy, dz, blade, age, alpha) => {
@@ -221,7 +224,9 @@ export class SwordFxBridge {
         if (this.slot(world, e.slot) || (e.slot === 4 && world.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan"))
           this.dimUntil = Math.max(this.dimUntil, e.tick + (e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
         if (e.slot === 2 || e.slot === 4 || e.slot === 5) this.compiler.headline(id);
-      } else if (e.type === "skill-fx" && e.stage === "auto") this.attackOf.set("auto", ++this.attackSerial);
+      } else if (e.type === "skill-fx" && e.stage === "auto") {
+        this.attackOf.set("auto", ++this.attackSerial); this.dimUntil = Math.max(this.dimUntil, e.tick + 45);
+      }
       this.pending.push(e);
     }
   }
@@ -236,7 +241,8 @@ export class SwordFxBridge {
     const slot = SOURCES[event.source]!;
     const attack = this.attackOf.get(event.source) ?? this.attackSerial;
     this.compiler.add(attack, event.beast.serial, event.amount, event.grade === "perfect" || event.grade === "flash",
-      at.x, at.y + 0.6, at.z, this.fx.paletteOf(slot).flashHex, this.targets.tier(event.beast.slot), 0.15, event.tier >= 4);
+      at.x + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[0]!,
+      at.y + 0.2, at.z + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[2]!, this.fx.paletteOf(slot).flashHex, this.targets.tier(event.beast.slot), 0.15, event.tier >= 4);
     return true;
   }
   private slot(world: World, n: number | "auto"): SwordSlot | null {
@@ -249,6 +255,7 @@ export class SwordFxBridge {
   frame(world: World, info: FrameInfo, swords: SwordPool): void {
     this.world = this.targets.world = world;
     if (!this.enabled) return;
+    this.visualTime += info.dt; swords.dress?.(info.dt);
     this.aura.reduced = this.options.reduced();
     this.screen.intensity = this.options.reduced() ? 0 : 1;
     const time = (world.tick + info.alpha) / 60;
@@ -317,6 +324,12 @@ export class SwordFxBridge {
           else this.point.set(e.x, 0.9, e.z);
           const dx = this.point.x - this.casterPose.x, dz = this.point.z - this.casterPose.z, len = Math.hypot(dx, dz) || 1;
           // Coalesce the full flashes, never the per-target contact sparks (the lab's light-hit path).
+          // Paint the contact on the near surface of a king, rather than inside its opaque torso.
+          if (b?.boss) {
+            const surface = this.targets.radius(e.beast.slot);
+            this.point.x -= dx / len * surface; this.point.z -= dz / len * surface;
+            this.point.y += 0.35;
+          }
           const light = fullHits.has(s); fullHits.add(s); hits++;
           this.fx.impactWorld(s, this.point, dx / len, dz / len, light);
           if (hits === 1) this.screen.localFlash(this.point.x, this.point.y, this.point.z,
@@ -349,15 +362,23 @@ export class SwordFxBridge {
       for (let id = 0; id < POSES; id++) {
         if (!this.seen[id]) { if (this.wasSeen[id]) this.fx.stopSwordWorld(id); this.wasSeen[id] = 0; continue; }
         const o = id * STRIDE, gen = this.poses[o]!, kind = this.poses[o + 1]!;
+        const fresh = !this.wasSeen[id] || this.generation[id] !== gen;
+        if (fresh) this.releasedAt[id] = this.visualTime;
         this.fx.swordWorld(id, SLOTS[kind] ?? "auto", this.poses[o + 2]!, this.poses[o + 3]!, this.poses[o + 4]!,
-          this.poses[o + 5]!, this.poses[o + 6]!, this.poses[o + 7]!, this.poses[o + 8]!, this.poses[o + 9]!,
-          !this.wasSeen[id] || this.generation[id] !== gen, this.poses[o + 10]! * (kind === 5 ? Math.min(1, 48 / Math.ceil(swords.capacity / 3)) : 1), info.worldDt);
+          this.poses[o + 5]!, this.poses[o + 6]!, this.poses[o + 7]!, this.poses[o + 8]!, this.visualTime - this.releasedAt[id]!,
+          fresh, this.poses[o + 10]! * (kind === 5 ? Math.min(1, 48 / Math.ceil(swords.capacity / 3)) : 1), info.worldDt);
         this.generation[id] = gen; this.wasSeen[id] = 1; this.seen[id] = 0;
       }
-    });
+    }, info.dt);
     this.screen.advance(info.dt); // Only advance graphic state; the game's HitStop still owns worldDt.
     this.screen.update(info.dt, this.renderer.camera);
     this.compiler.update(info.dt); this.numbers.update(info.dt);
+    // Keep headline totals beside the action, away from the sky gate and central sword arrivals.
+    const field = this.numbers.field;
+    for (let i = 0; i < field.alive.length; i++) if (field.alive[i] && field.tier[i] === 5) {
+      field.x[i] = this.renderer.stage.size.width * 0.82;
+      field.y[i] = this.renderer.stage.size.height * (0.12 + (field.key[i]! % 2) * 0.09);
+    }
     this.yieldBackdrop(world.tick, charging !== null, info.dt);
     this.aura.end(info.worldDt, this.renderer.camera); this.stage.update(info.worldDt); this.marks.update(info.worldDt);
   }
@@ -374,10 +395,13 @@ export class SwordFxBridge {
     if (!this.legacyDisc) {
       const disc = this.renderer.layers.ground.getObjectByName("open-formation-disc");
       if (disc instanceof THREE.Mesh && disc.material instanceof THREE.MeshStandardMaterial) {
-        this.legacyDisc = disc; this.discColour.copy(disc.material.color);
+        this.legacyDisc = disc; this.discColour.copy(disc.material.color); this.discEmission.copy(disc.material.emissive);
       }
     }
-    if (this.legacyDisc) this.legacyDisc.material.color.copy(this.discColour).multiplyScalar(this.backdrop);
+    if (this.legacyDisc) {
+      this.legacyDisc.material.color.copy(this.discColour).multiplyScalar(this.backdrop);
+      this.legacyDisc.material.emissive.copy(this.discEmission).multiplyScalar(this.backdrop);
+    }
   }
   /** The lab's coverage pass adapted to the real scene; restore every renderer/scene state even on failure. */
   private actorMask(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): void {
@@ -401,7 +425,7 @@ export class SwordFxBridge {
   }
   clear(): void {
     this.dimUntil = -1; this.backdrop = 1;
-    if (this.legacyDisc) this.legacyDisc.material.color.copy(this.discColour);
+    if (this.legacyDisc) { this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
     this.pending.length = 0; this.launched.clear(); this.zoneClocks.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
     this.fx.reset(); this.stage.reset(); this.screen.reset(); this.aura.hide(); this.marks.clear(); this.rain.tick = -1000; this.activeSlot = null;
   }

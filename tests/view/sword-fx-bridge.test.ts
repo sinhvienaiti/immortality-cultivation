@@ -100,4 +100,23 @@ describe("xa60 authoritative sword bridge", () => {
     }
   });
 
+  it("ends the legacy rain glow after three display frames even while sword motion is frozen", () => {
+    const renderer = { layers: { fx: new THREE.Group() } } as unknown as Renderer3D;
+    const swords = createSwords(renderer, 1);
+    swords.dress!(0);
+    swords.volley(1, 0, 0, 0, -8, false, 4, 5, 0.3);
+    swords.update(1 / 60);
+    const glow = renderer.layers.fx.getObjectByName("sword-glows") as THREE.Mesh;
+    const head = glow.geometry.getAttribute("iHead");
+    expect(head.getW(0)).toBeCloseTo(2.4); // Original peak is retained.
+    const before: number[][] = [], after: number[][] = [];
+    swords.readPoses!((...p) => before.push(p));
+    for (let frame = 0; frame < 3; frame++) { swords.dress!(1 / 60); swords.update(0); }
+    expect(head.getW(0)).toBe(0);
+    swords.readPoses!((...p) => after.push(p));
+    expect(after).toEqual(before); // No sim motion, sword count, pose or model change.
+    expect(swords.live).toBe(1);
+    swords.dispose();
+  });
+
 });
