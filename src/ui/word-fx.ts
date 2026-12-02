@@ -38,6 +38,7 @@ export class WordFx {
   preview = false;
   private identity = "";
   private enteredAt = -Infinity;
+  private replacing = false;
   private errorAt = -Infinity;
   private errorIndex = -1;
   readonly sprites = new TypingFxSprites();
@@ -57,15 +58,16 @@ export class WordFx {
 
   phase(now: number): WordPhase {
     if (!this.text) return "empty";
-    return (this.promoted ? this.promotion(now) < 1 : now - this.enteredAt < WORD_FX.enterMs) ? "enter" : "steady";
+    return (this.promoted ? this.promotion(now) < 1 : now - this.enteredAt < (this.replacing ? WORD_FX.replaceMs : WORD_FX.enterMs)) ? "enter" : "steady";
   }
 
-  show(text: string, identity: string, typed: number, locked: boolean, preview: boolean, now: number): void {
+  show(text: string, identity: string, typed: number, locked: boolean, preview: boolean, now: number, replacing = false): void {
     const promotion = this.preview && !preview && this.text === text && text !== "";
     if (this.identity !== identity || this.text !== text || promotion) {
       this.identity = identity;
       this.text = text;
       this.enteredAt = now;
+      this.replacing = replacing;
       this.promoted = promotion;
       this.promotionAt = now;
       this.promotionMs = WORD_FX.promoteMs;
@@ -145,7 +147,7 @@ export class WordFx {
   letterColor(index: number, now: number, hint = 0): string {
     if (index === this.errorIndex && this.error(now) > 0) return mixColor(CINNABAR, IVORY, (now - this.errorAt) / WORD_FX.errorMs);
     return index < this.typed ? mixColor(GOLD, RADIANCE, this.keyEmphasis(index, now)) :
-      !this.preview && index === this.typed ? mixColor(IVORY, TYPING_PALETTE["amber-hint"], hint) : IVORY;
+      this.locked && this.typed > 0 && !this.preview && index === this.typed ? mixColor(IVORY, TYPING_PALETTE["amber-hint"], hint) : IVORY;
   }
 
   letter(index: number, now: number, reduced: boolean): { opacity: number; transform: string } {
@@ -158,8 +160,8 @@ export class WordFx {
       const p = 1 - (1 - this.promotion(now)) ** 3;
       return { opacity: 1 - .5 * (1 - p) * motion, transform: `${recoil}translateY(${6 * (1 - p) * motion}px) scale(${1 - .06 * (1 - p) * motion + bounce})` };
     }
-    const stagger = Math.min(WORD_FX.staggerMs, 120 / Math.max(1, this.text.length - 1));
-    const duration = WORD_FX.enterMs - stagger * Math.max(0, this.text.length - 1);
+    const stagger = this.replacing ? 0 : Math.min(WORD_FX.staggerMs, 120 / Math.max(1, this.text.length - 1));
+    const duration = (this.replacing ? WORD_FX.replaceMs : WORD_FX.enterMs) - stagger * Math.max(0, this.text.length - 1);
     const appear = this.promoted ? 1 : clamp((now - this.enteredAt - index * stagger) / duration);
     const emphasis = index === 0 && !this.preview && !this.locked ? 0.035 * (1 - appear) : 0;
     // Keep the live word visible even on the first arrival frame.

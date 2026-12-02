@@ -9,7 +9,8 @@ import { stepCasts } from "../../src/sim/cast";
 import { dealSeal, slotEntry, stepWords, typeKey } from "../../src/sim/words";
 import { createBanQuyet } from "../../src/ui/ban-quyet";
 import { createWordFlight, type WordRelease } from "../../src/ui/word-flight";
-import { WordFx } from "../../src/ui/word-fx";
+import { WordFx, WORD_FX } from "../../src/ui/word-fx";
+import { WordFxEvents } from "../../src/ui/word-fx-events";
 import { addBeast, key, makeWorld } from "../typing/world-fixture";
 import { TestDocument, type TestNode } from "./word-fx-dom";
 
@@ -59,6 +60,63 @@ function setup() {
 }
 
 describe("587 live words and independent outgoing snapshots", () => {
+  it("keeps every untyped initial ivory after waiting, with only a thin colour-neutral locked underline", () => {
+    const { frame, word, world } = setup();
+    frame(5000);
+    const colours = word().children.filter(g => !g.hidden).map(g => g.style.getPropertyValue("color"));
+    expect(new Set(colours)).toEqual(new Set(["#F4EFE3"]));
+    const text = slotEntry(world, 0, 1)!.text;
+    typeKey(world, key(world, text[0]!)); frame(5010);
+    expect(word().children[0]!.style.getPropertyValue("color")).toBe("#E3BC66");
+    expect(word().children[1]!.style.getPropertyValue("color")).toBe("#F4EFE3");
+  });
+
+  it("hides the captured DOM before show, fades all replacement letters in 80 ms, and accepts its first key immediately", () => {
+    const { world, word, complete, frame, draws, cell } = setup();
+    const previous = complete();
+    const next = slotEntry(world, 0, 1)!.text;
+    const show = WordFx.prototype.show;
+    const spy = vi.spyOn(WordFx.prototype, "show").mockImplementation(function (this: WordFx, ...args) {
+      if (this.text === previous) expect(cell("slot-1").find(hasClass("ic-bq__word-float"))!.style.getPropertyValue("visibility")).toBe("hidden");
+      return show.apply(this, args);
+    });
+    frame(400); spy.mockRestore();
+    expect(draws.map(d => d.text).join("")).toBe(previous);
+    expect(word().textContent).toBe(next); expect(next).not.toBe(previous);
+    expect(cell("slot-1").find(hasClass("ic-bq__word-float"))!.style.getPropertyValue("visibility")).toBe("visible");
+    for (const age of [0, 20, 40, WORD_FX.replaceMs]) {
+      frame(400 + age);
+      expect(word().children.filter(g => !g.hidden).every(g => Number(g.style.getPropertyValue("opacity")) >= .15 + .85 * age / WORD_FX.replaceMs)).toBe(true);
+      expect(word().textContent).not.toBe(previous);
+    }
+    // A second replacement receives a key on its first frame, before the fade finishes.
+    complete(); frame(500);
+    const live = slotEntry(world, 0, 1)!;
+    typeKey(world, key(world, live.text[0]!));
+    expect(live.typed).toBe(1);
+    frame(501);
+    expect(word().children[0]!.className).toContain("is-done");
+  });
+
+  it("never redraws a retired generation even if its sim view is stale, but allows an identical new generation", () => {
+    const { world, word, frame, draws, cell } = setup();
+    const text = slotEntry(world, 0, 1)!.text;
+    const read = vi.spyOn(WordFxEvents.prototype, "read");
+    read.mockReturnValueOnce([{ kind: "finish", key: "slot-1", generation: 1, action: 123, seat: 0, text }]);
+    frame(400);
+    const floating = cell("slot-1").find(hasClass("ic-bq__word-float"))!;
+    expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
+    expect(draws.map(d => d.text).join("")).toBe(text);
+    frame(500); expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
+    frame(1100); expect(draws).toEqual([]); expect(floating.style.getPropertyValue("visibility")).toBe("hidden");
+    read.mockReturnValueOnce([{ kind: "assigned", key: "slot-1", generation: 2 }]);
+    frame(1200); read.mockRestore();
+    expect(word().textContent).toBe(text);
+    expect(floating.style.getPropertyValue("visibility")).toBe("visible");
+    frame(1280);
+    expect(word().children.filter(g => !g.hidden).every(g => g.style.getPropertyValue("opacity") === "1")).toBe(true);
+  });
+
   it("draws the sim replacement on the next frame while the old text flashes on canvas", () => {
     const { world, word, complete, frame, draws } = setup();
     const previous = complete();

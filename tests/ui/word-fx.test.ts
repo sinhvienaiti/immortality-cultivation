@@ -11,6 +11,14 @@ const departure = (text: string, direction: "attack" | "defence", now: number, a
 const scale = (transform: string): number => Number(transform.match(/scale\(([^)]+)\)/)?.[1]);
 
 describe("word lifecycle presentation clock", () => {
+  it("uses ivory for an untyped lead and suppresses its separate idle gold halo", () => {
+    const fx = new WordFx();
+    fx.show("stone", "1", 0, false, false, 0);
+    for (const now of [0, 500, 1500, 5000]) for (let i = 0; i < 5; i++) expect(fx.letterColor(i, now, 1)).toBe("#F4EFE3");
+    expect(WORD_FX_CSS).toContain(".ic-bq__word-float:has(.is-lead) .ic-typing-idle--hint { visibility: hidden; }");
+    expect(WORD_FX_CSS).toContain("text-decoration-color: currentColor; text-decoration-thickness: 1px");
+  });
+
   it("staggers the 220 ms arrival above the immediately visible live-word floor", () => {
     const fx = new WordFx();
     fx.show("lantern", "1", 0, false, false, 0);

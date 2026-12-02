@@ -19,13 +19,14 @@ export const WORD_FX_CSS = `
 .ic-typing-idle { position: absolute; pointer-events: none; opacity: 0; font-style: normal; }
 .ic-typing-idle--cursor { width: 14px; height: 8px; background: var(--jade-celadon); mask: url("${TYPING_FX_ART.cursor}") center / contain no-repeat; }
 .ic-typing-idle--hint { width: 64px; height: 64px; transform: translate(-50%, -50%); background: var(--gold-radiance); mask: url("${TYPING_FX_ART.halo}") center / contain no-repeat; }
+.ic-bq__word-float:has(.is-lead) .ic-typing-idle--hint { visibility: hidden; }
 .ic-typing-idle--clip { overflow: hidden; z-index: 2; }
 .ic-typing-idle--sweep { left: 0; top: 0; width: 32px; height: 100%; background: var(--gold-radiance); mask: url("${TYPING_FX_ART.glint}") center / contain no-repeat; mix-blend-mode: screen; }
 .ic-bq__letter { display: inline-block; position: relative; transform-origin: 50% 50%; z-index: 1; }
 .ic-bq__letter[hidden] { display: none; }
 .ic-bq__letter.is-done { color: var(--gold-imperial); }
 .ic-bq__letter.is-lead { color: var(--paper-ivory); }
-.ic-bq__letter.is-next { text-decoration: underline; text-decoration-color: var(--gold-radiance); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.ic-bq__letter.is-next { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .ic-typing-fx { position: absolute; pointer-events: none; opacity: 0; transform-origin: center; z-index: 0; }
 .ic-typing-fx--halo { background: var(--gold-radiance); mask: url("${TYPING_FX_ART.halo}") center / contain no-repeat; }
 .ic-typing-fx--ray { background: var(--gold-imperial); mask: url("${TYPING_FX_ART.ray}") center / contain no-repeat; }

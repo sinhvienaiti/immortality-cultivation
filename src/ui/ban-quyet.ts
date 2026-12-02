@@ -192,7 +192,7 @@ const CSS = `
   min-height: 1.1em; white-space: nowrap;
 }
 .ic-bq__word .done { color: var(--gold-imperial); }
-.ic-bq__word .first { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.ic-bq__word .first { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .ic-bq__cell.is-preview .ic-bq__word { opacity: 0.5; }
 .ic-bq__cell.is-preview .ic-bq__word .first { text-decoration: none; }
 .ic-bq__cell.is-held .ic-bq__word { opacity: 0.6; }
@@ -241,6 +241,7 @@ interface CellNodes {
   readonly motes: HTMLElement[];
   generation: number;
   lastAction: number;
+  departed?: { readonly text: string; readonly generation: number };
   key: string;
   itemLabelKey?: string;
 }
@@ -344,8 +345,14 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
     flight.capture({ seat: signal.seat, key: signal.key, generation: signal.generation, actionId: signal.action,
       text: signal.text, direction: view.key === "slot-3" || view.key === "cleanse" ? "defence" : "attack" },
       nodes.word, nodes.letters, now, reduced);
+    // The snapshot owns the outgoing ink from this point, including a stale sim view.
+    nodes.departed = { text: signal.text, generation: signal.generation };
+    setStyle(nodes.wordFloat, "visibility", "hidden");
   }
-  nodes.fx.show(view.text, String(nodes.generation), view.state === "held" || view.state === "ultimate-ready" ? view.text.length : view.typed, view.state === "typing", view.preview || view.state === "cooldown", now);
+  const departed = nodes.departed;
+  const outgoing = departed?.generation === nodes.generation && departed.text === view.text;
+  nodes.fx.show(view.text, String(nodes.generation), view.state === "held" || view.state === "ultimate-ready" ? view.text.length : view.typed, view.state === "typing", view.preview || view.state === "cooldown", now, !!departed && !outgoing);
+  if (!outgoing && view.text) nodes.departed = undefined;
   nodes.idle.sync(nodes.generation + ":" + view.text, view.typed, !!view.text && !view.preview && (view.state === "ready" || view.state === "typing"), clock);
   for (const signal of signals) if (signal.key === view.key && signal.generation === nodes.generation) {
     if (signal.kind === "wrong") nodes.fx.wrong(now, signal.typed, signal.letter);
@@ -353,6 +360,7 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
     if (signal.kind === "wrong" || signal.kind === "correct") nodes.idle.press(clock);
   }
   drawWord(doc, nodes, now, reduced, clock, effects);
+  setStyle(nodes.wordFloat, "visibility", outgoing ? "hidden" : "visible");
   const key = [view.label, view.state, view.preview, view.fresh, view.note, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
   nodes.key = key;
