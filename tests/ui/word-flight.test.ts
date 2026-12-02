@@ -31,10 +31,62 @@ function canvasFixture(width: number, height: number, effects: () => TypingFxSet
     return glyph;
   });
   const capture = (direction: "attack" | "defence") => flight.capture(release("ward", direction), word as unknown as HTMLElement, letters as unknown as HTMLElement[], 0);
-  return { doc, ctx, flight, letters, capture, loadGlint: () => (image as unknown as { onload(): void }).onload() };
+  return { doc, ctx, flight, letters, capture, canvas: host.children[0]!, loadGlint: () => (image as unknown as { onload(): void }).onload() };
 }
 
 describe("protected pooled word canvas", () => {
+  it("retains the viewport canvas pixel scale at fractional DPR through a resize and DPR change", () => {
+    const { doc, ctx, flight, capture, canvas } = canvasFixture(1279, 719);
+    Object.assign(doc.defaultView, { devicePixelRatio: 1.25 });
+    capture("attack");
+    for (const [width, height, dpr] of [[1279, 719, 1.25], [1023, 767, 1.25], [1023, 767, 2]]) {
+      Object.assign(doc.defaultView, { innerWidth: width, innerHeight: height, devicePixelRatio: dpr });
+      flight.paint(240, false, () => []);
+      const surface = canvas as unknown as HTMLCanvasElement;
+      const pixelX = width! / Math.round(width! * dpr!), pixelY = height! / Math.round(height! * dpr!);
+      expect(parseFloat(canvas.style.getPropertyValue("width")) / surface.width).toBe(pixelX);
+      expect(parseFloat(canvas.style.getPropertyValue("height")) / surface.height).toBe(pixelY);
+      const transform = ctx.setTransform.mock.calls.at(-1)!;
+      expect(-transform[4]).toBeCloseTo(parseFloat(canvas.style.getPropertyValue("left")) / pixelX);
+      expect(-transform[5]).toBeCloseTo(parseFloat(canvas.style.getPropertyValue("top")) / pixelY);
+      expect(-transform[4]).toBe(Math.round(-transform[4]));
+      expect(-transform[5]).toBe(Math.round(-transform[5]));
+    }
+    flight.dispose();
+  });
+
+  it("rasterizes a small reusable surface while retaining every rotated glyph and mote in viewport coordinates", () => {
+    for (const direction of ["attack", "defence"] as const) {
+      const { ctx, flight, capture, loadGlint, canvas } = canvasFixture(1920, 1080);
+      capture(direction); loadGlint();
+      let backing = "";
+      for (let now = 0; now < 640; now += 4) {
+        ctx.translate.mockClear(); ctx.rotate.mockClear(); ctx.drawImage.mockClear();
+        flight.paint(now, false, () => []);
+        const x = parseFloat(canvas.style.getPropertyValue("left")), y = parseFloat(canvas.style.getPropertyValue("top"));
+        const w = Number((canvas as unknown as HTMLCanvasElement).width), h = Number((canvas as unknown as HTMLCanvasElement).height);
+        expect(w * h).toBeLessThan(1920 * 1080 / 4);
+        expect(ctx.setTransform.mock.calls.at(-1)).toEqual([1, 0, 0, 1, -x, -y]);
+        const size = `${w}:${h}`;
+        if (backing) expect(size).toBe(backing);
+        backing = size;
+        for (const [gx, gy] of ctx.translate.mock.calls) {
+          // 1.1× the glyph diagonal covers rotation and the 9 % release flash.
+          const r = Math.hypot(8, 16) * 1.1;
+          expect(gx - r).toBeGreaterThanOrEqual(x);
+          expect(gx + r).toBeLessThanOrEqual(x + w);
+          expect(gy - r).toBeGreaterThanOrEqual(y);
+          expect(gy + r).toBeLessThanOrEqual(y + h);
+        }
+        for (const [, mx, my, mw, mh] of ctx.drawImage.mock.calls) {
+          expect(mx).toBeGreaterThanOrEqual(x); expect(my).toBeGreaterThanOrEqual(y);
+          expect(mx + mw).toBeLessThanOrEqual(x + w); expect(my + mh).toBeLessThanOrEqual(y + h);
+        }
+      }
+      flight.dispose();
+    }
+  });
+
   it("draws eight / four / zero outgoing motes in Full / Soft / Off and never captures a new Off word", () => {
     for (const [mode, count] of [["full", 8], ["soft", 4], ["off", 0]] as const) {
       const { ctx, flight, capture, loadGlint } = canvasFixture(1280, 720, () => mode);

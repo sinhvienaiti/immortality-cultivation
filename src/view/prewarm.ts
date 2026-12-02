@@ -122,9 +122,12 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
         // Submit small groups first; the final async call only waits for the cached programs.
         await uploadSpread(draws, object => {
           const children = object.children;
+          const material = (object as THREE.Mesh).material;
+          const list = Array.isArray(material) ? material : [material];
+          const shown = list.map(m => m.visible);
           gl.setRenderTarget(target);
-          try { object.children = []; gl.compile(object, view.camera, scene); }
-          finally { object.children = children; gl.setRenderTarget(previous); }
+          try { for (const m of list) m.visible = true; object.children = []; gl.compile(object, view.camera, scene); }
+          finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
         }, frame);
         gl.setRenderTarget(target);
         let compiled: Promise<THREE.Object3D>;
@@ -138,16 +141,21 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
         // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
         await uploadSpread(draws, object => {
           const geometry = (object as THREE.Mesh).geometry;
+          const material = (object as THREE.Mesh).material;
+          const list = Array.isArray(material) ? material : [material];
+          const shown = list.map(m => m.visible);
           const state = empty.get(geometry);
           gl.setRenderTarget(target);
           try {
             object.layers.mask = masks.get(object)!;
+            for (const m of list) m.visible = true;
             if (state) {
               geometry.setDrawRange(0, Infinity);
               if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
             }
             gl.render(scene, view.camera);
           } finally {
+            list.forEach((m, i) => { m.visible = shown[i]!; });
             object.layers.mask = 0;
             if (state) {
               geometry.setDrawRange(state.start, state.count);

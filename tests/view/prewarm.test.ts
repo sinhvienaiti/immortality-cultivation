@@ -47,6 +47,21 @@ it("waits for chained image requests and warms hidden geometry without changing 
   expect(manager.itemStart).toBe(start); expect(manager.itemEnd).toBe(end);
 });
 
+it("prepares phase-culled materials and restores their live visibility", async () => {
+  const { view, gl, mesh } = fixture();
+  const material = mesh.material as THREE.Material;
+  material.visible = false;
+  vi.mocked(gl.compile).mockImplementation(object => {
+    expect(((object as THREE.Mesh).material as THREE.Material).visible).toBe(true);
+    return new Set();
+  });
+  vi.mocked(gl.render).mockImplementation(scene => {
+    expect(((scene.children[0] as THREE.Mesh).material as THREE.Material).visible).toBe(true);
+  });
+  await beginSceneWarmup(view)!();
+  expect(material.visible).toBe(false);
+});
+
 it("draws empty instance pools offscreen without changing their live buffers or draw range", async () => {
   const { view, gl } = fixture();
   const geometry = new THREE.InstancedBufferGeometry();

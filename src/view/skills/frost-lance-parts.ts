@@ -1252,8 +1252,14 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
      snow.push({x:THREE.MathUtils.lerp(groundBox.min.x,groundBox.max.x,rnd(0)),z:THREE.MathUtils.lerp(groundBox.min.z,groundBox.max.z,rnd(1)),y0:6+rnd(2)*8,vy:1.2+rnd(3)*0.8,t0:firstImpact/60+rnd(4)*((lastImpact-firstImpact)/60+1),size,cell:Math.floor(rnd(6)*16),sway:0.2,w:1+rnd(7),ph:rnd(8)*6.28,spin:rnd(9)-0.5,flipW:1,blur:size>0.7?0.5:0,alpha:0.3+rnd(10)*0.15,big:true,glint:false});
    }
  }
+ // These shaders discard every fragment at zero intensity. Do not submit those empty layers
+ // (or bind their large atlases) while another phase owns the effect.
+ const gatedMaterials = [...materialSet].filter((m):m is THREE.ShaderMaterial=>m instanceof THREE.ShaderMaterial && /if\s*\(\s*uI\s*<=\s*0\.001\s*\)\s*discard/.test(m.fragmentShader));
  return {ready,configure,
-   evaluate(worldTick:number, victims:readonly RainVictim[]=[], writeLights=true):void {tick=worldTick;evaluate((tick-castTick)/60,victims,writeLights);},
+   evaluate(worldTick:number, victims:readonly RainVictim[]=[], writeLights=true):void {
+     tick=worldTick;evaluate((tick-castTick)/60,victims,writeLights);
+     for(const m of gatedMaterials)m.visible=m.uniforms.uI!.value>0.001;
+   },
    async warm():Promise<void> {
      const gl=view.stage.renderer; if(!gl) return;
      await warmRainTextures(gl); await formation.warm(gl);

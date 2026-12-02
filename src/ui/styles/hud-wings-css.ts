@@ -41,7 +41,7 @@ export const HUD_WINGS_CSS = `
 }
 .ic-wing-icon, .ic-wing-edge { opacity: var(--slot-opacity, 1); }
 .ic-wing-edge { display: none; }
-.ic-wing-cooldown { z-index: 2; opacity: .9; }
+.ic-wing-cooldown { z-index: 2; opacity: .9; will-change: transform; }
 .ic-wing-shadow { display: none; }
 .ic-wing-grade { position: absolute; width: 10px; height: 10px; top: calc(var(--icon-size) - 5px); z-index: 3; }
 .ic-hud-wings [data-flash="true"] .ic-wing-icon, .ic-hud-wings [data-flash="true"] .ic-wing-edge { filter: brightness(1.65); }
@@ -66,7 +66,7 @@ export const HUD_WINGS_CSS = `
 .ic-pouch-halo { left: calc(50% - var(--pouch-frame) * .7); top: calc(var(--pouch-frame) * -.2); width: calc(var(--pouch-frame) * 1.4); height: calc(var(--pouch-frame) * 1.4); opacity: calc(.3 * var(--pouch-opacity, 1)); }
 [data-tier="spirit"] .ic-pouch-halo { opacity: calc(.55 * var(--pouch-opacity, 1)); }
 [data-tier="heaven"] .ic-pouch-halo { opacity: calc(.75 * var(--pouch-opacity, 1)); }
-.ic-pouch-wisp { position: absolute; left: calc(50% - 38px); top: 8px; width: 76px; height: 64px; background-image: url("${WINGS_ART}wisps-mortal.png"); background-size: 400% 400%; opacity: calc(.2 * var(--wisp-alpha, 1) * var(--pouch-opacity, 1)); z-index: 0; }
+.ic-pouch-wisp { will-change: transform, opacity; position: absolute; left: calc(50% - 38px); top: 8px; width: 76px; height: 64px; background-image: url("${WINGS_ART}wisps-mortal.png"); background-size: 400% 400%; opacity: calc(.2 * var(--wisp-alpha, 1) * var(--pouch-opacity, 1)); z-index: 0; }
 [data-tier="spirit"] .ic-pouch-wisp { background-image: url("${WINGS_ART}wisps-spirit.png"); opacity: calc(.4 * var(--wisp-alpha, 1) * var(--pouch-opacity, 1)); }
 [data-tier="heaven"] .ic-pouch-wisp { background-image: url("${WINGS_ART}wisps-heaven.png"); opacity: calc(.5 * var(--wisp-alpha, 1) * var(--pouch-opacity, 1)); }
 .ic-hud-wings img[hidden], .ic-hud-wings i[hidden] { display: none; }

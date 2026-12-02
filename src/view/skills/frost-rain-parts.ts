@@ -247,6 +247,14 @@ export function cellRect(n: number, cols: number, rows: number): [number, number
  * Instanced sprites of one still: per instance a base position, size, in-plane rotation, alpha and heat (HDR lift).
  * axis 0: billboard about +Y with the pivot at the bottom (crystal clusters); axis 1: full billboard about the centre.
  */
+/** Only the live prefix is drawn; untouched pool capacity must not be uploaded each frame. */
+function uploadPrefix(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, count: number): void {
+  if (count === 0 || !(attribute instanceof THREE.BufferAttribute)) return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
 export class SpriteBatch {
   readonly mesh: THREE.InstancedMesh;
   private readonly pos: Float32Array;
@@ -319,10 +327,9 @@ export class SpriteBatch {
     this.used += 1;
   }
   commit(): void {
-    for (let i = this.used; i < this.count; i += 1) this.fxA[i * 4 + 2] = 0;
     const g = this.mesh.geometry;
-    (g.getAttribute("iPos") as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute("iFx") as THREE.BufferAttribute).needsUpdate = true;
+    uploadPrefix(g.getAttribute("iPos"), this.used);
+    uploadPrefix(g.getAttribute("iFx"), this.used);
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
   }
@@ -401,16 +408,18 @@ export class FlakeBatch {
     if (this.used >= this.count || alpha <= 0.002) return;
     if (this.reduced && ++this.asked % 2 !== 0) return;
     const i = this.used;
-    this.a.set([x, y, z, size], i * 4);
-    this.b.set([rot, flip, cell, alpha], i * 4);
+    const k = i * 4;
+    this.a[k] = x; this.a[k + 1] = y; this.a[k + 2] = z; this.a[k + 3] = size;
+    this.b[k] = rot; this.b[k + 1] = flip; this.b[k + 2] = cell; this.b[k + 3] = alpha;
     this.c[i * 2] = heat;
     this.c[i * 2 + 1] = blur;
     this.used += 1;
   }
   commit(): void {
-    for (let i = this.used; i < this.count; i += 1) this.b[i * 4 + 3] = 0;
     const g = this.mesh.geometry;
-    for (const n of ["iA", "iB", "iC"]) (g.getAttribute(n) as THREE.BufferAttribute).needsUpdate = true;
+    uploadPrefix(g.getAttribute("iA"), this.used);
+    uploadPrefix(g.getAttribute("iB"), this.used);
+    uploadPrefix(g.getAttribute("iC"), this.used);
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
   }
@@ -460,7 +469,13 @@ export class PathRibbon {
       if (this.side.lengthSq() < 1e-10) this.side.set(1, 0, 0);
       this.side.normalize();
       const hw = width * 0.5 * (1 - (i / (n - 1)) * 0.85);
-      this.positions.set([p.x - this.side.x * hw, p.y - this.side.y * hw, p.z - this.side.z * hw, p.x + this.side.x * hw, p.y + this.side.y * hw, p.z + this.side.z * hw], i * 6);
+      const k = i * 6;
+      this.positions[k] = p.x - this.side.x * hw;
+      this.positions[k + 1] = p.y - this.side.y * hw;
+      this.positions[k + 2] = p.z - this.side.z * hw;
+      this.positions[k + 3] = p.x + this.side.x * hw;
+      this.positions[k + 4] = p.y + this.side.y * hw;
+      this.positions[k + 5] = p.z + this.side.z * hw;
     }
     this.attr.needsUpdate = true;
   }
@@ -583,15 +598,14 @@ export class ShellBatch {
   add(x: number, y: number, z: number, w: number, h: number, alpha: number, heat = 0): void {
     if (this.used >= this.count || alpha <= 0.002) return;
     const k = this.used * 4;
-    this.pos.set([x, y, z, 0], k);
-    this.fxA.set([w, h, alpha, heat], k);
+    this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z; this.pos[k + 3] = 0;
+    this.fxA[k] = w; this.fxA[k + 1] = h; this.fxA[k + 2] = alpha; this.fxA[k + 3] = heat;
     this.used += 1;
   }
   commit(): void {
-    for (let i = this.used; i < this.count; i += 1) this.fxA[i * 4 + 2] = 0;
     const g = this.mesh.geometry;
-    (g.getAttribute("iPos") as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute("iFx") as THREE.BufferAttribute).needsUpdate = true;
+    uploadPrefix(g.getAttribute("iPos"), this.used);
+    uploadPrefix(g.getAttribute("iFx"), this.used);
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
   }

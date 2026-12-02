@@ -7,8 +7,10 @@ export const WORD_GLINT_URL = TYPING_FX_ART.glint;
 export const WORD_GLINT_COLOR = TYPING_PALETTE["gold-radiance"];
 
 export const WORD_FX_CSS = `
-.ic-bq { overflow: hidden; }
+.ic-bq { overflow: hidden; will-change: transform; }
 .ic-bq__cell:not(.ic-bq__item) { overflow: visible; isolation: isolate; }
+/* Cache the painted glyphs and masks; their motion must not re-raster the viewport over WebGL. */
+.ic-bq__cell, .ic-bq__word-float, .ic-bq__letter, .ic-typing-idle, .ic-typing-fx { will-change: transform, opacity; }
 .ic-word-flight { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 46; }
 .ic-quyet.is-hushed .ic-word-flight { visibility: hidden; }
 .ic-bq__word { position: relative; font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; }

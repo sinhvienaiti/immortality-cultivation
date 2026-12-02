@@ -11,7 +11,7 @@ type Meta = NonNullable<Event["frost"]>;
 interface Victim {ref:BeastRef;tick:number;until:number;block:number;deathTick:number|null;bodySize:number;draw:RainVictim}
 interface Channel {group:THREE.Group;parts:ReturnType<typeof createFrostRain>;cast:Meta|null;victims:Victim[];draw:RainVictim[];order:number;warmed:boolean;warming:Promise<void>|null}
 const SHELL_DEAD_S=1.6;
-const lastImpact=(m:Meta):number=>Math.max(...(m.blocks??[]).map(b=>b.impactTick),m.impactTick);
+const lastImpact=(m:Meta):number=>{let tick=m.impactTick;for(const b of m.blocks??[])tick=Math.max(tick,b.impactTick);return tick;};
 /** All choreography, freezes and optics use world ticks + interpolation; no private clock or sim mutations. */
 export class FrostLance {
  private readonly channels=new Map<number,Channel>();

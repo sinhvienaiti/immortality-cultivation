@@ -118,6 +118,8 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
   let glint: HTMLCanvasElement | null = null;
   let disposed = false;
   let dirty = false;
+  let surfaceWidth = 0, surfaceHeight = 0, viewportWidth = 0, viewportHeight = 0, surfaceDpr = 0;
+  let surfaceX = 0, surfaceY = 0;
   if (ctx) {
     const image = doc.createElement("img");
     image.onload = () => {
@@ -204,11 +206,43 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       if (!active && !dirty) return;
       const width = doc.defaultView!.innerWidth, height = doc.defaultView!.innerHeight;
       const dpr = Math.min(2, doc.defaultView!.devicePixelRatio || 1);
-      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-        canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+      if (active) {
+        // Keep the same viewport-space drawing and clipping, but raster only the flights' envelope.
+        // Travel is bounded by 60 px sideways, 114 px up and 80 px down, including all eight motes.
+        let x0 = width, y0 = height, x1 = 0, y1 = 0;
+        for (const slot of slots) {
+          const snapshot = slot.snapshot;
+          if (!slot.clock || !snapshot) continue;
+          const centre = snapshot.rect.x + snapshot.rect.w / 2;
+          for (const glyph of snapshot.glyphs) {
+            const radius = Math.max(glyph.radius * 1.1, WORD_FX.motePx * .65) + 2;
+            const sideways = 60 + Math.abs(glyph.x - centre) * .09;
+            x0 = Math.min(x0, inside(glyph.x - sideways, radius, width) - radius);
+            x1 = Math.max(x1, inside(glyph.x + sideways, radius, width) + radius);
+            y0 = Math.min(y0, inside(glyph.y - 114, radius, height) - radius);
+            y1 = Math.max(y1, inside(glyph.y + 80, radius, height) + radius);
+          }
+        }
+        surfaceX = Math.floor(x0 * dpr) / dpr; surfaceY = Math.floor(y0 * dpr) / dpr;
+        const neededWidth = Math.max(1, Math.ceil((x1 - surfaceX) / 64) * 64);
+        const neededHeight = Math.max(1, Math.ceil((y1 - surfaceY) / 64) * 64);
+        const resized = viewportWidth !== width || viewportHeight !== height || surfaceDpr !== dpr;
+        // Grow in tiles, then reuse the backing store across releases instead of reallocating each frame.
+        surfaceWidth = resized ? neededWidth : Math.max(surfaceWidth, neededWidth);
+        surfaceHeight = resized ? neededHeight : Math.max(surfaceHeight, neededHeight);
+        viewportWidth = width; viewportHeight = height; surfaceDpr = dpr;
+        if (canvas.width !== Math.ceil(surfaceWidth * dpr) || canvas.height !== Math.ceil(surfaceHeight * dpr)) {
+          canvas.width = Math.ceil(surfaceWidth * dpr); canvas.height = Math.ceil(surfaceHeight * dpr);
+        }
+        // Preserve the original viewport canvas' compositor scale, including fractional DPR rounding.
+        const pixelX = width / Math.round(width * dpr), pixelY = height / Math.round(height * dpr);
+        canvas.style.setProperty("inset", "auto");
+        canvas.style.setProperty("left", surfaceX * dpr * pixelX + "px"); canvas.style.setProperty("top", surfaceY * dpr * pixelY + "px");
+        canvas.style.setProperty("width", canvas.width * pixelX + "px"); canvas.style.setProperty("height", canvas.height * pixelY + "px");
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(dpr, 0, 0, dpr, -surfaceX * dpr, -surfaceY * dpr);
       dirty = active;
       if (!active) return;
       ctx.save();
