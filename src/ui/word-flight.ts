@@ -114,7 +114,7 @@ const inside = (value: number, radius: number, extent: number): number => Math.m
 const sameRelease = (a: WordRelease, b: WordRelease): boolean => a.seat === b.seat && a.key === b.key && a.generation === b.generation && a.actionId === b.actionId;
 
 /** Fixed shared letter pool. Overflow replaces the oldest letter immediately. */
-export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetting = () => "full", choice: () => LetterEffectSetting = () => "fly-up", wordStyle: () => WordStyleSetting = () => "classic") {
+export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetting = () => "full", choice: () => LetterEffectSetting = () => "fly-up", wordStyle: () => WordStyleSetting = () => "classic", onDeparture?: (effect: LetterEffectSetting) => void) {
   const doc = host.ownerDocument;
   const canvas = doc.createElement("canvas");
   canvas.className = "ic-word-flight";
@@ -194,6 +194,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       const slot = free ?? slots.reduce((oldest, candidate) => candidate.order < oldest.order ? candidate : oldest);
       slot.order = ++order;
       start(slot, snapshot, now, reduced);
+      onDeparture?.(snapshot.effect.id);
     },
     cancel(key: string, generation: number, from: number): void {
       for (const slot of slots) if (slot.snapshot?.release.key === key && slot.snapshot.release.generation === generation && (slot.snapshot.release.letterIndex ?? -1) >= from) {

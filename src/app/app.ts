@@ -642,6 +642,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── Panels and the key router (canon §5.1) ──
   const menu = createMenu(overlay, {
     onSound: id => match?.sound.playUi(id),
+    onLetterDeparture: effect => match?.sound.playLetterEffect(effect),
     settings: (): MenuSettings => ({ motion: settings.motion, textScale: settings.textScale, typingFx: settings.typingFx, wordStyle: settings.wordStyle, letterEffect: settings.letterEffect, keySounds: settings.keySounds, keymap: settings.keymap }),
     onSettings: (patch) => changeSettings(patch),
     onContinue: () => startCountdownIfLive(),
@@ -828,14 +829,15 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const bossReady = warm ? scene.actors.preloadBoss?.(runner.world).catch((error: unknown) => console.warn("Boss preload failed", error)) : undefined;
     const fxReady = warm ? scene.fx.preload?.(runner.world) : undefined;
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
+    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, reduced });
     const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss,
       typingFx: () => settings.typingFx,
       wordStyle: () => settings.wordStyle,
       letterEffect: () => settings.letterEffect,
+      onLetterDeparture: effect => sound.playLetterEffect(effect),
       hintsPaused: () => loop.paused || pausedNow(view!.performance.now()) || !!runner.world.talismans?.realm || doc.hidden ||
         !!doc.querySelector(".kit-qs__corner[aria-expanded='true'], .kit-qs__count:not([hidden])"),
       keepouts: world => protectedFieldRects(world, renderer.project, { survival: matchMode(world.header) === "survival", hero: { x: scene.player.position.x, z: scene.player.position.z } }) });
-    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, reduced });
     const hud = createHud(overlay!, SEAT, () => sound.playUi("ui-notify"));
     const runCards = createRunCards(overlay!, send, { seat: SEAT, world: () => runner.world, gloss, speak, reduced,
       onTyping: wrong => sound.typedCardLetter(wrong) });

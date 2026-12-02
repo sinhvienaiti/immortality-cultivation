@@ -446,7 +446,7 @@ export interface BanQuyetPresenter extends Presenter {
 }
 
 /** The bar for this machine's `seat` in `host` (#ic-quyet). */
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterEffect?: () => LetterEffectSetting } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
@@ -462,7 +462,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   itemsRow.className = "ic-bq__items";
   root.append(wordsRow, extrasRow, itemsRow);
   host.append(root);
-  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic");
+  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic", options.onLetterDeparture);
   const aura = new SlotAura(doc);
   const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => makeCell(doc, "", aura.add(slot, kiemSkill(slot).effect.kind)));
   wordsRow.append(...slotCells.map((cell) => cell.root));

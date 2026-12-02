@@ -274,6 +274,7 @@ export interface MenuOptions extends MenuCallbacks {
   /** Wall clock (ms); performance.now by default. */
   readonly now?: () => number;
   readonly onSound?: (id: UiSound) => void;
+  readonly onLetterDeparture?: (effect: LetterEffectSetting) => void;
 }
 
 export type PauseMenuPresenter = PauseMenu & { readonly model: MenuModel; /** Key presses while remapping (the app's intercept passes event.code). */ bindKey(code: string): boolean };
@@ -311,7 +312,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
 
   let previewEffect: LetterEffectSetting = "fly-up", previewId = 0, raf = 0;
   let previewStart = 0, previewTyped = 0;
-  const previewFlight = createWordFlight(veil, () => "full", () => previewEffect, () => model.settings().wordStyle);
+  const previewFlight = createWordFlight(veil, () => "full", () => previewEffect, () => model.settings().wordStyle, options.onLetterDeparture);
   const stopPreview = (): void => {
     if (raf) doc.defaultView!.cancelAnimationFrame(raf);
     raf = 0;

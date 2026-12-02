@@ -9,6 +9,8 @@
  * no oscillator or synthesized fallback (tests/audio/** scans this folder).
  * Owner: Lane 6.
  */
+import type { LetterEffectSetting } from "../app/storage";
+import { LETTER_AUDIO, LETTER_SOUNDS, letterSoundCard } from "./letter-effects";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { AUDIO, TALISMAN_RULES } from "../content/rules";
 import { cardDefsFor } from "../content/data/talisman-cards";
@@ -233,7 +235,7 @@ interface Voice {
   card: SoundCard;
   until: number;
   stop?: AudioPlayback;
-  tag?: "scribe";
+  tag?: "scribe" | "letter";
 }
 
 export type AudioPlayback = (() => void) & {
@@ -248,7 +250,7 @@ export interface AudioPlayOptions {
   readonly fadeSeconds?: number;
   readonly delaySeconds?: number;
   readonly after?: AudioPlayback;
-  readonly tag?: "scribe";
+  readonly tag?: "scribe" | "letter";
   readonly bus?: AudioBus;
   readonly gainDb?: number;
   readonly rate?: number;
@@ -276,6 +278,7 @@ export class RecordedCardAudio implements CardAudio {
   private disposed = false;
   private readonly abort = new AbortController();
   private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly letterPeaks = new Map<string, number>();
   private readonly last = new Map<string, string>();
   private readonly stops = new Set<() => void>();
   private readonly buses = new Map<AudioBus, GainNode>();
@@ -284,6 +287,7 @@ export class RecordedCardAudio implements CardAudio {
   private majorUntil = 0;
   private realmOpen = false;
   private typingMuted = false;
+  private letterBus: GainNode | null = null;
   private output: AudioNode | null = null;
   private wet: AudioNode | null = null;
   private readonly graph: AudioNode[] = [];
@@ -319,12 +323,23 @@ export class RecordedCardAudio implements CardAudio {
       this.wet = pre; this.graph.push(pre, hp, convolver, lp, level);
       void fetch(IR_FILE, { signal: this.abort.signal }).then(r => r.arrayBuffer()).then(b => context.decodeAudioData(b)).then(b => { if (!this.disposed) convolver.buffer = b; }).catch(() => {});
     }
+    const letterFiles = new Set(LETTER_SOUNDS.flatMap(card => card.files ?? []));
     const files = new Set([...SOUNDS, ...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS].flatMap(card => [...card.files ?? [], ...card.shortFiles ?? []]));
     for (const file of files) {
       void fetch(file, { signal: this.abort.signal }).then(async response => {
         if (!response.ok) throw new Error(file);
         const buffer = await context.decodeAudioData(await response.arrayBuffer());
-        if (!this.disposed) this.buffers.set(file, buffer);
+        if (!this.disposed) {
+          this.buffers.set(file, buffer);
+          if (letterFiles.has(file)) {
+            let peak = 0;
+            for (let c = 0; c < buffer.numberOfChannels; c++) {
+              const samples = buffer.getChannelData(c);
+              for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]!));
+            }
+            this.letterPeaks.set(file, peak);
+          }
+        }
       }).catch(() => { /* Missing media stays silent; there is no synthesized substitute. */ });
     }
   }
@@ -376,6 +391,12 @@ export class RecordedCardAudio implements CardAudio {
     const sourceDuration = Math.min(source.buffer.duration - offset, options.duration ?? Infinity);
     const duration = sourceDuration / source.playbackRate.value;
     gain.gain.value = 10 ** (((card.gainDb ?? 0) + (options.gainDb ?? 0)) / 20);
+    // Three letter sources sum to at most -26.46 dBFS, below even the quietest
+    // recorded completion key (-19.9 dBTP at its runtime trim) by over 6 dB.
+    if (options.tag === "letter") {
+      const peak = this.letterPeaks.get(file) ?? 1;
+      gain.gain.value = Math.min(gain.gain.value, 10 ** (-36 / 20) / Math.max(peak, 1e-9));
+    }
     if ((options.duration !== undefined || options.fadeSeconds) && gain.gain.setValueAtTime) {
       const level = gain.gain.value, fade = Math.min(duration / 2, options.fadeSeconds ?? .025);
       gain.gain.setValueAtTime(options.fadeSeconds ? 0 : level, when);
@@ -400,7 +421,15 @@ export class RecordedCardAudio implements CardAudio {
       }
     }
     this.onTake?.({ file, at: when, rate: source.playbackRate.value, gain: gain.gain.value, duration, bus: busId, major: options.major ?? false });
-    source.connect(gain); gain.connect(this.bus(busId));
+    source.connect(gain);
+    if (options.tag === "letter") {
+      if (!this.letterBus) { this.letterBus = context.createGain(); this.letterBus.connect(this.bus("typing")); }
+      const duck = this.letterBus.gain;
+      duck.cancelScheduledValues(when);
+      duck.setTargetAtTime(.7, when, .005);
+      duck.setTargetAtTime(1, when + .07, .05);
+      gain.connect(this.letterBus);
+    } else gain.connect(this.bus(busId));
     const send = this.wet && (options.send ?? 0) > 0 ? context.createGain() : undefined;
     if (send) {
       let wetBus = this.wetBuses.get(busId);
@@ -433,8 +462,9 @@ export class RecordedCardAudio implements CardAudio {
     this.wetBuses.clear();
     for (const node of this.graph) node.disconnect();
     this.graph.length = 0; this.wet = this.output = null;
+    this.letterBus?.disconnect(); this.letterBus = null;
     this.buses.clear();
-    this.buffers.clear();
+    this.buffers.clear(); this.letterPeaks.clear();
     if (this.context && this.context.state !== "closed") void this.context.close().catch(() => {});
   }
 }
@@ -466,7 +496,7 @@ export class SilentMixer {
   play(id: string, nowMs: number, options: AudioPlayOptions = {}): boolean {
     this.lastPlayback = undefined;
     const legacy = soundCard(id), recorded = backlogCard(LEGACY_RECORDINGS[id] ?? id);
-    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id);
+    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id) ?? letterSoundCard(id);
     const card = original ? { ...original, bus: options.bus ?? original.bus, priority: options.major ? 2 as const : options.bus === "formation" ? 6 as const : original.priority } : undefined;
     this.stats.requested += 1;
     if (card === undefined) {
@@ -487,9 +517,14 @@ export class SilentMixer {
       this.voices.splice(this.voices.indexOf(enemies[0]!), 1)[0]?.stop?.();
       this.stats.dropped += 1;
     }
+    // Letter layers never steal a key voice; when full, drop the optional layer.
+    if (options.tag === "letter" && this.voices.filter(voice => voice.tag === "letter").length >= 3) {
+      this.stats.dropped += 1;
+      return false;
+    }
     // The typing bus always gives its oldest voice to the newest input (UX8).
-    const typing = this.voices.filter(voice => voice.card.bus === "typing");
-    if (card.bus === "typing" && typing.length >= 8) {
+    const typing = this.voices.filter(voice => voice.card.bus === "typing" && voice.tag !== "letter");
+    if (card.bus === "typing" && options.tag !== "letter" && typing.length >= 8) {
       this.voices.splice(this.voices.indexOf(typing[0]!), 1)[0]?.stop?.();
       this.stats.dropped += 1;
     }
@@ -554,6 +589,8 @@ export interface SoundHooks extends Presenter {
   playScribeVoice(): void;
   /** UI actions play immediately, including while the simulation is paused. */
   playUi(id: UiSound): void;
+  /** Called once when an accepted visual letter departure starts. */
+  playLetterEffect(effect: LetterEffectSetting): void;
 }
 
 export interface SoundHooksOptions {
@@ -650,6 +687,16 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
     playTrialBackspace(): void { if (!typingMuted) pending.push({ id: "trial-backspace" }); },
     playTrialSubmit(): void { if (!typingMuted) pending.push({ id: "trial-submit" }); },
     playScribeVoice(): void { pending.push({ id: "scribe-voice", tag: "scribe" }); },
+    playLetterEffect(effect): void {
+      if (typingMuted) return;
+      sink.preload();
+      const now = globalThis.performance?.now() ?? 0;
+      for (const layer of LETTER_AUDIO[effect]) mixer.play("letter:" + layer.component, now, {
+        tag: "letter", bus: "typing", duration: layer.duration, fadeSeconds: .008,
+        offset: layer.offset + Math.random() * .012,
+        gainDb: layer.gainDb - (options.reduced?.() ? 6 : 0),
+      });
+    },
     playUi(id): void {
       sink.preload();
       mixer.play(id, globalThis.performance?.now() ?? 0, { gainDb: options.reduced?.() ? -6 : 0 });
