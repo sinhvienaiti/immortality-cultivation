@@ -525,14 +525,27 @@ class ImpactPass extends Pass {
   /** Compiles the mask's and the frame's programs before the first hit (a first-use compile is a frame hitch). */
   prewarm(renderer: THREE.WebGLRenderer): void {
     const target = renderer.getRenderTarget();
-    if (this.drawMask !== null) this.drawMask(renderer, this.mask);
-    this.uniforms.tDiffuse.value = this.mask.texture;
-    this.uniforms.tMask.value = this.mask.texture;
-    this.uniforms.tShapeA.value ??= this.mask.texture;
-    this.uniforms.tShapeB.value ??= this.mask.texture;
-    renderer.setRenderTarget(this.mask);
-    this.quad.render(renderer);
-    renderer.setRenderTarget(target);
+    const u = this.uniforms;
+    const saved = { diffuse: u.tDiffuse.value, mask: u.tMask.value, a: u.tShapeA.value, b: u.tShapeB.value };
+    // Active samplers must never read the output attachment, including during warmup.
+    const output = this.mask.clone();
+    try {
+      if (this.drawMask !== null) this.drawMask(renderer, this.mask);
+      renderer.initRenderTarget(this.mask);
+      u.tDiffuse.value = this.mask.texture;
+      u.tMask.value = this.mask.texture;
+      u.tShapeA.value ??= this.mask.texture;
+      u.tShapeB.value ??= this.mask.texture;
+      renderer.setRenderTarget(output);
+      this.quad.render(renderer);
+    } finally {
+      u.tDiffuse.value = saved.diffuse;
+      u.tMask.value = saved.mask;
+      u.tShapeA.value = saved.a;
+      u.tShapeB.value = saved.b;
+      renderer.setRenderTarget(target);
+      output.dispose();
+    }
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
