@@ -10,7 +10,7 @@
  * Owner: Lane 5.
  */
 import { ELITE_TRAITS } from "../content/data/elites";
-import { BOSS, ELITES, LETTERS, PRESETS, SIM, TALISMAN_RULES, OPEN_ARENA_TUNING, beastHp } from "../content/rules";
+import { BOSS, ELITES, LETTERS, PRESETS, SIM, TALISMAN_RULES, OPEN_ARENA_TUNING, SURVIVAL, matchMode, beastHp } from "../content/rules";
 import type { BeastState, EliteTraitId, SpeciesId, World } from "../content/types";
 import { heartDistance } from "./field";
 import { msToTicks } from "./fixed";
@@ -24,8 +24,9 @@ export function maxHpOf(world: World, species: SpeciesId, elite: EliteTraitId | 
   const presetPm = def.tier === "swarm" || def.tier === "small" ? 1000 : PRESETS[world.preset].hpPm;
   const baseHp = beastHp(speciesW100(species, elite), world.realm, presetPm);
   const talismanHp = world.talismans ? Math.round(baseHp * TALISMAN_RULES.beastHpPm / 1000) : baseHp;
+  const survivalHp = matchMode(world.header) === "survival" && world.arena === "open" ? Math.round(talismanHp * SURVIVAL.balance.beastHpPm / 1000) : talismanHp;
   const hp = world.arena === "open" && world.talismans
-    ? Math.round(talismanHp * OPEN_ARENA_TUNING.beastHpPm / 1000) : talismanHp;
+    ? Math.round(survivalHp * OPEN_ARENA_TUNING.beastHpPm / 1000) : survivalHp;
   if (def.tier !== "boss") return hp;
   // HP by seats × 1.0 / 1.7 / 2.4 (Thất Tinh × 5.0), locked at match start (canon §10.5).
   const seatPm = world.seats.length >= 7 ? BOSS.sevenHpPm : (BOSS.seatHpPm[world.seats.length - 1] ?? BOSS.seatHpPm[0]!);

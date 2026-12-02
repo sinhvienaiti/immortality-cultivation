@@ -23,6 +23,7 @@ export function survivalDamageTaken(world: World, seat: number, amount: number, 
       wardHalves ? mulDiv(1000 - still, 1, 2) : 1000 - still);
     amount = mulDiv(amount, remaining, 1000);
   }
+  if (world.arena === "open") amount = mulDiv(amount, SURVIVAL.balance.damagePm, 1000);
   return mulDiv(amount, 1000 - cardParam(world, "iron-skin", "damageReductionPm", seat), 1000);
 }
 

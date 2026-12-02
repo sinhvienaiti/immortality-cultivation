@@ -187,7 +187,7 @@ describe("survival spawn portals (S4)", () => {
     expect(world.phase).toBe("victory");
   });
 
-  it.each([["relax", 40], ["balanced", 60]] as const)("reserves %s capacity for portals before immediate boss calls (cap %i)", (preset, cap) => {
+  it.each([["relax", 133], ["balanced", 200]] as const)("reserves %s capacity for portals before immediate boss calls (cap %i)", (preset, cap) => {
     const world = setup(testHeader({ mode: "survival", preset }));
     expect(world.liveCap).toBe(cap);
     enqueueGroup(world, { ...group, count: cap - 1 }, 1, 0);
@@ -221,9 +221,9 @@ describe("survival spawn portals (S4)", () => {
     }
   });
 
-  it.each(["learn", "challenge"] as Preset[])("uses the configured %s cap and the stage ceiling", (preset) => {
+  it.each(["learn", "challenge"] as Preset[])("uses the configured %s cap independently of the campaign stage ceiling", (preset) => {
     expect(setup(testHeader({ mode: "survival", preset })).liveCap).toBe(SURVIVAL.cap.live[preset]);
-    expect(setup(testHeader({ mode: "survival", preset }), { ...THANH_THACH_AI, liveCap: 20 }).liveCap).toBe(20);
+    expect(setup(testHeader({ mode: "survival", preset }), { ...THANH_THACH_AI, liveCap: 20 }).liveCap).toBe(SURVIVAL.cap.live[preset]);
   });
 
   it("places the boss itself on the ellipse immediately without adding a portal", () => {

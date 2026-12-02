@@ -10,7 +10,7 @@ import { coldDeck } from "../typing/world-fixture";
 
 const expected = {
   heart: { world: "8ec23f68", local: "725f950c" },
-  survival: { world: "2336843c", local: "51e2051b" },
+  survival: { world: "bb708b08", local: "51e2051b" },
 };
 
 describe("T2 legacy and integer invariants", () => {

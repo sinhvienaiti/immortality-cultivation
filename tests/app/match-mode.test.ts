@@ -114,21 +114,21 @@ describe("survival mode metadata (SURVIVAL_PIVOT §8)", () => {
 });
 
 describe("talisman mode metadata (NGO_DAO_CANH T1)", () => {
-  it("pins unchanged heart hashes and the deliberate xa50 survival rules", () => {
+  it("pins unchanged heart hashes and the deliberate xa52 survival rules", () => {
     // Heart pins predate T1; xa50 deliberately changes survival targeting and footprints.
     expect(matchRulesHash(stage)).toBe("5a79675d");
     expect(matchRulesHash(stage, { mode: "heart", skillMode: "slots" })).toBe("5a79675d");
     for (const skillMode of [undefined, "slots"] as const) {
-      expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe("1c6cfecd");
+      expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe("4cc644a5");
       expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe(contentHash([...legacy, SURVIVAL, CARDS, CARDS_RULES]));
-      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("5a580450");
+      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("4280c9ac");
     }
     expect(matchRulesHash(stage, { swordKey2: "twin-pearl" })).toBe("01b15536");
   });
 
   it("hashes all four talisman tables only for survival+talisman, after the legacy parts", () => {
     expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).toBe(contentHash([...legacy, SURVIVAL, CARDS, CARDS_RULES, TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS]));
-    expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).not.toBe("1c6cfecd");
+    expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).not.toBe("4cc644a5");
     expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman", swordKey2: "twin-pearl" })).toBe(contentHash([...legacy, TWIN_PEARL, SURVIVAL, CARDS, CARDS_RULES, TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS]));
     expect(matchRulesHash(stage, { skillMode: "talisman" })).toBe("5a79675d");
     expect(matchRulesHash(stage, { mode: "heart", skillMode: "talisman" })).toBe("5a79675d");
@@ -172,7 +172,7 @@ describe("talisman mode metadata (NGO_DAO_CANH T1)", () => {
 
   it.each([
     ["heart", { world: "d5491541", local: "41985141" }, { world: "f4dba692", local: "ff391c6e" }],
-    ["survival", { world: "77046f76", local: "882177ac" }, { world: "a13b2b3a", local: "77891086" }],
+    ["survival", { world: "bd16d30a", local: "882177ac" }, { world: "7e6e1ebe", local: "77891086" }],
   ] as const)("retains pre-T1 %s world/local hashes for omitted and explicit slots", (mode, start, tick300) => {
     for (const skillMode of [undefined, "slots"] as const) {
       const header = createReplayHeader({ ...REQUEST, seed: 7, mode, skillMode }, coldDeck(), 8, 1000, matchRulesHash(stage, { mode, skillMode }));

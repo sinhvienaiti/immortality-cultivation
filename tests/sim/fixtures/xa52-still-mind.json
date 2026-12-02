@@ -1,0 +1,1792 @@
+{
+  "options": {
+    "seed": 1,
+    "preset": "challenge",
+    "bot": "standard",
+    "policy": "stand",
+    "skillMode": "talisman"
+  },
+  "header": {
+    "v": 1,
+    "gameId": "immortality-cultivation",
+    "rulesHash": "8116abf2",
+    "seed": 1,
+    "stageId": "m0a-thanh-thach-ai",
+    "preset": "challenge",
+    "pacing": true,
+    "seats": [
+      {
+        "seat": 0,
+        "profile": {
+          "e": 35,
+          "a": 950,
+          "cv": 250
+        },
+        "kPm": 1000
+      }
+    ],
+    "deck": [
+      {
+        "wordId": "afraid",
+        "text": "afraid",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "ear",
+        "text": "ear",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "house",
+        "text": "house",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "day",
+        "text": "day",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "example",
+        "text": "example",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "brother",
+        "text": "brother",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "crispy",
+        "text": "crispy",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "attend",
+        "text": "attend",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "company",
+        "text": "company",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "error",
+        "text": "error",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "fail",
+        "text": "fail",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "east",
+        "text": "east",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "far",
+        "text": "far",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "artist",
+        "text": "artist",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "interest",
+        "text": "interest",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cooking",
+        "text": "cooking",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "color",
+        "text": "color",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "garbage",
+        "text": "garbage",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "child",
+        "text": "child",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "elephant",
+        "text": "elephant",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "camera",
+        "text": "camera",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "engine",
+        "text": "engine",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "art",
+        "text": "art",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "evening",
+        "text": "evening",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "excuse",
+        "text": "excuse",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cheap",
+        "text": "cheap",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "confirm",
+        "text": "confirm",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "customs",
+        "text": "customs",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "daughter",
+        "text": "daughter",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "charger",
+        "text": "charger",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "device",
+        "text": "device",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "arm",
+        "text": "arm",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "guest",
+        "text": "guest",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "fact",
+        "text": "fact",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "forest",
+        "text": "forest",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "driver",
+        "text": "driver",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cause",
+        "text": "cause",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "employee",
+        "text": "employee",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bedroom",
+        "text": "bedroom",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "analyze",
+        "text": "analyze",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "back",
+        "text": "back",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "door",
+        "text": "door",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "heater",
+        "text": "heater",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "climate",
+        "text": "climate",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cough",
+        "text": "cough",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "chair",
+        "text": "chair",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "clothes",
+        "text": "clothes",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "carriage",
+        "text": "carriage",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "insect",
+        "text": "insect",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "income",
+        "text": "income",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "emotion",
+        "text": "emotion",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "basket",
+        "text": "basket",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "ask",
+        "text": "ask",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "honest",
+        "text": "honest",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "dust",
+        "text": "dust",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bottle",
+        "text": "bottle",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "folder",
+        "text": "folder",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bicycle",
+        "text": "bicycle",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "audience",
+        "text": "audience",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cycling",
+        "text": "cycling",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "aircraft",
+        "text": "aircraft",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "disagree",
+        "text": "disagree",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "better",
+        "text": "better",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "allergy",
+        "text": "allergy",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "drink",
+        "text": "drink",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "course",
+        "text": "course",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "average",
+        "text": "average",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "clean",
+        "text": "clean",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "deliver",
+        "text": "deliver",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "hello",
+        "text": "hello",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "build",
+        "text": "build",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "fridge",
+        "text": "fridge",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "friend",
+        "text": "friend",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "drive",
+        "text": "drive",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "doctor",
+        "text": "doctor",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "danger",
+        "text": "danger",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cut",
+        "text": "cut",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "hotel",
+        "text": "hotel",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bathroom",
+        "text": "bathroom",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "calorie",
+        "text": "calorie",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "aunt",
+        "text": "aunt",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "balcony",
+        "text": "balcony",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "headache",
+        "text": "headache",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "care",
+        "text": "care",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "coffee",
+        "text": "coffee",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "follow",
+        "text": "follow",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bake",
+        "text": "bake",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "dessert",
+        "text": "dessert",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "car",
+        "text": "car",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "heat",
+        "text": "heat",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "debit",
+        "text": "debit",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "air",
+        "text": "air",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "browser",
+        "text": "browser",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "database",
+        "text": "database",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "entry",
+        "text": "entry",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "discuss",
+        "text": "discuss",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "cabinet",
+        "text": "cabinet",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "agenda",
+        "text": "agenda",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "clever",
+        "text": "clever",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "choice",
+        "text": "choice",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      }
+    ],
+    "newWordAllowance": 8,
+    "loadout": {
+      "guard": "ward",
+      "tamPhap": "kiem-tam"
+    },
+    "mode": "survival",
+    "skillMode": "talisman"
+  },
+  "result": {
+    "skillMode": "talisman",
+    "botAsHuman": true,
+    "slotTyping": {
+      "keys": [
+        0,
+        377,
+        260,
+        36,
+        97
+      ],
+      "eventKeys": [
+        0,
+        371,
+        257,
+        37,
+        94
+      ],
+      "uses": [
+        0,
+        80,
+        43,
+        9,
+        15
+      ],
+      "completed": [
+        0,
+        85,
+        47,
+        9,
+        16
+      ]
+    },
+    "wardStats": {
+      "starts": 9,
+      "blocks": 22
+    },
+    "slotUnlocks": [
+      {
+        "seat": 0,
+        "slot": 3,
+        "tick": 5019,
+        "wave": 2
+      },
+      {
+        "seat": 0,
+        "slot": 4,
+        "tick": 16268,
+        "wave": 4
+      }
+    ],
+    "bossTick": 31332,
+    "slotGrades": [
+      [
+        0,
+        0,
+        2,
+        3,
+        2,
+        0
+      ]
+    ],
+    "realTimeMs": 671870.3333333334,
+    "trialMs": 121187,
+    "grades": [
+      "adept",
+      "novice",
+      "mastery",
+      "adept",
+      "adept",
+      "mastery",
+      "adept",
+      "mastery",
+      "adept"
+    ],
+    "drops": 12,
+    "fires": 9,
+    "guaranteeFires": 1,
+    "guaranteeDrops": 1,
+    "uniqueFires": 9,
+    "crowdKills": 195,
+    "talismanCrowdKills": 0,
+    "talismanDamage": 20419,
+    "baseSwordDamage": 12537,
+    "autoDamage": 3121,
+    "trials": [
+      {
+        "tick": 5019,
+        "seat": 0,
+        "uid": 1,
+        "elapsedMs": 12724,
+        "kind": "question",
+        "tier": "spirit",
+        "quick": false,
+        "talisman": "crescent-barrage",
+        "wave": 2,
+        "live": 4,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 99.5,
+        "sampledWpm": 44.19085916565562,
+        "readThinkMs": 6500,
+        "plannedElapsedMs": 12724,
+        "items": 3,
+        "chars": 19,
+        "limitMs": 21371,
+        "expectedMs": 13357,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 9411,
+          "speedBps": 10497,
+          "questionErrors": 1,
+          "slips": 1,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "732d0dcd"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 11536,
+        "seat": 0,
+        "uid": 2,
+        "elapsedMs": 5714,
+        "kind": "truth",
+        "tier": "mortal",
+        "quick": true,
+        "talisman": "radiant-step",
+        "wave": 3,
+        "live": 15,
+        "nearby": 6,
+        "targeted": false,
+        "hpPct": 78.2,
+        "sampledWpm": 32.52526791248314,
+        "readThinkMs": 3500,
+        "plannedElapsedMs": 5714,
+        "items": 1,
+        "chars": 5,
+        "limitMs": 8891,
+        "expectedMs": 5557,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 8000,
+          "speedBps": 9725,
+          "questionErrors": 1,
+          "slips": 1,
+          "corrected": 0,
+          "timedOut": false,
+          "keysDigest": "d8190e00"
+        },
+        "grade": "novice"
+      },
+      {
+        "tick": 16268,
+        "seat": 0,
+        "uid": 3,
+        "elapsedMs": 14588,
+        "kind": "question",
+        "tier": "heaven",
+        "quick": false,
+        "talisman": "celestial-sword-rain",
+        "wave": 4,
+        "live": 0,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 86.3,
+        "sampledWpm": 47.33570680716863,
+        "readThinkMs": 8000,
+        "plannedElapsedMs": 14588,
+        "items": 4,
+        "chars": 22,
+        "limitMs": 25416,
+        "expectedMs": 15885,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 10889,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "18d210ff"
+        },
+        "grade": "mastery"
+      },
+      {
+        "tick": 20756,
+        "seat": 0,
+        "uid": 4,
+        "elapsedMs": 14275,
+        "kind": "mend",
+        "tier": "spirit",
+        "quick": false,
+        "talisman": "swordfall-formation",
+        "wave": 5,
+        "live": 2,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 83.3,
+        "sampledWpm": 35.0851744706012,
+        "readThinkMs": 6500,
+        "plannedElapsedMs": 14275,
+        "items": 3,
+        "chars": 17,
+        "limitMs": 20273,
+        "expectedMs": 12671,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 8876,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "a1bff263"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 24114,
+        "seat": 0,
+        "uid": 5,
+        "elapsedMs": 20160,
+        "kind": "scripture",
+        "tier": "spirit",
+        "quick": false,
+        "talisman": "swordfall-formation",
+        "wave": 5,
+        "live": 4,
+        "nearby": 1,
+        "targeted": true,
+        "hpPct": 93.9,
+        "sampledWpm": 39.85998193165602,
+        "readThinkMs": 2000,
+        "plannedElapsedMs": 20160,
+        "items": 1,
+        "chars": 45,
+        "limitMs": 26240,
+        "expectedMs": 16400,
+        "allowedSlips": 2,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 8134,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 6,
+          "timedOut": false,
+          "keysDigest": "7b6076c2"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 26452,
+        "seat": 0,
+        "uid": 6,
+        "elapsedMs": 16800,
+        "kind": "question",
+        "tier": "heaven",
+        "quick": false,
+        "talisman": "celestial-sword-rain",
+        "wave": 5,
+        "live": 0,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 91.4,
+        "sampledWpm": 39.29687744879451,
+        "readThinkMs": 8000,
+        "plannedElapsedMs": 16800,
+        "items": 4,
+        "chars": 25,
+        "limitMs": 27062,
+        "expectedMs": 16914,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 10067,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "3f0d27f5"
+        },
+        "grade": "mastery"
+      },
+      {
+        "tick": 28948,
+        "seat": 0,
+        "uid": 7,
+        "elapsedMs": 15986,
+        "kind": "mend",
+        "tier": "spirit",
+        "quick": false,
+        "talisman": "crescent-barrage",
+        "wave": 6,
+        "live": 3,
+        "nearby": 1,
+        "targeted": true,
+        "hpPct": 89.9,
+        "sampledWpm": 36.05593964595057,
+        "readThinkMs": 6500,
+        "plannedElapsedMs": 15986,
+        "items": 3,
+        "chars": 20,
+        "limitMs": 21920,
+        "expectedMs": 13700,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 8569,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 2,
+          "timedOut": false,
+          "keysDigest": "2a378d57"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 30552,
+        "seat": 0,
+        "uid": 10,
+        "elapsedMs": 6093,
+        "kind": "question",
+        "tier": "mortal",
+        "quick": true,
+        "talisman": "radiant-step",
+        "wave": 6,
+        "live": 1,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 78.4,
+        "sampledWpm": 37.0195818371789,
+        "readThinkMs": 3500,
+        "plannedElapsedMs": 6093,
+        "items": 1,
+        "chars": 7,
+        "limitMs": 9987,
+        "expectedMs": 6242,
+        "allowedSlips": 0,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 10244,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 0,
+          "timedOut": false,
+          "keysDigest": "1198e69f"
+        },
+        "grade": "mastery"
+      },
+      {
+        "tick": 31281,
+        "seat": 0,
+        "uid": 9,
+        "elapsedMs": 14847,
+        "kind": "truth",
+        "tier": "spirit",
+        "quick": false,
+        "talisman": "swordfall-formation",
+        "wave": 6,
+        "live": 0,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 82,
+        "sampledWpm": 30.18919900262258,
+        "readThinkMs": 6500,
+        "plannedElapsedMs": 14847,
+        "items": 3,
+        "chars": 20,
+        "limitMs": 21920,
+        "expectedMs": 13700,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 9444,
+          "speedBps": 9227,
+          "questionErrors": 1,
+          "slips": 1,
+          "corrected": 0,
+          "timedOut": false,
+          "keysDigest": "78f49489"
+        },
+        "grade": "adept"
+      }
+    ],
+    "seed": 1,
+    "preset": "challenge",
+    "bot": "standard",
+    "policy": "stand",
+    "cards": {
+      "policy": "greedy-damage",
+      "offered": {
+        "jade-dew": 1,
+        "iron-skin": 1,
+        "talisman-pouch": 1,
+        "piercing-thread": 1,
+        "heaven-seal": 1,
+        "rhythm-step": 1,
+        "tribulation-conduit": 2,
+        "formation-gift": 1,
+        "scribes-blessing": 1,
+        "mirror-focus": 1,
+        "flowing-qi": 1,
+        "insight-resonance": 1,
+        "array-resonance": 1,
+        "flawless-edge": 1,
+        "afterglow-blades": 1,
+        "spirit-reserve": 1,
+        "rest-pavilion": 1
+      },
+      "chosen": {
+        "talisman-pouch": 1,
+        "piercing-thread": 1,
+        "scribes-blessing": 1,
+        "insight-resonance": 1,
+        "afterglow-blades": 1,
+        "tribulation-conduit": 1
+      },
+      "passed": 0,
+      "syntheticPasses": 0,
+      "attempts": [
+        {
+          "pick": 1,
+          "openedAt": 3117,
+          "startedAt": 3153,
+          "commandAt": 3287,
+          "choice": "talisman-pouch",
+          "word": "clever",
+          "typed": "clever",
+          "plannedTicks": 134,
+          "keys": 6,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        },
+        {
+          "pick": 2,
+          "openedAt": 7864,
+          "startedAt": 7900,
+          "commandAt": 7998,
+          "choice": "piercing-thread",
+          "word": "color",
+          "typed": "color",
+          "plannedTicks": 98,
+          "keys": 5,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        },
+        {
+          "pick": 3,
+          "openedAt": 12912,
+          "startedAt": 12948,
+          "commandAt": 13098,
+          "choice": "scribes-blessing",
+          "word": "cause",
+          "typed": "cause",
+          "plannedTicks": 150,
+          "keys": 5,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        },
+        {
+          "pick": 4,
+          "openedAt": 18558,
+          "startedAt": 18594,
+          "commandAt": 18717,
+          "choice": "insight-resonance",
+          "word": "chair",
+          "typed": "chair",
+          "plannedTicks": 123,
+          "keys": 5,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        },
+        {
+          "pick": 5,
+          "openedAt": 24780,
+          "startedAt": 24816,
+          "commandAt": 24927,
+          "choice": "afterglow-blades",
+          "word": "insect",
+          "typed": "insect",
+          "plannedTicks": 111,
+          "keys": 6,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        },
+        {
+          "pick": 6,
+          "openedAt": 30711,
+          "startedAt": 30747,
+          "commandAt": 30853,
+          "choice": "tribulation-conduit",
+          "word": "chair",
+          "typed": "chair",
+          "plannedTicks": 106,
+          "keys": 5,
+          "wrongKeys": 0,
+          "abandons": 0,
+          "synthetic": false
+        }
+      ],
+      "healing": [
+        {
+          "wave": 1,
+          "completed": true,
+          "healX10000": 0,
+          "capX10000": 2000000,
+          "hitCap": false
+        },
+        {
+          "wave": 2,
+          "completed": true,
+          "healX10000": 0,
+          "capX10000": 2000000,
+          "hitCap": false
+        },
+        {
+          "wave": 3,
+          "completed": true,
+          "healX10000": 0,
+          "capX10000": 2000000,
+          "hitCap": false
+        },
+        {
+          "wave": 4,
+          "completed": true,
+          "healX10000": 600000,
+          "capX10000": 2000000,
+          "hitCap": false
+        },
+        {
+          "wave": 5,
+          "completed": true,
+          "healX10000": 0,
+          "capX10000": 2000000,
+          "hitCap": false
+        },
+        {
+          "wave": 6,
+          "completed": true,
+          "healX10000": 1200000,
+          "capX10000": 2000000,
+          "hitCap": false
+        }
+      ]
+    },
+    "outcome": "victory",
+    "endTick": 33041,
+    "simulatedTicks": 33041,
+    "endWave": 6,
+    "endedThrough": 6,
+    "hp": 967,
+    "hpMax": 1000,
+    "waveHp": [
+      {
+        "wave": 1,
+        "tick": 3117,
+        "hp": 995,
+        "hpMax": 1000,
+        "pct": 99.5
+      },
+      {
+        "wave": 2,
+        "tick": 7864,
+        "hp": 886,
+        "hpMax": 1000,
+        "pct": 88.6
+      },
+      {
+        "wave": 3,
+        "tick": 12912,
+        "hp": 964,
+        "hpMax": 1000,
+        "pct": 96.4
+      },
+      {
+        "wave": 4,
+        "tick": 18558,
+        "hp": 833,
+        "hpMax": 1000,
+        "pct": 83.3
+      },
+      {
+        "wave": 5,
+        "tick": 24780,
+        "hp": 914,
+        "hpMax": 1000,
+        "pct": 91.4
+      },
+      {
+        "wave": 6,
+        "tick": 31009,
+        "hp": 820,
+        "hpMax": 1000,
+        "pct": 82
+      }
+    ],
+    "damage": {
+      "typed": 32956,
+      "total": 38343,
+      "slot1": 12537,
+      "mechanism": 2266,
+      "consumable": 0,
+      "formation": 0,
+      "auto": 3121,
+      "typedBySlot": [
+        0,
+        12537,
+        12128,
+        0,
+        8291,
+        0
+      ],
+      "seal": 0,
+      "cleanse": 0
+    },
+    "economy": {
+      "earned": 945,
+      "spent": 885,
+      "left": 260
+    },
+    "incoming": {
+      "bySpecies": {
+        "nham-vien": 372,
+        "thiet-giap-tru": 507,
+        "phong-lang": 110,
+        "thach-thu": 21,
+        "hoa-nha": 98,
+        "lang-dau-dan": 2,
+        "thiet-boi-lang-vuong": 103
+      },
+      "byDef": {
+        "nham-vien-throw-heart": 372,
+        "thiet-giap-tru-ram": 470,
+        "hero-strike:melee": 170,
+        "hoa-nha-dive-heart": 98,
+        "vuong-vo-xe": 40,
+        "vuong-thiet-boi-xung": 63
+      },
+      "lethal": null
+    },
+    "control": {
+      "hardTicks": 1298,
+      "foeTicks": 109932,
+      "maxBeastPct": 34.970238095238095,
+      "worst": {
+        "tick": 23030,
+        "serial": 302,
+        "species": "nham-vien",
+        "age": 672,
+        "hardTicks": 235,
+        "mode": "downed"
+      }
+    },
+    "stats": {
+      "words": 184,
+      "keys": 916,
+      "wrongKeys": 43,
+      "strayKeys": 13,
+      "kills": 452,
+      "maxLive": 20,
+      "movedTicks": 0,
+      "releases": 2,
+      "ultimates": 0,
+      "rejected": {}
+    },
+    "checkpoints": [
+      {
+        "tick": 600,
+        "world": "6bd47cc8",
+        "local": "04ef8b35"
+      },
+      {
+        "tick": 1200,
+        "world": "2864e0cf",
+        "local": "eb1570ce"
+      },
+      {
+        "tick": 1800,
+        "world": "79b49cdf",
+        "local": "86d48e01"
+      },
+      {
+        "tick": 2400,
+        "world": "a03becda",
+        "local": "a6b7f76a"
+      },
+      {
+        "tick": 3000,
+        "world": "49fca171",
+        "local": "4b6efebe"
+      },
+      {
+        "tick": 3600,
+        "world": "0d224795",
+        "local": "de08ec62"
+      },
+      {
+        "tick": 4200,
+        "world": "a33d99e3",
+        "local": "ffc7c142"
+      },
+      {
+        "tick": 4800,
+        "world": "2ed7e27b",
+        "local": "2cb9c8b1"
+      },
+      {
+        "tick": 5400,
+        "world": "3f823986",
+        "local": "670e6d5a"
+      },
+      {
+        "tick": 6000,
+        "world": "d4204a28",
+        "local": "f57694af"
+      },
+      {
+        "tick": 6600,
+        "world": "73a37744",
+        "local": "1ffd96c8"
+      },
+      {
+        "tick": 7200,
+        "world": "631c7a66",
+        "local": "2c2205e7"
+      },
+      {
+        "tick": 7800,
+        "world": "72bbccc7",
+        "local": "e5d7a09b"
+      },
+      {
+        "tick": 8400,
+        "world": "cd67e97f",
+        "local": "a39037ab"
+      },
+      {
+        "tick": 9000,
+        "world": "4af48de5",
+        "local": "eedf8d9b"
+      },
+      {
+        "tick": 9600,
+        "world": "a0d5c244",
+        "local": "f2dc709a"
+      },
+      {
+        "tick": 10200,
+        "world": "fe855a6d",
+        "local": "60ed2057"
+      },
+      {
+        "tick": 10800,
+        "world": "2c489503",
+        "local": "202ac794"
+      },
+      {
+        "tick": 11400,
+        "world": "fef3ea1a",
+        "local": "05346cfd"
+      },
+      {
+        "tick": 12000,
+        "world": "a1ed1e9f",
+        "local": "43413bea"
+      },
+      {
+        "tick": 12600,
+        "world": "9e4af807",
+        "local": "1297015c"
+      },
+      {
+        "tick": 13200,
+        "world": "4f7327db",
+        "local": "1187adbe"
+      },
+      {
+        "tick": 13800,
+        "world": "b11322c4",
+        "local": "0c13e3be"
+      },
+      {
+        "tick": 14400,
+        "world": "0c2df8f6",
+        "local": "cd00615e"
+      },
+      {
+        "tick": 15000,
+        "world": "79a67798",
+        "local": "5ac35541"
+      },
+      {
+        "tick": 15600,
+        "world": "ba38910e",
+        "local": "b1a040a0"
+      },
+      {
+        "tick": 16200,
+        "world": "4e5285c1",
+        "local": "cebdb3aa"
+      },
+      {
+        "tick": 16800,
+        "world": "636c8c1b",
+        "local": "4041e462"
+      },
+      {
+        "tick": 17400,
+        "world": "8ba0edc7",
+        "local": "e0d26793"
+      },
+      {
+        "tick": 18000,
+        "world": "36e9c08a",
+        "local": "15c94e02"
+      },
+      {
+        "tick": 18600,
+        "world": "42057745",
+        "local": "58a97046"
+      },
+      {
+        "tick": 19200,
+        "world": "04c5b6ee",
+        "local": "98383b16"
+      },
+      {
+        "tick": 19800,
+        "world": "936e80d8",
+        "local": "424cfce6"
+      },
+      {
+        "tick": 20400,
+        "world": "788cc69c",
+        "local": "63d6a817"
+      },
+      {
+        "tick": 21000,
+        "world": "d7d22360",
+        "local": "94d7cc1b"
+      },
+      {
+        "tick": 21600,
+        "world": "e3695d9a",
+        "local": "71350e24"
+      },
+      {
+        "tick": 22200,
+        "world": "4d2e3821",
+        "local": "4e23b1e0"
+      },
+      {
+        "tick": 22800,
+        "world": "8548f8a1",
+        "local": "22a5a405"
+      },
+      {
+        "tick": 23400,
+        "world": "fd5c1d31",
+        "local": "c07e78bc"
+      },
+      {
+        "tick": 24000,
+        "world": "10e4e0e9",
+        "local": "f89649a2"
+      },
+      {
+        "tick": 24600,
+        "world": "e83ff2f4",
+        "local": "0d260ed6"
+      },
+      {
+        "tick": 25200,
+        "world": "652a42f5",
+        "local": "ff6a4ef3"
+      },
+      {
+        "tick": 25800,
+        "world": "589a104a",
+        "local": "e6e46cd3"
+      },
+      {
+        "tick": 26400,
+        "world": "61c7d5da",
+        "local": "12891ae0"
+      },
+      {
+        "tick": 27000,
+        "world": "77476b7a",
+        "local": "bd4ca8fc"
+      },
+      {
+        "tick": 27600,
+        "world": "6821499b",
+        "local": "bbe09327"
+      },
+      {
+        "tick": 28200,
+        "world": "453696a2",
+        "local": "bc7b1371"
+      },
+      {
+        "tick": 28800,
+        "world": "d2e2af51",
+        "local": "247bf7b6"
+      },
+      {
+        "tick": 29400,
+        "world": "17ba4f4a",
+        "local": "69ef61cf"
+      },
+      {
+        "tick": 30000,
+        "world": "fd18f19c",
+        "local": "77841233"
+      },
+      {
+        "tick": 30600,
+        "world": "3cee7ddd",
+        "local": "998b1a86"
+      },
+      {
+        "tick": 31200,
+        "world": "fcb937bb",
+        "local": "fb83f3f5"
+      },
+      {
+        "tick": 31800,
+        "world": "6e830563",
+        "local": "130f95e7"
+      },
+      {
+        "tick": 32400,
+        "world": "2bf1ddbc",
+        "local": "9302342f"
+      },
+      {
+        "tick": 33000,
+        "world": "666f03ad",
+        "local": "54da8af7"
+      },
+      {
+        "tick": 33041,
+        "world": "891bfd0a",
+        "local": "e07bb8d9"
+      }
+    ]
+  },
+  "resultSha256": "e4d2746bd39b88bce9660d1dfdd3ba77ac70a7d0be65a22768e42480ca1eaff3"
+}

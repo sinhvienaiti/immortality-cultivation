@@ -100,7 +100,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     preset: header.preset,
     realm,
     gPm: g,
-    liveCap: matchMode(header) === "survival" ? Math.min(stage.liveCap, SURVIVAL.cap.live[header.preset]) : stage.liveCap,
+    liveCap: matchMode(header) === "survival" ? SURVIVAL.cap.live[header.preset] : stage.liveCap,
     newWordAllowance: header.newWordAllowance,
     rng,
     tick: 0,

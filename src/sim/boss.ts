@@ -27,7 +27,7 @@ import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
 import { TAOTIE } from "../content/data/taotie";
-import { BOSS, matchMode } from "../content/rules";
+import { BOSS, SURVIVAL, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastId, BeastState, BossDef, BossId, BossState, GateId, GeneralDef, PointU, WaveGroupDef, World, WorldInit } from "../content/types";
 import { clamp, mmToU, msToTicks, within } from "./fixed";
 import { damageFormation, hitPillar, pillarOnSegment } from "./formation";
@@ -159,6 +159,8 @@ function resolveHowl(world: World, t: ActiveTelegraph, general: BeastState): voi
 // ── Thiết Bối Lang Vương ────────────────────────────────────────────────────
 
 function callFits(world: World, def: BossDef): boolean {
+  // xa52: reserve a bounded call in the survival final-wave headcount; heart keeps canon W.
+  if (matchMode(world.header) === "survival" && world.arena === "open" && world.boss.summonedW100 >= callW100(def) * SURVIVAL.bossSummonCalls) return false;
   const count = def.summon.reduce((sum, g) => sum + g.count, 0);
   return liveRoom(world) >= count && world.boss.summonedW100 + callW100(def) <= summonCapW100(world, def);
 }

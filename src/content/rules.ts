@@ -928,6 +928,11 @@ export const SURVIVAL = {
       knockMm: 3000, // SURVIVAL_PIVOT §2.1.
     },
   },
+  // xa52, owner 02/12: survival headcounts replace canon load budgets in this mode only.
+  // Totals include up to six general adds and, in the last wave, one boss + one nine-beast call.
+  waveCounts: [20, 28, 36, 42, 47, 50] as readonly number[],
+  bossSummonCalls: 1,
+  balance: { beastHpPm: 1000, damagePm: 5000 },
   spawn: {
     ellipse: {
       rxMinMm: 16_000, // SURVIVAL_PIVOT §2.2.
@@ -945,10 +950,10 @@ export const SURVIVAL = {
   },
   cap: {
     live: {
-      balanced: 60, // SURVIVAL_PIVOT §2.3.
-      challenge: 60, // SURVIVAL_PIVOT §2.3.
-      relax: 40, // SURVIVAL_PIVOT §2.3.
-      learn: 40, // SURVIVAL_PIVOT §2.3.
+      balanced: 200, // xa52: accumulation ceiling, never a per-wave target.
+      challenge: 200, // xa52, owner 02/12.
+      relax: 133, // xa52, owner 02/12.
+      learn: 133, // xa52, owner 02/12.
     },
   },
   ward: {

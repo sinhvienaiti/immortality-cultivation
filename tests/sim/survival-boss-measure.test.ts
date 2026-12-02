@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SurvivalOptions, SurvivalRun } from "../../scripts/balance/survival-bot";
 import type { BossMetrics } from "../../scripts/balance/xa45-observe";
 
-const options: SurvivalOptions = { seed: 1, preset: "balanced", bot: "standard", policy: "stand", arena: "open", slot4: "frost-lance" };
+const options: SurvivalOptions = { seed: 2, preset: "balanced", bot: "standard", policy: "stand", arena: "open", slot4: "frost-lance" };
 const observed = (boss: "tuong-lieu" | "taotie" | null) => JSON.parse(execFileSync(process.execPath,
   ["--import", "tsx", "scripts/balance/xa45-worker.ts", JSON.stringify({ boss, options })], { encoding: "utf8" })) as { run: SurvivalRun; boss: BossMetrics };
 

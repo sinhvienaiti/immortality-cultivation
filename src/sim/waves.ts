@@ -20,6 +20,7 @@ import { BEASTS, GENERALS } from "../content/data/beasts";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { ELITES, FLOW, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, Phase, SpeciesId, WaveDef, WaveGroupDef, WaveState, World, WorldInit } from "../content/types";
+import { survivalWaveGroups } from "./survival-waves";
 import { directorWaveStart } from "./director";
 import { openCardOffer } from "./cards";
 import { onBreakStart } from "./shop";
@@ -109,7 +110,7 @@ export function spawnMs(world: World, ms: number): number {
 export function scheduleWave(world: World, wave: number): void {
   const def = world.stage.waves[wave - 1];
   if (!def) throw new Error("waves: stage " + world.stage.id + " has no wave " + wave);
-  for (const group of def.groups) {
+  for (const group of matchMode(world.header) === "survival" ? survivalWaveGroups(world, wave) : def.groups) {
     const ms = spawnMs(world, group.atMs);
     const ticks = msToTicks(matchMode(world.header) === "survival" ? mulDiv(ms, SURVIVAL.spawn.durationStretchPm, 1000) : ms);
     enqueueGroup(world, group, wave, world.tick + ticks);
@@ -121,7 +122,7 @@ function beginWave(world: World): void {
   waves.index += 1;
   const def = world.stage.waves[waves.index - 1]!;
   waves.startedAt = world.tick;
-  waves.groupsTotal = def.groups.length;
+  waves.groupsTotal = matchMode(world.header) === "survival" ? survivalWaveGroups(world, waves.index).length : def.groups.length;
   waves.groupsSpawned = 0;
   directorWaveStart(world, waves.index);
   setPhase(world, "wave", -1, waves.index);
@@ -209,7 +210,11 @@ export function checkWaves(world: World): void {
     setPhase(world, "lull", world.tick + msToTicks(FLOW.lullMs), w);
     if (w === 6) openCardOffer(world);
   }
-  if (waves.endedThrough < w && allOut && waves.liveByWave[w] === 0 && world.tick > waves.startedAt) endWave(world, w);
+  const survival = matchMode(world.header) === "survival" && world.arena === "open";
+  // Survival waves keep their schedule while survivors from older waves remain on the field.
+  const timedOut = survival && world.tick >= waves.startedAt + msToTicks(mulDiv(spawnMs(world, world.stage.waves[w - 1]!.durationMs), SURVIVAL.spawn.durationStretchPm, 1000));
+  const clear = survival ? world.beasts.live === 0 : waves.liveByWave[w] === 0;
+  if (waves.endedThrough < w && allOut && (clear || (timedOut && w < waves.total)) && world.tick > waves.startedAt) endWave(world, w);
   if (world.phase === "boss" && waves.bossStarted && world.beasts.live === 0) win(world);
 }
 
@@ -234,7 +239,7 @@ function endWave(world: World, wave: number): void {
 export function isWaveOver(world: World, wave: number): boolean {
   const waves = world.waves;
   if (wave < 1 || wave > waves.index) return false;
-  if (wave < waves.index) return true;
+  if (wave <= waves.endedThrough || wave < waves.index) return true;
   return waves.groupsSpawned >= waves.groupsTotal && waves.liveByWave[wave] === 0;
 }
 

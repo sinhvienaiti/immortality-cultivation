@@ -126,7 +126,7 @@ describe("583d NĐ6 strike snapshots", () => {
     const w = createWorld(THANH_THACH_AI, header.seed, header), local = createLocal(0, THANH_THACH_AI, w.gPm, mode);
     for (let tick = 0; tick < 600; tick++) stepMatch(w, local, tick === 0 ? [{ type: "arrows", mask: 8 }] : [], tick === 0 ? [{ type: "start" }] : []);
     expect(Object.hasOwn(w, "talismans")).toBe(false);
-    expect([hashWorldHex(w), hashLocalHex(local)]).toEqual(mode === "heart" ? ["8ec23f68", "725f950c"] : ["2336843c", "51e2051b"]);
+    expect([hashWorldHex(w), hashLocalHex(local)]).toEqual(mode === "heart" ? ["8ec23f68", "725f950c"] : ["bb708b08", "51e2051b"]);
   });
   it("uses the median of per-match fractions and fails missing denominators", () => {
     const base = runSurvival({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman", maxTicks: 1 });
