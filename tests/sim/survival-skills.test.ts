@@ -261,7 +261,7 @@ describe("survival skills (S6)", () => {
   });
 
   it.each([4, 5] as const)("limits ô %s automatic cluster range and preserves explicit ground aim", (slot) => {
-    const limit = slot === 4 ? SURVIVAL.pushes.slot4.clusterRangeMm : SURVIVAL.pushes.ultimate.clusterRangeMm;
+    const limit = slot === 4 ? 12000 : SURVIVAL.pushes.ultimate.clusterRangeMm;
     for (const explicit of [false, true]) {
       const match = setup();
       beastAt(match, "phong-lang", limit / 1000 + 1);
@@ -270,12 +270,12 @@ describe("survival skills (S6)", () => {
     }
   });
 
-  it("passes the survival 10 m cluster limit into Crescent Barrage without changing its implementation", () => {
-    for (const distance of [10, 10.01]) {
+  it("uses the authored 18 m Crescent range so the 12 m boss is selectable", () => {
+    for (const distance of [18, 18.01]) {
       const match = setup(testHeader({ mode: "survival", loadout: { guard: "ward", tamPhap: "kiem-tam", slot4: "nguyet-nhan-lien-hoan" } }));
       beastAt(match, "phong-lang", distance);
-      expect(cast(match, 4)).toBe(distance === 10);
-      expect(match.world.skills.crescents?.length ?? 0).toBe(distance === 10 ? 1 : 0);
+      expect(cast(match, 4)).toBe(distance === 18);
+      expect(match.world.skills.crescents?.length ?? 0).toBe(distance === 18 ? 1 : 0);
     }
   });
 
@@ -303,7 +303,7 @@ describe("survival skills (S6)", () => {
   it("clears near the current hero even when the final ultimate's remote aimed zone is empty", () => {
     const match = setup();
     const near = beastAt(match, "phong-lang", 3);
-    const far = beastAt(match, "phong-lang", 12);
+    const far = beastAt(match, "phong-lang", 14);
     match.world.seats[0]!.chanNguyenPm = CHAN_NGUYEN.full * 1000;
     expect(cast(match, 5, { aim: { x: far.x, z: far.z } })).toBe(true);
     far.alive = false;

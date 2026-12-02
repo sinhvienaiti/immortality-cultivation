@@ -92,7 +92,7 @@ describe("561 Crescent Barrage survival", () => {
     expect(Math.abs(delta(centre, angle(origin, cluster)))).toBeLessThanOrEqual(0.51);
     expect(state.blades.map(b => b.angleMdeg)).toEqual(effect.waves.flatMap(w => [...w.anglesMdeg]));
     expect(state.blades.map(b => b.launchTick)).toEqual(effect.waves.flatMap(w => [...w.launchTicks]));
-    expect(state.blades.map(b => b.widthMm)).toEqual([...Array(13).fill(2000), ...Array(7).fill(2200)]);
+    expect(state.blades.map(b => b.widthMm)).toEqual([...Array(13).fill(3000), ...Array(7).fill(3300)]);
   });
 
   it("treats an out-of-field aim as automatic, but preserves a valid manual aim", () => {
@@ -120,7 +120,7 @@ describe("561 Crescent Barrage survival", () => {
       expect(angle(blade.at, blade.to)).toBeCloseTo(-161, 3);
     }
     const far = setup("survival").world;
-    victim(far, at(0, 11));
+    victim(far, at(0, 18.01));
     expect(resolveCast(far, castOf(far, 4, { actionId: 561, aim: null }))).toBe(false);
   });
 

@@ -114,13 +114,19 @@ describe("Tương Liễu (stationary summoned boss)", () => {
     expect(Math.abs(far.x - farX)).toBeLessThan(mToU(2));
   });
 
-  it("only spits at a hero past the bite's reach", () => {
-    // 34 m ahead + the 30 m side step = 45.3 m, past the 40 m bite.
-    const m = setup(34);
-    for (let n = 0; n < msToTicks(14_000); n += 1) m.step();
-    const strikes = m.starts().filter((e) => e.def === ACT.voXe || e.def === SPIT.telegraph);
-    expect(strikes.length).toBeGreaterThanOrEqual(2);
-    expect(strikes.every((e) => e.def === SPIT.telegraph)).toBe(true);
+  it("keeps a locked orb intact, then burrows after the hero crosses 20 m", () => {
+    const m = setup(12);
+    for (let n = 0; n < msToTicks(16000) && !m.starts().some(e => e.def === SPIT.telegraph); n++) m.step();
+    const spit = m.starts().find(e => e.def === SPIT.telegraph)!;
+    expect(spit).toBeDefined();
+    const home = { x: m.beast.x, z: m.beast.z };
+    m.local.x = mToU(18);
+    Object.assign(m.world.heroes![0]!, { x: m.local.x, z: m.local.z });
+    while (m.world.tick < spit.strikeTick) { m.step(); expect({ x: m.beast.x, z: m.beast.z }).toEqual(home); }
+    for (let n = 0; n < msToTicks(8000); n++) m.step();
+    expect(m.beast.x).not.toBe(home.x);
+    expect(Math.sqrt((m.beast.x - m.local.x) ** 2 + (m.beast.z - m.local.z) ** 2)).toBeLessThanOrEqual(mToU(12));
+    expect(SPIT.travelMs).toBe(1000);
   });
 
   it("is the boss of the open-field front assault only", () => {
@@ -134,7 +140,7 @@ describe("Tương Liễu (stationary summoned boss)", () => {
     expect(matchRulesHash(stage, { mode: "survival", arena: "open" })).not.toBe(matchRulesHash(stage, { mode: "survival", arena: "fan" }));
   });
 
-  it("enters on its own after the last wave, 17 m ahead of and 30 m beside the hero (34.5 m off)", () => {
+  it("enters on its own after the last wave at 12 m, within the hero’s skills", () => {
     const world = createWorld(stage, 7, testHeader({ mode: "survival", arena: "open", spawn: "front" }));
     const local = createLocal(0, world.stage, world.gPm, "survival");
     local.autoNext = 1_000_000;
@@ -151,7 +157,7 @@ describe("Tương Liễu (stationary summoned boss)", () => {
     expect(Math.abs(hero.x - boss.x)).toBe(mToU(ACT.sideMm! / 1000));
     expect(hero.z - boss.z).toBe(mToU(ACT.aheadMm! / 1000));
     const d = Math.sqrt((hero.x - boss.x) ** 2 + (hero.z - boss.z) ** 2) / mToU(1);
-    expect(d).toBeGreaterThan(34);
+    expect(d).toBe(12);
     expect(d).toBeLessThan(TELEGRAPHS[ACT.voXe]!.sizeMm.reach / 1000);
   });
 });

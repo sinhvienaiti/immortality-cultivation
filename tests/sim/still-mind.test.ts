@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import baseline from "../../scripts/balance/614b-baseline.json";
+import baseline from "./fixtures/xa50-still-mind.json";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import { TALISMAN_RULES } from "../../src/content/rules";
 import type { ReplayEntry, World } from "../../src/content/types";
@@ -167,14 +167,14 @@ describe("612 Still Mind Aegis", () => {
       expect(w.events.drain().filter(e => e.type === "still-mind" && e.stage === "pulse")).toHaveLength(1);
     } finally { rules.balanced = previous; }
   });
-  it("reproduces every checkpoint and deterministic result byte of the pre-614b challenge match", () => {
+  it("reproduces every checkpoint and deterministic result byte of the xa50 challenge match", () => {
     const options = { seed: 1, preset: "challenge", bot: "standard", policy: "stand", skillMode: "talisman" } as const;
     expect(options).toEqual(baseline.options);
     const { header, timing, ...result } = runSurvival(options);
     const { rulesHash, ...legacyHeader } = baseline.header;
     const { rulesHash: currentRulesHash, ...currentHeader } = header;
     expect(currentHeader).toEqual(legacyHeader);
-    expect(currentRulesHash).not.toBe(rulesHash); // Only the talisman configuration digest changes.
+    expect(currentRulesHash).toBe(rulesHash); // xa50 intentionally changes survival combat.
     expect(result.checkpoints).toEqual(baseline.result.checkpoints);
     expect(JSON.stringify(result)).toBe(JSON.stringify(baseline.result));
     expect(createHash("sha256").update(JSON.stringify(result)).digest("hex")).toBe(baseline.resultSha256);

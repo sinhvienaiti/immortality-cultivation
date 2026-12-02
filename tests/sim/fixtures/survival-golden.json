@@ -48,12 +48,12 @@
           "attempts": [
             {
               "pick": 1,
-              "openedAt": 2740,
-              "startedAt": 2776,
-              "commandAt": 2895,
+              "openedAt": 3150,
+              "startedAt": 3186,
+              "commandAt": 3305,
               "choice": "deep-incantation",
-              "word": "cause",
-              "typed": "cause",
+              "word": "cough",
+              "typed": "cough",
               "plannedTicks": 119,
               "keys": 5,
               "wrongKeys": 0,
@@ -62,27 +62,27 @@
             },
             {
               "pick": 2,
-              "openedAt": 7813,
-              "startedAt": 7849,
-              "commandAt": 7938,
+              "openedAt": 8068,
+              "startedAt": 8104,
+              "commandAt": 8222,
               "choice": "piercing-thread",
-              "word": "house",
-              "typed": "house",
-              "plannedTicks": 89,
-              "keys": 5,
+              "word": "engine",
+              "typed": "engine",
+              "plannedTicks": 118,
+              "keys": 6,
               "wrongKeys": 0,
               "abandons": 0,
               "synthetic": false
             },
             {
               "pick": 3,
-              "openedAt": 13970,
-              "startedAt": 14006,
-              "commandAt": 14175,
+              "openedAt": 13983,
+              "startedAt": 14019,
+              "commandAt": 14194,
               "choice": "tribulation-conduit",
               "word": "basket",
               "typed": "basket",
-              "plannedTicks": 169,
+              "plannedTicks": 175,
               "keys": 6,
               "wrongKeys": 0,
               "abandons": 0,
@@ -90,23 +90,23 @@
             },
             {
               "pick": 4,
-              "openedAt": 20335,
-              "startedAt": 20371,
-              "commandAt": 20602,
+              "openedAt": 19899,
+              "startedAt": 19935,
+              "commandAt": 20146,
               "choice": "mirror-focus",
-              "word": "evening",
-              "typed": "evening",
-              "plannedTicks": 231,
-              "keys": 8,
+              "word": "engine",
+              "typed": "engine",
+              "plannedTicks": 211,
+              "keys": 7,
               "wrongKeys": 1,
               "abandons": 0,
               "synthetic": false
             },
             {
               "pick": 5,
-              "openedAt": 27152,
-              "startedAt": 27188,
-              "commandAt": 27314,
+              "openedAt": 26636,
+              "startedAt": 26672,
+              "commandAt": 26798,
               "choice": "array-resonance",
               "word": "agenda",
               "typed": "agenda",
@@ -118,14 +118,14 @@
             },
             {
               "pick": 6,
-              "openedAt": 33660,
-              "startedAt": 33696,
-              "commandAt": 33801,
+              "openedAt": 33144,
+              "startedAt": 33180,
+              "commandAt": 33284,
               "choice": "grand-lexicon",
-              "word": "heater",
-              "typed": "heater",
-              "plannedTicks": 105,
-              "keys": 6,
+              "word": "cough",
+              "typed": "cough",
+              "plannedTicks": 104,
+              "keys": 5,
               "wrongKeys": 0,
               "abandons": 0,
               "synthetic": false
@@ -179,7 +179,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "bc778f7f",
+          "rulesHash": "1c6cfecd",
           "seed": 1,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",
@@ -1005,71 +1005,71 @@
           "mode": "survival"
         },
         "outcome": "victory",
-        "endTick": 36933,
-        "simulatedTicks": 36933,
+        "endTick": 35922,
+        "simulatedTicks": 35922,
         "endWave": 6,
         "endedThrough": 6,
-        "hp": 196,
+        "hp": 786,
         "hpMax": 1000,
         "waveHp": [
           {
             "wave": 1,
-            "tick": 2740,
-            "hp": 1000,
+            "tick": 3150,
+            "hp": 990,
             "hpMax": 1000,
-            "pct": 100
+            "pct": 99
           },
           {
             "wave": 2,
-            "tick": 7813,
-            "hp": 954,
+            "tick": 8068,
+            "hp": 928,
             "hpMax": 1000,
-            "pct": 95.4
+            "pct": 92.8
           },
           {
             "wave": 3,
-            "tick": 13970,
-            "hp": 828,
+            "tick": 13983,
+            "hp": 896,
             "hpMax": 1000,
-            "pct": 82.8
+            "pct": 89.6
           },
           {
             "wave": 4,
-            "tick": 20335,
-            "hp": 918,
+            "tick": 19899,
+            "hp": 788,
             "hpMax": 1000,
-            "pct": 91.8
+            "pct": 78.8
           },
           {
             "wave": 5,
-            "tick": 27152,
-            "hp": 866,
+            "tick": 26636,
+            "hp": 988,
             "hpMax": 1000,
-            "pct": 86.6
+            "pct": 98.8
           },
           {
             "wave": 6,
-            "tick": 34214,
-            "hp": 756,
+            "tick": 35922,
+            "hp": 786,
             "hpMax": 1000,
-            "pct": 75.6
+            "pct": 78.6
           }
         ],
         "damage": {
-          "typed": 27981,
-          "total": 35744,
-          "slot1": 10167,
-          "mechanism": 3701,
+          "typed": 30019,
+          "total": 35724,
+          "slot1": 10816,
+          "mechanism": 2427,
           "consumable": 0,
           "formation": 0,
-          "auto": 4062,
+          "auto": 3278,
           "typedBySlot": [
             0,
-            10167,
-            8927,
+            10816,
+            8720,
             0,
-            6834,
-            2053
+            8669,
+            1814
           ],
           "seal": 0,
           "cleanse": 0
@@ -1081,359 +1081,345 @@
         },
         "incoming": {
           "bySpecies": {
-            "nham-vien": 630,
-            "thach-thu": 150,
-            "thiet-giap-tru": 624,
-            "phong-lang": 196,
-            "hoa-nha": 390,
-            "lang-dau-dan": 4,
-            "thiet-boi-lang-vuong": 560
+            "nham-vien": 620,
+            "phong-lang": 210,
+            "thach-thu": 90,
+            "hoa-nha": 420,
+            "thiet-giap-tru": 624
           },
           "byDef": {
-            "nham-vien-throw-heart": 630,
-            "hero-strike:melee": 374,
-            "hoa-nha-dive-heart": 390,
-            "thiet-giap-tru-ram": 600,
-            "vuong-vo-xe": 60,
-            "vuong-thiet-boi-xung": 500
+            "nham-vien-throw-heart": 620,
+            "hero-strike:melee": 324,
+            "hoa-nha-dive-heart": 420,
+            "thiet-giap-tru-ram": 600
           },
           "lethal": null
         },
         "control": {
-          "hardTicks": 1452,
-          "foeTicks": 135733,
+          "hardTicks": 981,
+          "foeTicks": 107195,
           "maxBeastPct": 35,
           "worst": {
-            "tick": 24461,
-            "serial": 294,
-            "species": "thiet-giap-tru",
-            "age": 360,
-            "hardTicks": 126,
+            "tick": 30607,
+            "serial": 379,
+            "species": "lang-dau-dan",
+            "age": 680,
+            "hardTicks": 238,
             "mode": "downed"
           }
         },
         "stats": {
-          "words": 192,
-          "keys": 1017,
-          "wrongKeys": 47,
-          "strayKeys": 10,
+          "words": 185,
+          "keys": 976,
+          "wrongKeys": 42,
+          "strayKeys": 15,
           "kills": 452,
-          "maxLive": 24,
+          "maxLive": 18,
           "movedTicks": 0,
-          "releases": 13,
+          "releases": 12,
           "ultimates": 8,
           "rejected": {}
         },
         "checkpoints": [
           {
             "tick": 600,
-            "world": "bb11aad4",
-            "local": "216165ca"
+            "world": "517fe4b4",
+            "local": "04ef8b35"
           },
           {
             "tick": 1200,
-            "world": "ee86b043",
-            "local": "5cac8455"
+            "world": "8327f7fe",
+            "local": "d1a1af37"
           },
           {
             "tick": 1800,
-            "world": "6b4d6b4e",
-            "local": "b4505fe3"
+            "world": "71f06ef4",
+            "local": "8e72f5c0"
           },
           {
             "tick": 2400,
-            "world": "3ad54cf6",
-            "local": "a8feb9a1"
+            "world": "e3afbefc",
+            "local": "3bb14b3f"
           },
           {
             "tick": 3000,
-            "world": "c1f4ee04",
-            "local": "21e15e79"
+            "world": "0ef88272",
+            "local": "d0fbbf3c"
           },
           {
             "tick": 3600,
-            "world": "84c86adb",
-            "local": "13c69f09"
+            "world": "d2553a6c",
+            "local": "4d851104"
           },
           {
             "tick": 4200,
-            "world": "2228fc8b",
-            "local": "4de65699"
+            "world": "980de5cc",
+            "local": "503b7f14"
           },
           {
             "tick": 4800,
-            "world": "7c7deaf6",
-            "local": "95652f82"
+            "world": "73404aec",
+            "local": "a7d71364"
           },
           {
             "tick": 5400,
-            "world": "9ed547ab",
-            "local": "ac5ef144"
+            "world": "be75e90b",
+            "local": "c6fb9237"
           },
           {
             "tick": 6000,
-            "world": "81b9e93f",
-            "local": "3b9bb1af"
+            "world": "0a22fbde",
+            "local": "01e5a230"
           },
           {
             "tick": 6600,
-            "world": "9ddfa154",
-            "local": "1c63166a"
+            "world": "742d86c8",
+            "local": "aab99fae"
           },
           {
             "tick": 7200,
-            "world": "ceedb4b5",
-            "local": "f00fc689"
+            "world": "97c346c5",
+            "local": "1bc65139"
           },
           {
             "tick": 7800,
-            "world": "cd2d5202",
-            "local": "680f2af1"
+            "world": "21afb282",
+            "local": "5387c36a"
           },
           {
             "tick": 8400,
-            "world": "1183398b",
-            "local": "deba7081"
+            "world": "3e712035",
+            "local": "e9f557df"
           },
           {
             "tick": 9000,
-            "world": "a7f1fd6b",
-            "local": "c5913451"
+            "world": "deb79185",
+            "local": "d8042a3f"
           },
           {
             "tick": 9600,
-            "world": "14422feb",
-            "local": "ade1c081"
+            "world": "bd030135",
+            "local": "63fe07ff"
           },
           {
             "tick": 10200,
-            "world": "f54f8254",
-            "local": "2ea48231"
+            "world": "6e338efd",
+            "local": "9985745e"
           },
           {
             "tick": 10800,
-            "world": "67f4ba9b",
-            "local": "1a976b03"
+            "world": "2462c90a",
+            "local": "cdf77ede"
           },
           {
             "tick": 11400,
-            "world": "d097b682",
-            "local": "6ed2fac8"
+            "world": "dab8af7b",
+            "local": "8169c1c9"
           },
           {
             "tick": 12000,
-            "world": "bf13fb72",
-            "local": "d5275d1a"
+            "world": "654e42cd",
+            "local": "10e662dc"
           },
           {
             "tick": 12600,
-            "world": "97a06975",
-            "local": "90254386"
+            "world": "e570571f",
+            "local": "0946eede"
           },
           {
             "tick": 13200,
-            "world": "b0c01863",
-            "local": "22c3045f"
+            "world": "39096634",
+            "local": "09c9f082"
           },
           {
             "tick": 13800,
-            "world": "78d43603",
-            "local": "b234c4b6"
+            "world": "830ae77f",
+            "local": "7006a9c3"
           },
           {
             "tick": 14400,
-            "world": "fbbf3def",
-            "local": "dfc8cca7"
+            "world": "2ac5898f",
+            "local": "ce9735ba"
           },
           {
             "tick": 15000,
-            "world": "288a5b6f",
-            "local": "3fcdc477"
+            "world": "4096c6df",
+            "local": "127a569a"
           },
           {
             "tick": 15600,
-            "world": "16c883af",
-            "local": "1caaac07"
+            "world": "ac599b0f",
+            "local": "438da91a"
           },
           {
             "tick": 16200,
-            "world": "f8eced2e",
-            "local": "ab00d4d0"
+            "world": "2279a805",
+            "local": "b12bd235"
           },
           {
             "tick": 16800,
-            "world": "692f76bd",
-            "local": "e5b91fcf"
+            "world": "19441f78",
+            "local": "d0294af3"
           },
           {
             "tick": 17400,
-            "world": "dc48cfae",
-            "local": "4c2db566"
+            "world": "2a428395",
+            "local": "deb6864e"
           },
           {
             "tick": 18000,
-            "world": "999c7257",
-            "local": "31caafbb"
+            "world": "1a492433",
+            "local": "e39ac6ea"
           },
           {
             "tick": 18600,
-            "world": "403b17bd",
-            "local": "c1f8fdf1"
+            "world": "0364cf8b",
+            "local": "4d689264"
           },
           {
             "tick": 19200,
-            "world": "661a4b36",
-            "local": "e64d0f4d"
+            "world": "f583bae1",
+            "local": "09d5d957"
           },
           {
             "tick": 19800,
-            "world": "6e29d4b2",
-            "local": "f6414ac9"
+            "world": "46093abd",
+            "local": "7cdac070"
           },
           {
             "tick": 20400,
-            "world": "cfa83fcc",
-            "local": "2cc8e996"
+            "world": "21f7cd45",
+            "local": "9f19226a"
           },
           {
             "tick": 21000,
-            "world": "fa7a4cb2",
-            "local": "325d0196"
+            "world": "bce9c2e5",
+            "local": "aa14d99a"
           },
           {
             "tick": 21600,
-            "world": "b80c9f52",
-            "local": "869f9b56"
+            "world": "f878e705",
+            "local": "5bbee90a"
           },
           {
             "tick": 22200,
-            "world": "4b5ae852",
-            "local": "f66b3a56"
+            "world": "e47ca1db",
+            "local": "7a0e6c4b"
           },
           {
             "tick": 22800,
-            "world": "ce75747c",
-            "local": "f5c96abe"
+            "world": "8bef919e",
+            "local": "1c671ab7"
           },
           {
             "tick": 23400,
-            "world": "b7f30560",
-            "local": "2b7c90d1"
+            "world": "e9a73306",
+            "local": "591107e9"
           },
           {
             "tick": 24000,
-            "world": "36e41b16",
-            "local": "7977b667"
+            "world": "d44d2420",
+            "local": "b6cfb5df"
           },
           {
             "tick": 24600,
-            "world": "756c4788",
-            "local": "eccbae6d"
+            "world": "80485d9a",
+            "local": "bf7d4e60"
           },
           {
             "tick": 25200,
-            "world": "630976ec",
-            "local": "d3c288cb"
+            "world": "e7ee00ed",
+            "local": "aae65430"
           },
           {
             "tick": 25800,
-            "world": "7fa1d557",
-            "local": "f2461be0"
+            "world": "515cc848",
+            "local": "ca39a09b"
           },
           {
             "tick": 26400,
-            "world": "8660203b",
-            "local": "932a6cd3"
+            "world": "d1e17003",
+            "local": "648f5b36"
           },
           {
             "tick": 27000,
-            "world": "228519c9",
-            "local": "c84a2f00"
+            "world": "c8754950",
+            "local": "d306403c"
           },
           {
             "tick": 27600,
-            "world": "559759ea",
-            "local": "20f27b68"
+            "world": "af0a8080",
+            "local": "f515b6cc"
           },
           {
             "tick": 28200,
-            "world": "a6555b5a",
-            "local": "0d110548"
+            "world": "5985a630",
+            "local": "256efa9c"
           },
           {
             "tick": 28800,
-            "world": "4786272a",
-            "local": "a53d1ee8"
+            "world": "e10a3196",
+            "local": "62096f4f"
           },
           {
             "tick": 29400,
-            "world": "b35a883a",
-            "local": "63e6f19f"
+            "world": "b9f3e359",
+            "local": "a506610f"
           },
           {
             "tick": 30000,
-            "world": "8722c1f5",
-            "local": "04d90c5c"
+            "world": "2b96c162",
+            "local": "ec76586a"
           },
           {
             "tick": 30600,
-            "world": "9d69a349",
-            "local": "6628e0e1"
+            "world": "7a315804",
+            "local": "aa45046d"
           },
           {
             "tick": 31200,
-            "world": "df49f1d0",
-            "local": "cb29ae26"
+            "world": "cc4ebc11",
+            "local": "f4ef1a95"
           },
           {
             "tick": 31800,
-            "world": "0a8871c4",
-            "local": "452ae764"
+            "world": "149df677",
+            "local": "3060923f"
           },
           {
             "tick": 32400,
-            "world": "990562b6",
-            "local": "825d0acb"
+            "world": "43db1422",
+            "local": "9ac5c86a"
           },
           {
             "tick": 33000,
-            "world": "ed464781",
-            "local": "997b1aeb"
+            "world": "3c473fb2",
+            "local": "dca053db"
           },
           {
             "tick": 33600,
-            "world": "d6ff6d55",
-            "local": "6f4fd942"
+            "world": "51b93a2e",
+            "local": "b173c504"
           },
           {
             "tick": 34200,
-            "world": "ccc14d01",
-            "local": "0fb633c5"
+            "world": "21f089c1",
+            "local": "25796839"
           },
           {
             "tick": 34800,
-            "world": "8247ad10",
-            "local": "05e84506"
+            "world": "716ef753",
+            "local": "18decdb7"
           },
           {
             "tick": 35400,
-            "world": "03c6b237",
-            "local": "ea49e7ee"
+            "world": "19085425",
+            "local": "8ee013e9"
           },
           {
-            "tick": 36000,
-            "world": "669b971d",
-            "local": "ff3ce5ac"
-          },
-          {
-            "tick": 36600,
-            "world": "524ea690",
-            "local": "5079de4c"
-          },
-          {
-            "tick": 36933,
-            "world": "9595b98c",
-            "local": "779dc3a1"
+            "tick": 35922,
+            "world": "cd496fec",
+            "local": "5ce33e27"
           }
         ],
         "timing": [
@@ -1453,7 +1439,7 @@
           },
           {
             "wave": 2,
-            "maxLive": 12,
+            "maxLive": 15,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
@@ -1467,14 +1453,14 @@
           },
           {
             "wave": 4,
-            "maxLive": 18,
+            "maxLive": 15,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
           },
           {
             "wave": 5,
-            "maxLive": 24,
+            "maxLive": 14,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
@@ -1534,13 +1520,13 @@
           "attempts": [
             {
               "pick": 1,
-              "openedAt": 2899,
-              "startedAt": 2935,
-              "commandAt": 3069,
+              "openedAt": 3202,
+              "startedAt": 3238,
+              "commandAt": 3384,
               "choice": "array-resonance",
-              "word": "hotel",
-              "typed": "hotel",
-              "plannedTicks": 134,
+              "word": "cheap",
+              "typed": "cheap",
+              "plannedTicks": 146,
               "keys": 5,
               "wrongKeys": 0,
               "abandons": 0,
@@ -1548,41 +1534,41 @@
             },
             {
               "pick": 2,
-              "openedAt": 8128,
-              "startedAt": 8164,
-              "commandAt": 8260,
+              "openedAt": 8214,
+              "startedAt": 8250,
+              "commandAt": 8373,
               "choice": "heaven-seal",
-              "word": "drink",
-              "typed": "drink",
-              "plannedTicks": 96,
-              "keys": 5,
+              "word": "artist",
+              "typed": "artist",
+              "plannedTicks": 123,
+              "keys": 6,
               "wrongKeys": 0,
               "abandons": 0,
               "synthetic": false
             },
             {
               "pick": 3,
-              "openedAt": 13548,
-              "startedAt": 13584,
-              "commandAt": 13710,
+              "openedAt": 13534,
+              "startedAt": 13570,
+              "commandAt": 13734,
               "choice": "shatter-armor",
-              "word": "debit",
-              "typed": "debit",
-              "plannedTicks": 126,
-              "keys": 5,
+              "word": "bedroom",
+              "typed": "bedroom",
+              "plannedTicks": 164,
+              "keys": 7,
               "wrongKeys": 0,
               "abandons": 0,
               "synthetic": false
             },
             {
               "pick": 4,
-              "openedAt": 19849,
-              "startedAt": 19885,
-              "commandAt": 19996,
+              "openedAt": 19214,
+              "startedAt": 19250,
+              "commandAt": 19352,
               "choice": "mirror-focus",
               "word": "cough",
               "typed": "cough",
-              "plannedTicks": 111,
+              "plannedTicks": 102,
               "keys": 5,
               "wrongKeys": 0,
               "abandons": 0,
@@ -1590,9 +1576,9 @@
             },
             {
               "pick": 5,
-              "openedAt": 26409,
-              "startedAt": 26445,
-              "commandAt": 26540,
+              "openedAt": 25284,
+              "startedAt": 25320,
+              "commandAt": 25415,
               "choice": "grand-lexicon",
               "word": "color",
               "typed": "color",
@@ -1604,15 +1590,15 @@
             },
             {
               "pick": 6,
-              "openedAt": 32436,
-              "startedAt": 32472,
-              "commandAt": 32673,
+              "openedAt": 31491,
+              "startedAt": 31527,
+              "commandAt": 31860,
               "choice": "qi-circulation",
               "word": "coffee",
               "typed": "coffee",
-              "plannedTicks": 201,
-              "keys": 7,
-              "wrongKeys": 1,
+              "plannedTicks": 333,
+              "keys": 9,
+              "wrongKeys": 3,
               "abandons": 0,
               "synthetic": false
             }
@@ -1665,7 +1651,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "bc778f7f",
+          "rulesHash": "1c6cfecd",
           "seed": 2,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",
@@ -2491,418 +2477,402 @@
           "mode": "survival"
         },
         "outcome": "victory",
-        "endTick": 35529,
-        "simulatedTicks": 35529,
+        "endTick": 34177,
+        "simulatedTicks": 34177,
         "endWave": 6,
         "endedThrough": 6,
-        "hp": 938,
+        "hp": 862,
         "hpMax": 1000,
         "waveHp": [
           {
             "wave": 1,
-            "tick": 2899,
+            "tick": 3202,
             "hp": 1000,
             "hpMax": 1000,
             "pct": 100
           },
           {
             "wave": 2,
-            "tick": 8128,
-            "hp": 980,
+            "tick": 8214,
+            "hp": 1000,
             "hpMax": 1000,
-            "pct": 98
+            "pct": 100
           },
           {
             "wave": 3,
-            "tick": 13548,
-            "hp": 980,
+            "tick": 13534,
+            "hp": 996,
             "hpMax": 1000,
-            "pct": 98
+            "pct": 99.6
           },
           {
             "wave": 4,
-            "tick": 19849,
-            "hp": 972,
+            "tick": 19214,
+            "hp": 884,
             "hpMax": 1000,
-            "pct": 97.2
+            "pct": 88.4
           },
           {
             "wave": 5,
-            "tick": 26409,
-            "hp": 958,
+            "tick": 25284,
+            "hp": 872,
             "hpMax": 1000,
-            "pct": 95.8
+            "pct": 87.2
           },
           {
             "wave": 6,
-            "tick": 35529,
-            "hp": 938,
+            "tick": 31996,
+            "hp": 862,
             "hpMax": 1000,
-            "pct": 93.8
+            "pct": 86.2
           }
         ],
         "damage": {
-          "typed": 30266,
-          "total": 35638,
-          "slot1": 11116,
-          "mechanism": 2049,
+          "typed": 32300,
+          "total": 36020,
+          "slot1": 11041,
+          "mechanism": 1121,
           "consumable": 0,
           "formation": 0,
-          "auto": 3323,
+          "auto": 2599,
           "typedBySlot": [
             0,
-            11116,
-            8109,
+            11041,
+            9464,
             0,
-            7849,
-            3192
+            9587,
+            2208
           ],
           "seal": 0,
           "cleanse": 0
         },
         "economy": {
-          "earned": 946,
+          "earned": 952,
           "spent": 795,
-          "left": 351
+          "left": 357
         },
         "incoming": {
           "bySpecies": {
-            "phong-lang": 28,
-            "thach-thu": 6,
-            "thiet-giap-tru": 8,
-            "nham-vien": 20
+            "thiet-giap-tru": 16,
+            "phong-lang": 112,
+            "nham-vien": 10
           },
           "byDef": {
-            "hero-strike:melee": 42,
-            "nham-vien-throw-heart": 20
+            "hero-strike:melee": 128,
+            "nham-vien-throw-heart": 10
           },
           "lethal": null
         },
         "control": {
-          "hardTicks": 1248,
-          "foeTicks": 118106,
-          "maxBeastPct": 34.9009900990099,
+          "hardTicks": 1159,
+          "foeTicks": 89270,
+          "maxBeastPct": 34.92063492063492,
           "worst": {
-            "tick": 23899,
-            "serial": 294,
-            "species": "thiet-giap-tru",
-            "age": 404,
-            "hardTicks": 141,
+            "tick": 17077,
+            "serial": 196,
+            "species": "lang-dau-dan",
+            "age": 567,
+            "hardTicks": 198,
             "mode": "downed"
           }
         },
         "stats": {
-          "words": 187,
-          "keys": 992,
-          "wrongKeys": 49,
+          "words": 175,
+          "keys": 901,
+          "wrongKeys": 27,
           "strayKeys": 11,
-          "kills": 449,
+          "kills": 452,
           "maxLive": 21,
-          "movedTicks": 3456,
-          "releases": 10,
-          "ultimates": 8,
+          "movedTicks": 1914,
+          "releases": 8,
+          "ultimates": 7,
           "rejected": {}
         },
         "checkpoints": [
           {
             "tick": 600,
-            "world": "9a98b351",
-            "local": "93b07f08"
+            "world": "a82157ee",
+            "local": "04ef8b35"
           },
           {
             "tick": 1200,
-            "world": "edd7d4de",
-            "local": "2feae6b7"
+            "world": "460c5a49",
+            "local": "152660df"
           },
           {
             "tick": 1800,
-            "world": "970125a2",
-            "local": "c3d17733"
+            "world": "85d42bd0",
+            "local": "92272308"
           },
           {
             "tick": 2400,
-            "world": "161378fd",
-            "local": "22831a8a"
+            "world": "a0d3d132",
+            "local": "f5594cbd"
           },
           {
             "tick": 3000,
-            "world": "ad0f90d4",
-            "local": "4c9ed96e"
+            "world": "8152e37b",
+            "local": "c8ef9e58"
           },
           {
             "tick": 3600,
-            "world": "08a82c27",
-            "local": "2f201952"
+            "world": "36d304a0",
+            "local": "6b7367d0"
           },
           {
             "tick": 4200,
-            "world": "db761957",
-            "local": "691bd052"
+            "world": "fe1c9d20",
+            "local": "9c15ec40"
           },
           {
             "tick": 4800,
-            "world": "f8c3d912",
-            "local": "37b50919"
+            "world": "2ef8e800",
+            "local": "0f71d510"
           },
           {
             "tick": 5400,
-            "world": "cd46c52b",
-            "local": "5f25fdde"
+            "world": "0529453d",
+            "local": "865517b3"
           },
           {
             "tick": 6000,
-            "world": "474196a4",
-            "local": "3cab0829"
+            "world": "fee29a0b",
+            "local": "4ce531a0"
           },
           {
             "tick": 6600,
-            "world": "04e41f4e",
-            "local": "af9e3af2"
+            "world": "dea7cbaf",
+            "local": "f40bf83d"
           },
           {
             "tick": 7200,
-            "world": "ec3eaf67",
-            "local": "bbf5b49c"
+            "world": "99508535",
+            "local": "ee3c11d3"
           },
           {
             "tick": 7800,
-            "world": "b2cf387c",
-            "local": "f8eede5f"
+            "world": "f7b87e9d",
+            "local": "d03e5815"
           },
           {
             "tick": 8400,
-            "world": "9088104c",
-            "local": "1a4f94ac"
+            "world": "8aa8dbe7",
+            "local": "6a983745"
           },
           {
             "tick": 9000,
-            "world": "84226eec",
-            "local": "d6311dec"
+            "world": "7a07add8",
+            "local": "936472e5"
           },
           {
             "tick": 9600,
-            "world": "9237106c",
-            "local": "08578acc"
+            "world": "66abf908",
+            "local": "a489ccc5"
           },
           {
             "tick": 10200,
-            "world": "023e4225",
-            "local": "d970d025"
+            "world": "51ed86f9",
+            "local": "7230458c"
           },
           {
             "tick": 10800,
-            "world": "3d1674dc",
-            "local": "88e08f84"
+            "world": "53329534",
+            "local": "5b024f0e"
           },
           {
             "tick": 11400,
-            "world": "628eabaf",
-            "local": "a9774462"
+            "world": "22afce7e",
+            "local": "7f1c37b5"
           },
           {
             "tick": 12000,
-            "world": "b81b9f29",
-            "local": "01a4f4e1"
+            "world": "bb99f8d2",
+            "local": "5c1ea99d"
           },
           {
             "tick": 12600,
-            "world": "add93a91",
-            "local": "9fb217b1"
+            "world": "01afb166",
+            "local": "d318aef7"
           },
           {
             "tick": 13200,
-            "world": "23df7f56",
-            "local": "329155a0"
+            "world": "7da6c3de",
+            "local": "48027460"
           },
           {
             "tick": 13800,
-            "world": "6876855d",
-            "local": "0d0c982f"
+            "world": "a3a1830a",
+            "local": "b339f220"
           },
           {
             "tick": 14400,
-            "world": "f658479d",
-            "local": "dfbd502f"
+            "world": "96e89958",
+            "local": "faf86b40"
           },
           {
             "tick": 15000,
-            "world": "bd323f9d",
-            "local": "5271f02f"
+            "world": "835016a8",
+            "local": "d5761140"
           },
           {
             "tick": 15600,
-            "world": "f92f7a94",
-            "local": "be95fa28"
+            "world": "09948b9f",
+            "local": "1370a3c7"
           },
           {
             "tick": 16200,
-            "world": "24a042d0",
-            "local": "52efa5fd"
+            "world": "c9b22f0d",
+            "local": "e98bf412"
           },
           {
             "tick": 16800,
-            "world": "067cf7e7",
-            "local": "cf1c57af"
+            "world": "69b49577",
+            "local": "d124e75f"
           },
           {
             "tick": 17400,
-            "world": "f385bb65",
-            "local": "846d28bc"
+            "world": "e5f91349",
+            "local": "dbbede84"
           },
           {
             "tick": 18000,
-            "world": "31690757",
-            "local": "4c2ce670"
+            "world": "16925a7e",
+            "local": "f53d14fe"
           },
           {
             "tick": 18600,
-            "world": "0a5c3d4a",
-            "local": "bfedaea4"
+            "world": "468af24f",
+            "local": "277fadc0"
           },
           {
             "tick": 19200,
-            "world": "f00620ac",
-            "local": "8fd5d788"
+            "world": "90c3370d",
+            "local": "9157d6a9"
           },
           {
             "tick": 19800,
-            "world": "8c5b420d",
-            "local": "77a463cc"
+            "world": "d5c0926e",
+            "local": "07f44329"
           },
           {
             "tick": 20400,
-            "world": "0c3bf056",
-            "local": "c15eefcc"
+            "world": "8164bf7e",
+            "local": "a2e7aea9"
           },
           {
             "tick": 21000,
-            "world": "583c47e6",
-            "local": "906846fc"
+            "world": "6864c68e",
+            "local": "83888ca9"
           },
           {
             "tick": 21600,
-            "world": "fd2e4bd6",
-            "local": "51efadac"
+            "world": "009a51db",
+            "local": "cd042720"
           },
           {
             "tick": 22200,
-            "world": "7c9aadc3",
-            "local": "94ea7855"
+            "world": "b6bf109a",
+            "local": "4e179dc2"
           },
           {
             "tick": 22800,
-            "world": "c791d658",
-            "local": "400f4fe5"
+            "world": "db7a19a4",
+            "local": "7b147db9"
           },
           {
             "tick": 23400,
-            "world": "90bc4564",
-            "local": "ea897ea9"
+            "world": "3ec48c4a",
+            "local": "d2746a44"
           },
           {
             "tick": 24000,
-            "world": "75bcc7f8",
-            "local": "671f1caa"
+            "world": "040029c4",
+            "local": "623cda63"
           },
           {
             "tick": 24600,
-            "world": "e10c7b87",
-            "local": "13bfa72f"
+            "world": "4007eaee",
+            "local": "1e77db77"
           },
           {
             "tick": 25200,
-            "world": "1160c921",
-            "local": "8083b41f"
+            "world": "799f3659",
+            "local": "de8cc764"
           },
           {
             "tick": 25800,
-            "world": "1a6b9a80",
-            "local": "22e9b95f"
+            "world": "6ec1b59d",
+            "local": "470698d7"
           },
           {
             "tick": 26400,
-            "world": "887c7a33",
-            "local": "41859336"
+            "world": "c58b154d",
+            "local": "3b7eea17"
           },
           {
             "tick": 27000,
-            "world": "c4698215",
-            "local": "e67aa581"
+            "world": "be6638bd",
+            "local": "ca5bf677"
           },
           {
             "tick": 27600,
-            "world": "3e71c795",
-            "local": "6e30dfb1"
+            "world": "2a2accbc",
+            "local": "883d5fff"
           },
           {
             "tick": 28200,
-            "world": "4e6822f5",
-            "local": "2e86d3e1"
+            "world": "ede74958",
+            "local": "21e71077"
           },
           {
             "tick": 28800,
-            "world": "62598a0c",
-            "local": "e16aa0d2"
+            "world": "f3bd8d82",
+            "local": "beb7c4ba"
           },
           {
             "tick": 29400,
-            "world": "ed66277c",
-            "local": "f8a86739"
+            "world": "b1f9a97c",
+            "local": "3998031a"
           },
           {
             "tick": 30000,
-            "world": "2609e6d1",
-            "local": "d9656132"
+            "world": "faf156d2",
+            "local": "48463592"
           },
           {
             "tick": 30600,
-            "world": "3729d790",
-            "local": "bd42b05a"
+            "world": "da6b87ab",
+            "local": "4b0f5d98"
           },
           {
             "tick": 31200,
-            "world": "ddb52721",
-            "local": "4b7b4f4e"
+            "world": "2c5edf41",
+            "local": "e8e27eb7"
           },
           {
             "tick": 31800,
-            "world": "a27c7b19",
-            "local": "4a7c7b8e"
+            "world": "a3ce43ea",
+            "local": "2a74cc2c"
           },
           {
             "tick": 32400,
-            "world": "9609fedf",
-            "local": "518244ae"
+            "world": "d31955fe",
+            "local": "71f08be6"
           },
           {
             "tick": 33000,
-            "world": "a68f447c",
-            "local": "9959a670"
+            "world": "a54786b0",
+            "local": "775018f3"
           },
           {
             "tick": 33600,
-            "world": "2c26988e",
-            "local": "d8ccd1b2"
+            "world": "39c40aa6",
+            "local": "962a0eb1"
           },
           {
-            "tick": 34200,
-            "world": "4c2350ac",
-            "local": "e9fe115a"
-          },
-          {
-            "tick": 34800,
-            "world": "e6bfa77b",
-            "local": "c6f91b0d"
-          },
-          {
-            "tick": 35400,
-            "world": "9afabaa8",
-            "local": "e060890e"
-          },
-          {
-            "tick": 35529,
-            "world": "cb0f8182",
-            "local": "c516b3c8"
+            "tick": 34177,
+            "world": "5cb9d59c",
+            "local": "9997d72c"
           }
         ],
         "timing": [
@@ -2922,7 +2892,7 @@
           },
           {
             "wave": 2,
-            "maxLive": 15,
+            "maxLive": 13,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
@@ -2936,14 +2906,14 @@
           },
           {
             "wave": 4,
-            "maxLive": 21,
+            "maxLive": 11,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
           },
           {
             "wave": 5,
-            "maxLive": 17,
+            "maxLive": 21,
             "samples": 0,
             "meanMs": 0,
             "p95Ms": 0
@@ -2990,7 +2960,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "bc778f7f",
+          "rulesHash": "1c6cfecd",
           "seed": 3,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",

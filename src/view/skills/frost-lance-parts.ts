@@ -856,6 +856,7 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
       for (const m of [B.rimeMat, B.shadeMat, B.glowMat, B.flowerMat, B.markMat, B.cracksMat, B.crownMat, B.crownBackMat, ...B.arcMats]) setI(m, 0);
       continue;
     }
+    const R = f.radiusMm / 1000;
     if (latest.a < 0 || a < latest.a) latest = { a, k };
     // One accent at a time: a newer blast quickly dims this one's hot layers (faster and deeper than v1).
     // v5: an older blast steps down for good once a newer one lands (no recovery): only the current hit is at full.

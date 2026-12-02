@@ -68,7 +68,7 @@ export interface SwordPool {
   readonly capacity: number;
   readonly live: number;
   /** A volley of up to `count` swords from (x, z) to (toX, toZ) in metres; returns how many it took. */
-  volley(count: number, x: number, z: number, toX: number, toZ: number, flat?: boolean): number;
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat?: boolean, radiusM?: number): number;
   /** A whole "vạn kiếm": 3 volleys of `share` of the pool (allies 0.4–0.6); returns the swords it will take. */
   cast(x: number, z: number, toX: number, toZ: number, share?: number): number;
   /** Ground points struck this frame (m). */
@@ -136,6 +136,7 @@ class SwordPoolImpl implements SwordPool {
   private high = 0;
   private liveCount = 0;
   private readonly zoneM: number;
+  private readonly radii: Float32Array;
   private readonly hideFlat: boolean;
   private readonly samples: number;
   /** View-only draws (hitfx.ts randomTable) and their cursor. */
@@ -161,6 +162,7 @@ class SwordPoolImpl implements SwordPool {
     this.capacity = Math.max(1, Math.floor(capacity));
     const n = this.capacity;
     this.zoneM = options.zoneM ?? VAN_KIEM.zoneM;
+    this.radii = new Float32Array(this.capacity).fill(this.zoneM);
     this.hideFlat = options.hideFlat === true;
     this.rand = randomTable(options.seed ?? 12_345);
     this.phase = new Uint8Array(n);
@@ -240,7 +242,7 @@ class SwordPoolImpl implements SwordPool {
     this.trails.setGlowShare(share);
   }
 
-  volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false): number {
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM = this.zoneM): number {
     // Only the order is kept here; the flight is drawn up in step() on the sword's first frame,
     // inside the per-frame loop V8 has optimised (an event function may run unoptimised and box).
     let taken = 0;
@@ -261,6 +263,7 @@ class SwordPoolImpl implements SwordPool {
         if (flat) this.flatLive += 1;
       }
       if (i < 0) break;
+      this.radii[i] = radiusM;
       this.flat[i] = flat ? 1 : 0;
       this.order[i * 4] = x;
       this.order[i * 4 + 1] = z;
@@ -306,7 +309,7 @@ class SwordPoolImpl implements SwordPool {
     this.ctrl[c + 4] = this.ctrl[c + 1]! + rise;
     this.ctrl[c + 5] = this.ctrl[c + 2]! - dz * 1.2 + rz * spread * 0.6;
     const angle = rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]! * Math.PI * 2;
-    const radius = Math.sqrt(rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]!) * this.zoneM;
+    const radius = Math.sqrt(rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]!) * this.radii[i]!;
     const hx = toX + Math.cos(angle) * radius;
     const hz = toZ + Math.sin(angle) * radius;
     this.ctrl[c + 6] = hx - dx * 2 + rx * spread * 0.4;

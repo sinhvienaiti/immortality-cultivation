@@ -6,7 +6,7 @@ import type { Element, SkillEffect, World } from "../../src/content/types";
 import { rngState } from "../../src/kit/platform/rng";
 import { clampToArena, insideArena } from "../../src/sim/arena";
 import { scaleHit, wHpOf } from "../../src/sim/combat";
-import { dist2, mmToU, msToTicks, mulDiv } from "../../src/sim/fixed";
+import { dist2, mToU, mmToU, msToTicks, mulDiv } from "../../src/sim/fixed";
 import { resolveFrostLance, stepFrostLances, type FrostCast } from "../../src/sim/frost-lance";
 import { HASH_SKIP, hashedFloats, hashWorldHex } from "../../src/sim/hash";
 import { holdAllowance } from "../../src/sim/mechanisms";
@@ -32,9 +32,10 @@ function ring(world: World) {
   state.blocks.splice(1);
   return state;
 }
-function bounded(state: FrostCast, origin = at(0, 0)) {
+function bounded(state: FrostCast, origin = at(0, 0), explicit?: { x: number; z: number }) {
   expect(state.blocks).toHaveLength(5); spaced(state);
   for (const b of state.blocks) {
+    if (b === state.blocks[0] && explicit) { expect(b.at).toEqual(explicit); continue; }
     const d2 = dist2(origin.x, origin.z, b.at.x, b.at.z);
     expect(d2).toBeGreaterThanOrEqual(mmToU(6000) ** 2);
     expect(d2).toBeLessThanOrEqual(mmToU(14000) ** 2);
@@ -106,7 +107,7 @@ describe("Frost rain authoritative xa2", () => {
       const header = { ...testHeader({ mode: "survival", seed }), arena };
       const world = createWorld(THANH_THACH_AI, seed, header), origin = clampToArena(edge.x, edge.z, undefined, arena);
       expect(resolveFrostLance(world, castOf(world, 4, { aim: origin, origin }), FROST_LANCE)).toBe(true);
-      const state = world.skills.frostLances![0]!; bounded(state, origin);
+      const state = world.skills.frostLances![0]!; bounded(state, origin, origin);
       for (const b of state.blocks) expect(insideArena(b.at.x, b.at.z, arena)).toBe(true);
     }
     const stage = { ...THANH_THACH_AI, field: { ...THANH_THACH_AI.field, minXMm: -500, maxXMm: 500, minZMm: -500, maxZMm: 500 } };
@@ -155,16 +156,17 @@ describe("Frost rain authoritative xa2", () => {
       for (let i = 0; i < 12; i++) { const b = addBeast(world, "nham-vien"); b.x = origin.x + mmToU((i % 4) * 150); b.z = origin.z - mmToU(1500 + Math.floor(i / 4) * 150); }
       const before = rngState(world.rng);
       expect(resolveFrostLance(world, castOf(world, 4, { origin, aim: { x: origin.x, z: origin.z - mmToU(1500) } }), FROST_LANCE)).toBe(true);
-      bounded(world.skills.frostLances![0]!, origin);
+      bounded(world.skills.frostLances![0]!, origin, { x: origin.x, z: origin.z - mmToU(1500) });
       expect(rngState(world.rng)).toEqual(before);
     }
   });
 
-  it("keeps near, far and southern aims inside the forward annulus, even with southern foes only", () => {
+  it("preserves explicit near and southern aims; out-of-range aims fall back to the bounded scatter", () => {
     for (const aim of [at(1, 0), at(0, -20), at(0, 7)]) {
       const { world } = fixture(7, "survival");
       for (let i = 0; i < 12; i++) addBeast(world, "nham-vien", { x: i * .1, z: 8 });
-      bounded(fire(world, aim));
+      const state = fire(world, aim);
+      bounded(state, at(0, 0), aim.z === -mToU(20) ? undefined : aim);
     }
   });
 
@@ -330,7 +332,7 @@ describe("Frost rain authoritative xa2", () => {
     expect(of("skill-fx").filter(e => e.stage === "frost-hit").map(e => e.frost!.holdTicks)).toEqual([0, 0]);
   });
 
-  it("keeps graded casts at five fixed-size falls, rejects invalid aim without mutation, and identifies strikes per block", () => {
+  it("keeps graded casts at five widened survival falls, rejects invalid aim without mutation, and identifies strikes per block", () => {
     const header = { ...testHeader({ mode: "survival" }), skillMode: "talisman" as const };
     const world = createWorld(THANH_THACH_AI, header.seed, header); world.phase = "wave"; world.phaseEndsAt = -1;
     const sink = new KeepSink(); Object.assign(world, { events: sink }); setTamNhan(world, false);
@@ -339,7 +341,7 @@ describe("Frost rain authoritative xa2", () => {
     expect(resolveFrostLance(world, cast, FROST_LANCE)).toBe(false); expect(hashWorldHex(world)).toBe(before);
     expect(resolveFrostLance(world, { ...cast, aim: at(0, -10) }, FROST_LANCE)).toBe(true);
     const state = world.skills.frostLances![0]!; expect(state.blocks).toHaveLength(5);
-    expect(state.at).toEqual(at(0, -10)); expect(state.radiusMm).toBe(5000); spaced(state);
+    expect(state.at).toEqual(at(0, -10)); expect(state.radiusMm).toBe(7500); spaced(state);
     const b = victim(world, 0);
     for (; world.tick <= state.blocks.at(-1)!.impactTick + 30; world.tick++) {
       const block = state.blocks.find(b => b.impactTick === world.tick); if (block) Object.assign(b, block.at);
@@ -372,13 +374,13 @@ describe("Frost rain authoritative xa2", () => {
     expect(10000 - b.hp).toBe(mulDiv(wHpOf(world, effect.w100), effect.survivalDamagePm, 1000));
   });
 
-  it("preserves hashes measured before xa1 and never adds frostLances on the default path", () => {
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("2bce3359");
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("bc521f5c");
+  it("pins xa50 survival hashes and never adds frostLances on the default heart path", () => {
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("bb7f33ee");
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("f510ad51");
     expect(matchRulesHash(THANH_THACH_AI)).toBe("5a79675d");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("bc778f7f");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("1c6cfecd");
     expect(matchRulesHash(THANH_THACH_AI, { skillMode: "talisman" })).toBe("5a79675d");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("a8ae78f4");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("35b7062a");
     const { world } = makeWorld(); advance(world, 600, [stepSkills]);
     expect(hashWorldHex(world)).toBe("da0b894d");
     expect(Object.keys(world.skills)).not.toContain("frostLances");

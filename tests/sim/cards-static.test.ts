@@ -87,7 +87,7 @@ describe("static survival cards (553)", () => {
       const target = beast(match, "lang-dau-dan", 5);
       match.world.seats[0]!.softTarget = { slot: target.slot, serial: target.serial };
       beast(match, "lang-dau-dan", 15, 1.5);
-      beast(match, "lang-dau-dan", 5, 1.56);
+      beast(match, "lang-dau-dan", 15, 1.56);
       expect(cast(match, 1)).toBe(true);
     }
     expect(wide.world.skills.strikes.map((s) => s.amount)).toEqual(plain.world.skills.strikes.map((s) => s.amount));
@@ -147,8 +147,8 @@ describe("static survival cards (553)", () => {
 
   it.each([1, 2])("#5 adds 150 permille and 1 m radius per stack, before the unchanged per-beast cap (%i)", (stacks) => {
     const match = setup(Array<CardId>(stacks).fill("heaven-seal"));
-    const target = beast(match, "lang-dau-dan", 6 + stacks);
-    const outside = beast(match, "lang-dau-dan", 6 + stacks + 0.01);
+    const target = beast(match, "lang-dau-dan", (6 + stacks) * 1.5);
+    const outside = beast(match, "lang-dau-dan", (6 + stacks) * 1.5 + 0.01);
     match.world.seats[0]!.chanNguyenPm = CHAN_NGUYEN.full * 1000;
     expect(cast(match, 5, { aim: match.local })).toBe(true);
     expect(cardDamagePm(match.world, 0, "slot5")).toBe(150 * stacks);

@@ -1,5 +1,6 @@
 /** Approved Crescent Barrage v13: integer straight sweeps; the view owns cosmetic bend and jitter. */
 import { kiemSkill } from "../content/data/school-kiem";
+import { heroArea } from "./skill-area";
 import { SURVIVAL } from "../content/rules";
 import type { BeastState, CardWordEffect, Cast, Grade, PointU, SkillEffect, World } from "../content/types";
 import { createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
@@ -96,7 +97,7 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
       };
       state.blades.push({ index: state.blades.length, wave, angleMdeg, launchTick: world.tick + w.launchTicks[j]!, at,
         to: { x: at.x + mulDivSym(hx, range, 1_000_000), z: at.z + mulDivSym(hz, range, 1_000_000) },
-        widthMm: mulDiv(mulDiv(w.heavy ? effect.heavyWidthMm : effect.widthMm, cast.card?.areaPm ?? 1000, 1000), sizePm ?? 1000, 1000), w100: w.heavy ? effect.heavyW100 : effect.w100,
+        widthMm: heroArea(world, mulDiv(mulDiv(w.heavy ? effect.heavyWidthMm : effect.widthMm, cast.card?.areaPm ?? 1000, 1000), sizePm ?? 1000, 1000)), w100: w.heavy ? effect.heavyW100 : effect.w100,
         launched: false, distanceU: -1, victims: [],
       });
     }

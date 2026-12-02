@@ -145,6 +145,18 @@ export function nearestToHero(world: World, seat: number, from: PointU, rangeU: 
   return best;
 }
 
+/** Default hero casts prefer the nearest live boss in their existing range; serial breaks ties. */
+export function bossInRange(world: World, from: PointU, rangeU: number): BeastState | null {
+  if (!world.survival) return null;
+  let best: BeastState | null = null, bestD = 0;
+  for (const beast of world.beasts.list) {
+    if (!beast.alive || !beast.boss || !within(beast.x, beast.z, from.x, from.z, rangeU)) continue;
+    const d = dist2(beast.x, beast.z, from.x, from.z);
+    if (nearer(beast, d, best, bestD)) { best = beast; bestD = d; }
+  }
+  return best;
+}
+
 /**
  * Centre of the densest cluster within `rangeU` of `from` for a skill of radius
  * `radiusU` (ô 4, ô 5, Lôi Hỏa Phù), or null: candidates are live beasts in

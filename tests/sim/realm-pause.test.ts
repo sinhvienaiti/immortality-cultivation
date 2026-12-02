@@ -188,7 +188,7 @@ describe("T4 graded cast and aftermath", () => {
   it("scales Swordfall radius, beat damage and the talisman 20W cap", () => {
     const w = setup(); resolveCast(w, castFor("swordfall-formation")); w.tick = 12; stepSkills(w);
     const zone = w.skills.zones[0]!;
-    expect(zone.radiusU).toBe(mmToU(3900));
+    expect(zone.radiusU).toBe(mmToU(5850));
     expect(zone.cap).toBe(mulDiv(mulDiv(wHpOf(w, 2000), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
     expect(zone.beatHp).toBe(mulDiv(mulDiv(wHpOf(w, 55), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
   });
@@ -203,7 +203,7 @@ describe("T4 graded cast and aftermath", () => {
     const w = setup(); w.skills.seats[0]!.cooldownUntil[4] = 9999;
     expect(resolveCast(w, castFor("crescent-barrage"))).toBe(true);
     const crescent = w.skills.crescents![0]!; const blade = crescent.blades.find(b => b.angleMdeg === 0)!;
-    expect(blade.to.x - blade.at.x).toBe(mmToU(23400)); expect(blade.widthMm).toBe(2860);
+    expect(blade.to.x - blade.at.x).toBe(mmToU(23400)); expect(blade.widthMm).toBe(4290);
     expect(crescent).toMatchObject({ gradeDamagePm: 1500, gradeSizePm: 1300 });
     const beast = spawnBeast(w, "lang-dau-dan", "A", { wave: 1, x: mmToU(7000), z: 0 }); beast.hp = beast.hpMax = 10000;
     for (w.tick = 0; w.tick < 125; w.tick += 1) stepSkills(w);

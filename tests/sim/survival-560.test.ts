@@ -33,7 +33,7 @@ describe("560 survival regressions", () => {
       const header = testHeader({ mode });
       const world = createWorld(stage, header.seed, header);
       const main = spawnBeast(world, "lang-dau-dan", "A", { wave: 1, x: 0, z: -mToU(4) });
-      const side = spawnBeast(world, "lang-dau-dan", "A", { wave: 1, x: mToU(1), z: -mToU(6) });
+      const side = spawnBeast(world, "lang-dau-dan", "A", { wave: 1, x: mToU(1), z: -mToU(10) });
       world.seats[0]!.softTarget = { slot: main.slot, serial: main.serial };
       expect(resolveCast(world, castOf(world, 1, { quality: "ok" }))).toBe(true);
       expect(world.skills.strikes).toHaveLength(5);

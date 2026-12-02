@@ -75,6 +75,23 @@ describe("vạn kiếm pool (canon §12.1, §20.2, §20.3)", () => {
     pool.dispose();
   });
 
+  it("keeps each queued volley's authoritative radius, including two different radii before the same frame", () => {
+    const pool = createSwords(fakeRenderer(), 200, { trails: false });
+    pool.volley(100, 0, 0, 0, -10, false, 1);
+    pool.volley(100, 0, 0, 25, -10, false, 9);
+    let first = 0, second = 0, farthest = 0;
+    for (let n = 0; n < 100; n++) {
+      pool.update(1 / 60);
+      for (let k = 0; k < pool.impactCount; k++) {
+        const x = pool.impactX[k]!, z = pool.impactZ[k]!;
+        if (x < 10) { expect(Math.hypot(x, z + 10)).toBeLessThanOrEqual(1.0001); first++; }
+        else { const r = Math.hypot(x - 25, z + 10); expect(r).toBeLessThanOrEqual(9.0001); farthest = Math.max(farthest, r); second++; }
+      }
+    }
+    expect(first).toBe(100); expect(second).toBe(100); expect(farthest).toBeGreaterThan(8);
+    pool.dispose();
+  });
+
   it("an ally's cast takes its 0.4–0.6 share of the same pool, never extra swords (PB-34)", () => {
     const pool = createSwords(fakeRenderer(), 500, { trails: false });
     expect(pool.cast(0, 0, 5, -10, 0.5)).toBe(249);

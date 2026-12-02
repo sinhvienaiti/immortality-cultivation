@@ -78,7 +78,7 @@ describe("606 four-slot card source and geometry", () => {
   });
   it("Heaven Seal adds one meter to the ordinary zone", () => {
     const w = equipped("heaven-seal"); snapshot(w, 4); w.tick += 12; stepSkills(w);
-    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(4000));
+    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(6000));
   });
 });
 
@@ -167,7 +167,7 @@ describe("606 ordinary slot proc effects and shared ceilings", () => {
   });
   it("an unresolved cast cannot proc, and a delayed snapshot survives expiry", () => {
     const w = equipped("flawless-edge", "afterglow-blades"); settle(w); const until = w.cards!.slotBuffs![0]![2]!.untilTick;
-    expect(resolveCast(w, cast(w, 2))).toBe(false); expect(w.cards!.counters.afterglowUntil).toBeUndefined();
+    expect(resolveCast(w, cast(w, 2, { aim: null }))).toBe(false); expect(w.cards!.counters.afterglowUntil).toBeUndefined();
     w.tick = until - 1; const c = snapshot(w); w.tick = until; expect(cardDamagePm(w, 0, "slot2", c)).toBe(180); expect(snapshot(w).bonusPm).toBe(0);
   });
 });
@@ -202,7 +202,7 @@ function exercise600(id: CardId, enabled: boolean, crescent: boolean): string {
   w.tick = 100; l.tick = 100;
   // Formation Gift must be picked before placing a mechanism to exercise its currency path.
   Object.assign(w.mechanisms.slots[0]!, { mech: "kiem-thung", level: 1, axisPm: { x: 1000, z: 0 } });
-  target(w, 3000); target(w, 3500); target(w, 5000, 1000);
+  target(w, 3000); target(w, 3500); target(w, 5000, 1000); target(w, 14000, 1000);
   for (const talisman of ["cloudpiercer", "cloudpiercer", "celestial-sword-rain", "celestial-sword-rain"] as const) {
     w.talismans!.realmCooldownUntil = 0; w.talismans!.quickCooldownUntil = 0;
     settle(w, talisman, id === "heaven-splitting-prose" ? "mastery" : "heaven-sent"); stepLocal(l, w, []);

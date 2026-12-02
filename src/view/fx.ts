@@ -309,13 +309,13 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   let lastWorld: World | null = null;
   let lastTick = -1;
   const clearCrescents = (): void => { crescent?.clear(); flipbooks?.clear(); crescentHitSerials.fill(-1); };
-  const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false): void => {
+  const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number): void => {
     if (count <= 0) return;
     swordStats.asked += count;
-    swordStats.taken += swords.volley(count, x, z, toX, toZ, flat);
+    swordStats.taken += swords.volley(count, x, z, toX, toZ, flat, radiusM);
   };
 
-  const streak = (x: number, z: number, toX: number, toZ: number): void => {
+  const streak = (x: number, z: number, toX: number, toZ: number, width = streakW): void => {
     const free = streaks.reduce((best, item) => (item.life < best.life ? item : best));
     const length = Math.hypot(toX - x, toZ - z);
     if (length < 0.1) return;
@@ -323,7 +323,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     free.mesh.visible = true;
     free.mesh.position.set(x, 0.07, z);
     free.mesh.rotation.y = Math.atan2(toX - x, toZ - z);
-    free.mesh.scale.set(streakW, 1, length);
+    free.mesh.scale.set(width, 1, length);
   };
 
   const applyShake = (dt: number): void => {
@@ -418,6 +418,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             break;
           }
           case "skill-fx": {
+            if (event.stage === "splash") { lineFx?.area(event.toX, event.toZ, event.radiusM!); break; }
+            if (event.stage === "ultimate" && event.radiusM !== undefined) lineFx?.area(event.toX, event.toZ, event.radiusM);
             if (event.skill === "nguyet-nhan-lien-hoan") { crescent?.onEvent(event); break; }
             if (event.skill === "frost-lance") {
               frost?.onEvent(event, world);
@@ -456,8 +458,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
               lineDirZ[event.seat] = dz / len;
               if (event.seat === seat && lane === 0) lineFx?.release(event.x, event.z, dx, dz);
               lineFx?.launch(event.x + ox, event.z + oz, event.toX + ox, event.toZ + oz, LINE_SWORD.flightS, LINE_SWORD.overrun);
-            } else volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ);
-            if (event.stage === "line") streak(event.x, event.z, event.toX, event.toZ);
+            } else volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ, false, event.radiusM);
+            if (event.stage === "line") streak(event.x, event.z, event.toX, event.toZ, event.widthM);
             // The last volley of Thiên Hà Kiếm Vũ is a T5 blow (feedback-profile.ts); its hits bring their own tiers.
             if (event.stage === "ultimate" && beat === ULTIMATE_VOLLEYS - 1) blow(5);
             break;

@@ -118,7 +118,7 @@ describe("599 slot upgrade arithmetic", () => {
     unlockSlot(w, 0, 4); upgradeSlot(w, 0, 4, "heaven-sent"); resolveCast(w, cast(w, 4));
     const c = w.skills.crescents![0]!; const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
     if (effect.kind !== "crescent-barrage") throw new Error("crescent");
-    expect(c.blades[0]!.widthMm).toBe(mulDiv(effect.widthMm, 1150, 1000));
+    expect(c.blades[0]!.widthMm).toBe(mulDiv(mulDiv(effect.widthMm, 1150, 1000), 1500, 1000));
     for (let tick = 0; tick < 250; tick++) { w.tick = tick; stepSkills(w); }
     expect(c.dealt).toBeGreaterThan(0);
     expect(c.dealt).toBeLessThanOrEqual(mulDiv(mulDiv(wHpOf(w, effect.castCapW100), SURVIVAL.skillDamagePm.crescent, 1000), 1250, 1000));

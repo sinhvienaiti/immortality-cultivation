@@ -364,6 +364,10 @@ export interface BossActDef {
   readonly aheadMm?: number;
   /** And this far to the side, toward the field's centre line (owner 29/11 "đẩy boss ra xa": the orb crosses an open stretch). */
   readonly sideMm?: number;
+  /** Survival only: heavy pursuit after the opening attack has resolved. */
+  readonly approach?: { readonly speedMmPerS: number; readonly minMm: number; readonly maxMm: number };
+  /** A rooted boss sinks, changes pit while hidden, then reuses its entrance rise. */
+  readonly burrow?: { readonly distanceMm: number; readonly triggerMm: number; readonly sinkMs: number; readonly riseMs: number };
   readonly voXe: string;
   readonly charge: string;
   readonly summonCall: string;
@@ -937,9 +941,12 @@ export type SimEvent = { readonly tick: number } & (
     }
   | {
       readonly type: "skill-fx";
+      /** Authoritative ground footprint; presentation must use these dimensions. */
+      readonly radiusM?: number;
+      readonly widthM?: number;
       readonly seat: number;
       readonly skill: string;
-      readonly stage: "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end" | "frost-charge" | "frost-launch" | "frost-fall" | "frost-impact" | "frost-hit" | "frost-end";
+      readonly stage: "splash" | "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end" | "frost-charge" | "frost-launch" | "frost-fall" | "frost-impact" | "frost-hit" | "frost-end";
       readonly frost?: {
         readonly castId: number;
         readonly castTick: number;
@@ -1655,6 +1662,7 @@ export interface TelegraphsState {
 
 /** Lane 5 boss.ts (canon §10.5). */
 export interface BossState {
+  burrow?: { readonly serial: number; readonly startTick: number; readonly moveTick: number; readonly endTick: number; moved: boolean };
   /** Summoned Taotie only: absent in every other mode, preserving their hashes. */
   taotie?: { serial: number; nextDevour: number; meals: number; empoweredAt: number };
   beast: BeastRef | null;

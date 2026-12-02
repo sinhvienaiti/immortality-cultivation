@@ -35,7 +35,8 @@ import { emit } from "./events";
 import { isqrt, mmToU, msToTicks, mulDiv, mulDivSym, uToM, within } from "./fixed";
 import { cleanseNode } from "./formation";
 import { postureHit } from "./posture";
-import { densestPoint, nearestToHeart, nearestToHero, primeGradedArea, speciesDef } from "./targeting";
+import { bossInRange, densestPoint, nearestToHeart, nearestToHero, primeGradedArea, speciesDef } from "./targeting";
+import { heroArea } from "./skill-area";
 import { pushBeast } from "./survival-seek";
 import { createTwinPearlState, resolveTwinPearl, stepTwinPearl } from "./twin-pearl";
 import { resolveFrostLance, stepFrostLances } from "./frost-lance";
@@ -71,6 +72,7 @@ declare module "../content/types" {
     readonly gradeDamagePm?: number;
     readonly gradeSizePm?: number;
     readonly talisman?: Cast["talisman"];
+    readonly splashAt?: PointU;
   }
   interface SkillZone {
     /** One beat's P on each beast (0.15 W × g(K)), before M_q, and the Cast's grade. */
@@ -97,12 +99,14 @@ export function createSkillsState(init: WorldInit): SkillsState {
 
 /** The seat's soft target when it lives and stands within `rangeU` of `from`, else the beast nearest the heart there. */
 export function skillTarget(world: World, seat: number, from: PointU, rangeU: number): BeastState | null {
+  const boss = bossInRange(world, from, rangeU);
+  if (boss !== null) return boss;
   const soft = world.seats[seat]?.softTarget ?? null;
   if (soft !== null) {
     const beast = beastByRef(world, soft);
     if (beast !== null && within(beast.x, beast.z, from.x, from.z, rangeU)) return beast;
   }
-  return matchMode(world.header) === "survival" ? nearestToHero(world, seat, from, rangeU) : nearestToHeart(world, from, rangeU);
+  return matchMode(world.header) === "survival" ? bossInRange(world, from, rangeU) ?? nearestToHero(world, seat, from, rangeU) : nearestToHeart(world, from, rangeU);
 }
 
 /** `point` lies on the field (the cursor of a ground skill, canon §5.1). */
@@ -116,7 +120,8 @@ export function onField(world: World, point: PointU): boolean {
 export function groundPoint(world: World, aim: PointU | null, origin: PointU, rangeU: number, radiusU: number): PointU | null {
   if (world.arena && aim !== null) return clampToArena(aim.x, aim.z, undefined, world.arena);
   if (aim !== null && onField(world, aim)) return { x: aim.x, z: aim.z };
-  return densestPoint(world, origin, rangeU, radiusU);
+  const boss = bossInRange(world, origin, rangeU);
+  return boss ? { x: boss.x, z: boss.z } : densestPoint(world, origin, rangeU, radiusU);
 }
 
 // ── Resolving a Cast ───────────────────────────────────────────────────────
@@ -131,6 +136,11 @@ const gradeDamage = (value: number, cast: Scaling): number => graded(cast) ? mul
   : cast.slotDamagePm !== undefined ? mulDiv(value, cast.slotDamagePm, 1000) : value;
 const gradeSize = (value: number, cast: Scaling): number => graded(cast) ? mulDiv(value, cast.gradeSizePm!, 1000)
   : cast.slotSizePm !== undefined ? mulDiv(value, cast.slotSizePm, 1000) : value;
+
+function lineHalfWidth(world: World, cast: Scaling & Pick<Cast, "card">): number {
+  const effect = kiemSkill(2).effect;
+  return effect.kind === "line" ? heroArea(world, gradeSize(mulDiv(mmToU(effect.widthMm), cast.card?.areaPm ?? 1000, 2000), cast)) : 0;
+}
 
 const strike = (fields: Omit<PendingStrike, "id">): Omit<PendingStrike, "id"> => fields;
 
@@ -151,7 +161,8 @@ function resolveVolley(world: World, cast: Cast, seat: SeatState, skills: SeatSk
   if (world.survival) {
     const soft = seat.softTarget === null ? null : beastByRef(world, seat.softTarget);
     const inRange = soft !== null && within(soft.x, soft.z, cast.origin.x, cast.origin.z, mmToU(effect.rangeMm));
-    point = inRange ? soft : densestPoint(world, cast.origin, mmToU(SURVIVAL.pushes.slot1.clusterRangeMm), widthU / 2) ?? target;
+    point = cast.aim !== null && onField(world, cast.aim) ? cast.aim
+      : bossInRange(world, cast.origin, mmToU(effect.rangeMm)) ?? (inRange ? soft : null) ?? densestPoint(world, cast.origin, mmToU(SURVIVAL.pushes.slot1.clusterRangeMm), widthU / 2) ?? target;
   }
   if (point === null) return false;
   const total = mulDiv(wordDamage(world, cast.seat, cast.quality, target === null ? undefined : speciesDef(target.species).element), effect.wordPct, 100);
@@ -174,6 +185,7 @@ function resolveVolley(world: World, cast: Cast, seat: SeatState, skills: SeatSk
     const hit = base + effect.firstHitTick + k * effect.staggerTicks;
     queueStrike(world, strike({
       tick: hit, seat: cast.seat, skill: def.id, source: "slot1", actionId: cast.actionId, ...(cast.card ? { card: cast.card } : {}), target: null, at: { x: cast.origin.x, z: cast.origin.z },
+      ...(world.survival ? { splashAt: { x: point.x, z: point.z } } : {}),
       amount: shares[k]!, grade: cast.quality, posture: 0, kind: "line-sword", launchTick: hit - effect.firstHitTick, launched: false, to, bandLast: extra === 0 && k === shares.length - 1, part: k,
     }));
   }
@@ -182,6 +194,7 @@ function resolveVolley(world: World, cast: Cast, seat: SeatState, skills: SeatSk
     const hit = end;
     queueStrike(world, strike({
       tick: hit, seat: cast.seat, skill: def.id, source: "slot1", actionId: cast.actionId, ...(cast.card ? { card: cast.card } : {}), target: null, at: { x: cast.origin.x, z: cast.origin.z },
+      ...(world.survival ? { splashAt: { x: point.x, z: point.z } } : {}),
       amount: extra, grade: cast.quality, posture: 0, kind: "line-sword", launchTick: hit - effect.firstHitTick, launched: false, to, bandLast: true, part: shares.length,
     }));
   }
@@ -195,7 +208,7 @@ function resolveLine(world: World, cast: Cast, def: SkillDef, delay = 0, factorP
   if (effect.kind !== "line") return false;
   const lengthU = gradeSize(mmToU(effect.lengthMm) + cardParam(world, "piercing-thread", "rangeBonusU", cast.seat), cast);
   const target = skillTarget(world, cast.seat, cast.origin, lengthU);
-  const point = graded(cast) ? (cast.aim !== null && onField(world, cast.aim) ? cast.aim : null) : target;
+  const point = (world.survival || graded(cast)) && cast.aim !== null && onField(world, cast.aim) ? cast.aim : graded(cast) && cast.aim !== null ? null : target;
   if (point === null) return false;
   let dx = point.x - cast.origin.x;
   let dz = point.z - cast.origin.z;
@@ -208,15 +221,16 @@ function resolveLine(world: World, cast: Cast, def: SkillDef, delay = 0, factorP
     amount: gradeDamage(mulDiv(wHpOf(world, effect.w100), world.survival ? SURVIVAL.skillDamagePm.slot2 : 1000, 1000), cast),
     ...(factorPm !== 1000 ? { echoFactorPm: factorPm } : {}), grade: cast.quality, posture: effect.posture, kind: "line", launchTick: world.tick + delay, to, bandLast: false, part: delay > 0 ? 1 : 0,
   }));
-  if (delay === 0) emit(world, { type: "skill-fx", seat: cast.seat, skill: def.id, stage: "line", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(to.x), toZ: uToM(to.z), count: 1 });
+  if (delay === 0) emit(world, { type: "skill-fx", seat: cast.seat, skill: def.id, stage: "line", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(to.x), toZ: uToM(to.z), count: 1,
+    ...(world.survival ? { widthM: uToM(2 * lineHalfWidth(world, cast)) } : {}) });
   return true;
 }
 
 function resolveZone(world: World, cast: Cast, def: SkillDef): boolean {
   const effect = def.effect;
   if (effect.kind !== "zone") return false;
-  const rangeMm = world.survival ? SURVIVAL.pushes.slot4.clusterRangeMm : effect.rangeMm;
-  const point = graded(cast) ? (cast.aim !== null && onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm));
+  const rangeMm = world.survival ? Math.max(effect.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : effect.rangeMm;
+  const point = graded(cast) ? (cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, null, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm))) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm));
   if (point === null) return false;
   // One beat: W/s × beat length (0.3 W/s × 30 ticks = 0.15 W).
   const beatW100 = mulDiv(effect.w100PerS, effect.beatTicks, SIM.tickHz);
@@ -232,8 +246,8 @@ function resolveUltimate(world: World, cast: Cast, seat: SeatState, def: SkillDe
   if (effect.kind !== "ultimate") return false;
   if (!graded(cast) && seat.chanNguyenPm < CHAN_NGUYEN.full * 1000) return false;
   const rangeMm = world.survival ? SURVIVAL.pushes.ultimate.clusterRangeMm : effect.rangeMm;
-  const radiusU = mulDiv(mmToU(effect.radiusMm) + cardParam(world, "heaven-seal", "radiusBonusU", cast.seat), cast.card?.areaPm ?? 1000, 1000);
-  const point = graded(cast) ? (cast.aim !== null && onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), radiusU);
+  const radiusU = heroArea(world, gradeSize(mulDiv(mmToU(effect.radiusMm) + cardParam(world, "heaven-seal", "radiusBonusU", cast.seat), cast.card?.areaPm ?? 1000, 1000), cast));
+  const point = graded(cast) ? (cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, null, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm))) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), radiusU);
   if (point === null || (!graded(cast) && areaVictims(world, point.x, point.z, radiusU).length === 0)) return false;
   if (!graded(cast)) spendChanNguyen(world, cast.seat);
   const volleys = effect.hitTicks.length;
@@ -300,8 +314,8 @@ export function resolveCast(world: World, cast: Cast): boolean {
     case 4:
       if (def.effect.kind === "frost-lance") done = resolveFrostLance(world, cast, def);
       else if (def.effect.kind === "crescent-barrage") {
-        const rangeMm = world.survival ? SURVIVAL.pushes.slot4.clusterRangeMm : def.effect.rangeMm;
-        const aim = graded(cast) ? (cast.aim !== null && onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(def.effect.widthMm));
+        const rangeMm = world.survival ? Math.max(def.effect.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : def.effect.rangeMm;
+        const aim = graded(cast) && cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(def.effect.widthMm));
         done = aim !== null && resolveCrescent(world, cast, aim, def.effect, cast.aim === null || !onField(world, cast.aim));
       } else done = resolveZone(world, cast, def);
       break;
@@ -371,6 +385,12 @@ function landLineSword(world: World, strike: PendingStrike): void {
   if (effect.kind !== "line-volley") return;
   const widthU = volleyWidth(world, strike.seat, mmToU(world.survival ? SURVIVAL.slot1HitWidthMm : effect.widthMm));
   const victims = lineVictims(world, strike.at, strike.to, widthU / 2);
+  if (strike.splashAt) {
+    const splash = strike.splashAt;
+    for (const beast of areaVictims(world, splash.x, splash.z, mmToU(SURVIVAL.slot1SplashMm))) if (!victims.includes(beast)) victims.push(beast);
+    emit(world, { type: "skill-fx", seat: strike.seat, skill: strike.skill, stage: "splash", x: uToM(strike.at.x), z: uToM(strike.at.z),
+      toX: uToM(splash.x), toZ: uToM(splash.z), radiusM: SURVIVAL.slot1SplashMm / 1000, count: victims.length });
+  }
   const area = createAreaHit();
   const state = world.survival;
   const gap = msToTicks(SURVIVAL.pushes.slot1.perBeastGapMs);
@@ -397,7 +417,7 @@ function landLine(world: World, strike: PendingStrike): void {
   const def = kiemSkill(2);
   if (def.effect.kind !== "line") return;
   const effect = def.effect;
-  const victims = lineVictims(world, strike.at, strike.to, gradeSize(mulDiv(mmToU(effect.widthMm), strike.card?.areaPm ?? 1000, 2000), strike));
+  const victims = lineVictims(world, strike.at, strike.to, lineHalfWidth(world, strike));
   const area = createAreaHit();
   for (let i = 0; i < victims.length; i += 1) {
     const beast = victims[i]!;
@@ -425,7 +445,7 @@ function openZone(world: World, strike: PendingStrike): void {
     seat: strike.seat,
     skill: def.id,
     at: strike.to,
-    radiusU: gradeSize(mulDiv(mmToU(effect.radiusMm) + (world.talismans ? cardParam(world, "heaven-seal", "radiusBonusU", strike.seat) : 0), strike.card?.areaPm ?? 1000, 1000), strike),
+    radiusU: heroArea(world, gradeSize(mulDiv(mmToU(effect.radiusMm) + (world.talismans ? cardParam(world, "heaven-seal", "radiusBonusU", strike.seat) : 0), strike.card?.areaPm ?? 1000, 1000), strike)),
     ...(graded(strike) ? { gradeDamagePm: strike.gradeDamagePm } : {}),
     ...(strike.slotDamagePm !== undefined ? { slotDamagePm: strike.slotDamagePm } : {}),
     ...(strike.card ? { card: strike.card } : {}),
@@ -437,16 +457,16 @@ function openZone(world: World, strike: PendingStrike): void {
     grade: strike.grade ?? "ok",
   };
   world.skills.zones.push(zone);
-  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "zone-open", x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(zone.at.x), toZ: uToM(zone.at.z), count: 0 });
+  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "zone-open", ...(world.survival ? { radiusM: uToM(zone.radiusU) } : {}), x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(zone.at.x), toZ: uToM(zone.at.z), count: 0 });
 }
 
 function landVolley(world: World, strike: PendingStrike): void {
   const def = kiemSkill(5);
   if (def.effect.kind !== "ultimate") return;
   const effect = def.effect;
-  const radiusU = gradeSize(mulDiv(mmToU(effect.radiusMm) + cardParam(world, "heaven-seal", "radiusBonusU", strike.seat), strike.card?.areaPm ?? 1000, 1000), strike);
+  const radiusU = heroArea(world, gradeSize(mulDiv(mmToU(effect.radiusMm) + cardParam(world, "heaven-seal", "radiusBonusU", strike.seat), strike.card?.areaPm ?? 1000, 1000), strike));
   const victims = areaVictims(world, strike.to.x, strike.to.z, radiusU);
-  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "ultimate", x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(strike.to.x), toZ: uToM(strike.to.z), count: victims.length });
+  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "ultimate", ...(world.survival ? { radiusM: uToM(radiusU) } : {}), x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(strike.to.x), toZ: uToM(strike.to.z), count: victims.length });
   if (victims.length === 0 && !world.survival) return;
   // This volley's share of P, evenly; ≤ its share of the 2.5 W a beast (the cap is on P, before M_q).
   const capShares = splitWord(gradeDamage(wHpOf(world, effect.perBeastCapW100), strike), effect.hitTicks.length);
@@ -531,7 +551,8 @@ export function stepSkills(world: World): void {
       keep += 1;
       continue;
     }
-    if (item.kind === "line" && item.part === 1 && world.tick === item.launchTick) emit(world, { type: "skill-fx", seat: item.seat, skill: item.skill, stage: "line", x: uToM(item.at.x), z: uToM(item.at.z), toX: uToM(item.to.x), toZ: uToM(item.to.z), count: 1 });
+    if (item.kind === "line" && item.part === 1 && world.tick === item.launchTick) emit(world, { type: "skill-fx", seat: item.seat, skill: item.skill, stage: "line", x: uToM(item.at.x), z: uToM(item.at.z), toX: uToM(item.to.x), toZ: uToM(item.to.z), count: 1,
+      ...(world.survival ? { widthM: uToM(2 * lineHalfWidth(world, item)) } : {}) });
     if (item.kind === "line-sword" && world.tick >= item.launchTick && !item.launched) {
       emit(world, { type: "skill-fx", seat: item.seat, skill: item.skill, stage: "volley", x: uToM(item.at.x), z: uToM(item.at.z), toX: uToM(item.to.x), toZ: uToM(item.to.z), count: 1 });
       item.launched = true;

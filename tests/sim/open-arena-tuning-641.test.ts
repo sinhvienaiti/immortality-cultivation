@@ -26,9 +26,9 @@ describe("641 open talisman HP isolation", () => {
     }
   });
 
-  it("keeps the old talisman header and tick-600 pins", () => {
+  it("pins the xa50 talisman header and unchanged tick-600 world", () => {
     const header = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman" });
-    expect(header.rulesHash).toBe("a8ae78f4");
+    expect(header.rulesHash).toBe("35b7062a");
     const world = createWorld(stage, header.seed, header), local = createLocal(0, stage, world.gPm, "survival");
     for (let tick = 0; tick < 600; tick++) stepMatch(world, local, [], tick === 0 ? [{ type: "start" }] : []);
     expect([hashWorldHex(world), hashLocalHex(local)]).toEqual(["779f3c28", "05039150"]);

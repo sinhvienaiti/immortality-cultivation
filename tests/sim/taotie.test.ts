@@ -32,9 +32,10 @@ function setup(distance = 7) {
 }
 
 describe("xa28 Taotie, summoned stationary boss", () => {
-  it("shares Xiangliu placement and loads the body at 2.7 times the v1 height", () => {
-    expect(BOSSES.taotie.bossAct?.aheadMm).toBe(BOSSES["tuong-lieu"].bossAct?.aheadMm);
-    expect(BOSSES.taotie.bossAct?.sideMm).toBe(BOSSES["tuong-lieu"].bossAct?.sideMm);
+  it("retains Taotie’s distant entrance, starts Xiangliu at 12 m and keeps the approved body height", () => {
+    expect(BOSSES.taotie.bossAct?.aheadMm).toBe(XIANGLIU_POSITION.aheadMm);
+    expect(BOSSES.taotie.bossAct?.sideMm).toBe(XIANGLIU_POSITION.sideMm);
+    expect(BOSSES["tuong-lieu"].bossAct).toMatchObject({ aheadMm: 12000, sideMm: 0 });
     expect(XIANGLIU_POSITION).toEqual({ aheadMm: 17000, sideMm: 30000 });
     expect(TAOTIE.heightMm / 4900).toBe(2.7);
   });
@@ -44,12 +45,14 @@ describe("xa28 Taotie, summoned stationary boss", () => {
     expect(Object.keys(OPEN_FRONT_BOSS.defs)).toEqual(["tuong-lieu"]);
     expect(Object.keys(SUMMONED_TELEGRAPHS).some(id => id.startsWith("taotie"))).toBe(false);
   });
-  it("waits three seconds, stays rooted, cycles all three moves and is integer deterministic", () => {
+  it("waits three seconds, tracks the hero slowly, cycles all three moves and is integer deterministic", () => {
     const a = setup(), b = setup(), home = { x: a.beast.x, z: a.beast.z };
     for (let n = 0; n < 1000; n++) { a.step(); b.step(); }
     expect(a.starts().filter(e => TAOTIE.sequence.includes(e.def as typeof TAOTIE.sequence[number])).slice(0, 3).map(e => e.def)).toEqual(TAOTIE.sequence);
     expect(a.starts()[0]!.tick).toBeGreaterThanOrEqual(msToTicks(3000));
-    expect({ x: a.beast.x, z: a.beast.z }).toEqual(home);
+    expect(a.beast.z).toBeLessThan(home.z);
+    expect(Math.abs(a.beast.z - a.local.z)).toBeGreaterThanOrEqual(mToU(9.8));
+    expect(Math.abs(a.beast.z - a.local.z)).toBeLessThanOrEqual(mToU(12));
     expect(hashWorldHex(a.world)).toBe(hashWorldHex(b.world)); expect(hashLocalHex(a.local)).toBe(hashLocalHex(b.local));
     expect(hashedFloats(a.world)).toEqual([]); expect(hashedFloats(a.local)).toEqual([]);
   });

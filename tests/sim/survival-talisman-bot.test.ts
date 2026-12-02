@@ -162,9 +162,9 @@ describe("T8 trial hand and unchanged slots", () => {
     expect(rebuild(run.header,run.log!,run.endTick,false).hashes()).toEqual({world:run.checkpoints.at(-1)!.world,local:run.checkpoints.at(-1)!.local});
   });
 
-  it("retains keys, header signature and pinned baseline results when options are absent", () => {
-    const saved=JSON.parse(readFileSync(new URL("./fixtures/578-baseline-slots.json",import.meta.url),"utf8"));
-    expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(200);
+  it("retains option keys and pins the deliberate xa50 header/results when options are absent", () => {
+    const saved=JSON.parse(readFileSync(new URL("./fixtures/xa50-slots.json",import.meta.url),"utf8"));
+    expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(matrix(2).filter(o=>o.preset==="balanced").length);
     expect(key(base)).toBe("lac-kiem-tran:balanced:standard:stand:greedy-damage:1");
     expect(key({...base,skillMode:undefined,botAsHuman:undefined,seats:undefined})).toBe(key(base));
     expect(new Set([base,{...base,skillMode:"talisman" as const},{...base,botAsHuman:true},{...base,seats:2 as const}].map(key)).size).toBe(4);

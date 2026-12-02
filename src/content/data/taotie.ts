@@ -44,5 +44,6 @@ export const TAOTIE_BOSS: BossDef = {
   placeholder: { gait: "quadruped", colour: "#477e6c", heightMm: 4000, lengthMm: 6000, widthMm: 4000 },
   phases: [60, TAOTIE.phase3HpPct, 0].map(untilHpPct => ({ untilHpPct, attacks: TAOTIE.sequence, summonEveryMs: null, speedPct: 0, chargeEveryMs: null })),
   summon: [], bossAct: { stationary: true, ...XIANGLIU_POSITION, meleeMm: 8000, chargeFromMm: 0, voXeEveryMs: 6000,
+    approach: { speedMmPerS: 1100, minMm: 10_000, maxMm: 12_000 },
     voXe: TAOTIE.pull, charge: TAOTIE.stomp, summonCall: TAOTIE.cone },
 };

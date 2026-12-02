@@ -741,6 +741,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             aimed.target(uToM(best.x), uToM(best.z));
           }
           if (beast.species === "taotie") (rec.bossModel as TaotieModel).observe(world);
+          if (beast.species === "tuong-lieu") (rec.bossModel as XiangliuModel).observe(world);
           rec.bossModel.pose(instance, info.worldDt, speed);
           // Keep the existing contact-shadow record underneath the full GLB.
           if (openArena()) {

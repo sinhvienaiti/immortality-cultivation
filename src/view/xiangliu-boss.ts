@@ -18,6 +18,7 @@ import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferG
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { BOSS_ASSETS } from "../content/boss-assets";
 import { BOSSES } from "../content/data/boss";
+import type { World } from "../content/types";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { TELEGRAPH_TINTS } from "./telegraph-tint";
 import { BossAnimator, type BossModel } from "./boss-model";
@@ -55,6 +56,7 @@ const WORLD_SCALE = XIANGLIU_WORLD_SCALE;
 const RISE_S = 2.6, SINK_S = 2.4;
 
 export interface XiangliuModel extends BossModel {
+  observe(world: World): void;
   /** Seconds the actors keep the model after death: the heads sink back into the pit. */
   readonly deathS: number;
   /** World position (m) of the hero the heads watch and strike at. */
@@ -1897,9 +1899,15 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   let anchored = false, riseT = 0, sinkT = 0, dying = false, flinchT = -1, realT = 0;
   let pendingAttack: { at: number; def?: string; toX?: number; toZ?: number; id?: number } | null = null;
   const sinkPos = new THREE.Vector3();
+  let burrow: World["boss"]["burrow"], burrowX = 0, burrowZ = 0, burrowTick = 0, burrowStart = -1, burrowMoved = false;
   const model: XiangliuModel = {
     root, animator, heightM: 7 * WORLD_SCALE / .65, reachM: RADIUS * WORLD_SCALE, deathS: SINK_S,
     target(x, z): void { heroWorld.set(x, 0, z); },
+    observe(world): void {
+      burrow = world.boss.burrow; burrowTick = world.tick;
+      const beast = world.boss.beast && world.beasts.list[world.boss.beast.slot];
+      if (beast && beast.serial === burrow?.serial) { burrowX = beast.x / 60000; burrowZ = beast.z / 60000; }
+    },
     attack(strikeInS, def, toX, toZ, id): void {
       if (dying) return;
       if (riseT < RISE_S) { pendingAttack = { at: time + strikeInS, def, toX, toZ, id }; return; }
@@ -1932,6 +1940,15 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
         root.position.set(instance.x, 0, instance.z);
         if (!Number.isFinite(heroWorld.x)) heroWorld.set(instance.x, 0, instance.z + 10);
       }
+      if (burrow && !dying) {
+        if (burrowStart !== burrow.startTick) {
+          burrowStart = burrow.startTick; burrowMoved = false; model.cancel();
+        }
+        if (burrow.moved && !burrowMoved) {
+          // Relocate only after the heads have sunk; replay the existing entrance unchanged.
+          root.position.set(burrowX, 0, burrowZ); riseT = 0; burrowMoved = true;
+        }
+      }
       pitCenterU.value.set(root.position.x, root.position.z);
       // Face the hero: local +Z toward the hero (eased so the pit does not snap when the hero moves).
       const want = Math.atan2(heroWorld.x - root.position.x, heroWorld.z - root.position.z);
@@ -1961,7 +1978,8 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       // The sim holds a stationary boss still (BossActDef.stationary), so the pit stays where it opened.
       if (dying) sinkT += dt;
       // The actors' death window is short (DEATH_S): the heads sink with its dissolve, at least SINK_S long if it lasts.
-      const rise = smooth(riseT / RISE_S), sink = Math.max(smooth(instance.dissolve ?? 0), smooth(sinkT / SINK_S)) ** 1.5;
+      const burrowSink = burrow && !burrow.moved ? smooth((burrowTick - burrow.startTick) / Math.max(1, burrow.moveTick - burrow.startTick)) : 0;
+      const rise = smooth(riseT / RISE_S), sink = Math.max(smooth(instance.dissolve ?? 0), smooth(sinkT / SINK_S), burrowSink) ** 1.5;
       sinkY = (1 - rise) * 14 + sink * 16;
       hitFlinch = flinchT >= 0 ? Math.sin(Math.PI * flinchT / .5) * .5 : 0;
       pose(time);

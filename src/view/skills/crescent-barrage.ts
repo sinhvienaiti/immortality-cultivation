@@ -174,7 +174,7 @@ export class CrescentBarrage {
       s.t0 = meta.launchTick / 60 + 0.006 * jit(i, 1, seed);
       s.curve = (3 * jit(i, 2, seed) + Math.sign(meta.angleMdeg) * 1.5) * Math.PI / 180;
       s.speed = 24 * (1 + 0.06 * jit(i, 3, seed));
-      s.width = meta.widthMm / 1000 * (1 + 0.1 * jit(i, 4, seed));
+      s.width = meta.widthMm / 1000; // The sim owns the widened footprint.
       s.heavy = meta.wave === 3;
       const cls = CLASSES[(i + seed) % 3]!;
       s.look = s.heavy ? (meta.angleMdeg === 0 ? 3 : 1.5) : cls.size * (1 + 0.06 * jit(i, 7, seed));

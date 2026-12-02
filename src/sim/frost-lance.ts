@@ -6,9 +6,10 @@ import { clampToArena } from "./arena";
 import { addSlow, areaVictims, beastByRef, createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { dist2, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, uToM } from "./fixed";
+import { heroArea } from "./skill-area";
 import { groundPoint, onField } from "./skills";
 import { pushBeast } from "./survival-seek";
-import { primeGradedArea, speciesDef } from "./targeting";
+import { bossInRange, primeGradedArea, speciesDef } from "./targeting";
 
 type FrostEffect = Extract<SkillEffect, { kind: "frost-lance" }>;
 /** The camera looks north from +z; the hero's dais remains outside every centre. */
@@ -60,7 +61,7 @@ function frostScatterHash(seed: number, castId: number, castTick: number, k: num
 /** Score a whole forward annulus, including empty ground; a compact swarm cannot pull all five falls together. */
 function scatter(world: World, cast: Cast, effect: FrostEffect, first: PointU | null, id: number, rangeMm: number): { k: number; at: PointU }[] | null {
   const points: { k: number; at: PointU }[] = [];
-  const range = mmToU(rangeMm), near = mmToU(HERO_CLEAR_MM), radius = mmToU(effect.radiusMm);
+  const range = mmToU(rangeMm), near = mmToU(HERO_CLEAR_MM), radius = mmToU(heroArea(world, effect.radiusMm));
   const beasts = areaVictims(world, cast.origin.x, cast.origin.z, range + radius).sort((a, b) => a.serial - b.serial);
   if (first === null && beasts.length === 0) return null;
   const bounded = (p: PointU): PointU | null => {
@@ -95,7 +96,9 @@ function scatter(world: World, cast: Cast, effect: FrostEffect, first: PointU | 
       }
     }
     // Explicit aim survives only inside the same annulus and forward half-plane as every other fall.
-    const aimed = k === 0 && first !== null ? bounded(first) : null;
+    const preferredBoss = world.survival && cast.aim === null ? bossInRange(world, cast.origin, range) : null;
+    const explicit = cast.aim !== null && first !== null && onField(world, first) && dist2(first.x, first.z, cast.origin.x, cast.origin.z) <= range * range;
+    const aimed = k === 0 && first !== null ? (preferredBoss || explicit ? first : bounded(first)) : null;
     let chosen: PointU | null = aimed;
     const coverage = lead.map(b => points.filter(p => dist2(p.at.x, p.at.z, b.x, b.z) <= radius * radius).length);
     for (const spacingMm of [effect.spacingMm, 4000, 3000]) {
@@ -139,10 +142,10 @@ export function resolveFrostLance(world: World, cast: Cast, def: SkillDef): bool
   if (effect.kind !== "frost-lance") return false;
   const range = world.survival ? Math.max(14000, SURVIVAL.pushes.slot4.clusterRangeMm) : effect.rangeMm;
   const graded = cast.gradeDamagePm !== undefined && cast.gradeSizePm !== undefined;
-  const point = cast.aim === null ? null : graded ? (onField(world, cast.aim) ? { ...cast.aim } : null)
+  const point = cast.aim === null ? bossInRange(world, cast.origin, mmToU(range)) : graded ? (onField(world, cast.aim) ? { ...cast.aim } : null)
     : groundPoint(world, cast.aim, cast.origin, mmToU(range), mmToU(effect.radiusMm));
   if (graded && point === null) return false;
-  const first = point !== null && world.arena ? clampToArena(point.x, point.z, undefined, world.arena) : point;
+  const first = point === null ? null : world.arena ? clampToArena(point.x, point.z, undefined, world.arena) : { x: point.x, z: point.z };
   if (first !== null && !onField(world, first)) return false;
   const id = world.skills.nextId, launchTick = world.tick + effect.chargeTicks;
   const points = scatter(world, cast, effect, first, id, range);
@@ -153,7 +156,7 @@ export function resolveFrostLance(world: World, cast: Cast, def: SkillDef): bool
   }));
   const state: FrostCast = {
     id: world.skills.nextId++, castTick: world.tick, launchTick, impactTick: launchTick + effect.fallTicks,
-    origin: { ...cast.origin }, at: points[0]!.at, radiusMm: effect.radiusMm, seat: cast.seat, grade: cast.quality,
+    origin: { ...cast.origin }, at: points[0]!.at, radiusMm: heroArea(world, effect.radiusMm), seat: cast.seat, grade: cast.quality,
     ...(cast.slotDamagePm !== undefined ? { slotDamagePm: cast.slotDamagePm } : {}),
     ...(graded ? { gradeDamagePm: cast.gradeDamagePm } : {}), ...(cast.card ? { card: cast.card } : {}),
     area: createAreaHit(), blocks, hitsBySerial: {}, dealt: 0,
@@ -198,7 +201,7 @@ export function stepFrostLances(world: World): void {
           const d2 = dist2(beast.x, beast.z, block.at.x, block.at.z);
           let k = 0;
           while (k < effect.ringMm.length - 1) {
-            const r = mmToU(effect.ringMm[k]!);
+            const r = mmToU(mulDiv(effect.ringMm[k]!, state.radiusMm, effect.radiusMm));
             if (r * r >= d2) break;
             k += 1;
           }

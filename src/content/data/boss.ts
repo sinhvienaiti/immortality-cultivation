@@ -11,7 +11,6 @@
  */
 import type { BossActDef, BossDef, BossId } from "../types";
 import { TAOTIE_BOSS } from "./taotie";
-import { XIANGLIU_POSITION } from "./boss-position";
 import { BITE_ONLY } from "./beasts";
 
 // BossActDef and BossDef.bossAct live in content/types.ts; re-exported for old importers.
@@ -99,7 +98,8 @@ export const SUMMONED_BOSSES: Readonly<Record<"tuong-lieu", BossDef>> = {
     // one pit length from the hero's formation at the front camera. v6: 22 m ahead and 29 m to the side (36.4 m off, the far
     // corner of the fixed front camera with the heads still in frame: about 1.75x v5's open ground); the orb flies 1.0 s
     // (v5 0.7 s) and the 2.2 s charge keeps the 3.2 s dodge window.
-    bossAct: { meleeMm: 15_000, chargeFromMm: 12_000, voXeEveryMs: 4500, voXe: "tuong-lieu-cuu-dau-kich", charge: "vuong-thiet-boi-xung", summonCall: "vuong-goi-dan", stationary: true, ...XIANGLIU_POSITION,
+    bossAct: { meleeMm: 15_000, chargeFromMm: 12_000, voXeEveryMs: 4500, voXe: "tuong-lieu-cuu-dau-kich", charge: "vuong-thiet-boi-xung", summonCall: "vuong-goi-dan", stationary: true, aheadMm: 12_000, sideMm: 0,
+      burrow: { distanceMm: 12_000, triggerMm: 20_000, sinkMs: 1200, riseMs: 3000 },
       spit: { telegraph: "tuong-lieu-doc-cau", every: 2, reachMm: 48_000, travelMs: 1000 } },
   },
 };

@@ -314,7 +314,26 @@ function slideRoundPillars(world: World, beast: BeastState, next: PointU, stepU:
 function moveBoss(world: World, beast: BeastState): void {
   const act = BOSSES[beast.species as BossId].bossAct;
   if (act === undefined) return hold(beast, "hold");
-  // A stationary summoned boss (owner 26/11) never moves: no chase, no flow field.
+  if (world.survival && act.approach) {
+    const hero = world.heroes?.[nearestHero(world, beast)];
+    if (!hero || !(world.boss.strikes && world.boss.strikes > 0)) return hold(beast, "hold");
+    const rule = act.approach;
+    beast.speedPm = rule.speedMmPerS * 1000;
+    const d = straightDistance(beast.x, beast.z, hero.x, hero.z);
+    const step = stepOf(beast);
+    if (d > mmToU(rule.maxMm)) {
+      if (stepToward(beast, hero, step, mmToU(rule.maxMm))) return hold(beast, "hold");
+      insideField(world, beast.x, beast.z, beast);
+      beast.mode = "walk";
+    } else if (d < mmToU(rule.minMm)) {
+      const len = d || 1, dx = d ? beast.x - hero.x : 0, dz = d ? beast.z - hero.z : -1;
+      const move = Math.min(step, mmToU(rule.minMm) - d);
+      insideField(world, beast.x + Math.round(dx * move / len), beast.z + Math.round(dz * move / len), beast);
+      beast.cell = -1; beast.mode = "leave";
+    } else hold(beast, "hold");
+    return;
+  }
+  // Rooted Xiangliu moves only during the hidden part of its burrow.
   if (act.stationary === true) return hold(beast, "hold");
   if (matchMode(world.header) === "survival") {
     const hero = world.heroes?.[nearestHero(world, beast)];

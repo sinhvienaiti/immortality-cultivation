@@ -22,6 +22,7 @@
  */
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
 import { resolveTaotie, stepTaotie, stepTaotieWaves } from "./taotie";
+import { placeBossNearHero, stepBossBurrow } from "./boss-approach";
 import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
 import { BOSSES } from "../content/data/boss";
@@ -270,6 +271,7 @@ function stepVuong(world: World): void {
       vuong.x = clamp(near.x + (near.x < 0 ? mmToU(side) : -mmToU(side)), mmToU(field.minXMm), mmToU(field.maxXMm));
       if (world.arena) clampToArena(vuong.x, vuong.z, vuong, world.arena);
     }
+    if (world.survival && act.burrow) placeBossNearHero(world, vuong, act.burrow.distanceMm);
     vuong.target = chooseTarget(world, vuong);
     return;
   }
@@ -278,6 +280,7 @@ function stepVuong(world: World): void {
     state.defeated = true;
     return;
   }
+  if (stepBossBurrow(world, beast, act)) return;
   if (beast.mode === "roar") {
     if (tick < state.roarUntil) return;
     beast.mode = "walk";

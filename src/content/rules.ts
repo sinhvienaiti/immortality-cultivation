@@ -866,6 +866,8 @@ export const RULES = {
 
 /** Kept outside RULES so legacy heart replays retain their rulesHash (§8). */
 export const SURVIVAL = {
+  heroAreaPm: 1500, // xa50: wider hero damage footprints, also sent to the view.
+  slot1SplashMm: 2800, // One splash per sword at its locked target; no repeated hit on line victims.
   hero: {
     hpBase: 1000, // SURVIVAL_PIVOT §1: at K0, × g(K).
     speedMmPerS: 5000, // SURVIVAL_PIVOT §2.1.

@@ -17,6 +17,7 @@ export interface BossAssetDef {
 const BASE = "/assets/immortality-cultivation/beasts/kings/";
 export const BOSS_ASSETS: Record<BossModelId, BossAssetDef> = {
   taotie: { id: "taotie", url: BASE + "taotie-a.rig-ours.glb", scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "skinned",
+    // xa50 Walk handoff: set walk: "Walk" after Claude supplies the clip. BossAnimator falls back to Idle while sliding.
     clips: { idle: "Idle", walk: null, attack: "Attack_Pull", roar: "Roar", hit: "Hit.front", death: "Death" },
     attacks: {
       "taotie-van-phe": { clip: "Attack_Pull", release: .357, windupEnd: 1.3 },

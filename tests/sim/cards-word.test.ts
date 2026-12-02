@@ -118,6 +118,7 @@ describe("C4 word-triggered survival cards", () => {
     advance(m.world, 31, [stepSkills]);
     expect(m.of("hit")).toHaveLength(2);
     expect(m.of("hit").map((e) => e.tick)).toEqual([12, 30]);
+    expect(m.of("skill-fx").filter(e => e.stage === "line").map(e => e.widthM)).toEqual([1.8, 1.8]);
     expect(m.of("hit")[1]!.amount).toBe(mulDiv(m.of("hit")[0]!.amount, 400, 1000));
   });
 
@@ -241,7 +242,7 @@ describe("C4 word-triggered survival cards", () => {
     const m = setup(["deep-incantation"]); target(m);
     resolveCast(m.world, word(m, { slot: 4 }));
     advance(m.world, 13, [stepSkills]);
-    expect(m.world.skills.zones[0]!.radiusU).toBe(mToU(3.6));
+    expect(m.world.skills.zones[0]!.radiusU).toBe(mToU(5.4));
     const crescent = setup(["deep-incantation"]); target(crescent);
     (crescent.world.seats[0]!.loadout as { slot4?: string }).slot4 = "nguyet-nhan-lien-hoan";
     resolveCast(crescent.world, word(crescent, { slot: 4 }));

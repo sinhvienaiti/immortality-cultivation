@@ -252,8 +252,8 @@ describe("602 fan arena", () => {
   });
 
   // Tickets 612/614/614b/622 change the talisman rules digest; both legacy header pins stay fixed.
-  it("keeps no-flag header JSON and hashes fixed and isolates the new rules table", () => {
-    for (const [skillMode, sha] of [[undefined, "ec56c7d90e814b94f6aaf556858eb45020440bd7099bb472ebe9ef485a0a7559"], ["slots", "ec56c7d90e814b94f6aaf556858eb45020440bd7099bb472ebe9ef485a0a7559"], ["talisman", "f3d64f581f841320c3b94dfc77fce9ccbd519a7c307c5b08a98b6a94f089212a"]] as const) {
+  it("pins xa50 no-flag header JSON and isolates the arena rules table", () => {
+    for (const [skillMode, sha] of [[undefined, "9bb39e69d70960683d0b9c934deb57625369d5258fa0ba13d9f64028e1918a1a"], ["slots", "9bb39e69d70960683d0b9c934deb57625369d5258fa0ba13d9f64028e1918a1a"], ["talisman", "068a205cc09186decd0e5cce4a9737ddcff917f6b7638597e093d1b86b5f0d85"]] as const) {
       const h = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode });
       expect(createHash("sha256").update(JSON.stringify(h)).digest("hex")).toBe(sha);
       expect(Object.hasOwn(setup(h), "arena")).toBe(false);

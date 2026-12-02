@@ -47,6 +47,8 @@ export interface LineVolleyView {
 }
 
 export interface LineVolleyFx {
+  /** The sim's exact damage footprint, drawn from the existing painted ring. */
+  area(x: number, z: number, radius: number): void;
   /** One sword's flight from (x, z) to (toX, toZ) (its lane, 20 m), `flightS` to the range, `overrun` × the line in all. */
   launch(x: number, z: number, toX: number, toZ: number, flightS: number, overrun: number): void;
   /** The caster's release (lab castK1 + launch hook, softened): a gather flash at chest height, a ground ring pulse,
@@ -204,6 +206,9 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
   };
 
   return {
+    area(x, z, radius) {
+      sprite(hitRing, x, 0.065, z, 0.4, radius * 2, radius * 2, SHEATH, 0.55);
+    },
     launch(x, z, toX, toZ, flightS, overrun) {
       const i = cursor;
       cursor = (cursor + 1) % SWORDS;

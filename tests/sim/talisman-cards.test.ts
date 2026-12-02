@@ -228,7 +228,7 @@ describe("T7 five new cards and shared caps", () => {
     const w = equipped("afterglow-blades"), c = graded(w); resolveCast(w, c);
     expect(w.cards!.counters.afterglowUntil).toBe(w.tick + msToTicks(6000));
     expect(cardDamagePm(w, 0, "slot1", c.card)).toBe(0);
-    target(w); const at = w.tick, b = target(w, 5000, 1000);
+    target(w); const at = w.tick, b = target(w, 10000, 1000);
     const volley: Cast = { ...c, slot: 1, talisman: undefined, gradeDamagePm: undefined, gradeSizePm: undefined, card: undefined };
     resolveCast(w, volley); const hits = w.skills.strikes.filter(s => s.source === "slot1"); expect(hits).toHaveLength(5);
     for (w.tick = at; w.tick <= hits.at(-1)!.tick; w.tick++) stepSkills(w);
@@ -237,7 +237,7 @@ describe("T7 five new cards and shared caps", () => {
   it("Afterglow Blades restores the original hit width at the six-second deadline", () => {
     const w = equipped("afterglow-blades"), c = graded(w); resolveCast(w, c);
     w.skills.strikes.splice(0); w.tick = w.cards!.counters.afterglowUntil!;
-    target(w); const b = target(w, 5000, 1000);
+    target(w); const b = target(w, 10000, 1000);
     const volley: Cast = { ...c, slot: 1, talisman: undefined, gradeDamagePm: undefined, gradeSizePm: undefined, card: undefined };
     resolveCast(w, volley); const end = w.skills.strikes.at(-1)!.tick;
     for (; w.tick <= end; w.tick++) stepSkills(w);
