@@ -40,7 +40,7 @@ export type TextScale = 100 | 125 | 150;
 export type TypingFxSetting = "full" | "soft" | "off";
 export const WORD_STYLES = ["classic", "carved-jade", "imperial-gold", "molten-gold", "lightning-runes", "purple-qi", "dragon-pearl", "blood-moon", "sakura-dawn", "frost-crystal"] as const;
 export type WordStyleSetting = typeof WORD_STYLES[number];
-export const LETTER_EFFECTS = ["fly-up", "fade", "ember-burn", "star-burst"] as const;
+export const LETTER_EFFECTS = ["fly-up", "fade", "ember-burn", "star-burst", "butterflies", "petals"] as const;
 export type LetterEffectSetting = typeof LETTER_EFFECTS[number];
 
 /** `.settings` v1 (canon §23.1). `keymap`: action → event.code overrides of rules.ts KEYS. */

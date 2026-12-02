@@ -1,3 +1,4 @@
+import type { WordStyleSetting } from "../app/storage";
 import type { LetterSprite } from "./word-fx-effect";
 export interface LetterImage { source: CanvasImageSource; width: number; height: number; ready: boolean }
 const libraries = new WeakMap<Document, Map<LetterSprite, LetterImage>>();
@@ -26,6 +27,7 @@ export function letterImages(doc: Document): Map<LetterSprite, LetterImage> {
     spark: root + "ui/thunder-seal/spark-burst-alpha.png",
     star: root + "ui/thunder-seal/glint-star-alpha.png",
     sparkles: root + "fx/frost-lance/ice-ult/sparkles.png",
+    ...Object.fromEntries(["butterfly-A", "butterfly-B", "butterfly-C", "butterfly-half", "petal-D", "petal-E", "petal-F"].map(key => [key, root + "ui/word-style/" + key + ".png"])),
   })) {
     const image = doc.createElement("img");
     const record: LetterImage = { source: image, width: 0, height: 0, ready: false };
@@ -44,4 +46,23 @@ export function letterImages(doc: Document): Map<LetterSprite, LetterImage> {
     image.src = url;
   }
   return images;
+}
+
+const tints = new WeakMap<Document, Map<string, CanvasImageSource>>();
+const hues: Record<WordStyleSetting, string> = {
+  classic: "#FFDE9B", "carved-jade": "#66E8B2", "imperial-gold": "#FFD36A", "molten-gold": "#FFAD59",
+  "lightning-runes": "#8CCBFF", "purple-qi": "#D395FF", "dragon-pearl": "#FFE1EF", "blood-moon": "#FFC077",
+  "sakura-dawn": "#FFB4D2", "frost-crystal": "#ADF0FF",
+};
+/** At most 8 sprites × 10 styles per document, rasterized once at their display resolution. */
+export function tintedLetterImage(doc: Document, sprite: LetterSprite, style: WordStyleSetting): CanvasImageSource | null {
+  const source = letterImages(doc).get(sprite); if (!source?.ready) return null;
+  let cache = tints.get(doc); if (!cache) { cache = new Map(); tints.set(doc, cache); }
+  const key = sprite + ":" + style, previous = cache.get(key); if (previous) return previous;
+  const tile = doc.createElement("canvas"); tile.width = tile.height = 96;
+  const ctx = tile.getContext("2d"); if (!ctx) return source.source;
+  ctx.drawImage(source.source, 0, 0, 96, 96);
+  ctx.globalCompositeOperation = "source-atop"; ctx.globalAlpha = .22;
+  ctx.fillStyle = hues[style]; ctx.fillRect(0, 0, 96, 96);
+  cache.set(key, tile); return tile;
 }

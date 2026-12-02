@@ -33,3 +33,10 @@ const art=join(game,"art-src/ui/typing-fx-v1"),target=join(out,"..");
 copyFileSync(join(art,"seal-burst.v1-try1-alpha.png"),join(target,"seal-burst.png"));
 const result=spawnSync(process.env.ART_MAGICK??"magick",[join(art,"caret-jade-glow.v1-try3-alpha.png"),"-crop","232x28+140+50","+repage","-rotate","90",join(target,"caret.png")],{stdio:"inherit"});
 if(result.error||result.status!==0)throw result.error??new Error("Caret art crop failed");
+
+// xa57: preserve the approved xm19 art and alpha; downsample only for small UI sprites.
+const finish=join(game,"art-src/ui/word-finish-v1");
+for(const key of ["butterfly-A","butterfly-B","butterfly-C","butterfly-half","petal-D","petal-E","petal-F"]) {
+  const result=spawnSync(process.env.ART_MAGICK??"magick",[join(finish,key+".v1-try1-alpha.png"),"-resize","128x128","-background","none","-gravity","center","-extent","128x128",join(target,key+".png")],{stdio:"inherit"});
+  if(result.error||result.status!==0)throw result.error??new Error("Letter art resize failed: "+key);
+}

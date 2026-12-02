@@ -3,7 +3,7 @@ import type { Rect } from "./screen-zones";
 import { WORD_GLINT_COLOR, WORD_GLINT_URL } from "./styles/word-fx-css";
 import { TYPING_PALETTE } from "./palette";
 import { wordInkCache, type WordInk } from "./word-style";
-import { letterImages } from "./word-fx-images";
+import { letterImages, tintedLetterImage } from "./word-fx-images";
 import { wordStyleFinishes, wordStyleFinishSize } from "./word-style-finish";
 import { LETTER_EFFECT_MODULES, type LetterEffect } from "./word-fx-effect";
 import type { LetterEffectSetting, WordStyleSetting, TypingFxSetting } from "../app/storage";
@@ -43,7 +43,7 @@ const clamp = (n: number): number => Math.max(0, Math.min(1, n));
 /** Immutable outgoing clock; it never retains a live WordFx or a DOM node. */
 export class WordDeparture {
   readonly release: Readonly<WordRelease>;
-  constructor(release: WordRelease, readonly startedAt: number) {
+  constructor(release: WordRelease, readonly startedAt: number, readonly seed = Math.random()) {
     this.release = Object.freeze({ ...release });
     Object.freeze(this);
   }
@@ -96,6 +96,8 @@ interface Snapshot {
   readonly rect: Readonly<Rect>;
   readonly font: string;
   readonly effect: LetterEffect;
+  readonly wordStyle: WordStyleSetting;
+  readonly spriteScale: number;
   readonly glyphs: readonly Glyph[];
   readonly finish?: {readonly image: HTMLCanvasElement;readonly x:number;readonly y:number;readonly w:number;readonly h:number};
 }
@@ -187,7 +189,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       const finishImage=release.complete?finishes?.get(wordStyle()):undefined;
       const finishSize=wordStyleFinishSize(wordStyle(),parseFloat(style.fontSize));
       const finish=finishImage?Object.freeze({image:finishImage,x:rect.x+rect.w+3,y:rect.y+(rect.h-finishSize.h)/2,...finishSize}):undefined;
-      const snapshot: Snapshot = Object.freeze({ release: Object.freeze({ ...release }), rect, font, effect: LETTER_EFFECT_MODULES[choice()], glyphs: Object.freeze(glyphs),finish });
+      const snapshot: Snapshot = Object.freeze({ release: Object.freeze({ ...release }), rect, font, effect: LETTER_EFFECT_MODULES[choice()], wordStyle: wordStyle(), spriteScale: Math.max(24, Math.min(48, parseFloat(style.fontSize) * 1.15)) / 36, glyphs: Object.freeze(glyphs),finish });
       const free = slots.find(slot => !slot.clock);
       const slot = free ?? slots.reduce((oldest, candidate) => candidate.order < oldest.order ? candidate : oldest);
       slot.order = ++order;
@@ -293,11 +295,25 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
           const image = snapshot.effect.id === "fly-up" ? glint : record?.ready ? record.source : null;
           if (!image) continue;
           ctx.globalAlpha = mote.opacity * fade;
-          const size = WORD_FX.motePx * mote.scale;
+          const painted = snapshot.effect.id === "butterflies" || snapshot.effect.id === "petals";
+          const size = WORD_FX.motePx * mote.scale * (painted ? snapshot.spriteScale : 1);
           const x = inside(glyph.x + mote.x, size / 2, width) - size / 2, y = inside(glyph.y + mote.y, size / 2, height) - size / 2;
           if (mote.sprite === "ember" && record) {
             const w = record.width / 8, h = record.height / 8, frame = mote.frame ?? 0;
             ctx.drawImage(image, frame % 8 * w, Math.floor(frame / 8) * h, w, h, x, y + size * .21875, size, size * .5625);
+          } else if (painted) {
+            ctx.save();
+            ctx.translate(x + size / 2, y + size / 2);
+            ctx.rotate(mote.turn * Math.PI / 180);
+            ctx.scale(mote.scaleX ?? 1, 1);
+            const mix = mote.mix ?? 0;
+            ctx.globalAlpha = mote.opacity * fade * (1 - mix);
+            ctx.drawImage(tintedLetterImage(doc, mote.sprite, snapshot.wordStyle) ?? image, -size / 2, -size / 2, size, size);
+            if (mote.alternate) {
+              const alternate = tintedLetterImage(doc, mote.alternate, snapshot.wordStyle);
+              if (alternate) { ctx.globalAlpha = mote.opacity * fade * mix; ctx.drawImage(alternate, -size / 2, -size / 2, size, size); }
+            }
+            ctx.restore();
           } else ctx.drawImage(image, x, y, size, size);
         }
         ctx.globalAlpha = 1;

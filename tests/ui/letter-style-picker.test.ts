@@ -73,13 +73,13 @@ describe("xa55 letter handoff and choices",()=>{
     }
     expect(f.doc.created).toBe(created);
   });
-  it("round-trips every choice through storage and defaults old, unknown and pending choices",()=>{
+  it("round-trips every choice through storage and defaults old and unknown choices",()=>{
     const data=new Map<string,string>(),store={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);return true;}};
     for(const wordStyle of WORD_STYLES)for(const letterEffect of LETTER_EFFECTS){
       const value={...defaultValue("settings"),wordStyle,letterEffect};expect(saveKey("settings",value,0,store)).toBe(true);
       expect(loadKey("settings",store).value).toEqual(value);
     }
-    for(const raw of [{v:1},{v:1,wordStyle:"C",letterEffect:"butterflies"},{v:1,wordStyle:null,letterEffect:"petals"}]){
+    for(const raw of [{v:1},{v:1,wordStyle:"C",letterEffect:"unknown-butterflies"},{v:1,wordStyle:null,letterEffect:"unknown-petals"}]){
       expect(migrate("settings",JSON.stringify(raw))).toMatchObject({wordStyle:"classic",letterEffect:"fly-up"});
     }
   });

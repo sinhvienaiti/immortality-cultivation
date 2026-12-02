@@ -18,7 +18,7 @@ import { ACCESS, KEYS, KEYS_UNUSED, SHOP_MODE, type KeyAction } from "../content
 import { el, keyCap, setClass, setShown, setText, uiButton, type MotionSetting, type TextScale } from "./skin";
 import { WORD_STYLES, LETTER_EFFECTS, type WordStyleSetting, type LetterEffectSetting, type TypingFxSetting } from "../app/storage";
 import { installWordStyles, createWordPreview, WORD_STYLE_NAMES } from "./word-style";
-import { LETTER_EFFECT_NAMES } from "./word-fx-effect";
+import { LETTER_EFFECT_MODULES, LETTER_EFFECT_NAMES } from "./word-fx-effect";
 import { createWordFlight } from "./word-flight";
 import { motionReduced } from "./skin";
 
@@ -328,7 +328,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
         letters[i]!.style.visibility = "hidden";
       }
       previewFlight.paint(at,motionReduced(doc.documentElement),()=>[]);
-      if (at - previewStart < 1200) raf = doc.defaultView!.requestAnimationFrame(frame);
+      if (at - previewStart < Math.max(1200, (letters.length - 1) * 110 + LETTER_EFFECT_MODULES[effect].duration + 80)) raf = doc.defaultView!.requestAnimationFrame(frame);
       else { letters.forEach(letter => {letter.style.visibility="visible";}); stopPreview(); }
     };
     raf = doc.defaultView!.requestAnimationFrame(frame);
