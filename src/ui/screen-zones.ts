@@ -279,18 +279,51 @@ export function keepoutRects(root: HTMLElement, self: HTMLElement): Rect[] {
   return out;
 }
 
-/** 604: viewport anchors, independent of hero movement and camera follow. */
-export function hudWingsLayout(width: number, height: number, capacity = 3) {
+/** Frameless anchors share one collision pass, including the pouch heading and scaled text. */
+export function hudWingsLayout(width: number, height: number, capacity = 3, hero?: Rect, textScale = 1, extraCount = 0) {
   const scale = Math.min(width / 1920, height / 1080);
-  const smallW = Math.max(140, 180 * scale), smallH = Math.max(124, 150 * scale);
-  const mainW = Math.max(164, 240 * scale), mainH = Math.max(164, 210 * scale);
-  const slot = (dx: number, y: number, main = false) => ({
-    x: width / 2 + dx * scale - (main ? mainW : smallW) / 2, y: height * y,
-    w: main ? mainW : smallW, h: main ? mainH : smallH,
-    icon: main ? Math.max(96, 144 * scale) : Math.max(64, 88 * scale), font: main ? 32 : 28,
+  const gap = 8, margin = 12;
+  const occupied: Rect[] = hero ? [hero] : [];
+  const touches = (a: Rect, b: Rect): boolean => a.x < b.x + b.w + gap && a.x + a.w + gap > b.x
+    && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+  const fit = <T extends Rect>(base: T, preferBelow = false): T => {
+    const clampX = (x: number): number => Math.max(margin, Math.min(width - margin - base.w, x));
+    const clampY = (y: number): number => Math.max(68, Math.min(height - margin - base.h, y));
+    const home = { ...base, x: clampX(base.x), y: clampY(base.y) };
+    const clear = (r: Rect): boolean => occupied.every(other => !touches(r, other));
+    if (clear(home)) return home;
+    const xs = [home.x, margin, width - margin - base.w, ...occupied.flatMap(r => [r.x - base.w - gap, r.x + r.w + gap])].map(clampX);
+    // Keep the approved primary word below the hero whenever that row fits.
+    if (preferBelow && hero && hero.y + hero.h + gap + base.h <= height - margin) {
+      const below = xs.map(x => ({ ...base, x, y: hero.y + hero.h + gap }))
+        .sort((a, b) => Math.abs(a.x - home.x) - Math.abs(b.x - home.x)).find(clear);
+      if (below) return below;
+    }
+    const ys = [home.y, height * .42, height * .6, height - margin - base.h,
+      ...occupied.flatMap(r => [r.y - base.h - gap, r.y + r.h + gap])].map(clampY);
+    const candidates = xs.flatMap(x => ys.map(y => ({ ...base, x, y })))
+      .sort((a, b) => Math.abs(a.x - home.x) + Math.abs(a.y - home.y) - Math.abs(b.x - home.x) - Math.abs(b.y - home.y));
+    return candidates.find(clear) ?? home;
+  };
+  const pouchW = Math.max(100, 120 * scale, 112 * textScale);
+  const pouchFrame = Math.max(64, 88 * scale), pouchFont = Math.max(18, 22 * scale);
+  const pouchH = pouchFrame + 5 + pouchFont * textScale * 1.1 + 12;
+  const count = Math.max(1, Math.min(4, capacity));
+  const pouchRow = fit({ x: width / 2 - 140 * scale - count * pouchW, y: height * .79 - 24,
+    w: count * pouchW, h: pouchH + 24 });
+  occupied.push(pouchRow);
+  const slot = (dx: number, y: number, main = false) => {
+    const icon = main ? 44 : 34, font = main ? Math.max(32, 40 * scale) : 30;
+    const base = { x: 0, y: height * y, w: Math.max(main ? 164 : 184, (main ? 240 : 180) * scale, 184 * textScale),
+      h: icon + 14 + font * textScale * 1.1 + 16.8 * textScale + 2, icon, font };
+    base.x = width / 2 + dx * scale - base.w / 2;
+    const placed = fit(base, main); occupied.push(placed); return placed;
+  };
+  const slots = [slot(0, .67, true), slot(-390, .605), slot(300, .66), slot(525, .605)];
+  const extras = Array.from({ length: extraCount }, () => {
+    const r = fit({ x: margin, y: height * .9 - 80, w: 184 * textScale, h: 32 + 48 * textScale });
+    occupied.push(r); return r;
   });
-  const pouchW = Math.max(100, 120 * scale), pouchH = Math.max(96, 130 * scale);
-  return { scale, slots: [slot(0, .67, true), slot(-390, .605), slot(300, .66), slot(525, .605)],
-    pouch: Array.from({ length: 4 }, (_, i) => ({ x: width / 2 - 140 * scale - (Math.min(4, capacity) - i) * pouchW,
-      y: height * .79, w: pouchW, h: pouchH })) };
+  return { scale, pouchFrame, pouchFont, pouchCount: { x: pouchRow.x, y: pouchRow.y, w: pouchRow.w, h: 20 }, slots, extras,
+    pouch: Array.from({ length: 4 }, (_, i) => ({ x: pouchRow.x + i * pouchW, y: pouchRow.y + 24, w: pouchW, h: pouchH })) };
 }

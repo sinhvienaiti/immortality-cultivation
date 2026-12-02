@@ -44,7 +44,7 @@ describe("survival HUD", () => {
     expect(panels[1]!.hidden).toBe(false);
     const life = panels[1]!.children[0]!;
     expect(life.textContent).toContain("Health");
-    expect(life.style.getPropertyValue("font-size")).toBe("13px");
+    expect(life.style.getPropertyValue("font-size")).toBe("14px");
     const track = life.children.find(node => node.className === "ic-bar")!;
     expect(track.style.getPropertyValue("height")).toBe("10px");
     const fill = track.children[0]!;

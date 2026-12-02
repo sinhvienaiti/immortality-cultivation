@@ -31,8 +31,8 @@ describe("604 frameless wings", () => {
     const layout = hudWingsLayout(w, h);
     expect(layout.slots).toHaveLength(4);
     for (const r of [...layout.slots, ...layout.pouch]) {
-      expect(r.y).toBeGreaterThanOrEqual(h * .59);
-      expect(r.y + r.h).toBeLessThanOrEqual(h * .93);
+      expect(r.y).toBeGreaterThanOrEqual(68);
+      expect(r.y + r.h).toBeLessThanOrEqual(h - 12);
       expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.w).toBeLessThanOrEqual(w);
     }
     expect(layout.slots[0]!.font).toBeGreaterThanOrEqual(32);

@@ -52,24 +52,20 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
   return {
     frame(world: World, seat: number, width: number, height: number, reduced: boolean, now: number, hero?: Rect): void {
       const capacity = Math.min(4, world.talismans?.pouchSize[seat] ?? 3);
-      const items = pouchView(world, seat), layout = hudWingsLayout(width, height, capacity);
-      // Move the complete pouch together only if the drawn hero reaches its row.
-      const first = layout.pouch[0]!, last = layout.pouch[capacity - 1]!;
-      const overlaps = hero && hero.x < last.x + last.w && hero.x + hero.w > first.x
-        && hero.y < first.y + first.h && hero.y + hero.h > first.y;
-      const shift = overlaps ? Math.min(0, hero!.y - first.h - 12 - first.y) : 0;
+      const items = pouchView(world, seat), layout = hudWingsLayout(width, height, capacity, hero,
+        Number(doc.documentElement.style.getPropertyValue("--ic-text-scale")) || 1);
       const countText = `Talismans ${items.length} / ${capacity}`;
       if (count.textContent !== countText) count.textContent = countText;
-      count.style.setProperty("left", layout.pouch[0]!.x + "px");
-      count.style.setProperty("top", Math.max(0, layout.pouch[0]!.y + shift - 24) + "px");
+      count.style.setProperty("left", layout.pouchCount.x + "px");
+      count.style.setProperty("top", layout.pouchCount.y + "px");
       nodes.forEach((n, i) => {
         const item = items[i]; n.cell.hidden = i >= capacity;
-        place(n.cell, { ...layout.pouch[i]!, y: layout.pouch[i]!.y + shift });
+        place(n.cell, layout.pouch[i]!);
         const size = Math.max(44, 60 * layout.scale);
         const bounds = item?.tier === "heaven" ? 89 : item?.tier === "spirit" ? 86 : 80;
         n.cell.style.setProperty("--pouch-art-size", size * 128 / bounds + "px");
-        n.cell.style.setProperty("--pouch-frame", Math.max(64, 88 * layout.scale) + "px");
-        n.cell.style.setProperty("--pouch-font", Math.max(18, 22 * layout.scale) + "px");
+        n.cell.style.setProperty("--pouch-frame", layout.pouchFrame + "px");
+        n.cell.style.setProperty("--pouch-font", layout.pouchFont + "px");
         n.cell.dataset.pouchUid = item ? String(item.uid) : "";
         n.cell.dataset.tier = item?.tier ?? "mortal";
         n.cell.dataset.sealed = String(!!item?.sealed);

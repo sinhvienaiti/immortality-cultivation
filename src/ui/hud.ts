@@ -402,7 +402,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
         healthPrimary = view.healthPrimary;
         if (healthPrimary) healthPanel.append(life.root);
         else self.replaceChildren(life.root, chan.root, down);
-        life.root.style.setProperty("font-size", healthPrimary ? "13px" : "");
+        life.root.style.setProperty("font-size", healthPrimary ? "14px" : "");
         life.track.style.setProperty("height", healthPrimary ? "10px" : "");
       }
       setShown(heartPanel, !view.coreHidden);

@@ -29,8 +29,9 @@ import { SlotAura, type SlotEffect } from "./slot-aura";
 import { createTypingFxNodes, drawTypingFx, createTypingIdleNodes, drawTypingIdle, type TypingFxNodes, type TypingIdleNodes } from "./typing-fx-sprites";
 import { TypingHintClock, WordIdleHints } from "./typing-hints";
 import { createHudWings } from "./hud-wings";
-import { createTalismanPouch, pouchView } from "./talisman-pouch";
+import { createTalismanPouch, place, pouchView } from "./talisman-pouch";
 import { TALISMANS } from "../content/data/talismans";
+import { hudTextColour } from "./hud-legibility";
 
 // ── View model (pure) ───────────────────────────────────────────────────────
 
@@ -315,7 +316,9 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     glyph.classList.toggle("is-lead", i === 0 && fx.typed === 0 && !fx.preview);
     glyph.classList.toggle("is-next", fx.locked && i === fx.typed && !fx.preview);
     const style = fx.letter(i, now, reduced);
-    setStyle(glyph, "color", fx.letterColor(i, now, warm));
+    const colour = fx.letterColor(i, now, warm);
+    const frameless = nodes.root.parentElement?.parentElement?.classList.contains("ic-hud-wings") ?? false;
+    setStyle(glyph, "color", frameless ? hudTextColour(colour) : colour);
     setStyle(glyph, "opacity", String(style.opacity));
     setStyle(glyph, "transform", style.transform);
   });
@@ -520,7 +523,13 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
           drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects);
         });
         wings.onEvents(wingEvents, world, seat);
-        wings.frame(world, seat, width, height, now, reduced, view.slots.map(cell => cell.cool), options.keepouts?.(world)[0]);
+        const layout = wings.frame(world, seat, width, height, now, reduced, view.slots.map(cell => cell.cool), options.keepouts?.(world)[0], extras.length);
+        extras.forEach((cell, i) => {
+          const node = extraCells.get(cell.key)!.root;
+          place(node, layout.extras[i]!);
+          node.style.setProperty("bottom", "auto");
+          node.style.setProperty("--icon-size", "0px");
+        });
         pouch.frame(world, seat, width, height, reduced, now, options.keepouts?.(world)[0]);
       }
       wingEvents = [];

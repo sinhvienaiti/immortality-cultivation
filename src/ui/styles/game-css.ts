@@ -49,16 +49,16 @@ ${Object.entries(TYPING_PALETTE).map(([name, hex]) => `  --${name}: ${hex};`).jo
 /* A thin edge HUD. The renderer reserves this top band for gates and warnings. */
 .ic-hud__left { position: absolute; left: 8px; top: 4px; display: flex; align-items: center; gap: 4px; }
 .ic-hud__self { width: min(31vw, 420px); padding: 3px 6px; display: flex; align-items: center; gap: 8px; }
-.ic-hud__row { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(28px, 1fr) auto; align-items: center; gap: 4px; font-size: 11px; }
+.ic-hud__row { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(28px, 1fr) auto; align-items: center; gap: 4px; font-size: 14px; }
 .ic-hud__label { font-weight: 700; color: ${p.muted}; white-space: nowrap; }
 .ic-hud__num { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ic-bar { position: relative; height: 5px; border-radius: 3px; background: rgba(242,235,221,.12); overflow: hidden; }
 .ic-bar__fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, 0) * 100%); background: var(--c, ${p.text}); border-radius: inherit; }
 .ic-bar__over { position: absolute; inset: 0 auto 0 0; width: calc(var(--s, 0) * 100%); background: ${p.shield}; }
 .ic-hud__self.is-down { opacity: .6; }
-.ic-hud__down { font-size: 11px; color: ${p.bad}; white-space: nowrap; }
+.ic-hud__down { font-size: 14px; color: ${p.bad}; white-space: nowrap; }
 .ic-hud__down:empty { display: none; }
-.ic-hud__money { padding: 3px 5px; display: flex; gap: 4px; font-size: 11px; color: ${p.money}; }
+.ic-hud__money { padding: 3px 5px; display: flex; gap: 4px; font-size: 14px; color: ${p.money}; }
 .ic-hud__money .ic-coin { width: 0; height: 0; }
 .ic-hud__top { position: absolute; inset: 0; }
 .ic-hud__heart { position: absolute; top: ${ZONE_PX.heart.y}px; left: ${ZONE_PX.heart.x}px; width: ${ZONE_PX.heart.width}px; padding: 3px 6px; display: flex; align-items: center; gap: 6px; }
@@ -68,17 +68,17 @@ ${Object.entries(TYPING_PALETTE).map(([name, hex]) => `  --${name}: ${hex};`).jo
 .ic-hud__posture[hidden] { display: none; }
 .ic-hud__posture.is-broken .ic-hud__label { color: ${p.postureBroken}; }
 .ic-hud__posture.is-immune .ic-bar__fill { opacity: .45; }
-.ic-hud__head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; }
-.ic-hud__wave { position: absolute; right: 8px; top: 4px; padding: 3px 8px; font-size: 12px; font-weight: 800; }
+.ic-hud__head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 14px; }
+.ic-hud__wave { position: absolute; right: 8px; top: 4px; padding: 3px 8px; font-size: 14px; font-weight: 800; }
 .ic-hud__cards { position: absolute; display: grid; gap: var(--card-gap); grid-auto-rows: var(--card-cell); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; pointer-events: auto; }
 .ic-hud__cards::-webkit-scrollbar { display: none; }
 .ic-hud__card { position: relative; box-sizing: border-box; width: var(--card-cell); height: var(--card-cell); padding: 2px; background: #091620; border: 1px solid #7c967c; border-radius: 5px; cursor: pointer; color: #ffe5a0; overflow: hidden; }
 .ic-hud__card img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .ic-hud__card:focus-visible { outline: 2px solid ${p.text}; outline-offset: -3px; }
-.ic-hud__card-stack { position: absolute; right: 1px; bottom: 0; font-size: 11px; background: #091620; padding: 0 2px; }
-.ic-hud__card-detail { position: absolute; z-index: 1; width: 300px; max-width: 80vw; padding: 10px; font-size: 13px; line-height: 1.5; pointer-events: none; }
+.ic-hud__card-stack { position: absolute; right: 1px; bottom: 0; font-size: 14px; background: #091620; padding: 0 2px; }
+.ic-hud__card-detail { position: absolute; z-index: 1; width: 300px; max-width: 80vw; padding: 10px; font-size: 14px; line-height: 1.5; pointer-events: none; }
 .ic-notices { position: absolute; right: 8px; top: 34px; max-width: 260px; }
-.ic-notice { padding: 2px 6px; font-size: 11px; line-height: 16px; text-align: right; }
+.ic-notice { padding: 2px 6px; font-size: 14px; line-height: 16px; text-align: right; }
 .ic-notice.is-warn { border-color: ${SEMANTIC.urgent}; color: ${SEMANTIC.urgent}; }
 .ic-notice.is-good { border-color: ${p.good}; color: ${p.good}; }
 .ic-notice.is-soft { color: ${p.muted}; }

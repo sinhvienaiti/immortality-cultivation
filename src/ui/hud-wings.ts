@@ -66,7 +66,7 @@ export function createHudWings(root: HTMLElement, cells: readonly HTMLElement[])
         }
       }
     },
-    frame(world: World, seat: number, width: number, height: number, now: number, reduced: boolean, cooldowns: readonly number[], hero?: Rect): void {
+    frame(world: World, seat: number, width: number, height: number, now: number, reduced: boolean, cooldowns: readonly number[], hero?: Rect, extraCount = 0) {
       const layers = world.talismans ? world.stillMind?.[seat]?.layers ?? 0 : 0;
       const health = doc.querySelector?.<HTMLElement>('.ic-hud__heart[aria-label="Health"]');
       if (health && aegis.parentElement !== health) health.append(aegis);
@@ -74,37 +74,16 @@ export function createHudWings(root: HTMLElement, cells: readonly HTMLElement[])
       aegis.style.display = aegis.hidden ? "none" : "inline-flex";
       if (aegisNumber.textContent !== String(layers)) aegisNumber.textContent = String(layers);
       aegis.setAttribute("aria-label", `Still Mind Aegis: ${layers} of 3 layers`);
-      const layout = hudWingsLayout(width, height);
+      const layout = hudWingsLayout(width, height, world.talismans?.pouchSize[seat] ?? 3, hero,
+        Number(doc.documentElement.style.getPropertyValue("--ic-text-scale")) || 1, extraCount);
       root.dataset.reduced = String(reduced);
       // The strips curve down from each outer icon toward the primary slot.
       place(left, { x: width / 2 - 500 * layout.scale, y: height * .66, w: 420 * layout.scale, h: 170 * layout.scale });
       place(right, { x: width / 2 + 80 * layout.scale, y: height * .66, w: 480 * layout.scale, h: 170 * layout.scale });
-      const placed: Rect[] = [];
       nodes.forEach((n, i) => {
         const slot = i + 1, state = world.talismans?.slotState[seat]?.[slot];
         const unlocked = !!state?.unlocked, cooling = (cooldowns[i] ?? 0) > 0;
-        const base = layout.slots[i]!;
-        const icon = i === 0 ? 44 : 34;
-        const font = i === 0 ? Math.max(32, 40 * layout.scale) : 30;
-        const r = { ...base, icon, font, h: icon + Math.max(68, font * 1.1 + 28) };
-        // Search around the hero and earlier slots rather than stacking displaced words.
-        const touches = (a: Rect, b: Rect): boolean => a.x < b.x + b.w + 8 && a.x + a.w > b.x - 8 && a.y < b.y + b.h + 8 && a.y + a.h > b.y - 8;
-        if (hero) {
-          const clear = (a: Rect): boolean => a.x >= 12 && a.y >= 60 && a.x + a.w <= width - 12 && a.y + a.h <= height - 12
-            && !touches(a, hero) && placed.every(other => !touches(a, other));
-          if (!clear(r)) {
-            const positions = [
-              { x: base.x, y: hero.y + hero.h + 10 },
-              { x: hero.x - r.w - 16, y: base.y },
-              { x: hero.x + hero.w + 16, y: base.y },
-              { x: base.x, y: hero.y - r.h - 16 },
-              ...[.2, .4, .6, .8].flatMap(x => [.88, .6, .42].map(y => ({ x: width * x - r.w / 2, y: height * y - r.h / 2 }))),
-            ];
-            const at = positions.find(at => clear({ ...r, ...at }));
-            if (at) { r.x = at.x; r.y = at.y; }
-          }
-        }
-        placed.push(r);
+        const r = layout.slots[i]!;
         place(n.cell, r);
         n.cell.style.setProperty("--icon-size", r.icon + "px");
         n.cell.style.setProperty("--wing-font", r.font + "px");
@@ -124,6 +103,7 @@ export function createHudWings(root: HTMLElement, cells: readonly HTMLElement[])
         });
       });
       pending.clear();
+      return layout;
     },
   };
 }
