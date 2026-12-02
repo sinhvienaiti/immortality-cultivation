@@ -1,6 +1,7 @@
 /** Presentation cues only. The sim and its random streams never enter this bus. */
 export type SkillElement = "fire" | "poison" | "dark" | "earth" | "ice";
 export type ViewSoundCue =
+  | { kind: "footstep"; element: "earth" }
   | { kind: "formation"; phase: "open" | "pulse" | "close"; element: string; enemy: boolean }
   | { kind: "boss"; phase: "charge" | "launch" | "impact" | "bite-release" | "bite-impact"; element: SkillElement; final?: boolean };
 const listeners = new Set<(cue: ViewSoundCue) => void>();

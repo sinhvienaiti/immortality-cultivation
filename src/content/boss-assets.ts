@@ -11,14 +11,15 @@ export interface BossAssetDef {
   readonly heightMm: number;
   readonly rig: "skinned" | "serpent-ftl" | "composite";
   readonly clips: { readonly idle: string | null; readonly walk: string | null; readonly attack: string | null; readonly roar?: string; readonly hit?: string; readonly death?: string };
+  readonly locomotion?: { readonly speedMps: number; readonly minRate: number; readonly maxRate: number; readonly crossfadeS: number };
   readonly attacks?: Readonly<Record<string, { readonly clip: string; readonly release: number; readonly windupEnd: number }>>;
 }
 
 const BASE = "/assets/immortality-cultivation/beasts/kings/";
 export const BOSS_ASSETS: Record<BossModelId, BossAssetDef> = {
   taotie: { id: "taotie", url: BASE + "taotie-a.rig-ours.glb", scale: 1, yawOffsetRad: 0, heightMm: 2500, rig: "skinned",
-    // xa50 Walk handoff: set walk: "Walk" after Claude supplies the clip. BossAnimator falls back to Idle while sliding.
-    clips: { idle: "Idle", walk: null, attack: "Attack_Pull", roar: "Roar", hit: "Hit.front", death: "Death" },
+    locomotion: { speedMps: 1.09, minRate: .6, maxRate: 1.3, crossfadeS: .35 },
+    clips: { idle: "Idle", walk: "Walk", attack: "Attack_Pull", roar: "Roar", hit: "Hit.front", death: "Death" },
     attacks: {
       "taotie-van-phe": { clip: "Attack_Pull", release: .357, windupEnd: 1.3 },
       "taotie-dong-dien-tran": { clip: "Attack_Lob", release: .276, windupEnd: .9 },

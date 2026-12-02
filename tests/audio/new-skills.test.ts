@@ -63,6 +63,18 @@ describe("xa23 real ingredients and authoritative timing", () => {
     hooks.dispose(); const count = played.length;
     emitViewSound({ kind: "boss", phase: "launch", element: "fire" }); hooks.frame(w, info); expect(played).toHaveLength(count);
   });
+  it("plays one recorded earth contact per footstep below attacks in both motion modes", () => {
+    for (const reduced of [false, true]) {
+      const f = fixture(reduced);
+      emitViewSound({ kind: "footstep", element: "earth" }); f.hooks.frame(f.w, info);
+      expect(f.played).toHaveLength(1);
+      expect(f.played[0]!.card.id).toBe("component:impact-stone-earth");
+      expect(f.played[0]!.card.bus).toBe("enemies");
+      expect(f.played[0]!.options).toMatchObject({ gainDb: reduced ? -14 : -10, rate: .82, duration: .6 });
+      f.hooks.frame(f.w, { ...info, now: 2000 }); expect(f.played).toHaveLength(1);
+      f.hooks.dispose();
+    }
+  });
   it("uses the new charges for fire/ash jaws and formations, including Flame Slash's fire formation", () => {
     const { hooks, played, w } = fixture();
     for (const element of ["fire", "earth"] as const) emitViewSound({ kind: "boss", phase: "charge", element });

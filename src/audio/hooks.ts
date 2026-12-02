@@ -592,6 +592,10 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   const ingredient = (phase: string, element: string, cue: AudioPlayOptions = {}) => pending.push({ id: componentId(phase, element), ...cue });
   const viewSound = (cue: ViewSoundCue) => {
     const reduced = options.reduced?.() ?? false;
+    if (cue.kind === "footstep") {
+      ingredient("impact-stone", cue.element, { bus: "enemies", gainDb: reduced ? -14 : -10, rate: .82, duration: .6, send: reduced ? .025 : .07 });
+      return;
+    }
     if (cue.kind === "formation") {
       const element = formationSoundElement(cue.element), phase = cue.phase === "open" ? "cast" : cue.phase === "pulse" ? "impact-spirit" : "world-close";
       ingredient(phase, element, { bus: cue.enemy ? "enemies" : "formation", gainDb: (cue.phase === "pulse" ? -16 : -10) - (reduced ? 6 : 0),

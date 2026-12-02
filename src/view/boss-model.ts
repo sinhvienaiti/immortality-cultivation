@@ -56,6 +56,9 @@ export class BossAnimator {
   private readonly deathAction: THREE.AnimationAction | null;
   private dead = false;
   private hitAge = Infinity;
+  private readonly locomotion: BossAssetDef["locomotion"];
+  private walkRate = 1;
+  private walkStarted = false;
 
   get clipName(): string | null { return this.current?.getClip().name ?? null; }
   get clipTime(): number { return this.current?.time ?? 0; }
@@ -68,6 +71,7 @@ export class BossAnimator {
     this.mixer = new THREE.AnimationMixer(model);
     this.metadata = bossClipMetadata(model);
     this.attackDefs = def.attacks;
+    this.locomotion = def.locomotion;
     const find = (name: string | null): THREE.AnimationClip | undefined => clips.find((c) => name !== null && c.name === name);
     const idle = find(def.clips.idle) ?? find(def.clips.walk);
     const walk = find(def.clips.walk) ?? idle;
@@ -112,6 +116,7 @@ export class BossAnimator {
     this.current = next;
     if (next) {
       next.reset().setEffectiveWeight(1).play();
+      if (next === this.loops.walk && this.locomotion) { next.setEffectiveTimeScale(this.walkRate); this.walkStarted = true; }
       if (previous) next.crossFadeFrom(previous, fade, false);
     } else previous?.fadeOut(fade);
   }
@@ -119,9 +124,29 @@ export class BossAnimator {
   move(speed: number): void {
     if (this.dead) return;
     const next = bossLocomotion(speed);
+    if (this.locomotion) {
+      this.walkRate = THREE.MathUtils.clamp(speed / this.locomotion.speedMps, this.locomotion.minRate, this.locomotion.maxRate);
+      this.loops.walk?.setEffectiveTimeScale(this.walkRate);
+    }
     if (next === this.base) return;
     this.base = next;
-    if (!this.attacking && this.delay < 0) { this.transition(this.loops[next], 0.25); this.state = next; }
+    if (!this.attacking && this.delay < 0) { this.transition(this.loops[next], this.locomotion?.crossfadeS ?? .25); this.state = next; }
+  }
+
+  /** Cross authored contacts, including time zero and every loop, on the mixer clock. */
+  private updateMixer(dt: number): void {
+    const walk = this.loops.walk;
+    if (dt > 0 && this.state === "walk" && !this.dead && !this.attacking && this.current === walk && walk) {
+      const duration = walk.getClip().duration, from = walk.time, to = from + dt * walk.getEffectiveTimeScale();
+      if (duration > 0) for (let cycle = 0; cycle <= Math.floor(to / duration); cycle++) {
+        for (const [name, time] of Object.entries(this.metadata[walk.getClip().name]?.events ?? {})) {
+          const at = cycle * duration + time;
+          if (at <= to && (at > from || (this.walkStarted && at === 0))) this.markers.push(name);
+        }
+      }
+      this.walkStarted = false;
+    }
+    this.mixer.update(dt);
   }
 
   attack(strikeInS: number, def?: string): void {
@@ -162,12 +187,12 @@ export class BossAnimator {
     if (keyed?.waiting) {
       const advance = Math.min(Math.max(0, keyed.windup - keyed.action.time), dt * this.pendingRate);
       keyed.action.setEffectiveTimeScale(dt > 0 ? advance / dt : 0);
-      this.mixer.update(dt); return;
+      this.updateMixer(dt); return;
     }
     const previousTime = keyed?.action.time ?? 0;
     if (this.delay >= 0) {
       const wait = Math.min(dt, this.delay);
-      this.mixer.update(wait);
+      this.updateMixer(wait);
       this.delay -= dt;
       if (this.delay <= 0) {
         const remainder = -this.delay;
@@ -177,9 +202,9 @@ export class BossAnimator {
         if (this.shot === this.current) this.shot?.reset().play();
         else this.transition(this.shot, 0.08);
         this.shot?.setEffectiveTimeScale(this.pendingRate);
-        this.mixer.update(remainder);
+        this.updateMixer(remainder);
       }
-    } else this.mixer.update(dt);
+    } else this.updateMixer(dt);
     if (!this.shot && this.state === "attack") this.state = this.base;
     if (keyed) for (const [name, time] of Object.entries(this.metadata[keyed.action.getClip().name]?.events ?? {})) {
       if (time > previousTime && time <= keyed.action.time) this.markers.push(name);

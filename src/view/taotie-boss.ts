@@ -35,6 +35,9 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh && mesh.name !== "boss-outline") bronzeMaterial ??= mesh.material;
   });
+  // Quadruped contacts map to the rig's canonical hand/foot bones.
+  const feet = new Map([["foot_bl", "foot_l"], ["foot_fl", "hand_l"], ["foot_br", "foot_r"], ["foot_fr", "hand_r"]]
+    .map(([event, bone]) => [event!, bodySource.getObjectByName(bone!)]));
   const sockets = { mouth: bodySource.getObjectByName("FX_MOUTH")!, cauldron: bodySource.getObjectByName("FX_CAULDRON")!, hand: bodySource.getObjectByName("hand_r")! };
   if (!sockets.mouth || !sockets.cauldron || !sockets.hand || !bronzeMaterial) throw new Error("Taotie rig is missing its sockets/material");
   body.root.updateMatrixWorld(true);
@@ -177,6 +180,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   let clock = 0, t0 = -Infinity, charge = 0, kind: string = TAOTIE.pull, active = false, slot = -1, released = false, serial = 0;
   const lockedTarget = new THREE.Vector3(), destination = new THREE.Vector3();
   let aimX = 0, aimZ = 0, heading = 0, emitClock = 0, lightClock = 0, shake = 0, flash = 0, dim = 0;
+  let stepAt = -Infinity;
   const cue = (phase: "charge" | "launch" | "impact" | "bite-release", final = false) => emitViewSound({ kind: "boss", phase, element: "earth", final });
   function pulse(position: THREE.Vector3, strength = 12): void { body.root.localToWorld(worldPoint.copy(position)); renderer.stage.flash(worldPoint, "#ffc366", strength); }
   function billboard(mesh: THREE.Mesh): void { mesh.quaternion.copy(invRoot).multiply(cameraQ); }
@@ -293,7 +297,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       t0 = clock; charge = seconds; kind = def; aimX = x ?? body.root.position.x; aimZ = z ?? body.root.position.z + 1;
       active = true; released = false; serial += 1; cue("charge");
     },
-    cancel(): void { body.cancel(); active = false; shake = flash = 0; for (const f of formations) f.close(clock, .3); strike.clear(); },
+    cancel(): void { body.cancel(); active = false; shake = flash = 0; stepAt = -Infinity; for (const f of formations) f.close(clock, .3); strike.clear(); },
     pose(instance, dt, speed): void {
       clock += Math.max(0, dt); lightClock += Math.max(0, dt);
       if ((instance.dissolve ?? 0) > 0) { active = false; for (const f of formations) f.close(clock, .2); }
@@ -319,12 +323,24 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       body.root.localToWorld(sinkW.copy(sink)); body.root.localToWorld(mouthW.copy(jaw));
       skill.look(stomp ? "lob" : beam ? "beam" : "pull");
       for (const marker of body.animator.takeMarkers()) {
+        const foot = feet.get(marker);
+        if (foot && body.root.visible && dt > 0 && !(instance.dissolve ?? 0)) {
+          foot.getWorldPosition(worldPoint);
+          for (let n = 0; n < (reduced() ? 2 : 5); n++) {
+            const a = n * 2.399963, d = dusts.spec.reset();
+            d.x = worldPoint.x + Math.sin(a) * .12; d.y = .08; d.z = worldPoint.z + Math.cos(a) * .12;
+            d.vx = Math.sin(a) * .3; d.vy = .25; d.vz = Math.cos(a) * .3; d.life = .5;
+            d.size0 = .25; d.size1 = .7; d.r = .3; d.g = .23; d.b = .13; d.a = .25; dusts.emit();
+          }
+          emitViewSound({ kind: "footstep", element: "earth" });
+          if (!reduced() && (marker === "foot_fl" || marker === "foot_fr")) stepAt = clock;
+        }
         const n = marker === "release" ? 0 : marker === "release_2" ? 1 : marker === "release_3" ? 2 : -1;
         if (n >= 0 && active) { launchTimes[n] = after; origins[n]!.copy(cauldron); body.root.localToWorld(originsW[n]!.copy(cauldron)); }
       }
       for (let n = 0; n < 3; n++) destsW[n]!.set(aimX + TAOTIE.lobOffsetsMm[n]![0] / 1000, 0, aimZ + TAOTIE.lobOffsetsMm[n]![1] / 1000);
       flash = active && after >= 0 ? Math.exp(-after * 35) : 0;
-      shake = flash * .16;
+      shake = Math.max(flash * .16, .025 * (1 - smooth01((clock - stepAt) / .16)));
       if (active && after >= 0 && !released) {
         released = true; cue(beam ? "bite-release" : "launch"); pulse(sink, 8);
         formations[slot]!.pulse(clock); formations[slot]!.close(clock, .55);

@@ -42,6 +42,39 @@ describe("boss clips and the real actors handoff", () => {
     animator.dispose();
   });
 
+  it("matches Taotie's sim speed at every move and crossfades Idle/Walk over .35 s", () => {
+    const root = new THREE.Group();
+    const animator = new BossAnimator(root, [
+      new THREE.AnimationClip("Idle", 4, [new THREE.NumberKeyframeTrack(".position[y]", [0, 4], [0, 0])]),
+      new THREE.AnimationClip("Walk", 2.4, [new THREE.NumberKeyframeTrack(".position[y]", [0, 2.4], [1, 1])]),
+    ], BOSS_ASSETS.taotie);
+    animator.move(1.09); animator.update(.175); expect(root.position.y).toBeCloseTo(.5);
+    animator.update(.175); expect(root.position.y).toBeCloseTo(1);
+    const before = animator.clipTime;
+    animator.move(1.09 * .8); animator.update(.1); expect(animator.clipTime - before).toBeCloseTo(.08);
+    animator.move(100); animator.update(.1); expect(animator.clipTime - before).toBeCloseTo(.21);
+    animator.move(.03); animator.update(.1); expect(animator.clipTime - before).toBeCloseTo(.27);
+    animator.move(0); animator.update(.175); expect(root.position.y).toBeCloseTo(.5);
+    animator.update(.175); expect(root.position.y).toBeCloseTo(0); expect(animator.state).toBe("idle");
+    animator.dispose();
+  });
+
+  for (const hz of [30, 60, 120]) it(`fires Taotie contacts once, at zero and across loops, at ${hz} Hz`, () => {
+    const root = new THREE.Group();
+    root.userData.anim = { Walk: { events: { foot_bl: 0, foot_fl: .6, foot_br: 1.2, foot_fr: 1.8 } } };
+    const animator = new BossAnimator(root, [new THREE.AnimationClip("Idle", 4, []), new THREE.AnimationClip("Walk", 2.4, []), new THREE.AnimationClip("Attack_Pull", 4.2, []), new THREE.AnimationClip("Death", 4.4, [])], BOSS_ASSETS.taotie);
+    animator.move(1.09); animator.update(0); expect(animator.takeMarkers()).toEqual([]);
+    const events: string[] = [];
+    for (let i = 0; i < hz * 5; i++) { animator.update(1 / hz); events.push(...animator.takeMarkers()); }
+    expect(events).toEqual(["foot_bl", "foot_fl", "foot_br", "foot_fr", "foot_bl", "foot_fl", "foot_br", "foot_fr", "foot_bl"]);
+    animator.move(0); animator.update(.5); expect(animator.takeMarkers()).toEqual([]);
+    animator.move(1.09); animator.update(.01); expect(animator.takeMarkers()).toEqual(["foot_bl"]);
+    animator.attack(1, "taotie-van-phe"); animator.update(1); expect(animator.takeMarkers()).toEqual([]);
+    animator.cancel(); animator.update(.01); expect(animator.takeMarkers()).toEqual(["foot_bl"]);
+    animator.die(); animator.update(1); expect(animator.takeMarkers()).toEqual([]);
+    animator.dispose();
+  });
+
   it("Xuanwu's shared walk loop never restarts on an idle/walk/telegraph switch (no popped frame)", () => {
     const root = new THREE.Group();
     const clip = new THREE.AnimationClip("rigAction", 2, [new THREE.NumberKeyframeTrack(".position[y]", [0, 2], [0, 2])]);
@@ -62,6 +95,16 @@ describe("boss clips and the real actors handoff", () => {
     animator.attack(1); animator.cancel(); animator.update(0.3);
     expect(animator.state).toBe("walk");
     animator.dispose();
+  });
+
+  it("keeps boss velocity when the renderer sees multiple sim ticks at once", async () => {
+    const model = { root: new THREE.Group(), heightM: 2.5, reachM: 2, pose: vi.fn(), dispose: vi.fn() } as unknown as BossModel;
+    const actors = createActors(renderer(), { loadBoss: async () => model });
+    const w = world([{ ...king }]); actors.frame(w, frame); await Promise.resolve();
+    w.tick += 2; w.beasts.list[0]!.x += 2200;
+    actors.frame(w, frame);
+    expect(vi.mocked(model.pose).mock.lastCall?.[2]).toBeCloseTo(1.1);
+    actors.dispose();
   });
 
   it("keeps the placeholder on a failed GLB and disposes the crowd normally", async () => {

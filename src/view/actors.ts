@@ -236,6 +236,7 @@ interface BeastRec {
   cx: number;
   cz: number;
   tick: number;
+  speedMps: number;
   x: number;
   z: number;
   lift: number;
@@ -405,6 +406,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.px = rec.cx = rec.x = x;
     rec.pz = rec.cz = rec.z = z;
     rec.tick = tick;
+    rec.speedMps = 0;
     rec.lift = 0;
     rec.heading = Math.atan2(-x, -z);
     rec.size = drawSize(beast, openArena());
@@ -643,6 +645,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           recs.set(beast.serial, rec);
           live.push(rec);
         } else if (rec.tick !== tick) {
+          rec.speedMps = Math.hypot(x - rec.cx, z - rec.cz) * SIM.tickHz / (tick - rec.tick);
           // More than one tick since the last frame: no stale start point to slide from.
           if (tick - rec.tick > 1) {
             rec.px = x;
@@ -732,7 +735,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
               else rec.bossModel.attack(remainingS);
             }
           }
-          const speed = Math.hypot(mx, mz) * SIM.tickHz;
+          const speed = rec.speedMps;
           // Bosses that aim (Xiangliu) watch and strike at the nearest hero.
           const aimed = rec.bossModel as BossModel & { target?: (x: number, z: number) => void };
           if (aimed.target && world.heroes && world.heroes.length > 0) {
