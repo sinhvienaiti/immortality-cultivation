@@ -19,7 +19,7 @@ import type { ConsumableId, LiveWord, SimEvent, SlotId, World } from "../content
 import { isBanQuyetLive, shownWord, slotEntry } from "../sim/words";
 import { WordFx, WORD_FX } from "./word-fx";
 import { motionReduced } from "./skin";
-import { installWordStyles, drawWordInk, wordInkCache } from "./word-style";
+import { installWordStyles, drawWordInk, wordInkCache, WORD_STYLE_RECIPES } from "./word-style";
 import type { WordStyleSetting, LetterEffectSetting, TypingFxSetting } from "../app/storage";
 import { WORD_FX_CSS } from "./styles/word-fx-css";
 import { WordFxEvents, type WordSignal } from "./word-fx-events";
@@ -343,7 +343,7 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     setStyle(glyph, "transform", style.transform);
   });
   drawTypingFx(nodes.sprites, fx.sprites, nodes.word, nodes.letters, now, reduced);
-  if (nodes.idleNodes) drawTypingIdle(nodes.idleNodes, nodes.idle, clock, nodes.word, nodes.letters, fx.typed, reduced, effects);
+  if (nodes.idleNodes) drawTypingIdle(nodes.idleNodes, nodes.idle, clock, nodes.word, nodes.letters, fx.typed, reduced, effects, wordStyle!=="classic" && !!WORD_STYLE_RECIPES[wordStyle].caret);
   setStyle(nodes.word, "opacity", "");
   nodes.motes.forEach(mote => {
     setStyle(mote, "opacity", "0");
@@ -359,12 +359,12 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
   nodes.root.dataset.wordKey = view.key;
   nodes.fx.setEffects(effects);
   nodes.word.dataset.wordStyle = wordStyle;
-  const captureTo = (text: string, typed: number, generation: number): void => {
+  const captureTo = (text: string, typed: number, generation: number, complete = false): void => {
     if (nodes.captureText !== text) { nodes.captureText = text; nodes.captured = 0; }
     for (let i = nodes.captured; i < Math.min(typed, text.length); i += 1) {
       const glyph = nodes.letters[i];
       flight.capture({ seat, key: view.key, generation, actionId: ++nodes.letterAction,
-        letterIndex: i, text: text[i]!, direction: "attack" }, nodes.word, glyph ? [glyph] : [], now, reduced);
+        letterIndex: i, text: text[i]!, complete:complete && i===text.length-1, direction: "attack" }, nodes.word, glyph ? [glyph] : [], now, reduced);
       if (glyph) setStyle(glyph, "visibility", "hidden");
     }
     nodes.captured = typed;
@@ -376,12 +376,13 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
     } else if (signal.kind === "back") {
       nodes.captured = signal.typed; flight.cancel(view.key, signal.generation, signal.typed);
     } else if (signal.kind === "correct") {
-      captureTo(signal.text ?? (nodes.fx.text || view.text), signal.typed, signal.generation);
+      const text=signal.text ?? (nodes.fx.text || view.text);
+      captureTo(text, signal.typed, signal.generation, signal.typed===text.length);
     } else if (signal.kind === "finish" && signal.action !== nodes.lastAction) {
       nodes.lastAction = signal.action;
       // Compatibility for a finish without a progress signal: only its last letter, never the word again.
       if (nodes.captureText !== signal.text) { nodes.captureText = signal.text; nodes.captured = Math.max(0, signal.text.length - 1); }
-      captureTo(signal.text, signal.text.length, signal.generation);
+      captureTo(signal.text, signal.text.length, signal.generation, true);
       nodes.departed = { text: signal.text, generation: signal.generation };
       setStyle(nodes.wordFloat, "visibility", "hidden");
     }

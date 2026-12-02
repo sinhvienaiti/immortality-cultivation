@@ -4,6 +4,7 @@ import { WORD_GLINT_COLOR, WORD_GLINT_URL } from "./styles/word-fx-css";
 import { TYPING_PALETTE } from "./palette";
 import { wordInkCache, type WordInk } from "./word-style";
 import { letterImages } from "./word-fx-images";
+import { wordStyleFinishes, wordStyleFinishSize } from "./word-style-finish";
 import { LETTER_EFFECT_MODULES, type LetterEffect } from "./word-fx-effect";
 import type { LetterEffectSetting, WordStyleSetting, TypingFxSetting } from "../app/storage";
 
@@ -33,6 +34,7 @@ export interface WordRelease {
   readonly actionId: number;
   readonly text: string;
   readonly letterIndex?: number;
+  readonly complete?: boolean;
   readonly direction: WordDirection;
 }
 
@@ -95,6 +97,7 @@ interface Snapshot {
   readonly font: string;
   readonly effect: LetterEffect;
   readonly glyphs: readonly Glyph[];
+  readonly finish?: {readonly image: HTMLCanvasElement;readonly x:number;readonly y:number;readonly w:number;readonly h:number};
 }
 interface FlightSlot {
   snapshot: Snapshot | null;
@@ -120,6 +123,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
   let order = 0;
   let glint: HTMLCanvasElement | null = null;
   const images = ctx ? letterImages(doc) : null;
+  const finishes = ctx ? wordStyleFinishes(doc) : null;
   let disposed = false;
   let dirty = false;
   let surfaceWidth = 0, surfaceHeight = 0, viewportWidth = 0, viewportHeight = 0, surfaceDpr = 0;
@@ -180,7 +184,10 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
           lit: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "lit"),
           done: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "done") });
       });
-      const snapshot: Snapshot = Object.freeze({ release: Object.freeze({ ...release }), rect, font, effect: LETTER_EFFECT_MODULES[choice()], glyphs: Object.freeze(glyphs) });
+      const finishImage=release.complete?finishes?.get(wordStyle()):undefined;
+      const finishSize=wordStyleFinishSize(wordStyle(),parseFloat(style.fontSize));
+      const finish=finishImage?Object.freeze({image:finishImage,x:rect.x+rect.w+3,y:rect.y+(rect.h-finishSize.h)/2,...finishSize}):undefined;
+      const snapshot: Snapshot = Object.freeze({ release: Object.freeze({ ...release }), rect, font, effect: LETTER_EFFECT_MODULES[choice()], glyphs: Object.freeze(glyphs),finish });
       const free = slots.find(slot => !slot.clock);
       const slot = free ?? slots.reduce((oldest, candidate) => candidate.order < oldest.order ? candidate : oldest);
       slot.order = ++order;
@@ -209,6 +216,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
         for (const slot of slots) {
           const snapshot = slot.snapshot;
           if (!slot.clock || !snapshot) continue;
+          if(snapshot.finish){const f=snapshot.finish;x0=Math.min(x0,f.x-2);x1=Math.max(x1,f.x+f.w+2);y0=Math.min(y0,f.y-2);y1=Math.max(y1,f.y+f.h+2);}
           const centre = snapshot.rect.x + snapshot.rect.w / 2;
           for (const glyph of snapshot.glyphs) {
             const radius = Math.max(glyph.radius * 1.1, WORD_FX.motePx * .65) + 2;
@@ -255,6 +263,10 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
         const flash = !slot.bornReduced && snapshot.effect.id === "fly-up" && fx.phase(poseTime) === "flash";
         const pulse = flash ? Math.sin(clamp((poseTime - fx.startedAt) / WORD_FX.flashMs) * Math.PI) : 0;
         ctx.font = snapshot.font;
+        if(snapshot.finish){
+          const f=snapshot.finish,age=poseTime-fx.startedAt;
+          ctx.save();ctx.globalAlpha=Math.max(0,1-age/240)*fade;ctx.drawImage(f.image,f.x,f.y,f.w,f.h);ctx.restore();
+        }
         ctx.fillStyle = flash ? TYPING_PALETTE["gold-radiance"] : TYPING_PALETTE["gold-imperial"];
         for (let i = 0; i < snapshot.glyphs.length; i += 1) {
           const glyph = snapshot.glyphs[i]!;

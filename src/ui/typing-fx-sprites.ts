@@ -185,18 +185,19 @@ export function createTypingIdleNodes(root: HTMLElement): TypingIdleNodes {
   return { cursor, hint, clip, sweep };
 }
 
-export function drawTypingIdle(nodes: TypingIdleNodes, idle: WordIdleHints, clock: TypingHintClock, word: HTMLElement, letters: readonly HTMLElement[], typed: number, reduced: boolean, effects: TypingFxSetting = "full"): void {
+export function drawTypingIdle(nodes: TypingIdleNodes, idle: WordIdleHints, clock: TypingHintClock, word: HTMLElement, letters: readonly HTMLElement[], typed: number, reduced: boolean, effects: TypingFxSetting = "full", insertion = false): void {
   const next = letters[typed];
   if (!next || effects === "off") {
     for (const node of [nodes.cursor, nodes.hint, nodes.sweep]) node.style.setProperty("opacity", "0");
     return;
   }
   const left = word.offsetLeft + next.offsetLeft, top = word.offsetTop + next.offsetTop;
-  const cursor = idle.cursor(left + next.offsetWidth / 2, clock, reduced);
-  nodes.cursor.style.setProperty("left", cursor.x + "px");
-  nodes.cursor.style.setProperty("top", (top + next.offsetHeight + 5) + "px");
-  nodes.cursor.style.setProperty("opacity", String(cursor.alpha));
-  nodes.cursor.style.setProperty("transform", `translate(-50%, -50%) translateY(${cursor.y}px)`);
+  nodes.cursor.dataset.wordStyle=word.dataset.wordStyle??"classic";
+  const cursor = idle.cursor(insertion ? left-3 : left + next.offsetWidth / 2, clock, reduced);
+  nodes.cursor.style.setProperty("left", (insertion ? left-3 : cursor.x) + "px");
+  nodes.cursor.style.setProperty("top", (top + (insertion ? next.offsetHeight/2 : next.offsetHeight+5)) + "px");
+  nodes.cursor.style.setProperty("opacity", String(insertion && cursor.alpha>0 ? Math.max(.85,cursor.alpha) : cursor.alpha));
+  nodes.cursor.style.setProperty("transform", `translate(-50%, -50%) translateY(${insertion?0:cursor.y}px)`);
   nodes.hint.style.setProperty("left", (left + next.offsetWidth / 2) + "px");
   nodes.hint.style.setProperty("top", (top + next.offsetHeight / 2) + "px");
   nodes.hint.style.setProperty("opacity", String(.35 * idle.warm(clock) * (effects === "soft" ? .5 : 1)));

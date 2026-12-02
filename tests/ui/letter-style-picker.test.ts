@@ -104,8 +104,29 @@ describe("xa55 letter handoff and choices",()=>{
   it("has only glyph layers, keeps the r2 fonts/stops, and never collapses a typed glyph",()=>{
     expect(WORD_STYLE_CSS).not.toMatch(/background\s*:|backdrop-filter|box-shadow/);
     expect(WORD_STYLE_CSS).not.toContain("Ink Plaque");
-    expect(Object.values(WORD_STYLE_RECIPES).map(r=>r.file)).toEqual(["ShipporiMinchoB1-ExtraBold.ttf","KaiseiDecol-Bold.ttf","Almendra-Bold.ttf","UncialAntiqua-Regular.ttf","Philosopher-Bold.ttf"]);
+    expect(Object.values(WORD_STYLE_RECIPES).map(r=>r.file)).toEqual(["ShipporiMinchoB1-ExtraBold.ttf","KaiseiDecol-Bold.ttf","Almendra-Bold.ttf","UncialAntiqua-Regular.ttf","Philosopher-Bold.ttf","PlayfairDisplay[wght].ttf","RozhaOne-Regular.ttf","YesevaOne-Regular.ttf","CormorantGaramond[wght].ttf"]);
     expect(WORD_FX_CSS).not.toMatch(/\.is-done\s*\{[^}]*display:\s*none/);
     expect(LETTER_EFFECT_MODULES.fade.duration).toBe(300);
+  });
+});
+
+describe("xa56 additional style persistence",()=>{
+  it.each(["dragon-pearl","blood-moon","sakura-dawn","frost-crystal"] as const)("saves, reads and validates %s",wordStyle=>{
+    const data=new Map<string,string>(),store={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);return true;}};
+    const value={...defaultValue("settings"),wordStyle};
+    expect(saveKey("settings",value,0,store)).toBe(true);
+    expect(loadKey("settings",store).value.wordStyle).toBe(wordStyle);
+    expect(migrate("settings",JSON.stringify({...value,wordStyle:wordStyle+"-unknown"}))?.wordStyle).toBe("classic");
+  });
+  it.each(["dragon-pearl","blood-moon","sakura-dawn","frost-crystal"] as const)("hands each correct letter to every effect for %s",style=>{
+    for(const effect of LETTER_EFFECTS){
+      const f=fixture();f.choose(style,effect);f.frame(350);
+      const entry=slotEntry(f.world,0,1)!,letters=[...f.word().children];
+      typeKey(f.world,key(f.world,entry.text[0]!));f.frame(400);
+      expect(f.draws).toEqual([entry.text[0]]);
+      expect(letters[0]!.style.getPropertyValue("visibility")).toBe("hidden");
+      expect(letters[1]!.className).toContain("is-next");
+      expect(letters[1]!.style.getPropertyValue("visibility")).toBe("visible");
+    }
   });
 });
