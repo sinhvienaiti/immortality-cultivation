@@ -40,3 +40,13 @@ for(const key of ["butterfly-A","butterfly-B","butterfly-C","butterfly-half","pe
   const result=spawnSync(process.env.ART_MAGICK??"magick",[join(finish,key+".v1-try1-alpha.png"),"-resize","128x128","-background","none","-gravity","center","-extent","128x128",join(target,key+".png")],{stdio:"inherit"});
   if(result.error||result.status!==0)throw result.error??new Error("Letter art resize failed: "+key);
 }
+
+// xa58: optical derivatives of approved art, not new shapes. Runtime reuses them.
+for (const [name,args] of [
+  ["spirit-glint",[join(game,"public/assets/immortality-cultivation/ui/typing-fx/glint.png"),"-crop","256x272+240+120","+repage","-resize","112x112","-background","none","-gravity","center","-extent","128x128"]],
+  ["spirit-glow",[join(finish,"butterfly-A.v1-try1-alpha.png"),"-resize","76x76","-background","none","-gravity","center","-extent","128x128","-channel","RGBA","-blur","0x7"]],
+  ["spirit-silk",[join(art,"caret-jade-glow.v1-try3-alpha.png"),"-crop","232x28+140+50","+repage","-resize","112x18!","-background","none","-gravity","center","-extent","128x128"]],
+]) {
+  const result=spawnSync(process.env.ART_MAGICK??"magick",[...args,join(target,name+".png")],{stdio:"inherit"});
+  if(result.error||result.status!==0)throw result.error??new Error("Spirit art packaging failed: "+name);
+}

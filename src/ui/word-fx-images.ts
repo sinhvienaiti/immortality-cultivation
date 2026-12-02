@@ -3,6 +3,12 @@ import type { LetterSprite } from "./word-fx-effect";
 export interface LetterImage { source: CanvasImageSource; width: number; height: number; ready: boolean }
 const libraries = new WeakMap<Document, Map<LetterSprite, LetterImage>>();
 
+// Private image-library keys travel through the existing sprite renderer. Keep its
+// public effect ABI unchanged; these aliases belong only to the two spirit recipes.
+export const SPIRIT_ART = Object.fromEntries(["glow", "core", "silk", "ring", "glint", "dust"].map(
+  key => [key, ("spirit-" + key) as LetterSprite],
+)) as Record<"glow" | "core" | "silk" | "ring" | "glint" | "dust", LetterSprite>;
+
 /** The ember source is RGB on black. Extract its existing luminance as alpha once, without changing its shape. */
 export function keyEmberPixels(pixels: Uint8ClampedArray): void {
   for (let i = 0; i < pixels.length; i += 4) {
@@ -27,6 +33,12 @@ export function letterImages(doc: Document): Map<LetterSprite, LetterImage> {
     spark: root + "ui/thunder-seal/spark-burst-alpha.png",
     star: root + "ui/thunder-seal/glint-star-alpha.png",
     sparkles: root + "fx/frost-lance/ice-ult/sparkles.png",
+    [SPIRIT_ART.glow]: root + "ui/word-style/spirit-glow.png",
+    [SPIRIT_ART.core]: root + "ui/word-style/spirit-glint.png",
+    [SPIRIT_ART.silk]: root + "ui/word-style/spirit-silk.png",
+    [SPIRIT_ART.ring]: root + "ui/word-style/seal-burst.png",
+    [SPIRIT_ART.glint]: root + "ui/word-style/spirit-glint.png",
+    [SPIRIT_ART.dust]: root + "fx/frost-lance/ice-ult/sparkles.png",
     ...Object.fromEntries(["butterfly-A", "butterfly-B", "butterfly-C", "butterfly-half", "petal-D", "petal-E", "petal-F"].map(key => [key, root + "ui/word-style/" + key + ".png"])),
   })) {
     const image = doc.createElement("img");
@@ -54,15 +66,28 @@ const hues: Record<WordStyleSetting, string> = {
   "lightning-runes": "#8CCBFF", "purple-qi": "#D395FF", "dragon-pearl": "#FFE1EF", "blood-moon": "#FFC077",
   "sakura-dawn": "#FFB4D2", "frost-crystal": "#ADF0FF",
 };
-/** At most 8 sprites × 10 styles per document, rasterized once at their display resolution. */
+/** Bounded sprite × ten-style cache; colour grading runs only once per sprite/style. */
 export function tintedLetterImage(doc: Document, sprite: LetterSprite, style: WordStyleSetting): CanvasImageSource | null {
   const source = letterImages(doc).get(sprite); if (!source?.ready) return null;
   let cache = tints.get(doc); if (!cache) { cache = new Map(); tints.set(doc, cache); }
   const key = sprite + ":" + style, previous = cache.get(key); if (previous) return previous;
   const tile = doc.createElement("canvas"); tile.width = tile.height = 96;
   const ctx = tile.getContext("2d"); if (!ctx) return source.source;
+  const painted = /^(butterfly|petal)-/.test(sprite);
+  // A cached optical glow of the approved alpha follows the wings themselves.
+  // This is image compositing, never a replacement silhouette or a per-frame blur.
+  if (painted) { ctx.shadowColor = hues[style]; ctx.shadowBlur = 5; }
   ctx.drawImage(source.source, 0, 0, 96, 96);
-  ctx.globalCompositeOperation = "source-atop"; ctx.globalAlpha = .22;
+  ctx.shadowBlur = 0;
+  const spirit = String(sprite).startsWith("spirit-");
+  ctx.globalCompositeOperation = spirit ? "source-in" : "source-atop"; ctx.globalAlpha = spirit ? 1 : painted ? .55 : .22;
   ctx.fillStyle = hues[style]; ctx.fillRect(0, 0, 96, 96);
+  if (((spirit && sprite !== SPIRIT_ART.core) || painted) && "getImageData" in ctx) {
+    const pixels = ctx.getImageData(0, 0, 96, 96);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      for (let c = 0; c < 3; c++) pixels.data[i + c] = Math.min(229, pixels.data[i + c]!);
+    }
+    ctx.putImageData(pixels, 0, 0);
+  }
   cache.set(key, tile); return tile;
 }
