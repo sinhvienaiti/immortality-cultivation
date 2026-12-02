@@ -64,19 +64,26 @@ export interface SwordOptions {
   readonly hideFlat?: boolean;
 }
 
+/** Read-only poses of existing swords, after their normal update. No VFX adapter owns their motion. */
+export type SwordPoseVisitor = (id: number, generation: number, kind: number, x: number, y: number, z: number,
+  dx: number, dy: number, dz: number, bladeM: number, age: number, alpha: number) => void;
+
 export interface SwordPool {
   readonly capacity: number;
   readonly live: number;
+  readonly ready?: Promise<void>;
   /** A volley of up to `count` swords from (x, z) to (toX, toZ) in metres; returns how many it took. */
-  volley(count: number, x: number, z: number, toX: number, toZ: number, flat?: boolean, radiusM?: number): number;
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat?: boolean, radiusM?: number, fxKind?: number, durationS?: number): number;
   /** A whole "vạn kiếm": 3 volleys of `share` of the pool (allies 0.4–0.6); returns the swords it will take. */
   cast(x: number, z: number, toX: number, toZ: number, share?: number): number;
   /** Ground points struck this frame (m). */
   readonly impactX: Float32Array;
   readonly impactZ: Float32Array;
   readonly impactCount: number;
+  readonly impactKind?: Uint8Array;
   /** L1 of the ladder: 0.5 halves the trails and keeps the glow on half the swords. */
   setVfxShare(share: number): void;
+  readPoses?(visit: SwordPoseVisitor): void;
   update(dt: number): void;
   drawCalls(): number;
   triangles(): number;
@@ -116,9 +123,16 @@ class SwordPoolImpl implements SwordPool {
   readonly impactX: Float32Array;
   readonly impactZ: Float32Array;
   impactCount = 0;
+  readonly impactKind: Uint8Array;
   private readonly mesh: THREE.InstancedMesh;
+  private lodMesh: THREE.InstancedMesh | null = null;
+  private readonly poseMatrices: Float32Array;
+  readonly ready: Promise<void>;
   private readonly trails: Trails | null;
   private readonly phase: Uint8Array;
+  private readonly fxKind: Uint8Array;
+  private readonly generation: Uint32Array;
+  private readonly plannedDuration: Float32Array;
   private readonly flat: Uint8Array;
   private flatLive = 0;
   private disposed = false;
@@ -158,14 +172,18 @@ class SwordPoolImpl implements SwordPool {
   /** Where on the curve curve() reads (a field: a float argument would be boxed per sword). */
   private u = 0.5;
 
-  constructor(renderer: Renderer3D, capacity: number, options: SwordOptions) {
+  constructor(private readonly renderer: Renderer3D, capacity: number, options: SwordOptions) {
     this.capacity = Math.max(1, Math.floor(capacity));
     const n = this.capacity;
     this.zoneM = options.zoneM ?? VAN_KIEM.zoneM;
     this.radii = new Float32Array(this.capacity).fill(this.zoneM);
     this.hideFlat = options.hideFlat === true;
     this.rand = randomTable(options.seed ?? 12_345);
+    this.poseMatrices = new Float32Array(n * 16);
     this.phase = new Uint8Array(n);
+    this.fxKind = new Uint8Array(n);
+    this.generation = new Uint32Array(n);
+    this.plannedDuration = new Float32Array(n);
     this.flat = new Uint8Array(n);
     this.t = new Float32Array(n);
     this.delay = new Float32Array(n);
@@ -173,6 +191,7 @@ class SwordPoolImpl implements SwordPool {
     this.ctrl = new Float32Array(n * 12);
     this.home = new Float32Array(n * 2);
     this.order = new Float32Array(n * 4);
+    this.impactKind = new Uint8Array(n);
     this.impactX = new Float32Array(n);
     this.impactZ = new Float32Array(n);
     this.free = new Int32Array(n);
@@ -191,7 +210,7 @@ class SwordPoolImpl implements SwordPool {
     this.setVfxShare(options.vfxShare ?? 1);
     this.warm();
     // The pool shares the approved GLB and its PBR maps; no new blade shape.
-    if (typeof document !== "undefined") void this.loadBlade();
+    this.ready = typeof document !== "undefined" ? this.loadBlade() : Promise.resolve();
   }
 
   private async loadBlade(): Promise<void> {
@@ -211,6 +230,18 @@ class SwordPoolImpl implements SwordPool {
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.geometry = geometry;
     this.mesh.material = material;
+    // The source and all close/lead swords stay intact. Tiny secondary ultimate copies use a separate UV/PBR LOD.
+    const tier = this.renderer.quality === "medium" || this.renderer.quality === "low" ? "medium" : "high";
+    const lod = await loadWeaponModel(HERO_ASSETS.sword.replace(".glb", `-fx-${tier}.glb`));
+    if (lod === null || this.disposed) return;
+    const lodGeometry = bladeFromObject(lod.scene, {}, { keepUv: true });
+    if (!lodGeometry) return;
+    lodGeometry.scale(VAN_KIEM.lengthM, VAN_KIEM.lengthM, VAN_KIEM.lengthM);
+    this.lodMesh = new THREE.InstancedMesh(lodGeometry, (this.mesh.material as THREE.Material).clone(), this.capacity);
+    this.lodMesh.name = "swords-secondary-lod";
+    this.lodMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.lodMesh.count = 0; this.lodMesh.frustumCulled = false;
+    this.renderer.layers.fx.add(this.lodMesh);
   }
 
   /**
@@ -242,7 +273,7 @@ class SwordPoolImpl implements SwordPool {
     this.trails.setGlowShare(share);
   }
 
-  volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM = this.zoneM): number {
+  volley(count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM = this.zoneM, fxKind = 0, durationS = 0): number {
     // Only the order is kept here; the flight is drawn up in step() on the sword's first frame,
     // inside the per-frame loop V8 has optimised (an event function may run unoptimised and box).
     let taken = 0;
@@ -264,6 +295,8 @@ class SwordPoolImpl implements SwordPool {
       }
       if (i < 0) break;
       this.radii[i] = radiusM;
+      this.fxKind[i] = fxKind; this.plannedDuration[i] = durationS;
+      this.generation[i] = this.generation[i]! + 1;
       this.flat[i] = flat ? 1 : 0;
       this.order[i * 4] = x;
       this.order[i * 4 + 1] = z;
@@ -324,6 +357,27 @@ class SwordPoolImpl implements SwordPool {
     this.t[i] = 0;
     this.delay[i] = rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]! * VAN_KIEM.staggerS;
     this.dur[i] = VAN_KIEM.flightS[0] + rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]! * (VAN_KIEM.flightS[1] - VAN_KIEM.flightS[0]);
+    // The live game's direct shots use the sim's flight ticks, never the old generic swarm's random delay.
+    // Geometry, maps, pool and the line-volley path are unchanged. fxKind 0 is the legacy/bench choreography.
+    if (this.fxKind[i] === 2 || this.fxKind[i] === 6) {
+      for (let j = 0; j < 4; j++) {
+        const u = j / 3;
+        this.ctrl[c + j * 3] = x + (toX - x) * u;
+        this.ctrl[c + j * 3 + 1] = 1.2 + (j === 1 || j === 2 ? 0.2 : 0);
+        this.ctrl[c + j * 3 + 2] = z + (toZ - z) * u;
+      }
+      this.phase[i] = Phase.Flying; this.delay[i] = 0;
+      this.dur[i] = this.fxKind[i] === 2 ? 12 / SIM.tickHz : 18 / SIM.tickHz;
+    }
+    if (this.fxKind[i] === 5 && this.plannedDuration[i]! > 0) {
+      // The same real sword falls from the lab's 17–24 m sky, landing on the scheduled sim volley tick.
+      const y = 17 + rand[(this.rc = (this.rc + 1) & RANDOM_MASK)]! * 7;
+      for (let j = 0; j < 4; j++) {
+        this.ctrl[c + j * 3] = hx; this.ctrl[c + j * 3 + 1] = y * (1 - j / 3) + 0.25 * j / 3;
+        this.ctrl[c + j * 3 + 2] = hz;
+      }
+      this.phase[i] = Phase.Flying; this.delay[i] = 0; this.dur[i] = this.plannedDuration[i]!;
+    }
     this.trails?.reset(i);
   }
 
@@ -395,7 +449,7 @@ class SwordPoolImpl implements SwordPool {
     const zy = xz * fx - xx * fz;
     const zz = xx * fy - xy * fx;
     const s = this.scale;
-    const m = this.mesh.instanceMatrix.array as Float32Array;
+    const m = this.poseMatrices;
     const at = i * 16;
     m[at] = xx * s;
     m[at + 1] = xy * s;
@@ -425,7 +479,7 @@ class SwordPoolImpl implements SwordPool {
   }
 
   private hide(i: number): void {
-    const m = this.mesh.instanceMatrix.array as Float32Array;
+    const m = this.poseMatrices;
     m.fill(0, i * 16, i * 16 + 16);
     m[i * 16 + 15] = 1;
     if (this.trails !== null) this.trails.heads[i * 4 + 3] = 0;
@@ -436,12 +490,39 @@ class SwordPoolImpl implements SwordPool {
     this.impactCount = 0;
     this.sendQueued();
     for (let i = 0; i < this.high; i += 1) this.step(i);
-    this.mesh.count = this.high;
+    let full = 0, far = 0;
+    const camera = this.renderer.camera, view = camera?.matrixWorldInverse.elements;
+    const pixelScale = camera ? camera.projectionMatrix.elements[5]! * (this.renderer.stage?.size.height ?? 1080) * 0.5 : 0;
+    for (let i = 0; i < this.high; i++) {
+      const o = i * 16, m = this.poseMatrices;
+      const scale = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!);
+      if (scale < 0.001) continue;
+      const depth = view ? -(view[2]! * m[o + 12]! + view[6]! * m[o + 13]! + view[10]! * m[o + 14]! + view[14]!) : 1;
+      const pixels = VAN_KIEM.lengthM * scale * pixelScale / Math.max(1, depth);
+      const useLod = this.lodMesh !== null && this.fxKind[i] === 5 && full >= 8 && (this.plannedDuration[i]! > 0 || pixels < 40);
+      const target = (useLod ? this.lodMesh! : this.mesh).instanceMatrix.array as Float32Array;
+      const at = (useLod ? far++ : full++) * 16;
+      for (let j = 0; j < 16; j++) target[at + j] = m[o + j]!;
+    }
+    this.mesh.count = full;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.lodMesh) { this.lodMesh.count = far; this.lodMesh.instanceMatrix.needsUpdate = true; }
     if (this.trails !== null) {
       this.trails.count = this.high;
       this.trails.stepS = this.dt;
       this.trails.sync();
+    }
+  }
+
+  readPoses(visit: SwordPoseVisitor): void {
+    const m = this.poseMatrices;
+    for (let i = 0; i < this.high; i += 1) {
+      if (this.phase[i] === Phase.Free || this.flat[i]) continue;
+      const o = i * 16, scale = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!);
+      if (scale < 0.001) continue;
+      visit(i, this.generation[i]!, this.fxKind[i]!, m[o + 12]!, m[o + 13]!, m[o + 14]!,
+        m[o + 4]! / scale, m[o + 5]! / scale, m[o + 6]! / scale, VAN_KIEM.lengthM * scale,
+        this.t[i]!, Math.min(1, scale));
     }
   }
 
@@ -486,6 +567,7 @@ class SwordPoolImpl implements SwordPool {
       this.pz = this.order[o + 1]! + this.fz * u;
       this.scale = LINE_SWORD.scale;
       if (prev < 1 - 1e-7 && u + 1e-7 >= 1) {
+        this.impactKind[this.impactCount] = this.fxKind[i]!;
         this.impactX[this.impactCount] = this.order[o + 2]!;
         this.impactZ[this.impactCount++] = this.order[o + 3]!;
       }
@@ -510,8 +592,9 @@ class SwordPoolImpl implements SwordPool {
       // Ease in: slow off the back, fast into the target.
       this.u = u * u * (1.6 - 0.6 * u);
       this.curve(i);
-      this.scale = 1;
+      this.scale = this.fxKind[i] === 5 ? 2.4 : 1;
       if (u >= 1) {
+        this.impactKind[this.impactCount] = this.fxKind[i]!;
         this.impactX[this.impactCount] = this.ctrl[i * 12 + 9]!;
         this.impactZ[this.impactCount] = this.ctrl[i * 12 + 11]!;
         this.impactCount += 1;
@@ -526,7 +609,7 @@ class SwordPoolImpl implements SwordPool {
       this.fx = 0;
       this.fy = -1;
       this.fz = 0.0001;
-      this.scale = 1;
+      this.scale = this.fxKind[i] === 5 ? 2.4 : 1;
       if (t >= VAN_KIEM.holdS) {
         // The gather: from the struck point up and back to the caster's back.
         this.ctrl[c] = this.ctrl[c + 9]!;
@@ -549,7 +632,7 @@ class SwordPoolImpl implements SwordPool {
       this.u = u;
       this.curve(i);
       // Folds away as it comes home.
-      this.scale = 1 - u * u;
+      this.scale = (1 - u * u) * (this.fxKind[i] === 5 ? 2.4 : 1);
       if (u >= 1) {
         this.release(i);
         this.hide(i);
@@ -560,13 +643,14 @@ class SwordPoolImpl implements SwordPool {
   }
 
   drawCalls(): number {
-    return (this.high > 0 ? 1 : 0) + (this.trails?.drawCalls() ?? 0);
+    return (this.mesh.count > 0 ? 1 : 0) + ((this.lodMesh?.count ?? 0) > 0 ? 1 : 0) + (this.trails?.drawCalls() ?? 0);
   }
 
   triangles(): number {
     const index = this.mesh.geometry.getIndex();
     const tris = (index !== null ? index.count : this.mesh.geometry.getAttribute("position").count) / 3;
-    return this.high * tris;
+    const lod = this.lodMesh;
+    return this.mesh.count * tris + (lod ? lod.count * (lod.geometry.index?.count ?? lod.geometry.getAttribute("position").count) / 3 : 0);
   }
 
   textureBytes(): number {
@@ -579,6 +663,10 @@ class SwordPoolImpl implements SwordPool {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
+    if (this.lodMesh) {
+      this.lodMesh.removeFromParent(); this.lodMesh.geometry.dispose();
+      (this.lodMesh.material as THREE.Material).dispose(); this.lodMesh.dispose();
+    }
     this.trails?.dispose();
   }
 }

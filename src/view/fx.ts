@@ -38,6 +38,7 @@ import { DEATH_S, DEATH_REDUCED_S } from "./actors";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
+import type { SwordFxBridge } from "./skills/sword-fx-bridge";
 import type { FrostLance } from "./skills/frost-lance";
 import type { HeroFormationView } from "./skills/hero-formation-view";
 import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
@@ -270,7 +271,18 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const lineDirX: number[] = [];
   const lineDirZ: number[] = [];
   // Ô 1's layers (spawn, sheath, glints, glitter, slash-flash impacts, aftermath), ported from the lab (owner 23/11).
-  const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, { camera: renderer.camera, gl: renderer.stage.renderer });
+  let swordBridge: SwordFxBridge | null = null;
+  let swordLoading: Promise<void> | null = null;
+  const prepareSwordFx = (): Promise<void> | undefined => {
+    if (typeof document === "undefined" || typeof renderer.stage.renderer?.getContext !== "function" || disposed) return;
+    return swordLoading ??= import("./skills/sword-fx-bridge").then(async ({ SwordFxBridge }) => {
+      if (disposed) return;
+      swordBridge = new SwordFxBridge(renderer, { seat, reduced, locate: options.locate,
+        shake: amount => trauma.add(amount), hitStop: ms => { if (ms > 0) blow(ms >= 80 ? 5 : ms >= 65 ? 3 : 1); } });
+      await swordBridge.ready();
+    });
+  };
+  const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, { camera: renderer.camera, gl: renderer.stage.renderer, onSword: (...pose) => swordBridge?.lineSword(...pose) });
   const flipbooks = typeof document === "undefined" ? null : new FlipbookPlayer("/assets/immortality-cultivation/fx/");
   const crescentHost: CrescentHost | null = flipbooks === null ? null : { flipbooks, layer: group, camera: renderer.camera, rand: new Rand(530), time: 0,
     // Upload each crescent atlas and compile its material in prep, so the first cast does not stall (217 ms before).
@@ -308,11 +320,11 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   };
   let lastWorld: World | null = null;
   let lastTick = -1;
-  const clearCrescents = (): void => { crescent?.clear(); flipbooks?.clear(); crescentHitSerials.fill(-1); };
-  const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number): void => {
+  const clearCrescents = (): void => { swordBridge?.clear(); crescent?.clear(); flipbooks?.clear(); crescentHitSerials.fill(-1); };
+  const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number, fxKind = 0): void => {
     if (count <= 0) return;
     swordStats.asked += count;
-    swordStats.taken += swords.volley(count, x, z, toX, toZ, flat, radiusM);
+    swordStats.taken += swords.volley(count, x, z, toX, toZ, flat, radiusM, fxKind);
   };
 
   const streak = (x: number, z: number, toX: number, toZ: number, width = streakW): void => {
@@ -350,6 +362,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     async preload(world): Promise<void> {
       prepareCrescents(world);
       await Promise.all([
+        prepareSwordFx(), swords.ready,
         crescent?.ready, Promise.resolve(prepareFrost(world)).then(() => frost?.ready()), prepareFormations(),
       ]);
     },
@@ -372,6 +385,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       prepareCrescents(world);
       void prepareFrost(world)?.catch(error => console.warn("Frost preload failed", error));
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
+      swordBridge?.onEvents(events, world);
       for (const event of events) {
         switch (event.type) {
           case "hit": {
@@ -379,8 +393,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             const crescentHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
             const frostHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "frost-lance";
             if (event.source === "slot1" && lineFx !== null && event.seat === seat) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
-            else if (!crescentHit && !frostHit) hitFx.spark(p.x, p.y, p.z, event.tier);
-            if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null) {
+            else if (!crescentHit && !frostHit) { if (!swordBridge?.ownsHit(event)) hitFx.spark(p.x, p.y, p.z, event.tier); }
+            if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null && !swordBridge?.number(event, p)) {
               const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + 0.6, nz = p.z, tier = event.tier, style = numberStyle(event);
               const shown = (total = amount): void => { show(serial, total, nx, ny, nz, tier, style); };
               shown();
@@ -444,6 +458,10 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
               ultimateAt[event.seat] = nowMs;
             }
             const count = swordsFor(event.stage, event.count, quality, beat);
+            if (event.seat === seat && swordBridge?.active && (event.stage === "auto" || event.stage === "line" || event.stage === "ultimate")) {
+              if (event.stage === "ultimate" && beat === ULTIMATE_VOLLEYS - 1) blow(5);
+              break;
+            }
             if (event.skill === "ngu-kiem-quyet") {
               // Owner 23/11: the band flies side by side, a parallel row LINE_ROW_M wide (the sim's 2.5 m strip), not single file.
               const lane = (lineLane[event.seat] = ((lineLane[event.seat] ?? -1) + 1) % LINE_LANES);
@@ -458,7 +476,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
               lineDirZ[event.seat] = dz / len;
               if (event.seat === seat && lane === 0) lineFx?.release(event.x, event.z, dx, dz);
               lineFx?.launch(event.x + ox, event.z + oz, event.toX + ox, event.toZ + oz, LINE_SWORD.flightS, LINE_SWORD.overrun);
-            } else volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ, false, event.radiusM);
+            } else volley(event.seat === seat ? count : Math.max(1, Math.round(count * ALLY_SHARE)), event.x, event.z, event.toX, event.toZ, false, event.radiusM, event.stage === "line" ? 2 : event.stage === "zone-open" ? 4 : event.stage === "ultimate" ? 5 : event.stage === "auto" ? 6 : 0);
             if (event.stage === "line") streak(event.x, event.z, event.toX, event.toZ, event.widthM);
             // The last volley of Thiên Hà Kiếm Vũ is a T5 blow (feedback-profile.ts); its hits bring their own tiers.
             if (event.stage === "ultimate" && beat === ULTIMATE_VOLLEYS - 1) blow(5);
@@ -553,6 +571,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       swords.update(info.worldDt);
       // Like the lab's k1, the spam blades keep flying through hit-stop.
       lineFx?.update(info.dt);
+      if (world.phase !== "victory" && world.phase !== "defeat") swordBridge?.frame(world, info, swords);
       if (crescentHost !== null && world.phase !== "victory" && world.phase !== "defeat") {
         crescentHost.time = (world.tick + info.alpha) / 60;
         crescent?.update(info.worldDt);
@@ -568,6 +587,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       smoke.dispose();
       swords.dispose();
       lineFx?.dispose();
+      swordBridge?.dispose();
       crescent?.dispose();
       disposed = true;
       frost?.dispose();

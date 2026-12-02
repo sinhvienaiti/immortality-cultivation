@@ -15,6 +15,7 @@ import { HERO_ASSETS } from "../content/hero-assets";
 import { BladeSet, loadSwordModels } from "./skills/blades";
 import { RibbonPool, smooth01, SpritePool } from "./skills/fxkit";
 import { FaceRoll, patchSwordMaterial } from "./skills/sword-material";
+import type { SwordPoseVisitor } from "./swords";
 import { METAL_TRAIL } from "./skills/element-metal";
 
 const BASE = "/assets/immortality-cultivation/fx/k1/";
@@ -44,6 +45,7 @@ const FLASH_S = 0.12;
 export interface LineVolleyView {
   readonly camera?: THREE.Camera;
   readonly gl?: THREE.WebGLRenderer;
+  readonly onSword?: SwordPoseVisitor;
 }
 
 export interface LineVolleyFx {
@@ -142,6 +144,7 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
   const lastAlong = new Float32Array(SWORDS);
   let bx: Float32Array = new Float32Array(0), by: Float32Array = bx, bz: Float32Array = bx;
   let bn = 0;
+  const generation = new Uint32Array(SWORDS);
   let cursor = 0;
   let impacts = 0;
   const queuedContacts = new Float32Array(CONTACTS * 5);
@@ -213,7 +216,7 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
       const i = cursor;
       cursor = (cursor + 1) % SWORDS;
       const dx = toX - x, dz = toZ - z, l = Math.hypot(dx, dz) || 1;
-      sx[i] = x; sz[i] = z; ux[i] = dx / l; uz[i] = dz / l; len[i] = l; t[i] = 0; lastAlong[i] = 0; dur[i] = flightS; over[i] = overrun; shed[i] = 0; settled[i] = 0;
+      sx[i] = x; sz[i] = z; ux[i] = dx / l; uz[i] = dz / l; len[i] = l; t[i] = 0; generation[i] = generation[i]! + 1; lastAlong[i] = 0; dur[i] = flightS; over[i] = overrun; shed[i] = 0; settled[i] = 0;
       flash[i] = 0;
       const tr = METAL_TRAIL;
       wake.kill(i);
@@ -303,6 +306,7 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
         const gx = x - ux[i]! * BLADE_M * 0.5, gz = z - uz[i]! * BLADE_M * 0.5;
         if (ready) blades.set(i, gx, 1.2, gz, ux[i]!, 0, uz[i]!, BLADE_M / 1.1, faces.of(cam, gx, 1.2, gz, ux[i]!, 0, uz[i]!));
         flash[i] = Math.max(0, flash[i]! - dt);
+        if (ready) view.onSword?.(i, generation[i]!, 1, gx, 1.2, gz, ux[i]!, 0, uz[i]!, BLADE_M, t[i]!, 1);
         blades.look(i, 0.45, smooth01(flash[i]! / FLASH_S) * 0.6, RIM[0], RIM[1], RIM[2]);
         // Start the wake at the blade root rather than wrapping the pommel in light.
         wake.push(i, gx + ux[i]! * BLADE_M * bladeFrom, 1.2, gz + uz[i]! * BLADE_M * bladeFrom);

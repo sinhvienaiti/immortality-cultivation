@@ -108,6 +108,8 @@ export interface SwordSkillHost {
 /** Construction options: `k5Blades` overrides the tier's swarm size (lab measurements; at most K5_MAX). */
 export interface SwordSkillOptions {
   readonly k5Blades?: number;
+  /** Game adapter: sim owns all casts/hits; reserve stable trails for the existing sword pool. */
+  readonly externalSwords?: number;
 }
 
 /** What the caster's presence layer reads each frame (src/lab/presence.ts): typing level, which skill, releases so far. */
@@ -605,6 +607,8 @@ export class SwordSkillFx {
   /** The sword rain's drawing (round 3b): the gate and its ring of real swords (impostors), light strips and ground marks. */
   private readonly gate = new SkyGate(2);
   private readonly gateSwords = new SwordImpostors(GATE_SWORDS, 3, false);
+  /** Live host keeps its equipped GLB, whose own impostor atlas may not exist. */
+  private readonly worldGate = new BladeSet(GATE_SWORDS, 1.1, GATE_SWORDS, { hero: false, mid: false });
   /** The heaven sword: the full model in the transparent pass after the gate (it falls out of the gate's heart). */
   private readonly heaven = new BladeSet(1, 1.1, 1, { hero: true, mid: false });
   private readonly rainStrips = new LightStrips(160, 15);
@@ -631,6 +635,7 @@ export class SwordSkillFx {
 
   // ── Element layer (canon D59, element-kit.ts) ─────────────────────────────
   /** The element kit these shapes are drawn in (Metal: the layers of this file, no hooks). */
+  private worldMode = false;
   private kit: ElementKit = METAL;
   /** Its phase hooks on the stage (none for Metal): a hook that returns true replaces the Metal layer it stands for. */
   private hooks: SwordHooks = NO_HOOKS;
@@ -656,14 +661,15 @@ export class SwordSkillFx {
     quality: "low" | "medium" | "high" | "ultra",
     opts: SwordSkillOptions = {},
   ) {
-    this.formations = typeof document === "undefined" ? null : new HeroFormations(host.layer);
+    this.worldMode = opts.externalSwords !== undefined;
+    this.formations = typeof document === "undefined" || opts.externalSwords !== undefined ? null : new HeroFormations(host.layer);
     const tierN = quality === "low" ? 150 : quality === "medium" ? 225 : 300;
     this.poolN = Math.max(1, Math.min(K5_MAX, Math.round(opts.k5Blades ?? tierN)));
     this.dens = quality === "low" ? 0.5 : quality === "medium" ? 0.75 : 1;
     this.lite = quality === "low";
     this.baseTex = tex;
     // Hero swords draw the full model (and cast shadows); from the halo on, the textured LOD (WeaponDef.swarm).
-    this.blades = new BladeSet(BLADE_CAP, 1.1, HERO.halo);
+    this.blades = new BladeSet(BLADE_CAP, 1.1, HERO.halo, { hero: opts.externalSwords === undefined, mid: false });
     const L = host.layer;
     // Dark layers first, light on top (VFX_STANDARD §3.4: a dark layer behind bright ones).
     // Big soft discs and rings show only the cropped middle of their sheet (fewer pixels drawn, same look).
@@ -693,7 +699,7 @@ export class SwordSkillFx {
     this.shock = new SpritePool(64, tex.shock, "add", "camera", 14);
     this.star = new SpritePool(320, tex.star, "add", "camera", 14);
     this.flare = new SpritePool(48, tex.flare, "add", "camera", 15);
-    this.ribbons = new RibbonPool(RIBBONS, 18, tex.trace);
+    this.ribbons = new RibbonPool(opts.externalSwords === undefined ? RIBBONS : RIBBONS + 2 * opts.externalSwords, 18, tex.trace);
     // Steel-set colours here; applyColours below recolours them from the weapon.
     this.sigHex = new GroundSigil("hex", 7.2, 7.2, "#9fb2cc", "#ffffff");
     this.sigSpiral = new GroundSigil("spiral", 13.5, 13.5, "#a7b6cc", "#ffffff");
@@ -722,7 +728,7 @@ export class SwordSkillFx {
     for (const s of this.sigils) L.add(s.mesh);
     for (const p of this.pools) L.add(p.mesh);
     L.add(this.blades.mesh, this.ribbons.mesh, this.beams.mesh);
-    L.add(this.gate.mesh, this.gateSwords.mesh, this.heaven.mesh, this.rainStrips.mesh, this.rainMarks.mesh);
+    L.add(this.gate.mesh, this.gateSwords.mesh, this.worldGate.mesh, this.heaven.mesh, this.rainStrips.mesh, this.rainMarks.mesh);
     this.heaven.mesh.renderOrder = 4;
     for (let i = 0; i < 24; i += 1) {
       this.flights.push({ active: false, blade: 0, ribbon: 0, silk: -1, tail: false, t: 0, dur: 0, fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, arc: 0, target: -1, pierce: -1, power: 0, big: false, hit: -1, sx: 0, sy: 0, sz: 0, acc: 0, d0x: 0, d0y: 0, d0z: 0, turn: FLIGHT_TURN_S, ldx: 0, ldy: 0, ldz: 1, slot: "auto" });
@@ -892,6 +898,7 @@ export class SwordSkillFx {
       if (seq !== this.weaponSeq) return false;
       this.blades.setModel(models.full, models.lod);
       this.heaven.setModel(overlayModel(models.full));
+      this.worldGate.setModel(overlayModel(models.lod));
       this.gateSwords.setAtlas(atlas);
       this.weaponDef = def;
       this.ringGuard = def.motif?.ring === true;
@@ -956,6 +963,7 @@ export class SwordSkillFx {
   reset(): void {
     this.formations?.clear(); this.formationWords.clear();
     this.blades.hideAll();
+    this.worldGate.hideAll(); this.worldGate.sync();
     this.bDis.fill(0);
     this.bPres.fill(0);
     this.bShown.fill(0);
@@ -965,7 +973,7 @@ export class SwordSkillFx {
       f.silk = -1;
     }
     for (const e of this.emitters) e.active = false;
-    for (let i = 0; i < RIBBONS; i += 1) this.ribbons.kill(i);
+    for (let i = 0; i < this.ribbons.capacity; i += 1) this.ribbons.kill(i);
     for (const p of this.pools) p.clear();
     this.beams.clear();
     for (const s of this.sigils) {
@@ -1489,7 +1497,7 @@ export class SwordSkillFx {
   }
 
   private castK2(tx: number, tz: number): void {
-    this.host.play("skill1");
+    if (!this.worldMode) this.host.play("skill1");
     let dx = tx - this.c.x;
     let dz = tz - this.c.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -2428,6 +2436,7 @@ export class SwordSkillFx {
 
   /** A beast hit by Kiếm: impact layers, the field's reaction, death smoke and motes when it falls. */
   private strike(target: number, fromX: number, fromZ: number, power: number, scale: number, big: boolean): void {
+    if (this.worldMode) return; // Actual hit artwork/reactions arrive through impactWorld and the game actors.
     const T = this.host.targets;
     if (!T.alive(target)) return;
     let dx = T.x(target) - fromX;
@@ -2808,6 +2817,207 @@ export class SwordSkillFx {
    * rising and light streaks converging on the hand, all growing with the
    * word; the seal blazes at each key and at the release, then fades.
    */
+  /** Game-owned timelines. Only these visual helpers run: no target.hit(), target search, cast or damage clock. */
+  updateWorld(dt: number, draw: () => void): void {
+    this.time += dt;
+    for (const p of this.pools) p.dropOneFrame();
+    this.beams.dropOneFrame();
+    for (const s of this.sigils) s.tick(dt);
+    this.host.caster(this.c);
+    this.host.camera.getWorldPosition(this.camW);
+    this.host.camera.getWorldDirection(this.camF);
+    this.updateReveal(dt);
+    this.updateCharge(dt);
+    this.updateAura(dt);
+    this.use("guard");
+    this.updateGuard(dt);
+    this.updateFlights(dt);
+    this.use("k2"); this.updateK2(dt);
+    this.updateHalo(dt);
+    this.updateEmitters(dt);
+    draw();
+    this.settleBlades(dt);
+    this.blades.sync();
+    this.hooks.frame?.(dt);
+    for (const p of this.pools) p.update(dt);
+    this.beams.update(dt);
+    this.ribbons.setModed(this.auraOn);
+    this.ribbons.update(dt, this.host.camera);
+  }
+
+  /** The release is the sim's resolved cast, not a lab cast (which would schedule another set of hits). */
+  releaseWorld(slot: SwordSlot, tier: number): void {
+    this.setCharge(slot, -1);
+    this.sealNext = SLOT_SHAPE[slot];
+    this.sealSlot = slot;
+    this.burst(slot, tier);
+  }
+
+  /** Dress the actual rendered sword pose; stable trail slots never steal a live sword's tail. */
+  swordWorld(id: number, slot: SwordSlot, x: number, y: number, z: number, dx: number, dy: number, dz: number,
+    bladeM: number, age: number, fresh: boolean, alpha: number, dt: number): void {
+    this.use(slot);
+    const r = RIBBONS + id * 2, silk = r + 1;
+    const tr = this.kit.trail;
+    const motif = this.weaponDef.motif;
+    const back = bladeM * 0.25;
+    if (fresh) {
+      this.ribbons.start(r, x - dx * back, y - dy * back, z - dz * back, tr.widthM,
+        tr.core[0], tr.core[1], tr.core[2], alpha, 0.05);
+      this.ribbons.setRim(r, this.pal.rim[0] * tr.rimK, this.pal.rim[1] * tr.rimK, this.pal.rim[2] * tr.rimK);
+      if (tr.silk && motif?.silk) {
+        const l = motif.silkLight, k = 0.22 / Math.max(...l, 1e-3);
+        this.ribbons.start(silk, x, y, z, 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9 * alpha, 0.05);
+        this.ribbons.setRim(silk, l[0], l[1], l[2]);
+      }
+    }
+    this.ribbons.push(r, x - dx * back, y - dy * back, z - dz * back);
+    if (tr.silk && motif?.silk) this.pushSilk(silk, x, y, z, dx, dy, dz, back, id * 1.3);
+    // Same painted tip glint and loose sparkle as updateFlights; the mantle replaces only its own layers.
+    if (!this.auraOn) this.twinkle(x + dx * bladeM, y + dy * bladeM, z + dz * bladeM, 0.42 * alpha, -1, 0.9, this.time * 2.5 + id);
+    if (dt > 0 && (id % 3 === 0 || slot === "k1")) {
+      const m = this.motes.spec.reset();
+      m.x = x; m.y = y; m.z = z; m.vy = 0.6; m.drag = 2;
+      m.life = 0.35; m.size0 = 0.2; m.size1 = 0.08; m.a = alpha;
+      this.col(m, this.pal.mote, 1); this.motes.emit();
+    }
+    if (this.swordAura?.on) {
+      const a = this.swordAura.input;
+      a.id = 400 + id; a.gx = x; a.gy = y; a.gz = z; a.dx = dx; a.dy = dy; a.dz = dz;
+      a.blade = bladeM; a.pommelY = this.swordAura.pommelY; a.widthK = 1;
+      a.cls = slot === "k1" || slot === "auto" ? AURA_LEAD : 1;
+      a.state = AURA_FLY; a.level = 1; a.releaseAge = age; a.presence = alpha;
+      a.dissolve = 0; a.bright = 1; a.diving = dy < -0.4; a.hero = a.cls === AURA_LEAD;
+      this.swordAura.push();
+    }
+  }
+
+  /** Original auto and K2 recipes, with the live sim's locked target. Their lab damage path is disabled. */
+  autoWorld(target: number): void {
+    if (target < 0) return;
+    this.host.caster(this.c); this.use("auto"); this.host.hand(this.v);
+    this.launch(HERO.auto + this.pickAutoSlot(), this.v.x, this.v.y, this.v.z, target, T_AUTO_HIT, 0.9, 0.35, -1, 0.24, false, "auto");
+    this.releaseFlash(0.7, 3.5, 1.2, 1);
+  }
+  lineWorld(tx: number, tz: number): void {
+    this.host.caster(this.c); this.use("k2");
+    this.castTyped = this.charge.k2 >= 0;
+    this.setCharge("k2", -1); this.castK2(tx, tz);
+    this.host.hand(this.v); this.k2.jx = this.v.x - this.k2.ax; this.k2.jy = this.v.y - 0.9; this.k2.jz = this.v.z - this.k2.az;
+  }
+  rainLandingWorld(x: number, z: number, index: number): void {
+    this.use("k5");
+    this.sparkBurst(x, 0.3, z, this.n(index < 6 ? 6 : 2), index < 6 ? 1.1 : 0.6);
+    if (index < 6) { this.groundShockAt(x, z, 0.3, 3.4, 0.35, 0.85); this.twinkle(x, 0.6, z, 2.6, 0.14, 1); }
+  }
+
+  stopSwordWorld(id: number): void {
+    this.ribbons.stop(RIBBONS + id * 2, 0.18);
+    this.ribbons.stop(RIBBONS + id * 2 + 1, 0.32);
+  }
+
+  /** A real sim contact. This emits only artwork; actors and the existing feedback profile own the reaction. */
+  impactWorld(slot: SwordSlot, at: THREE.Vector3, dx: number, dz: number, light: boolean): void {
+    this.use(slot);
+    if (light) {
+      this.u.copy(at);
+      this.areaHitMetal(dx, dz, 0.5, true);
+    } else {
+      this.impact(at, slot === "auto" || slot === "k1" ? 1 : 1.2, dx, dz, 0.9, slot === "k5");
+      this.slashAt(at, this.cutAngle(dx, dz), slot === "k2" ? 3.4 : 1.5);
+    }
+    // The lab makes one aftermath per area blow, not an overlapping glow/emitter at every victim.
+    if (!light) this.aftermath(at.x, at.z, 1.1, 1.2, 18);
+  }
+
+  /** Six anchored columns and crossing sword-light from the lab's K4, with the sim's actual radius/beat. */
+  zoneWorld(x: number, z: number, radius: number, hold: number, beat: boolean): void {
+    this.use("k4");
+    for (let j = 0; j < 6; j += 1) {
+      const a = j * Math.PI / 3;
+      const cx = x + Math.cos(a) * radius, cz = z + Math.sin(a) * radius;
+      this.show(HERO.k4 + j, cx, 0.55, cz, Math.cos(a) * 0.12, -1, Math.sin(a) * 0.12, K4_SWORD * hold);
+      this.beamAt(cx, 0.02, cz, 0, 1, 0, 3.4, 0.3, -1, 0.4 * hold, 0.4 * hold, 0.02, 0.7, 0);
+      if (beat && j < 3) this.beamAt(cx, 0.7, cz, -Math.cos(a), 0, -Math.sin(a), radius * 2, 0.75, 0.26, 1.2, 0.85, 0.1, 0.15, 0.09);
+    }
+    if (beat) {
+      this.groundShockAt(x, z, 0.5, radius, 0.4, 0.6);
+      this.twinkle(x, 0.8, z, 2.2, 0.16, 1);
+    }
+  }
+
+  /** Gate/columns/heaven sword from K5, clocked by seconds since the authoritative resolved cast. */
+  rainWorld(x: number, z: number, radius: number, age: number, beat: boolean, dt = 0): void {
+    this.use("k5");
+    const L = this.rainStrips, M = this.rainMarks; L.begin(); M.begin();
+    if (age < 0 || age > 3.9) { this.gate.hide(); this.gateSwords.hide(); this.worldGate.hideAll(); this.worldGate.sync(); this.heaven.hide(0); this.heaven.sync(); L.end(); M.end(); return; }
+    if (this.host.camera instanceof THREE.PerspectiveCamera) this.gate.place(this.host.camera, 0.6, 24, 0.48);
+    const close = smooth01((age - 2.4) / 0.5);
+    this.gate.set(easeOutCubic(clamp01(age / 0.35)) * (1 - 0.35 * close), smooth01(age / 0.12) * (1 - close),
+      Math.max(0, 1 - Math.abs(age - 2) / 0.25), age * 0.35, this.time);
+    const look = this.gate.look;
+    for (let i = 0; i < GATE_SWORDS; i++) {
+      if (look.alpha < 0.003) { this.worldGate.hide(i); continue; }
+      this.gate.swordAt(this.host.camera, i, this.v, this.w);
+      const dx = this.w.x - this.v.x, dy = this.w.y - this.v.y, dz = this.w.z - this.v.z;
+      const length = Math.hypot(dx, dy, dz);
+      this.worldGate.setWhole(i, (this.v.x + this.w.x) / 2, (this.v.y + this.w.y) / 2, (this.v.z + this.w.z) / 2,
+        dx, dy, dz, length, this.faceRoll(this.v.x, this.v.y, this.v.z, dx, dy, dz));
+      this.worldGate.look(i, 0.55 + 0.6 * look.flare, 0.4 * look.flare, 0.2, 0.7, 0.9, 1 - look.alpha);
+    }
+    this.worldGate.sync();
+    for (let j = 0; j < 4; j += 1) {
+      const a = j * Math.PI / 2, fade = smooth01(age / 0.18) * (1 - smooth01((age - 2.3) / 0.5));
+      const cx = x + Math.cos(a) * radius, cz = z + Math.sin(a) * radius;
+      L.push(cx, 0, cz, cx, 24, cz, 15, 0.16, fade, 4.5, -age * 2.2 + a, 0.04);
+    }
+    const u = clamp01((age - 1.74) / 0.26);
+    if (age >= 1.74) {
+      const e = easeInCubic(u), fade = 1 - smooth01((age - 3.2) / 0.6);
+      this.showHeaven(this.gate.centre.x + (x - this.gate.centre.x) * e,
+        this.gate.centre.y * (1 - e) - 1.2 * e, this.gate.centre.z + (z - this.gate.centre.z) * e, 1 - fade, u < 1);
+    }
+    if (beat) {
+      this.groundShockAt(x, z, 0.8, radius, 0.6, 0.9);
+      this.rays(x, 1.2, z, this.n(12), 4, 0.16, 0.18, 0);
+      this.sparkBurst(x, 0.6, z, this.n(20), 1.6);
+    }
+    // The lab's fissure/embers, rather than a broad additive glow covering the whole damage area.
+    if (age >= 2) {
+      const t = age - 2, rev = easeOutCubic(clamp01(t / 0.22));
+      const heat = 2.6 * Math.exp(-t * 4) + 0.8, fade = 1 - smooth01((age - 3.2) / 0.6);
+      M.push(MARK_RIFT, x, z + radius / 6, -0.38, radius * 1.6, radius * 0.64, 17, rev, fade, heat, 0.9, 0.75);
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        M.push(MARK_STAR, x + Math.cos(a) * radius * 0.72, z + Math.sin(a) * radius * 0.5,
+          a, 2.6, 2.6, i * 7, 1, fade, heat, 0.75, 0.8);
+      }
+      this.rainEmberAcc += 60 * this.dens * dt * fade;
+      while (this.rainEmberAcc >= 1) { this.rainEmberAcc--; this.riseMote(x, 0.1, z, radius * 0.4, 0.07); }
+    }
+    L.end(); M.end();
+  }
+
+  wardWorld(stage: "start" | "block" | "end", x: number, z: number): void {
+    this.host.caster(this.c); this.use("guard");
+    if (stage === "start") this.castGuard();
+    else if (stage === "block") this.block(x, z);
+    else if (this.guard.active && this.guard.closeT < 0) this.guard.closeT = 0;
+  }
+
+  /** Release instance-owned resources; the cached approved weapon geometry/material/maps stay shared. */
+  disposeWorld(): void {
+    this.reset();
+    for (const object of [...this.pools.map(p => p.mesh), this.beams.mesh, this.ribbons.mesh, ...this.sigils.map(s => s.mesh)]) {
+      object.removeFromParent(); object.geometry.dispose();
+      for (const mat of Array.isArray(object.material) ? object.material : [object.material]) mat.dispose();
+    }
+    this.gate.dispose(); this.gateSwords.dispose(); this.rainStrips.dispose(); this.rainMarks.dispose();
+    for (const set of [this.blades, this.heaven, this.worldGate]) set.mesh.traverse(o => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose(); // BladeSet's geometry view owns only its instance attributes.
+    });
+  }
+
   /** The drawn typing progress of each word being typed eases toward its keys (no step a key, no hard sigil edge). */
   private updateReveal(dt: number): void {
     const ch = this.charge;
@@ -3697,7 +3907,7 @@ export class SwordSkillFx {
     }
     if (!k.hit && k.t >= T_K2_HIT) {
       k.hit = true;
-      const n = this.host.targets.inCapsule(k.ax, k.az, k.bx, k.bz, 0.6 + 0.4, this.hits);
+      const n = this.worldMode ? 0 : this.host.targets.inCapsule(k.ax, k.az, k.bx, k.bz, 0.6 + 0.4, this.hits);
       const T = this.host.targets;
       for (let i = 0; i < n; i += 1) {
         const b = this.hits[i]!;
