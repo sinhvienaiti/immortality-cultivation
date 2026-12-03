@@ -85,6 +85,7 @@ import { expectedTicks, gradeOf } from "../typing/grading";
 import { DEFAULT_GRIP, HandSword, type GripPose } from "./hand-sword";
 import { BodyProxy } from "./body-proxy";
 import { TwinPearlGreybox, type TwinCastReport } from "./twin-pearl-greybox";
+import { IceMeteorRainLab } from "./ice-meteor-rain";
 
 const params = new URLSearchParams(location.search);
 const quality = (["low", "medium", "high", "ultra"].includes(params.get("q") ?? "") ? params.get("q") : "high") as Quality;
@@ -197,6 +198,7 @@ const ribbonNoise = tex("smoke_01");
 const herd = new LabHerd();
 const caster = new LabCaster();
 view.layers.actors.add(herd.group, caster.root);
+const iceMeteorRain = new IceMeteorRainLab(view, caster, herd.group);
 // ?key2=twin-pearl: the grey box of key 2 on its own sim world; the stand-in herd hides (the grey box draws the sim's beasts).
 const greybox = params.get("key2") === "twin-pearl" ? new TwinPearlGreybox(view.camera, () => ({ x: caster.x, y: 1.2, z: caster.z })) : null;
 if (greybox !== null) {
@@ -214,6 +216,20 @@ const zoom = new CameraZoom();
 const freeOrbit = new LabOrbit(view.stage.renderer.domElement);
 /** A fixed camera set by __lab.camera (not "play"): the zoom leaves it alone until "play" again. */
 let customCamera = false;
+function castIceMeteorRain(): boolean {
+  customCamera = true;
+  zoom.set(0);
+  placeCamera(view.camera, 55, 66, 0, -6);
+  camBase.copy(view.camera.position);
+  return iceMeteorRain.cast();
+}
+function leaveIceMeteorRain(): void {
+  if (!iceMeteorRain.active) return;
+  iceMeteorRain.deactivate();
+  customCamera = false;
+  view.resize();
+  camBase.copy(view.camera.position);
+}
 const kick = new CameraKick();
 // Screen effects by tier (canon D58 (3), POWER_RESEARCH.md): trauma shake, punch, hit-stop, slow motion,
 // darkening, flash and edge split in one pass before the OutputPass. Made before any other overlay, so its
@@ -427,6 +443,10 @@ const KICK_M_PER_PX = 0.02;
 // The kit stage's one impact light jumps to each new flash at full strength: the lab lights its flashes itself.
 view.stage.impactLight.removeFromParent();
 const lights = new FlashLights(view.layers.fx, quality === "low" ? 1 : quality === "medium" ? 2 : 3);
+iceMeteorRain.onImpact = (i) => {
+  screen.shake(i === 0 ? 7 : 4.5, .16, .12);
+  screen.punch(i === 0 ? .012 : .006, .14);
+};
 
 const hostApi: SwordSkillHost = {
   layer: view.layers.fx,
@@ -958,6 +978,7 @@ let typedMode = params.get("typed") === "1";
 type LabSlot = SwordSlot | "k7";
 
 function type(slot: LabSlot): void {
+  leaveIceMeteorRain();
   // Keys wait while the cut-in holds the world (the typing timer is stopped too).
   if (cutin.active) return;
   if (slot === "k2" && greybox !== null) {
@@ -1075,6 +1096,7 @@ function updateTyping(dt: number): void {
 }
 
 function reset(): void {
+  leaveIceMeteorRain();
   typing = null;
   greybox?.reset();
   fx.reset();
@@ -1114,6 +1136,7 @@ window.addEventListener("keydown", (e) => {
   lastKeyStamp = e.timeStamp;
   const slot = KEYS[e.key];
   if (slot) type(slot);
+  else if (e.key.toLowerCase() === "m") void iceMeteorRain.ready.then(castIceMeteorRain);
   else if (greybox !== null && (e.key === "l" || e.key === "L")) greybox.nextLayout();
   else if (greybox !== null && (e.key === "n" || e.key === "N")) greybox.refillAll();
   else if (greybox !== null && (e.key === "v" || e.key === "V")) greybox.addBoss();
@@ -1158,6 +1181,7 @@ if (params.get("ui") !== "0") {
     ["Z", "Zoom: close view / whole field (wheel, = and - too)"],
     ["O", "Orbit: drag to turn the view all round (O again: play camera)"],
     ["A", "Sword aura on / off"],
+    ["M", "Ice Meteor Rain · xm26"],
   ];
   if (greybox !== null) {
     names[2] = ["2", "Twin Dragons, One Burning Pearl · grey box (sim volumes)"];
@@ -1277,6 +1301,7 @@ function frame(dt: number): void {
   updateBolt(world);
   herd.update(world);
   caster.update(world);
+  iceMeteorRain.update(world);
   flushTyping();
   // The real dt too: timelines on sim ticks (the K4 beats) do not slow in a hit-stop.
   stage.begin();
@@ -1383,6 +1408,7 @@ declare global {
   interface Window {
     __lab?: {
       ready: boolean;
+      iceMeteorRain: { cast(): boolean; crowd(count: number): void; state(): Record<string, unknown>; renderer: THREE.WebGLRenderer };
       /** Ticket 258b: GPU checks of FlipbookPool v2 (programs, GPU vs CPU, mask decode); off-screen, no time passes. */
       flipbookProbe(): Promise<FlipbookProbeReport>;
       type(slot: SwordSlot | "k7"): void;
@@ -1556,7 +1582,7 @@ void (async () => {
     document.fonts.load('700 36px "Cormorant Garamond"', ULT_CUTIN.name),
     document.fonts.load('italic 700 54px "Cormorant Garamond"', "0123456789.KM×"),
   ]).catch(() => undefined);
-  await Promise.all([herd.load(), caster.load(), look.ready, equipped, elemented, fonts]);
+  await Promise.all([herd.load(), caster.load(), look.ready, equipped, elemented, fonts, iceMeteorRain.ready]);
   if (caster.model !== null) {
     presence.attach(caster.model);
     const names = collectLayerNames(fx, new Map());
@@ -1614,6 +1640,7 @@ void (async () => {
   caster.start();
   window.__lab = {
     ready: true,
+    iceMeteorRain: { cast: castIceMeteorRain, crowd: n => iceMeteorRain.activate(n), state: () => iceMeteorRain.state(), renderer: view.stage.renderer },
     flipbookProbe: () => runFlipbookProbe(view.stage.renderer),
     type,
     // The caster acts the slot first: SwordSkillHost.play names only a clip (K4 asks for Skill2 like the guard, K1 for Attack
