@@ -2992,6 +2992,9 @@ export class SwordSkillFx {
       const e = easeInCubic(u), fade = 1 - smooth01((age - 3.2) / 0.6);
       this.showHeaven(this.gate.centre.x + (x - this.gate.centre.x) * e,
         this.gate.centre.y * (1 - e) - 1.2 * e, this.gate.centre.z + (z - this.gate.centre.z) * e, 1 - fade, u < 1);
+    } else {
+      // A new cast may replace the preceding aftermath before its giant sword has expired.
+      this.heaven.hide(0); this.heaven.sync();
     }
     if (beat) {
       this.groundShockAt(x, z, 0.8, radius, 0.6, 0.9);
