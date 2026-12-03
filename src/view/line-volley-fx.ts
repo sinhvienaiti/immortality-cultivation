@@ -105,6 +105,8 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
       const material = full.material.clone();
       const look = { ...full.look, hiltEmission: 0.18 };
       patchSwordMaterial(material, look);
+      material.emissiveMap = material.map;
+      material.emissive.setRGB(0.45, 0.7, 0.9); material.emissiveIntensity = 0.9;
       ownMaterial = material;
       ownGeometry = full.geometry.clone();
       // Preserve the approved mesh and maps; its face and thickness need more pixels at the 55° play camera.

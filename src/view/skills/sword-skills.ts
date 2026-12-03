@@ -53,7 +53,7 @@ import { METAL } from "./element-metal";
 import type { ElementStage } from "./element-stage";
 import { approach, BeamPool, clamp01, easeInCubic, easeOutCubic, easeOutQuad, GroundSigil, pulse, Rand, RibbonPool, SEAL_SHAPE, smooth01, SpritePool, type SpriteSpec } from "./fxkit";
 import { loadSwordAtlas, SwordImpostors } from "./real-swords";
-import { applyBladeLook, FaceRoll } from "./sword-material";
+import { applyBladeLook, FaceRoll, patchSwordMaterial } from "./sword-material";
 import { AURA_FADE, AURA_FLY, AURA_LEAD, AURA_STRIKE, AURA_WAIT, type SwordAura } from "./sword-aura";
 import { GroundMarks, LightStrips, MARK_RIFT, MARK_STAR, SkyGate, GATE_SWORDS } from "./sword-rain";
 import type { TargetField } from "./targets";
@@ -110,6 +110,7 @@ export interface SwordSkillOptions {
   readonly k5Blades?: number;
   /** Game adapter: sim owns all casts/hits; reserve stable trails for the existing sword pool. */
   readonly externalSwords?: number;
+  readonly impactRays?: THREE.Texture;
 }
 
 /** What the caster's presence layer reads each frame (src/lab/presence.ts): typing level, which skill, releases so far. */
@@ -448,6 +449,9 @@ export class SwordSkillFx {
   private readonly aura: SpritePool;
   private readonly shock: SpritePool;
   private readonly beams: BeamPool;
+  private readonly energy: SpritePool;
+  private readonly impactRays: SpritePool;
+  private readonly energyMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly ribbons: RibbonPool;
   private readonly sigHex: GroundSigil;
   private readonly sigSpiral: GroundSigil;
@@ -675,11 +679,11 @@ export class SwordSkillFx {
     // Big soft discs and rings show only the cropped middle of their sheet (fewer pixels drawn, same look).
     // Long-lived layers that are not flashes (dark discs, ink, smoke, ground glows) ease in over NON_FLASH_IN_S,
     // a few frames after the flash they sit under (§3.4 layers 2–3 frames apart): nothing pops on.
-    this.groundDark = new SpritePool(48, tex.glow, "ink", "ground", 3, { crop: CROP_INK, fadeIn: NON_FLASH_IN_S });
+    this.groundDark = new SpritePool(48, tex.glow, "ink", "ground", 3, { crop: CROP_INK, fadeIn: NON_FLASH_IN_S, twoSided: this.worldMode });
     this.groundInk = new SpritePool(160, tex.scorch, "ink", "ground", 4, { fadeIn: NON_FLASH_IN_S });
-    this.groundGlow = new SpritePool(96, tex.glow, "add", "ground", 5, { crop: CROP_LIGHT, fadeIn: NON_FLASH_IN_S });
-    this.groundRing = new SpritePool(96, tex.ring, "add", "ground", 6, { crop: CROP_RING, cropFade: 0.97 });
-    this.groundShock = new SpritePool(64, tex.shock, "add", "ground", 6);
+    this.groundGlow = new SpritePool(96, tex.glow, "add", "ground", 5, { crop: CROP_LIGHT, fadeIn: NON_FLASH_IN_S, twoSided: this.worldMode });
+    this.groundRing = new SpritePool(96, tex.ring, "add", "ground", 6, { crop: CROP_RING, cropFade: 0.97, twoSided: this.worldMode });
+    this.groundShock = new SpritePool(64, tex.shock, "add", "ground", 6, { twoSided: this.worldMode });
     this.twirl = new SpritePool(32, tex.twirl, "add", "ground", 7);
     this.smoke = new SpritePool(240, tex.smoke, "ink", "camera", 8, { fadeIn: NON_FLASH_IN_S });
     this.splash = new SpritePool(160, tex.splash, "ink", "camera", 9, { fadeIn: NON_FLASH_IN_S });
@@ -694,12 +698,18 @@ export class SwordSkillFx {
     this.slash = new SpritePool(96, tex.slash, "add", "camera", 12);
     // Beams: light pillars and rays, and the thin one-frame trails behind falling swords (≤ RAIN_DROPS a frame).
     this.beams = new BeamPool(640 + RAIN_DROPS, 13);
+    // xa69: unchanged painted streaks wrap the real blade; no analytic blade silhouette.
+    this.energy = new SpritePool(2800, tex.trace, "add", "camera", 14, { pull: 0 });
+    this.energy.mesh.name = "sword-energy-sheaths";
+    this.impactRays = new SpritePool(64, opts.impactRays ?? tex.star, "add", "camera", 13, { pull: 0.4 });
+    this.impactRays.mesh.name = "sword-impact-rays";
+    (this.energy.mesh.material as THREE.Material).depthTest = false;
     this.spark = sparkInGlow ? this.glow : new SpritePool(800, tex.spark, "add", "camera", 13);
     this.motes = moteInGlow ? this.glow : new SpritePool(700, tex.mote, "add", "camera", 13);
     this.shock = new SpritePool(64, tex.shock, "add", "camera", 14);
     this.star = new SpritePool(320, tex.star, "add", "camera", 14);
     this.flare = new SpritePool(48, tex.flare, "add", "camera", 15);
-    this.ribbons = new RibbonPool(opts.externalSwords === undefined ? RIBBONS : RIBBONS + 2 * opts.externalSwords, 18, tex.trace);
+    this.ribbons = new RibbonPool(opts.externalSwords === undefined ? RIBBONS : RIBBONS + 4 * opts.externalSwords, 18, tex.trace);
     // Steel-set colours here; applyColours below recolours them from the weapon.
     this.sigHex = new GroundSigil("hex", 7.2, 7.2, "#9fb2cc", "#ffffff");
     this.sigSpiral = new GroundSigil("spiral", 13.5, 13.5, "#a7b6cc", "#ffffff");
@@ -721,7 +731,7 @@ export class SwordSkillFx {
     this.pools = [
       ...new Set([
         this.groundDark, this.groundInk, this.groundGlow, this.groundRing, this.groundShock, this.twirl, this.smoke, this.splash,
-        this.aura, this.backGlow, this.backStar, this.glow, this.slash, this.spark, this.motes, this.shock, this.star, this.flare, this.handRing,
+        this.aura, this.backGlow, this.backStar, this.glow, this.energy, this.impactRays, this.slash, this.spark, this.motes, this.shock, this.star, this.flare, this.handRing,
       ]),
     ];
     this.sigils = [this.sigCrack, this.sigCrackS, this.sigHex, this.sigSpiral, this.sigArcs, this.sigLine, this.sigArrow, this.sigSeal];
@@ -730,6 +740,7 @@ export class SwordSkillFx {
     L.add(this.blades.mesh, this.ribbons.mesh, this.beams.mesh);
     // Painted sword-light stays legible across a large target's silhouette; sword models still depth-test.
     if (this.worldMode) {
+      for (const pool of [this.slash, this.star, this.impactRays]) (pool.mesh.material as THREE.Material).depthTest = false;
       const material = this.ribbons.mesh.material;
       for (const m of Array.isArray(material) ? material : [material]) m.depthTest = false;
       if (this.ribbons.modedProgram) this.ribbons.modedProgram.depthTest = false;
@@ -746,7 +757,7 @@ export class SwordSkillFx {
       flare: [this.flare],
       star: this.lite ? [this.star] : [this.star, this.backStar],
       spark: sparkInGlow ? [] : [this.spark],
-      trace: [this.ribbons],
+      trace: [this.ribbons, this.energy],
       slash: [this.slash],
       mote: moteInGlow ? [] : [this.motes],
       smoke: [this.smoke],
@@ -902,7 +913,19 @@ export class SwordSkillFx {
     const seq = (this.weaponSeq += 1);
     return Promise.all([loadSwordModels(def), loadSwordAtlas(def.impostor)]).then(([models, atlas]) => {
       if (seq !== this.weaponSeq) return false;
-      this.blades.setModel(models.full, models.lod);
+      if (this.worldMode) {
+        for (const material of this.energyMaterials) material.dispose();
+        this.energyMaterials.length = 0;
+        const radiant = (model: typeof models.full) => {
+          const material = model.material.clone();
+          patchSwordMaterial(material, model.look);
+          // Emission follows the approved model's own colour map; the silhouette and UVs stay intact.
+          material.emissiveMap = material.map; material.emissive.setRGB(0.45, 0.7, 0.9); material.emissiveIntensity = 0.9;
+          this.energyMaterials.push(material);
+          return { ...model, material };
+        };
+        this.blades.setModel(radiant(models.full), radiant(models.lod));
+      } else this.blades.setModel(models.full, models.lod);
       this.heaven.setModel(overlayModel(models.full));
       this.worldGate.setModel(overlayModel(models.lod));
       this.gateSwords.setAtlas(atlas);
@@ -1097,6 +1120,8 @@ export class SwordSkillFx {
       this.bCard[i] = k * P[o + 7]!;
       const roll = this.bRoll[i]! + this.faceRoll(P[o]!, P[o + 1]!, P[o + 2]!, P[o + 3]!, P[o + 4]!, P[o + 5]!);
       this.blades.set(i, P[o]!, P[o + 1]!, P[o + 2]!, P[o + 3]!, P[o + 4]!, P[o + 5]!, P[o + 6]! * k, roll);
+      if (this.worldMode) this.energyBlade(P[o]!, P[o + 1]!, P[o + 2]!, P[o + 3]!, P[o + 4]!, P[o + 5]!,
+        1.1 * P[o + 6]! * k, k * P[o + 7]!);
       const aura = this.bAura[i]!;
       this.bAura[i] = 0;
       if (aura > 0 && this.swordAura !== null && this.swordAura.on) {
@@ -2022,7 +2047,7 @@ export class SwordSkillFx {
     const r = this.nextRibbon();
     const l = m.silkLight;
     const k = 0.22 / Math.max(l[0], l[1], l[2], 1e-3);
-    this.ribbons.start(r, x, y, z, this.worldMode ? 1.1 : 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9, fadeIn);
+    this.ribbons.start(r, x, y, z, this.worldMode ? 1.5 : 0.11, l[0] * k, l[1] * k, l[2] * k, 0.9, fadeIn);
     this.ribbons.setRim(r, l[0], l[1], l[2]);
     if (this.worldMode) this.ribbons.setSilk(r, m.silkDeep, m.silkLight, 8);
     return r;
@@ -2135,7 +2160,7 @@ export class SwordSkillFx {
     // in the skill's rim. `width` was the old band's; the real sword carries its own width now.
     void width;
     const tr = this.kit.trail;
-    this.ribbons.start(f.ribbon, fx, fy, fz, tr.widthM, tr.core[0], tr.core[1], tr.core[2], 1, Math.min(0.1, dur * 0.5));
+    this.ribbons.start(f.ribbon, fx, fy, fz, tr.widthM * (this.worldMode ? 2.2 : 1), tr.core[0], tr.core[1], tr.core[2], 1, Math.min(0.1, dur * 0.5));
     this.ribbons.setRim(f.ribbon, this.pal.rim[0] * tr.rimK, this.pal.rim[1] * tr.rimK, this.pal.rim[2] * tr.rimK);
     // The aura's SilkTail (SWORD_AURA §3.A, §4.6): one silk ribbon in the tassel's colours replaces the sword-light and
     // the silk beside it on key 1's swords (Metal; Fire's flame trail is its SilkTail), 0.9 of the sword long.
@@ -2862,27 +2887,52 @@ export class SwordSkillFx {
     this.burst(slot, tier);
   }
 
+  /** Four overlapping painted streaks along the spine, with a soft element-coloured sheath. */
+  private energyBlade(x: number, y: number, z: number, dx: number, dy: number, dz: number, blade: number, alpha: number): void {
+    if (blade < 0.08 || alpha < 0.003) return;
+    for (let j = 0; j < 5; j++) {
+      const halo = j === 4, along = halo ? 0.5 : 0.12 + j * 0.25;
+      const s = this.energy.spec.reset();
+      s.x = x + dx * blade * along; s.y = y + dy * blade * along; s.z = z + dz * blade * along;
+      s.vx = dx; s.vy = dy; s.vz = dz; s.life = -1;
+      s.size0 = s.size1 = blade * (halo ? 0.42 : 0.26 * (1 - j * 0.18));
+      s.stretch = blade * (halo ? 1.5 : 0.65); s.aspect = halo ? 1.4 : 1.2;
+      s.a = alpha * (halo ? 0.55 : 1);
+      if (halo) this.col(s, this.pal.rim, 1);
+      else { s.r = 4.8; s.g = 5.5; s.b = 6; }
+      this.energy.emit();
+    }
+    this.twinkle(x + dx * blade, y + dy * blade, z + dz * blade, blade * 0.65, -1, alpha, this.time * 2);
+  }
+
   /** Dress the actual rendered sword pose; stable trail slots never steal a live sword's tail. */
   swordWorld(id: number, slot: SwordSlot, x: number, y: number, z: number, dx: number, dy: number, dz: number,
     bladeM: number, age: number, fresh: boolean, alpha: number, dt: number): void {
     this.use(slot);
-    const r = RIBBONS + id * 2, silk = r + 1;
+    const r = RIBBONS + id * 4, silk = r + 1;
     const tr = this.kit.trail;
     const motif = this.weaponDef.motif;
     const back = bladeM * 0.25;
+    // Both model paths bake the guard at the origin and the tip along +Y.
+    this.energyBlade(x, y, z, dx, dy, dz, bladeM, alpha);
     if (fresh) {
-      this.ribbons.start(r, x - dx * back, y - dy * back, z - dz * back, tr.widthM,
-        tr.core[0], tr.core[1], tr.core[2], alpha, 0.05);
+      this.ribbons.start(r, x - dx * back, y - dy * back, z - dz * back, tr.widthM * 2.2,
+        tr.core[0] * 1.6, tr.core[1] * 1.6, tr.core[2] * 1.6, alpha, 0.05);
       this.ribbons.setRim(r, this.pal.rim[0] * tr.rimK, this.pal.rim[1] * tr.rimK, this.pal.rim[2] * tr.rimK);
       if (tr.silk && motif?.silk) {
         const l = motif.silkLight, k = 0.22 / Math.max(...l, 1e-3);
-        this.ribbons.start(silk, x, y, z, slot === "k1" ? 0.48 : 1.1, l[0] * k, l[1] * k, l[2] * k, 0.9 * alpha, 0.05);
-        this.ribbons.setRim(silk, l[0], l[1], l[2]);
-        this.ribbons.setSilk(silk, motif.silkDeep, motif.silkLight, slot === "k5" ? 5 : 10);
+        for (let layer = 0; layer < (slot === "k5" ? 1 : 3); layer++) {
+          const tail = silk + layer;
+          this.ribbons.start(tail, x, y, z, (slot === "k5" ? 0.85 : 1.5) * (1 - layer * 0.16),
+            l[0] * k, l[1] * k, l[2] * k, (layer ? 0.5 : 0.9) * alpha, 0.05);
+          this.ribbons.setRim(tail, l[0], l[1], l[2]);
+          this.ribbons.setSilk(tail, motif.silkDeep, motif.silkLight, slot === "k5" ? 5 : 10 - layer);
+        }
       }
     }
     this.ribbons.push(r, x - dx * back, y - dy * back, z - dz * back);
-    if (tr.silk && motif?.silk) this.pushSilk(silk, x, y, z, dx, dy, dz, back, id * 1.3);
+    if (tr.silk && motif?.silk) for (let layer = 0; layer < (slot === "k5" ? 1 : 3); layer++)
+      this.pushSilk(silk + layer, x, y, z, dx, dy, dz, back + layer * 0.3, id * 1.3 + layer * 2.1);
     // Same painted tip glint and loose sparkle as updateFlights; the mantle replaces only its own layers.
     if (!this.auraOn) this.twinkle(x + dx * bladeM, y + dy * bladeM, z + dz * bladeM, 0.42 * alpha, -1, 0.9, this.time * 2.5 + id);
     if (dt > 0 && (id % 3 === 0 || slot === "k1")) {
@@ -2922,8 +2972,8 @@ export class SwordSkillFx {
   }
 
   stopSwordWorld(id: number): void {
-    this.ribbons.stop(RIBBONS + id * 2, 0.18);
-    this.ribbons.stop(RIBBONS + id * 2 + 1, 0.55);
+    this.ribbons.stop(RIBBONS + id * 4, 0.28);
+    for (let layer = 1; layer <= 3; layer++) this.ribbons.stop(RIBBONS + id * 4 + layer, 0.55);
   }
 
   /** A real sim contact. This emits only artwork; actors and the existing feedback profile own the reaction. */
@@ -2934,13 +2984,31 @@ export class SwordSkillFx {
       this.areaHitMetal(dx, dz, 0.5, true);
     } else {
       this.impact(at, slot === "auto" || slot === "k1" ? 1 : 1.2, dx, dz, 0.9, slot === "k5");
-      if (slot !== "k1") {
-        const angle = this.cutAngle(dx, dz), size = slot === "k5" ? 6.2 : slot === "k2" ? 4.8 : 3.2;
-        this.slashAt(at, angle, size);
-        if (slot === "k4" || slot === "k5") this.slashAt(at, angle + Math.PI * 0.55, size * 0.8);
+      const angle = this.cutAngle(dx, dz), size = slot === "k5" ? 6.2 : slot === "k2" ? 5.2 : 4.4;
+      this.slashAt(at, angle, size);
+      this.slashAt(at, angle + Math.PI * 0.55, size * 0.8);
+      this.starPair(at.x, at.y, at.z, 6, 3 / 60, angle);
+      this.rays(at.x, at.y, at.z, this.n(16), 5.5, 0.12, 0.25, 0.1);
+      this.hitSparks(at.x, at.y, at.z, dx, dz, this.n(slot === "k5" ? 28 : 20), 2.6, false);
+      // These are light waves; the authoritative hit set and radius remain in the sim.
+      this.groundShockAt(at.x, at.z, 0.35, 8.5, 0.55, 0.9);
+      this.groundShockAt(at.x, at.z, 0.15, 7, 0.8, 0.55);
+      this.host.flash(at, this.pal.flash, 1.4);
+      this.darkDisc(at.x, at.z, 6.5, 0.32, 0.7);
+      const rays = this.impactRays.spec.reset();
+      rays.x = at.x; rays.y = at.y; rays.z = at.z; rays.life = 0.32;
+      rays.size0 = 8; rays.size1 = 18; rays.rot = angle; rays.rotV = 0.2;
+      rays.a = 0.32; rays.fadeIn = 0.05; this.col(rays, this.pal.rim, 1); this.impactRays.emit();
+      // Painted streak fragments separate into depth after the three-frame white contact.
+      for (let j = 0; j < 12; j++) {
+        const a = j * Math.PI / 6 + angle, speed = 7 + j % 4 * 2;
+        const shard = this.energy.spec.reset();
+        shard.x = at.x; shard.y = at.y; shard.z = at.z;
+        shard.vx = Math.cos(a) * speed; shard.vz = Math.sin(a) * speed; shard.vy = 1.5 + j % 3;
+        shard.gravity = 7; shard.drag = 0.9; shard.life = 0.55 + j % 3 * 0.1;
+        shard.size0 = 0.42; shard.size1 = 0.06; shard.stretch = 0.13;
+        shard.a = 0.85; shard.fadeIn = 0.05; this.col(shard, this.pal.rim, 1); this.energy.emit();
       }
-      this.hitSparks(at.x, at.y, at.z, dx, dz, this.n(slot === "k5" ? 24 : 12), 1.6, true);
-      this.groundShockAt(at.x, at.z, 0.35, slot === "k5" ? 6 : 3, 0.55, 0.9);
     }
     // The lab makes one aftermath per area blow, not an overlapping glow/emitter at every victim.
     if (!light) this.aftermath(at.x, at.z, 1.1, 1.2, 18);
@@ -3031,6 +3099,8 @@ export class SwordSkillFx {
       object.removeFromParent(); object.geometry.dispose();
       for (const mat of Array.isArray(object.material) ? object.material : [object.material]) mat.dispose();
     }
+    for (const material of this.energyMaterials) material.dispose();
+    this.energyMaterials.length = 0;
     this.gate.dispose(); this.gateSwords.dispose(); this.rainStrips.dispose(); this.rainMarks.dispose();
     for (const set of [this.blades, this.heaven, this.worldGate]) set.mesh.traverse(o => {
       if (o instanceof THREE.Mesh) o.geometry.dispose(); // BladeSet's geometry view owns only its instance attributes.
@@ -3135,7 +3205,7 @@ export class SwordSkillFx {
     }
     this.use(this.sealSlot);
     if (p >= 0) this.auraP += (p - this.auraP) * (1 - Math.exp(-14 * dt));
-    else this.auraP = Math.max(0, this.auraP - dt * 2.2);
+    else this.auraP = Math.max(0, this.auraP - dt * (this.worldMode ? 14 : 2.2));
     // The ultimate's size eases back when idle too, so the next skill's aura does not start at ×1.5 (appendix B #25).
     this.auraBig += (big - this.auraBig) * (1 - Math.exp(-10 * dt));
     // The blaze rises to its goal in a few frames (half-life 35 ms) and falls with it: a key or a release
@@ -3217,9 +3287,12 @@ export class SwordSkillFx {
     const z = this.c.z;
     if (this.worldMode) {
       this.host.hand(this.v);
-      this.twinkle(this.v.x, this.v.y, this.v.z, 0.65 + 0.55 * a, -1, 1, this.time * 2);
-      this.glowDisc(x, z, 0.65 + 0.35 * a, 0.3 * vis, -1);
-      this.gatherAcc += (18 + 30 * a) * this.dens * dt;
+      this.twinkle(this.v.x, this.v.y, this.v.z, 2.2 + 1.6 * a, -1, 1, this.time * 2);
+      const hand = this.energy.spec.reset();
+      hand.x = this.v.x; hand.y = this.v.y; hand.z = this.v.z; hand.life = -1;
+      hand.size0 = hand.size1 = 1.4 + 1.8 * a; hand.a = vis * (0.55 + 0.2 * Math.sin(this.time * 14));
+      this.col(hand, this.pal.rim, 1); this.energy.emit();
+      this.gatherAcc += (36 + 60 * a) * this.dens * dt;
       while (this.gatherAcc >= 1) {
         this.gatherAcc--;
         const k = this.qmNext; this.qmNext = (k + 1) % QI_MOTES;

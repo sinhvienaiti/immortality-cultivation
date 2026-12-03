@@ -235,6 +235,11 @@ class SwordPoolImpl implements SwordPool {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.geometry = geometry;
+    const swordMaterial = material as THREE.Material;
+    if (swordMaterial instanceof THREE.MeshStandardMaterial) {
+      swordMaterial.emissiveMap = swordMaterial.map;
+      swordMaterial.emissive.setRGB(0.45, 0.7, 0.9); swordMaterial.emissiveIntensity = 0.9;
+    }
     this.mesh.material = material;
     // The source and all close/lead swords stay intact. Tiny secondary ultimate copies use a separate UV/PBR LOD.
     const tier = this.renderer.quality === "medium" || this.renderer.quality === "low" ? "medium" : "high";

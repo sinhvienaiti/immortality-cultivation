@@ -122,6 +122,7 @@ export class SwordFxBridge {
   private visualTime = 0;
   private readonly releasedAt = new Float64Array(POSES);
   private legacyPresence: THREE.Object3D | undefined;
+  private readonly idleLights: THREE.Object3D[] = [];
   private legacyDisc: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
   private readonly discColour = new THREE.Color();
   private readonly discEmission = new THREE.Color();
@@ -178,7 +179,7 @@ export class SwordFxBridge {
       // PlayerView already plays the slot-specific authored clip on the same resolved cast.
       play() {}, moveCaster() {}, pull() {}, struck() {},
     };
-    this.fx = new SwordSkillFx(this.host, textures, renderer.quality, { externalSwords: POSES });
+    this.fx = new SwordSkillFx(this.host, textures, renderer.quality, { externalSwords: POSES, impactRays: texture("impact/radial-rays-mask") });
     this.stage = new ElementStage({layer: this.group, camera: renderer.camera, quality: renderer.quality,
       textures, texture, vfxBase: "/assets/immortality-cultivation/fx/"});
     this.aura = new SwordAura(renderer.quality);
@@ -384,8 +385,18 @@ export class SwordFxBridge {
   }
   /** The lab yields the idle presence to the cast. The old opaque floor ignores opacity, so modulate its light colour. */
   private yieldBackdrop(tick: number, charging: boolean, dt: number): void {
-    this.backdrop += ((charging || tick < this.dimUntil ? 0.18 : 1) - this.backdrop) * (1 - Math.exp(-Math.max(0, dt) * 12));
+    // xa69: the three judged replacements regressed Crescent; retain its xa68 presentation.
+    const legacy = this.world?.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
+    const level = legacy ? (charging || tick < this.dimUntil ? 0.18 : 1) : (charging || tick < this.dimUntil ? 0.025 : 0.06);
+    this.backdrop += (level - this.backdrop) * (1 - Math.exp(-Math.max(0, dt) * 12));
     this.legacyPresence ??= this.hero?.getObjectByName("fx-presence-kit");
+    if (!this.idleLights.length) for (const name of ["open-ward-warm", "open-ward-teal"]) {
+      const light = this.renderer.layers.ground.getObjectByName(name);
+      if (light) this.idleLights.push(light);
+    }
+    // The hand's gathering sprites and release flash replace the permanent gold flood.
+    for (const light of this.idleLights) light.visible = legacy;
+    if (this.legacyPresence) this.legacyPresence.visible = legacy;
     this.legacyPresence?.traverse(o => {
       const m = (o as THREE.Mesh).material;
       if (m instanceof THREE.ShaderMaterial) for (const key of ["uAmt", "uFlare", "uAlpha"]) {
@@ -399,6 +410,7 @@ export class SwordFxBridge {
       }
     }
     if (this.legacyDisc) {
+      this.legacyDisc.visible = legacy;
       this.legacyDisc.material.color.copy(this.discColour).multiplyScalar(this.backdrop);
       this.legacyDisc.material.emissive.copy(this.discEmission).multiplyScalar(this.backdrop);
     }
@@ -425,7 +437,9 @@ export class SwordFxBridge {
   }
   clear(): void {
     this.dimUntil = -1; this.backdrop = 1;
-    if (this.legacyDisc) { this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
+    if (this.legacyPresence) this.legacyPresence.visible = true;
+    for (const light of this.idleLights) light.visible = true;
+    if (this.legacyDisc) { this.legacyDisc.visible = true; this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
     this.pending.length = 0; this.launched.clear(); this.zoneClocks.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
     this.fx.reset(); this.stage.reset(); this.screen.reset(); this.aura.hide(); this.marks.clear(); this.rain.tick = -1000; this.activeSlot = null;
   }
