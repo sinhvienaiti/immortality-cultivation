@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { DISSOLVE, dissolveRun, dissolvePose } from "../../src/ui/word-fx-butterfly";
+import { WORD_FX } from "../../src/ui/word-fx";
 import { describe, expect, it, vi } from "vitest";
 import { LETTER_EFFECT_MODULES, LETTER_EFFECT_NAMES } from "../../src/ui/word-fx-effect";
 import { WordDeparture, createWordFlight } from "../../src/ui/word-flight";
-import { SPIRIT_ART, letterImages, tintedLetterImage } from "../../src/ui/word-fx-images";
+import { letterImages } from "../../src/ui/word-fx-images";
 import { TestDocument } from "./word-fx-dom";
 import type { LetterEffectSetting } from "../../src/app/storage";
 
@@ -21,112 +24,63 @@ function fixture(effect: LetterEffectSetting) {
   return { doc, ctx, flight, capture };
 }
 
-describe("xa58 layered spirit letter art", () => {
-  it("preserves approved variants while wings decelerate continuously", () => {
+describe("xa67 approved in-place letter dissolve", () => {
+  it("matches every approved lab constant, including the owner's final smaller sizes", () => {
+    const lab = readFileSync(new URL("../../art-src/ui/letter-effect-lab-v1/letter-effects.js", import.meta.url), "utf8");
+    const source = lab.slice(lab.indexOf("export const DISSOLVE ="), lab.indexOf("const dissolveLife"));
+    const approved = new Function(source.replace("export const DISSOLVE =", "return"))();
+    expect(DISSOLVE).toEqual(approved);
+    expect(DISSOLVE.petals.N).toEqual([11, 14]); expect(DISSOLVE.petals.SIZE).toEqual([8, 16]);
+    expect(DISSOLVE.butterflies.N).toEqual([4, 6]); expect(DISSOLVE.butterflies.SIZE).toEqual([15, 23]);
     expect(LETTER_EFFECT_NAMES.butterflies).toBe("Butterflies"); expect(LETTER_EFFECT_NAMES.petals).toBe("Petals");
-    const effect = LETTER_EFFECT_MODULES.butterflies;
-    for (const [seed, sprite] of [[.05, "butterfly-A"], [.45, "butterfly-B"], [.95, "butterfly-C"]] as const) {
-      const c = clock(seed), poses = Array.from({ length: 1251 }, (_, ms) => effect.mote(c, 0, ms, Infinity));
-      expect(poses.every(p => p.sprite === sprite && p.alternate === "butterfly-half")).toBe(true);
-      const peaks = poses.flatMap((p, i) => i > 0 && i < poses.length - 1 && p.scaleX! > poses[i-1]!.scaleX! && p.scaleX! >= poses[i+1]!.scaleX! ? [i] : []);
-      expect(peaks.length).toBeGreaterThanOrEqual(3);
-      expect(peaks[2]! - peaks[1]!).toBeGreaterThan(peaks[1]! - peaks[0]!);
-      for (let i=1;i<poses.length;i++) expect(Math.abs(poses[i]!.scaleX!-poses[i-1]!.scaleX!)).toBeLessThan(.02);
-    }
   });
-  it.each(["butterflies", "petals"] as const)("crossfades %s at the glyph centre and grows from forty percent", name => {
-    const effect=LETTER_EFFECT_MODULES[name],c=clock(.4);
-    const first=effect.mote(c,0,0,Infinity),partial=effect.mote(c,0,80,Infinity),full=effect.mote(c,0,170,Infinity);
-    expect(first.x).toBeCloseTo(0);expect(first.y).toBeCloseTo(0);expect(first.opacity).toBe(0);
-    expect(first.scale/full.scale).toBeCloseTo(.4,1);
-    expect(partial.opacity).toBeGreaterThan(0);expect(partial.opacity).toBeLessThan(full.opacity);
-    expect(effect.glyph(c,0,80,Infinity).opacity).toBeGreaterThan(.3);
-    expect(effect.glyph(c,0,160,Infinity).opacity).toBe(0);
-    expect(effect.mote(c,0,effect.duration,Infinity).opacity).toBe(0);
-    expect(effect.mote(c,0,effect.duration*.85,Infinity).opacity).toBeGreaterThan(0);
-  });
-  it("keeps cubic flights continuous, easing at both ends and inside the existing raster envelope", () => {
-    for (const effect of [LETTER_EFFECT_MODULES.butterflies,LETTER_EFFECT_MODULES.petals]) for(const seed of [.01,.4,.99]) {
-      const c=clock(seed),indices=effect.id==='petals'?[0,1,2,3,4]:[0];
-      for(const index of indices){
-        let previous=effect.mote(c,index,0,Infinity);
-        for(let ms=1;ms<=effect.duration;ms++){
-          const pose=effect.mote(c,index,ms,Infinity);
-          expect(Math.hypot(pose.x-previous.x,pose.y-previous.y)).toBeLessThan(.4);
-          expect(Math.abs(pose.turn-previous.turn)).toBeLessThan(1);
-          expect(Math.abs(pose.x)).toBeLessThan(60);expect(pose.y).toBeGreaterThan(-114);expect(pose.y).toBeLessThan(80);
-          previous=pose;
-        }
-        const start=effect.mote(c,index,1,Infinity),end=effect.mote(c,index,effect.duration-1,Infinity);
-        expect(Math.hypot(start.x,start.y)).toBeLessThan(.01);
-        expect(Math.hypot(end.x-previous.x,end.y-previous.y)).toBeLessThan(.01);
+  it.each(["butterflies", "petals"] as const)("spawns %s on sampled ink, grows from zero and never changes its glyph position", kind => {
+    const points = [[-4, 8, .2], [3, -5, .8], [0, 0, .5]] as const, P = DISSOLVE[kind];
+    const counts = new Set<number>();
+    for (let i = 0; i < 100; i++) {
+      const seed = i / 100, run = dissolveRun(points, kind, seed); counts.add(run.pieces.length);
+      expect(run.pieces.length).toBeGreaterThanOrEqual(P.N[0]); expect(run.pieces.length).toBeLessThanOrEqual(P.N[1]);
+      expect(run.sparks).toHaveLength(7); expect(run.motes).toHaveLength(6);
+      for (const p of run.pieces) {
+        expect(points).toContain(p.point); expect(p.size).toBeGreaterThanOrEqual(P.SIZE[0]); expect(p.size).toBeLessThanOrEqual(P.SIZE[1]);
+        expect(p.tin).toBeGreaterThanOrEqual(90); expect(p.tin).toBeLessThanOrEqual(120);
+        expect(p.life).toBeGreaterThanOrEqual(P.LIFE[0]); expect(p.life).toBeLessThanOrEqual(P.LIFE[1]);
+        expect(p.distance).toBeLessThanOrEqual(50);
+        const born = dissolvePose(p, p.born, kind), peak = dissolvePose(p, p.born + p.tin, kind);
+        expect(born).toMatchObject({ x: p.point[0], y: p.point[1], size: 0, alpha: 0 });
+        expect(peak.alpha).toBeCloseTo(P.ALPHA); expect(peak.size).toBeCloseTo(p.size);
+        expect(dissolvePose(p, p.born + p.life, kind).alpha).toBe(0);
       }
+      const effect = LETTER_EFFECT_MODULES[kind];
+      for (const time of [0, 160, 339]) expect(effect.glyph(clock(seed), 0, time, Infinity)).toMatchObject({ x: 0, y: 0, turn: 0, opacity: 1 });
+      expect(effect.glyph(clock(seed), 0, 340, Infinity).opacity).toBe(0);
+      expect(effect.duration).toBe(P.LIFE[1] + 120 + 340);
     }
+    expect([...counts].sort()).toEqual(Array.from({ length: P.N[1] - P.N[0] + 1 }, (_, i) => P.N[0] + i).sort());
+    expect(dissolveRun([], kind, .4).pieces).toHaveLength(0);
   });
-  it("unfurls 3–5 D/E/F petals and tilts on both apparent axes", () => {
-    const effect=LETTER_EFFECT_MODULES.petals,variants=new Set<string>();
-    for(const [seed,count] of [[.01,3],[.5,4],[.99,5]]){
-      const c=clock(seed!),poses=Array.from({length:5},(_,i)=>effect.mote(c,i,350,Infinity));
-      expect(poses.filter(p=>p.opacity>0)).toHaveLength(count!);
-      poses.forEach((pose,i)=>{
-        variants.add(pose.sprite);const later=effect.mote(c,i,700,Infinity);
-        expect(later.sprite).toBe(pose.sprite);expect(later.turn).not.toBe(pose.turn);
-        expect(later.scale).not.toBe(pose.scale);expect(later.scaleX).not.toBe(pose.scaleX);
-        expect(effect.mote(c,i,1100,Infinity).y).toBeGreaterThan(effect.mote(c,i,800,Infinity).y);
-      });
+  it("uses all three painted wing poses at the lab's 7–10 Hz", () => {
+    const run = dissolveRun([[0, 0, .5]], "butterflies", .42), frames = new Set<number>();
+    for (const p of run.pieces) {
+      expect(p.flipHz).toBeGreaterThanOrEqual(7); expect(p.flipHz).toBeLessThanOrEqual(10);
+      for (let t = 0; t < 1000; t++) frames.add(dissolvePose(p, p.born + t, "butterflies").frame);
     }
-    expect([...variants].sort()).toEqual(["petal-D","petal-E","petal-F"]);
+    expect([...frames].sort()).toEqual([0, 1, 2]);
   });
-  it("uses one core, one short ring, one silk and three shrinking wing droplets", () => {
-    const effect=LETTER_EFFECT_MODULES.butterflies,c=clock(.25);
-    const poses=Array.from({length:effect.count},(_,i)=>effect.mote(c,i,220,Infinity));
-    expect(poses.filter(p=>p.sprite===SPIRIT_ART.core)).toHaveLength(1);
-    expect(poses.filter(p=>p.sprite===SPIRIT_ART.silk)).toHaveLength(1);
-    expect(poses.filter(p=>p.sprite===SPIRIT_ART.ring)).toHaveLength(1);
-    expect(effect.mote(c,4,251,Infinity).opacity).toBeLessThan(1e-10);
-    for(let i=8;i<11;i++){
-      expect(effect.mote(c,i,350,Infinity).scale).toBeLessThan(effect.mote(c,i,220,Infinity).scale);
-      expect(effect.mote(c,i,350,Infinity).y).toBeGreaterThan(effect.mote(c,i,220,Infinity).y);
-    }
-  });
-  it.each(["butterflies", "petals"] as const)("clears the live letter row during %s emergence", name => {
-    const effect=LETTER_EFFECT_MODULES[name],c=clock(.4);
-    for(let age=160;age<effect.duration;age+=16) expect(effect.mote(c,0,age,Infinity).y).toBeLessThan(-22);
-  });
-  it("caps painted bodies and auxiliary RGB, leaving only the core eligible for a brighter accent", () => {
-    const f=fixture("butterflies"),pixels=new Uint8ClampedArray([255,240,230,180]);
-    Object.assign(f.ctx,{getImageData:()=>({data:pixels}),putImageData:vi.fn()});
-    for(const sprite of [SPIRIT_ART.glow,SPIRIT_ART.silk,"butterfly-A"] as const){
-      pixels.set([255,240,230,180]);
-      tintedLetterImage(f.doc as unknown as Document,sprite,"sakura-dawn");
-      expect([...pixels]).toEqual([229,229,229,180]);
-    }
-    pixels.set([255,240,230,180]);
-    tintedLetterImage(f.doc as unknown as Document,SPIRIT_ART.core,"sakura-dawn");
-    expect([...pixels]).toEqual([255,240,230,180]);
-  });
-  it.each(["butterflies", "petals"] as const)("retires old %s auxiliaries before bodies at eight keys per second", name=>{
-    const effect=LETTER_EFFECT_MODULES[name],main=name==='butterflies'?1:5;
-    const poses=Array.from({length:16},(_,i)=>{
-      const c=new WordDeparture(release(i),i*125,.4);
-      return {c,aux:effect.mote(c,main,1900,Infinity),body:effect.mote(c,0,1900,Infinity)};
-    });
-    expect(poses.filter(p=>p.aux.opacity>0)).toHaveLength(4);
-    expect(poses.some(p=>p.aux.opacity===0&&p.body.opacity>0)).toBe(true);
-    expect(effect.count).toBeLessThanOrEqual(12);
-  });
-  it.each(["butterflies", "petals"] as const)("uses the capped pool, painted sprites and stationary reduced fade for %s", effect => {
-    const f = fixture(effect);
+  it.each(["butterflies", "petals"] as const)("bounds %s to sixteen letter sets at ten keys/s", kind => {
+    const f = fixture(kind);
     for (let i = 0; i < 24; i++) f.capture(i);
     expect(f.flight.has("letter-7", 200)).toBe(false); expect(f.flight.has("letter-8", 200)).toBe(true);
-    f.flight.paint(250, false, () => []);
-    expect(f.ctx.drawImage).toHaveBeenCalled(); expect(f.ctx.rotate.mock.calls.some(call => call[0] !== 0)).toBe(true);
-    const created = f.doc.created;
-    f.flight.paint(260, false, () => []); expect(f.doc.created).toBe(created);
     f.flight.dispose();
-    const reduced = fixture(effect); reduced.capture(0, true); reduced.flight.paint(60, true, () => []);
-    expect(reduced.ctx.drawImage).not.toHaveBeenCalled(); expect(reduced.ctx.fillText).toHaveBeenCalledWith("a", 0, 0);
-    expect(reduced.ctx.translate).toHaveBeenCalledWith(88, 616); expect(reduced.ctx.rotate).toHaveBeenCalledWith(0);
-    expect(reduced.flight.has("letter-0", 119, true)).toBe(true); expect(reduced.flight.has("letter-0", 120, true)).toBe(false);
+    expect(WORD_FX.flights * DISSOLVE[kind].N[1]).toBeLessThanOrEqual(224);
+  });
+  it.each(["butterflies", "petals"] as const)("turns %s into a stationary 120 ms Fade with Reduce motion", kind => {
+    const f = fixture(kind); f.capture(0, true); f.flight.paint(60, true, () => []);
+    expect(f.ctx.drawImage).not.toHaveBeenCalled(); expect(f.ctx.fillText).toHaveBeenCalledWith("a", 0, 0);
+    expect(f.ctx.translate).toHaveBeenCalledWith(88, 616); expect(f.ctx.rotate).toHaveBeenCalledWith(0);
+    expect(f.flight.has("letter-0", 119, true)).toBe(true); expect(f.flight.has("letter-0", 120, true)).toBe(false);
+    const midway = fixture(kind); midway.capture(); midway.flight.paint(250, true, () => []);
+    expect(midway.ctx.drawImage).not.toHaveBeenCalled(); expect(midway.ctx.translate).toHaveBeenCalledWith(88, 616);
+    expect(midway.flight.has("letter-0", 369, true)).toBe(true); expect(midway.flight.has("letter-0", 370, true)).toBe(false);
   });
 });

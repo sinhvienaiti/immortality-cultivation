@@ -91,3 +91,75 @@ export function tintedLetterImage(doc: Document, sprite: LetterSprite, style: Wo
   }
   cache.set(key, tile); return tile;
 }
+
+/** xa67: lab v10 art packaging. Shapes and three wing poses come from xm22. */
+export interface DissolveSprite { readonly img: CanvasImageSource; readonly w: number; readonly h: number }
+interface DissolveArt {
+  petals: { art: DissolveSprite; glow: DissolveSprite }[];
+  butterflies: { art: DissolveSprite; glow: DissolveSprite }[][];
+  kit: Record<"petals" | "butterflies", { spark: DissolveSprite[]; flash: DissolveSprite; glint: DissolveSprite; mote: DissolveSprite }>;
+}
+const dissolveLibraries = new WeakMap<Document, { images: Map<string, HTMLImageElement>; art: Map<WordStyleSetting, DissolveArt> }>();
+function surface(doc: Document, w: number, h: number): HTMLCanvasElement {
+  const c = doc.createElement("canvas"); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c;
+}
+function tintDissolveImage(doc: Document, sprite: DissolveSprite, hue: string, amount: number): DissolveSprite {
+  const c = surface(doc, sprite.w, sprite.h), ctx = c.getContext("2d")!;
+  ctx.drawImage(sprite.img, 0, 0); const mask = surface(doc, c.width, c.height); mask.getContext("2d")!.drawImage(c, 0, 0);
+  ctx.globalCompositeOperation = "color"; ctx.globalAlpha = amount; ctx.fillStyle = hue; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalCompositeOperation = "destination-in"; ctx.globalAlpha = 1; ctx.drawImage(mask, 0, 0);
+  return { img: c, w: c.width, h: c.height };
+}
+export function glowDissolveImage(doc: Document, sprite: DissolveSprite, hue: string, pad: number, blur: number, passes = 2): DissolveSprite {
+  const c = surface(doc, sprite.w + pad * 2, sprite.h + pad * 2), ctx = c.getContext("2d")!, off = c.width + 50;
+  ctx.shadowColor = hue; ctx.shadowBlur = blur; ctx.shadowOffsetX = off;
+  for (let i = 0; i < passes; i++) ctx.drawImage(sprite.img, pad - off, pad);
+  return { img: c, w: c.width, h: c.height };
+}
+/** Start decoding at pool creation, so no emission waits for a request. */
+export function dissolveArt(doc: Document, style: WordStyleSetting = "sakura-dawn"): DissolveArt | null {
+  let library = dissolveLibraries.get(doc);
+  if (!library) {
+    library = { images: new Map(), art: new Map() }; dissolveLibraries.set(doc, library);
+    for (const key of ["B1", "B1-half", "B1-edge", "B2", "B3", "P1", "P2", "P3"]) {
+      const img = doc.createElement("img"); img.src = "/assets/immortality-cultivation/ui/letter-dissolve/" + key + ".png"; library.images.set(key, img);
+    }
+  }
+  const cached = library.art.get(style); if (cached) return cached;
+  const sources = letterImages(doc), star = sources.get("star"), glint = sources.get("glint");
+  if (!star?.ready || !glint?.ready || [...library.images.values()].some(img => !img.complete || !img.naturalWidth)) return null;
+  const sprite = (key: string): DissolveSprite => { const img = library!.images.get(key)!; return { img, w: img.naturalWidth, h: img.naturalHeight }; };
+  const butterflies = ["B1", "B1-half", "B1-edge"].map((key, pose) => [0, 1, 2].map(variant => {
+    let art = sprite(pose === 0 ? ["B1", "B2", "B3"][variant]! : key);
+    if (pose && variant) art = tintDissolveImage(doc, art, variant === 1 ? "#F0C878" : "#E4F2EE", variant === 1 ? .55 : .6);
+    return { art, glow: glowDissolveImage(doc, art, "#E6C47E", 30, 15) };
+  }));
+  const petals = ["P1", "P2", "P3"].map(key => {
+    const base = sprite(key), feather = 18, pad = Math.ceil(feather * 2);
+    const tinted = tintDissolveImage(doc, base, hues[style], .06);
+    const mask = glowDissolveImage(doc, tinted, "#fff", pad, feather, 3), c = surface(doc, base.w, base.h), ctx = c.getContext("2d")!;
+    ctx.drawImage(tinted.img, 0, 0); ctx.globalCompositeOperation = "destination-in"; ctx.drawImage(mask.img, -pad, -pad);
+    // The lab's soft petal shape, followed by its peach wash. The tip pass is not used by drawDissolve.
+    const soft = { img: c, w: c.width, h: c.height };
+    return { art: tintDissolveImage(doc, soft, "#F4A0B4", .5), glow: glowDissolveImage(doc, soft, "#E6A2BC", 30, 12) };
+  });
+  const crop = (record: LetterImage, x: number, y: number, w: number, h: number, side: number): DissolveSprite => {
+    const k = side / Math.max(w, h), c = surface(doc, w * k, h * k), ctx = c.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high"; ctx.drawImage(record.source, x, y, w, h, 0, 0, c.width, c.height); return { img: c, w: c.width, h: c.height };
+  };
+  const starSprite = crop(star, 0, 0, star.width, star.height, 96), glintSprite = crop(glint, 244, 136, 240, 240, 48);
+  const kit = (kind: "petals" | "butterflies") => {
+    const petal = kind === "petals", tint = (s: DissolveSprite, hue: string) => tintDissolveImage(doc, s, hue, .9);
+    const dot = crop(glint, 244, 136, 240, 240, 48 * .3);
+    return { spark: (petal ? ["#F7B0CE", "#FFD8E6"] : ["#9FE6C6", "#F2D48A"]).map(hue => tint(starSprite, hue)),
+      glint: tint(glintSprite, petal ? "#FFE0EC" : "#E8F0C8"),
+      flash: glowDissolveImage(doc, starSprite, petal ? "#E6A8C2" : "#D8E6B0", 24, 10, 3),
+      mote: glowDissolveImage(doc, dot, petal ? "#E6A2BC" : "#C8E6A8", 48 * .2, 8 * .6, 3) };
+  };
+  const result = { petals, butterflies, kit: { petals: kit("petals"), butterflies: kit("butterflies") } }; library.art.set(style, result); return result;
+}
+
+/** Lab afterglow follows the letter style; painted pieces keep their source colours. */
+export function dissolveHue(style: WordStyleSetting): string {
+  return ({ "sakura-dawn": "#FF7AB2", "frost-crystal": "#4AB8FF", "blood-moon": "#FFC05A", "dragon-pearl": "#7FE8FF" } as Partial<Record<WordStyleSetting, string>>)[style] ?? hues[style];
+}
