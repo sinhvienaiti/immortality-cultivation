@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Renderer3D } from "../view/renderer";
 import { ICE_METEOR, IceMeteorRainFx } from "../view/skills/ice-meteor-rain-fx";
+import { IceMeteorRainAudio } from "../view/skills/ice-meteor-rain-audio";
 import { smooth01 } from "../view/skills/fxkit";
 import type { LabCaster } from "./caster";
 
@@ -10,6 +11,10 @@ interface CrowdPart { mesh: THREE.InstancedMesh; transform: THREE.Matrix4; speci
 interface Victim { x: number; z: number; dx: number; dz: number; since: number; hits: number }
 
 export class IceMeteorRainLab {
+  readonly audio = new IceMeteorRainAudio();
+  private readonly unlockAudio = (): void => { if (this.enabled) void this.audio.unlock().catch(() => undefined); };
+  private readonly hideAudio = (): void => { if (document.hidden) this.audio.clear(); };
+  private readonly leaveAudio = (): void => this.audio.dispose();
   onImpact: (index: number, x: number, z: number) => void = () => undefined;
   readonly fx: IceMeteorRainFx;
   readonly ready: Promise<void>;
@@ -34,7 +39,7 @@ export class IceMeteorRainLab {
     view.layers.actors.add(this.crowdRoot); this.crowdRoot.visible = false;
     this.fx = new IceMeteorRainFx({ layer: view.layers.fx, camera: view.camera,
       hand: out => caster.hand(out), release: () => caster.release("k5", 0, -9),
-      impact: (index, x, z) => { this.lastImpact = index; this.impacts.push({ index, at: this.clock, x, z }); this.onImpact(index, x, z); },
+      impact: (index, x, z) => { this.lastImpact = index; this.impacts.push({ index, at: this.clock, x, z }); this.audio.impact(index, x); this.onImpact(index, x, z); },
     }, view.quality);
     for (let i = 0; i < 200; i++) {
       // Readable groups for review; the same fixture expands to exactly 200 for the performance gate.
@@ -43,7 +48,10 @@ export class IceMeteorRainLab {
         z: i < 18 ? -3 - Math.floor(i / 6) * 6.0 : -2 - row * 1.25,
         dx: 0, dz: 0, since: -100, hits: 0 });
     }
-    this.ready = Promise.all([this.fx.ready, this.loadCrowd()]).then(() => undefined);
+    window.addEventListener("pointerdown", this.unlockAudio);
+    window.addEventListener("keydown", this.unlockAudio);
+    document.addEventListener("visibilitychange", this.hideAudio); window.addEventListener("pagehide", this.leaveAudio);
+    this.ready = Promise.all([this.fx.ready, this.loadCrowd(), this.audio.prepare().catch(() => undefined)]).then(() => undefined);
   }
 
   private async loadCrowd(): Promise<void> {
@@ -75,15 +83,17 @@ export class IceMeteorRainLab {
   cast(): boolean {
     this.activate(this.count); this.resetVictims(); this.lastImpact = -1; this.impacts.length = 0;
     this.caster.faceTo(0, -9);
-    return this.fx.cast();
+    const accepted = this.fx.cast();
+    if (accepted) { this.unlockAudio(); this.audio.begin(); }
+    return accepted;
   }
-  clear(): void { this.fx.clear(); this.resetVictims(); }
+  clear(): void { this.audio.clear(); this.fx.clear(); this.resetVictims(); }
   get active(): boolean { return this.enabled; }
   deactivate(): void { this.clear(); this.enabled = false; this.crowdRoot.visible = false; this.originalHerd.visible = true; }
   private resetVictims(): void { this.reached.fill(0); for (const v of this.victims) { v.hits = 0; v.since = -100; v.dx = v.dz = 0; } }
   update(dt: number): void {
     if (!this.enabled) return;
-    this.clock += dt; this.fx.update(dt);
+    this.clock += dt; this.audio.advance(dt); this.fx.update(dt); this.audio.update(this.fx.time);
     for (let k = 0; k < ICE_METEOR.count; k++) {
       const radius = this.fx.waveRadius(k); if (radius <= 0) continue;
       const c = this.fx.centres[k]!, bit = 1 << k;
@@ -118,9 +128,12 @@ export class IceMeteorRainLab {
   state(): Record<string, unknown> {
     return { revision: this.fx.revision, enabled: this.enabled, count: this.count, time: this.fx.time, lastImpact: this.lastImpact,
       radius: ICE_METEOR.radius, impacts: this.impacts, victimsHit: this.victims.slice(0, this.count).filter(v => v.hits > 0).length,
-      hits: this.victims.slice(0, this.count).map(v => v.hits), render: this.view.info() };
+      hits: this.victims.slice(0, this.count).map(v => v.hits), audio: this.audio.state(), render: this.view.info() };
   }
   dispose(): void {
+    window.removeEventListener("pointerdown", this.unlockAudio); window.removeEventListener("keydown", this.unlockAudio);
+    document.removeEventListener("visibilitychange", this.hideAudio); window.removeEventListener("pagehide", this.leaveAudio);
+    this.audio.dispose();
     this.fx.dispose(); this.crowdRoot.removeFromParent();
     for (const p of this.parts) { p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); }
     this.originalHerd.visible = true;

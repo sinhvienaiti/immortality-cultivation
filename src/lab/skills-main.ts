@@ -1408,7 +1408,7 @@ declare global {
   interface Window {
     __lab?: {
       ready: boolean;
-      iceMeteorRain: { cast(): boolean; crowd(count: number): void; state(): Record<string, unknown>; renderer: THREE.WebGLRenderer };
+      iceMeteorRain: { cast(): boolean; crowd(count: number): void; state(): Record<string, unknown>; renderer: THREE.WebGLRenderer; audio: IceMeteorRainLab["audio"] };
       /** Ticket 258b: GPU checks of FlipbookPool v2 (programs, GPU vs CPU, mask decode); off-screen, no time passes. */
       flipbookProbe(): Promise<FlipbookProbeReport>;
       type(slot: SwordSlot | "k7"): void;
@@ -1640,7 +1640,7 @@ void (async () => {
   caster.start();
   window.__lab = {
     ready: true,
-    iceMeteorRain: { cast: castIceMeteorRain, crowd: n => iceMeteorRain.activate(n), state: () => iceMeteorRain.state(), renderer: view.stage.renderer },
+    iceMeteorRain: { cast: castIceMeteorRain, crowd: n => iceMeteorRain.activate(n), state: () => iceMeteorRain.state(), renderer: view.stage.renderer, audio: iceMeteorRain.audio },
     flipbookProbe: () => runFlipbookProbe(view.stage.renderer),
     type,
     // The caster acts the slot first: SwordSkillHost.play names only a clip (K4 asks for Skill2 like the guard, K1 for Attack
