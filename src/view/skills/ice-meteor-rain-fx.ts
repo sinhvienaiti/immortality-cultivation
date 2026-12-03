@@ -32,8 +32,10 @@ class ArtBatch {
     g.setAttribute("iPos", this.pos); g.setAttribute("iShape", this.shape); g.setAttribute("iColour", this.colour); g.setAttribute("iDir", this.dir);
     const mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: texture }, mask: { value: texture }, masked: { value: 0 }, grid: { value: new THREE.Vector2(grid[0], grid[1]) }, density: { value: 1 } },
-      defines: { ...(ground ? { GROUND: 1 } : {}), ...(keyed ? { KEYED: 1 } : {}), ...(mono ? { MONO: 1 } : {}), ...(bottom ? { BOTTOM: 1 } : {}) },
+      defines: { ...(grid[0]! * grid[1]! > 1 ? { ANIMATED: 1 } : {}), ...(ground ? { GROUND: 1 } : {}), ...(keyed ? { KEYED: 1 } : {}), ...(mono ? { MONO: 1 } : {}), ...(bottom ? { BOTTOM: 1 } : {}) },
       transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
+      // These cards have no thickness; one double-sided pass preserves both orientations.
+      forceSinglePass: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
       blendDst: add ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, toneMapped: false,
       vertexShader: `attribute vec4 iPos; attribute vec4 iShape; attribute vec4 iColour; attribute vec3 iDir;
@@ -58,15 +60,26 @@ class ArtBatch {
       fragmentShader: `uniform sampler2D map;uniform sampler2D mask;uniform float masked;uniform vec2 grid;uniform float density;
         varying vec2 vUv;varying vec4 vCol;varying float vFrame;
         vec4 cell(float f){vec2 k=vec2(mod(f,grid.x),grid.y-1.-floor(f/grid.x));return texture2D(map,(k+clamp(vUv,vec2(.012),vec2(.988)))/grid);}
-        void main(){float f=floor(vFrame);vec4 t=mix(cell(f),cell(min(f+1.,grid.x*grid.y-1.)),fract(vFrame));
+        void main(){
+          #ifdef ANIMATED
+          float f=floor(vFrame);vec4 t=mix(cell(f),cell(min(f+1.,grid.x*grid.y-1.)),fract(vFrame));
+          #else
+          vec4 t=texture2D(map,clamp(vUv,vec2(.012),vec2(.988)));
+          #endif
           #ifdef KEYED
           t.a*=max(t.r,max(t.g,t.b));
           #endif
           #ifdef MONO
           t.rgb=vec3(1.);
           #endif
+          #ifdef DENSE
           t.a=1.-pow(max(0.0001,1.-t.a),density);
-          t.a*=mix(1.,texture2D(mask,vUv).a,masked);
+          #else
+          t.a=min(t.a,.9999);
+          #endif
+          #ifdef MASKED
+          t.a*=texture2D(mask,vUv).a;
+          #endif
           float edge=smoothstep(0.,.07,min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y)));
           float a=t.a*vCol.a*edge;if(a<.003)discard;
           gl_FragColor=vec4(t.rgb*vCol.rgb*a,a);
@@ -77,6 +90,30 @@ class ArtBatch {
     base.dispose();
   }
   begin(): void { this.n = 0; }
+  /** Crop only empty borders of large alpha cards, preserving their original UV/world mapping. */
+  trimEmptyBorder(image: HTMLImageElement): void {
+    const w = image.naturalWidth, h = image.naturalHeight;
+    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let left = w, top = h, right = 0, bottom = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] === 0) continue;
+      left = Math.min(left, x); right = Math.max(right, x + 1);
+      top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+    }
+    if (left >= right || top >= bottom) return;
+    // Wide padding retains bilinear/mipmap spill; tiny glints and flying shards keep full quads.
+    const u0 = Math.max(0, left / w - .04), u1 = Math.min(1, right / w + .04);
+    const v0 = Math.max(0, 1 - bottom / h - .04), v1 = Math.min(1, 1 - top / h + .04);
+    this.mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute([
+      u0 - .5, v1 - .5, 0, u1 - .5, v1 - .5, 0, u0 - .5, v0 - .5, 0, u1 - .5, v0 - .5, 0,
+    ], 3));
+    this.mesh.geometry.setAttribute("uv", new THREE.Float32BufferAttribute([u0, v1, u1, v1, u0, v0, u1, v0], 2));
+    // Transparent sorting must retain the uncropped card's centre, including for instanced cards.
+    this.mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.SQRT1_2);
+  }
   put(x: number, y: number, z: number, w: number, h: number, alpha: number, colour = WHITE, intensity = 1, rot = 0, frame = 0, dir?: THREE.Vector3): void {
     if (alpha <= .001 || w <= 0 || h <= 0 || this.n >= this.pos.count) return;
     const i = this.n++;
@@ -100,7 +137,7 @@ export interface IceMeteorHost {
 }
 
 export class IceMeteorRainFx {
-  readonly revision = "xa70-r3";
+  readonly revision = "xa72-r3";
   readonly group = new THREE.Group();
   readonly ready: Promise<void>;
   readonly centres: readonly THREE.Vector3[] = [
@@ -145,13 +182,17 @@ export class IceMeteorRainFx {
     this.sideCount = quality === "low" ? 8 : quality === "medium" ? 12 : 24;
     const jobs: Promise<unknown>[] = [];
     const loader = new THREE.TextureLoader();
-    const art = (path: string, cap: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false): ArtBatch => {
+    const art = (path: string, cap: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false, trim = false): ArtBatch => {
       let loaded!: () => void; let failed!: (e: unknown) => void;
       jobs.push(new Promise<void>((resolve, reject) => { loaded = resolve; failed = reject; }));
-      const t = loader.load(V + path, loaded, undefined, failed); this.textures.push(t);
+      let b: ArtBatch;
+      const t = loader.load(V + path, texture => {
+        if (trim) b.trimEmptyBorder(texture.image as HTMLImageElement);
+        loaded();
+      }, undefined, failed); this.textures.push(t);
       t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = grid[0]! === 1;
       t.minFilter = t.generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-      const b = new ArtBatch(t, cap, add, ground, grid, keyed, mono, bottom);
+      b = new ArtBatch(t, cap, add, ground, grid, keyed, mono, bottom);
       this.batches.push(b); this.group.add(b.mesh); return b;
     };
     this.sky = art("../../lab/firefly-sprint-2026-11-05/stills/skills/thunder-five-cloud-vortex-top.v2-try1.png", 8, true, true, [1, 1], true, true);
@@ -162,16 +203,18 @@ export class IceMeteorRainFx {
     this.frostFront = art("silk-wind/demo-2d-v2/G6.v1-try1-alpha.png", 180, true, true, [1, 1], false, true);
     this.seal = art("sigils/ice/ice-hex.png", 16, true, true, [1, 1], true, true);
     this.cracks = art("ice-ult/cracked-surface.png", 8, true, true, [1, 1], true);
-    this.mist = art("ice-ult/dust.png", 250, false, false, [1, 1], false, true);
-    this.smoke = art("../tex/smoke_07.png", 150, false, false, [1, 1], false, true);
+    this.mist = art("ice-ult/dust.png", 250, false, false, [1, 1], false, true, false, true);
+    this.smoke = art("../tex/smoke_07.png", 150, false, false, [1, 1], false, true, false, true);
     this.smoke.mesh.material.uniforms.density!.value = 2.6;
+    this.smoke.mesh.material.defines.DENSE = 1;
     this.glint = art("ice-ult/glint.png", 520, true);
     this.ground = art("../tex/circle_05.png", 80, true, true);
     this.cracks.mesh.material.uniforms.mask!.value = this.ground.mesh.material.uniforms.map!.value;
     this.cracks.mesh.material.uniforms.masked!.value = 1;
+    this.cracks.mesh.material.defines.MASKED = 1;
     this.rays = art("../../skills/impact-tex/radial-rays-mask.png", 10, true, false, [1, 1], true, true);
     this.shardsArt = [0, 1, 2].map(i => art(`ice-ult/shard-${i}.png`, 100, false));
-    this.clusters = [0, 1, 2, 3].map(i => art(`ice-ult/cluster-${i}.png`, 18, false, false, [1, 1], false, false, true));
+    this.clusters = [0, 1, 2, 3].map(i => art(`ice-ult/cluster-${i}.png`, 18, false, false, [1, 1], false, false, true, true));
     this.group.add(...this.lights);
     for (let i = 0; i < this.shards.length; i += 6) {
       const a = this.rng.range(0, Math.PI * 2), v = this.rng.range(2, 7);

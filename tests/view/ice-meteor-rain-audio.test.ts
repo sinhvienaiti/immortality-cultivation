@@ -12,7 +12,14 @@ describe("ice meteor lab sound edges", () => {
     }
     const takes = audio.takes();
     expect(takes.filter(t => t.role === "gather")).toHaveLength(1);
-    for (const role of ["release", "travel", "head", "body", "low", "tail", "sweetener"]) expect(takes.filter(t => t.role === role)).toHaveLength(6);
+    for (const role of ["release", "releaseBody", "releaseLow", "travel", "head", "body", "low", "tail", "sweetener"]) expect(takes.filter(t => t.role === role)).toHaveLength(6);
+    const launches = takes.filter(t => t.role === "release");
+    for (const [role, offset, source] of [["releaseBody", .003, "body"], ["releaseLow", .006, "low"]] as const) {
+      takes.filter(t => t.role === role).forEach((t, i) => {
+        expect(t.at - launches[i]!.at).toBeCloseTo(offset, 8);
+        expect(t.url).toMatch(new RegExp("/" + source + "-[123]\\.ogg$"));
+      });
+    }
     takes.filter(t => t.role === "head").forEach((t, i) => {
       const expected = ICE_METEOR.charge + ICE_METEOR.flight + i * ICE_METEOR.stagger;
       expect(t.at - expected).toBeGreaterThanOrEqual(-1e-6);

@@ -6,6 +6,8 @@ const IR = "/assets/immortality-cultivation/audio/sfx/components/ir/hall-a.wav";
 export const ICE_AUDIO_LAYERS = {
   gather: { duration: 1.15, gain: 1, send: .22, offset: 0, cap: 1 },
   release: { duration: .32, gain: 1.1, send: .20, offset: 0, cap: 2 },
+  releaseBody: { duration: .28, gain: .35, send: .20, offset: .003, cap: 2 },
+  releaseLow: { duration: .22, gain: .60, send: 0, offset: .006, cap: 2 },
   travel: { duration: .78, gain: 1, send: .10, offset: .008, cap: 3 },
   head: { duration: .12, gain: 1, send: .12, offset: 0, cap: 6 },
   body: { duration: .48, gain: 1, send: .35, offset: .003, cap: 3 },
@@ -14,6 +16,9 @@ export const ICE_AUDIO_LAYERS = {
   sweetener: { duration: 1.6, gain: .8, send: .14, offset: .010, cap: 3 },
 } as const;
 type Role = keyof typeof ICE_AUDIO_LAYERS;
+// Reuse decoded Firefly ingredients; separate roles keep launch and contact voice limits independent.
+const SOURCE: Partial<Record<Role, Role>> = { releaseBody: "body", releaseLow: "low" };
+const urlFor = (role: Role, variant: number): string => ROOT + (SOURCE[role] ?? role) + "-" + variant + ".ogg";
 export interface IceAudioTake {
   role: Role; url: string; at: number; rate: number; rateEnd: number; pan: number;
   gain: number; send: number; duration: number; cast: number; stopAt?: number;
@@ -88,7 +93,7 @@ export class IceMeteorRainAudio {
   prepare(): Promise<void> {
     if (this.loading) return this.loading;
     const context = new OfflineAudioContext(2, 1, 48000);
-    this.loading ??= Promise.all([IR, ...Object.keys(ICE_AUDIO_LAYERS).flatMap(r => [1, 2, 3].map(n => ROOT + r + "-" + n + ".ogg"))].map(async url => {
+    this.loading ??= Promise.all([...new Set([IR, ...(Object.keys(ICE_AUDIO_LAYERS) as Role[]).flatMap(r => [1, 2, 3].map(n => urlFor(r, n)))])].map(async url => {
       const response = await fetch(url); if (!response.ok) throw new Error("Ice audio missing: " + url);
       this.buffers.set(url, await context.decodeAudioData(await response.arrayBuffer()));
     })).then(() => undefined);
@@ -114,7 +119,9 @@ export class IceMeteorRainAudio {
       const launch = ICE_METEOR.charge + i * ICE_METEOR.stagger;
       const pan = (i % 3 - 1) * .28;
       if (time >= launch && !this.launches.has(i)) {
-        this.launches.add(i); this.play("release", pan, i ? .8 : 1); this.play("travel", pan, i ? .82 : 1);
+        this.launches.add(i);
+        for (const role of ["release", "releaseBody", "releaseLow"] as const) this.play(role, pan, i ? .8 : 1);
+        this.play("travel", pan, i ? .82 : 1);
       }
       if (time >= launch + ICE_METEOR.flight + .55 && !this.aftermaths.has(i)) {
         this.aftermaths.add(i); this.play("sweetener", pan, i ? .65 : 1);
@@ -134,7 +141,7 @@ export class IceMeteorRainAudio {
     const spec = ICE_AUDIO_LAYERS[role], choices = [1, 2, 3].filter(n => n !== this.last.get(role));
     const n = choices[Math.floor(Math.random() * choices.length)]!; this.last.set(role, n);
     const rate = .97 + Math.random() * .06;
-    const t: IceAudioTake = { role, url: ROOT + role + "-" + n + ".ogg", at: this.clock + spec.offset,
+    const t: IceAudioTake = { role, url: urlFor(role, n), at: this.clock + spec.offset,
       rate, rateEnd: role === "travel" ? rate * .90 : rate, pan, gain: spec.gain * strength,
       send: spec.send, duration: spec.duration / (role === "travel" ? rate * .95 : rate), cast: this.castId };
     const active = this.log.filter(p => p.cast === this.castId && (p.stopAt ?? p.at + p.duration) > t.at);
