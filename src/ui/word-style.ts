@@ -1,5 +1,8 @@
 import "@fontsource/be-vietnam-pro/500.css";
-import { WORD_STYLES, type WordStyleSetting } from "../app/storage";
+import { WORD_STYLES, type WordStyleSetting, type LetterTattooSetting } from "../app/storage";
+
+import { loadLetterTattoos, engraveLetter, protectTattooContrast, tattooFaceColour } from "./letter-tattoo";
+import { TYPING_PALETTE } from "./palette";
 
 /** r2 glyph layers, in the source's order. Plates, smoke and large backdrop seals are omitted. */
 export const WORD_STYLE_NAMES: Record<WordStyleSetting, string> = {
@@ -89,6 +92,7 @@ ${Object.entries(WORD_STYLE_RECIPES).map(([id, r]) => `@font-face{font-family:"$
 [data-word-style="${id}"] {font-family:"${r.family}",serif!important;font-weight:${r.weight}!important;letter-spacing:${r.spacing}em!important}`).join("\n")}
 .ic-bq__letter > .ic-word-ink {position:absolute;pointer-events:none;max-width:none;}
 .ic-bq__letter.has-word-ink { -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important; }
+.ic-bq__word[data-letter-tattoo]:not([data-letter-tattoo="none"]) {font-size:calc(32px * var(--ic-text-scale, 1));}
 .ic-bq__note {font-family:"Be Vietnam Pro",sans-serif;font-weight:500;}
 .ic-menu.ic-panel {max-height:calc(100vh - 32px);overflow:auto;width:min(640px,calc(100vw - 32px));}
 .ic-overlay:has(.ic-menu-veil:not([hidden])) {z-index:80;}
@@ -103,6 +107,7 @@ ${Object.entries(WORD_STYLE_RECIPES).filter(([,r])=>r.caret).map(([id,r])=>`
 `;
 
 export function installWordStyles(doc: Document): void {
+  void loadLetterTattoos(doc, () => wordInkCache.clear());
   if (doc.getElementById("ic-word-styles")) return;
   const style = doc.createElement("style"); style.id = "ic-word-styles"; style.textContent = WORD_STYLE_CSS; doc.head.append(style);
   // Load once before a player changes a choice; a loaded face never changes a word mid-key.
@@ -116,11 +121,15 @@ export class WordInkCache {
   private readonly tiles = new Map<string, WordInk>();
   private readonly layer = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1,1);
   private readonly mask = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1,1);
-  get(text: string, style: WordStyleSetting, size: number, state: InkState): WordInk | null {
-    if (style === "classic" || !this.layer || !this.mask) return null;
-    const key = `${style}:${size}:${state}:${text}`;
+  get(text: string, style: WordStyleSetting, size: number, state: InkState, tattoo: LetterTattooSetting = "none", index = 0): WordInk | null {
+    if ((style === "classic" && tattoo === "none") || !this.layer || !this.mask) return null;
+    const key = `${style}:${size}:${state}:${text}:${tattoo}:${tattoo === "none" ? 0 : index}`;
     const cached = this.tiles.get(key); if (cached) return cached;
-    const recipe = WORD_STYLE_RECIPES[style], r = recipe[state];
+    const classic: Style = { file: "", family: "Be Vietnam Pro", weight: 700, spacing: .02, shadow: TYPING_PALETTE.lacquer, highlight: TYPING_PALETTE["paper-ivory"],
+      dorm: ink(stops(TYPING_PALETTE["paper-ivory"], TYPING_PALETTE["paper-ivory"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0),
+      lit: ink(stops(TYPING_PALETTE["paper-ivory"], TYPING_PALETTE["paper-ivory"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0),
+      done: ink(stops(TYPING_PALETTE["gold-imperial"], TYPING_PALETTE["gold-radiance"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0) };
+    const recipe = style === "classic" ? classic : WORD_STYLE_RECIPES[style], r = recipe[state];
     const scale = size / 100, pad = 8, dpr = 2;
     const measure = this.mask.getContext("2d")!;
     measure.font = `${recipe.weight} ${size}px "${recipe.family}"`;
@@ -131,7 +140,7 @@ export class WordInkCache {
     const ascent = metrics.fontBoundingBoxAscent || size * .8, descent = metrics.fontBoundingBoxDescent || size * .2;
     const x = pad, y = pad + (height - ascent - descent) / 2 + ascent;
     const top = y - metrics.actualBoundingBoxAscent, bottom = y + metrics.actualBoundingBoxDescent;
-    const gradient = (st: Stops, tilt = 0) => {const g = c.createLinearGradient(x,top,x+width*tilt,Math.max(top+1,bottom));for(const [at,col] of st) g.addColorStop(at,col);return g;};
+    const gradient = (st: Stops, tilt = 0) => {const g = c.createLinearGradient(x,top,x+width*tilt,Math.max(top+1,bottom));for(const [at,col] of st) g.addColorStop(at,tattoo !== "none" && st === r.fill ? tattooFaceColour(col) : col);return g;};
     // Keep every halo tight to ink (at most 6 px), rather than the study's large blurred plate.
     for (const [col,op,radius] of r.glow ?? []) {c.globalAlpha=op;c.shadowColor=col;c.shadowBlur=radius===undefined?6:Math.min(6,radius*scale);c.fillStyle=col;c.fillText(text,x,y);}
     c.globalAlpha=1;c.shadowBlur=0;
@@ -157,7 +166,13 @@ export class WordInkCache {
       l.fillStyle=shine;l.fillText(text,x,y);c.drawImage(this.layer,0,0,image.width/dpr,image.height/dpr);
     }
     const result={image,width:width+pad*2,height:height+pad*2,pad};
-    if(this.tiles.size>=512) this.tiles.delete(this.tiles.keys().next().value!);
+    if (tattoo !== "none") {
+      this.mask.width = image.width; this.mask.height = image.height;
+      const m = this.mask.getContext("2d")!; m.scale(dpr, dpr); m.font = c.font; m.fillText(text, x, y);
+      engraveLetter(c, this.mask, tattoo, text, index, { x: x - metrics.actualBoundingBoxLeft, top, width: metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight, height: bottom - top }, recipe.shadow, recipe.highlight, dpr);
+      protectTattooContrast(c, this.mask);
+    }
+    if(this.tiles.size>=1024) this.tiles.delete(this.tiles.keys().next().value!);
     this.tiles.set(key,result);return result;
   }
   clear(): void {this.tiles.clear();this.epoch += 1;}
@@ -165,21 +180,21 @@ export class WordInkCache {
 
 export const wordInkCache = new WordInkCache();
 /** The same cached glyph raster is used in the live word, preview and departing snapshot. */
-export function drawWordInk(canvas: HTMLCanvasElement, text: string, style: WordStyleSetting, size: number, state: InkState = "dorm"): boolean {
-  const tile = wordInkCache.get(text,style,size,state), c=canvas.getContext("2d");
+export function drawWordInk(canvas: HTMLCanvasElement, text: string, style: WordStyleSetting, size: number, state: InkState = "dorm", tattoo: LetterTattooSetting = "none", index = 0): boolean {
+  const tile = wordInkCache.get(text,style,size,state,tattoo,index), c=canvas.getContext("2d");
   if(!tile || !c) return false;
-  wordInkCache.get(text,style,size,"lit");wordInkCache.get(text,style,size,"done");
+  wordInkCache.get(text,style,size,"lit",tattoo,index);wordInkCache.get(text,style,size,"done",tattoo,index);
   canvas.width=tile.image.width;canvas.height=tile.image.height;c.drawImage(tile.image,0,0);
   canvas.style.width=tile.width+"px";canvas.style.height=tile.height+"px";
   canvas.style.left=-tile.pad+"px";canvas.style.top=-tile.pad+"px";
   return true;
 }
-export function createWordPreview(doc: Document, style: WordStyleSetting): HTMLElement {
+export function createWordPreview(doc: Document, style: WordStyleSetting, tattoo: LetterTattooSetting = "none"): HTMLElement {
   const word=doc.createElement("span");word.className="ic-word-preview";word.dataset.wordStyle=style;word.setAttribute("aria-hidden","true");
-  for(const text of "blade"){
+  for(const [index, text] of [..."blade"].entries()){
     const glyph=doc.createElement("span");glyph.className="ic-bq__letter";glyph.textContent=text;
     const canvas=doc.createElement("canvas");canvas.className="ic-word-ink";
-    if(drawWordInk(canvas,text,style,23,"lit")) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
+    if(drawWordInk(canvas,text,style,23,"lit",tattoo,index)) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
     word.append(glyph);
   }
   return word;

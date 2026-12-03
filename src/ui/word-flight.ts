@@ -6,7 +6,7 @@ import { wordInkCache, type WordInk } from "./word-style";
 import { letterImages, tintedLetterImage } from "./word-fx-images";
 import { wordStyleFinishes, wordStyleFinishSize } from "./word-style-finish";
 import { LETTER_EFFECT_MODULES, type LetterEffect } from "./word-fx-effect";
-import type { LetterEffectSetting, WordStyleSetting, TypingFxSetting } from "../app/storage";
+import type { LetterEffectSetting, LetterTattooSetting, WordStyleSetting, TypingFxSetting } from "../app/storage";
 
 /** Disjoint visible rectangles: overlapping keepouts cannot reopen a hole in the clip. */
 export function wordFlightRegions(width: number, height: number, keepouts: readonly Rect[]): Rect[] {
@@ -114,7 +114,7 @@ const inside = (value: number, radius: number, extent: number): number => Math.m
 const sameRelease = (a: WordRelease, b: WordRelease): boolean => a.seat === b.seat && a.key === b.key && a.generation === b.generation && a.actionId === b.actionId;
 
 /** Fixed shared letter pool. Overflow replaces the oldest letter immediately. */
-export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetting = () => "full", choice: () => LetterEffectSetting = () => "fly-up", wordStyle: () => WordStyleSetting = () => "classic", onDeparture?: (effect: LetterEffectSetting) => void) {
+export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetting = () => "full", choice: () => LetterEffectSetting = () => "fly-up", wordStyle: () => WordStyleSetting = () => "classic", onDeparture?: (effect: LetterEffectSetting) => void, tattoo: () => LetterTattooSetting = () => "none") {
   const doc = host.ownerDocument;
   const canvas = doc.createElement("canvas");
   canvas.className = "ic-word-flight";
@@ -183,8 +183,8 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
         const r = matching ? letters[i]!.getBoundingClientRect() : { left: x, top: rect.y, width: widths[i]!, height: rect.h };
         x += widths[i]!;
         return Object.freeze({ text, x: r.left + r.width / 2, y: r.top + r.height / 2, radius: Math.hypot(r.width, r.height) / 2,
-          lit: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "lit"),
-          done: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "done") });
+          lit: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "lit", tattoo(), release.letterIndex ?? i),
+          done: wordInkCache.get(text, wordStyle(), parseFloat(style.fontSize), "done", tattoo(), release.letterIndex ?? i) });
       });
       const finishImage=release.complete?finishes?.get(wordStyle()):undefined;
       const finishSize=wordStyleFinishSize(wordStyle(),parseFloat(style.fontSize));

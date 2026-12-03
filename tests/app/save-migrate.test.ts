@@ -99,7 +99,7 @@ describe("save keys: migrate the v1 samples", () => {
   });
 
   it(".settings: valid values kept, empty keymap codes dropped, bad values back to defaults", () => {
-    expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ v: 1, motion: "reduce", textScale: 125, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
+    expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ v: 1, motion: "reduce", textScale: 125, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
     expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "ultra" }))).toEqual({ ...defaultValue("settings") });
   });
 

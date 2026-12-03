@@ -20,7 +20,7 @@ import { isBanQuyetLive, shownWord, slotEntry } from "../sim/words";
 import { WordFx, WORD_FX } from "./word-fx";
 import { motionReduced } from "./skin";
 import { installWordStyles, drawWordInk, wordInkCache, WORD_STYLE_RECIPES } from "./word-style";
-import type { WordStyleSetting, LetterEffectSetting, TypingFxSetting } from "../app/storage";
+import type { WordStyleSetting, LetterEffectSetting, LetterTattooSetting, TypingFxSetting } from "../app/storage";
 import { WORD_FX_CSS } from "./styles/word-fx-css";
 import { WordFxEvents, type WordSignal } from "./word-fx-events";
 import { createWordFlight } from "./word-flight";
@@ -287,7 +287,7 @@ function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): Cel
   return { root, name, word, wordFloat, note, ring, badge, key: "", fx: new WordFx(), letters: [], glyphPool, sprites, idleNodes, idle: new WordIdleHints(), motes: [], generation: 0, lastAction: -1, letterAction: 0, captured: 0, captureText: "" };
 }
 
-function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting): void {
+function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting, letterTattoo: LetterTattooSetting): void {
   const fx = nodes.fx;
   if (nodes.word.getAttribute("aria-label") !== fx.text) {
     nodes.word.setAttribute("aria-label", fx.text);
@@ -329,10 +329,10 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     setStyle(glyph, "color", frameless ? hudTextColour(colour) : colour);
     // visibility preserves advance width and the next-letter caret, including on the exact key frame.
     setStyle(glyph, "visibility", !glyph.hidden && i < fx.typed ? "hidden" : "visible");
-    const inkKey = `${wordStyle}:${size}:${glyph.dataset.letter}:${wordInkCache.epoch}`;
+    const inkKey = `${wordStyle}:${size}:${glyph.dataset.letter}:${letterTattoo}:${i}:${wordInkCache.epoch}`;
     if (entry.inkKey !== inkKey) {
       entry.inkKey = inkKey;
-      const painted = !!glyph.dataset.letter && drawWordInk(ink, glyph.dataset.letter, wordStyle, size);
+      const painted = !!glyph.dataset.letter && drawWordInk(ink, glyph.dataset.letter, wordStyle, size, "dorm", letterTattoo, i);
       glyph.classList.toggle("has-word-ink", painted); ink.hidden = !painted;
     }
     // Wrong-key feedback stays on the remaining live letter, never on a departure.
@@ -355,10 +355,11 @@ function setStyle(node: HTMLElement, name: string, value: string): void {
   if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
 }
 
-function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: number, reduced: boolean, signals: readonly WordSignal[], flight: ReturnType<typeof createWordFlight>, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting, seat: number): void {
+function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: number, reduced: boolean, signals: readonly WordSignal[], flight: ReturnType<typeof createWordFlight>, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting, letterTattoo: LetterTattooSetting, seat: number): void {
   nodes.root.dataset.wordKey = view.key;
   nodes.fx.setEffects(effects);
   nodes.word.dataset.wordStyle = wordStyle;
+  nodes.word.dataset.letterTattoo = letterTattoo;
   const captureTo = (text: string, typed: number, generation: number, complete = false): void => {
     if (nodes.captureText !== text) { nodes.captureText = text; nodes.captured = 0; }
     for (let i = nodes.captured; i < Math.min(typed, text.length); i += 1) {
@@ -401,7 +402,7 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
     else if (signal.kind === "correct") nodes.fx.correct(signal.typed, now);
     if (signal.kind === "wrong" || signal.kind === "correct") nodes.idle.press(clock);
   }
-  drawWord(doc, nodes, now, reduced, clock, effects, wordStyle);
+  drawWord(doc, nodes, now, reduced, clock, effects, wordStyle, letterTattoo);
   setStyle(nodes.wordFloat, "visibility", outgoing ? "hidden" : "visible");
   const key = [view.label, view.state, view.preview, view.fresh, view.note, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
@@ -446,7 +447,7 @@ export interface BanQuyetPresenter extends Presenter {
 }
 
 /** The bar for this machine's `seat` in `host` (#ic-quyet). */
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
@@ -462,7 +463,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   itemsRow.className = "ic-bq__items";
   root.append(wordsRow, extrasRow, itemsRow);
   host.append(root);
-  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic", options.onLetterDeparture);
+  const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic", options.onLetterDeparture, () => options.letterTattoo?.() ?? "none");
   const aura = new SlotAura(doc);
   const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => makeCell(doc, "", aura.add(slot, kiemSkill(slot).effect.kind)));
   wordsRow.append(...slotCells.map((cell) => cell.root));
@@ -510,6 +511,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       const reduced = motionReduced(doc.documentElement);
       const effects = options.typingFx?.() ?? "full";
       const wordStyle = options.wordStyle?.() ?? "classic";
+      const letterTattoo = options.letterTattoo?.() ?? "none";
       aura.setReducedMotion(reduced);
       last = view;
       if (view.live !== live) {
@@ -548,9 +550,9 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       }
       view.slots.forEach((cell, k) => {
         if (!talismanMode && cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
-        drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
+        drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
       });
-      for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
+      for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
       if (talismanMode && wings && pouch) {
         const width = doc.defaultView?.innerWidth ?? 1280, height = doc.defaultView?.innerHeight ?? 720;
         const items = pouchView(world, seat);
@@ -561,9 +563,9 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
             item ? "pouch-" + item.uid : "pouch-empty-" + i, item ? TALISMANS[item.talisman].name : "", view.live, options.gloss);
           const previousKey = cell.root.dataset.wordKey;
           if (previousKey && previousKey !== model.key && pending.some(signal => signal.key === previousKey)) {
-            drawCell(doc, cell, {key:previousKey,label:"",text:"",typed:0,errors:0,state:"empty",preview:false,cool:0,fresh:false,note:""}, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
+            drawCell(doc, cell, {key:previousKey,label:"",text:"",typed:0,errors:0,state:"empty",preview:false,cool:0,fresh:false,note:""}, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
           }
-          drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects, wordStyle, seat);
+          drawCell(doc, cell, { ...model, cool: 0, preview: !!item?.dim, state: item?.dim ? "dim" : model.state }, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
         });
         wings.onEvents(wingEvents, world, seat);
         const layout = wings.frame(world, seat, width, height, now, reduced, view.slots.map(cell => cell.cool), options.keepouts?.(world)[0], extras.length);

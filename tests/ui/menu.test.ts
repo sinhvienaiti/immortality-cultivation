@@ -7,7 +7,7 @@ import { keyCap, resolveReducedMotion, textScaleFactor, viNumber } from "../../s
 /** canon §4.1, §5.1, §24, M0A_PLAN §6.6 items 6–7: the pause menu, key remapping and reduced motion. */
 
 function setup(start: Partial<MenuSettings> = {}) {
-  let settings: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", keySounds: true, keymap: {}, ...start };
+  let settings: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: {}, ...start };
   const calls: string[] = [];
   const model = new MenuModel({
     settings: () => settings,
@@ -28,7 +28,7 @@ const cursorOn = (model: MenuModel, id: string): void => {
 
 describe("the pause menu", () => {
   it("lists Tiếp tục, Tốc độ gõ, Giảm chuyển động, Cỡ chữ, Đổi phím, Rút lui (M0A_PLAN §6.6)", () => {
-    expect(MENU_ITEMS.map((item) => item.label)).toEqual(["Resume", "Typing speed", "Reduce motion", "Text size", "Typing effects", "Word Style", "Letter Effect", "Key sounds", "Key bindings", "Retreat"]);
+    expect(MENU_ITEMS.map((item) => item.label)).toEqual(["Resume", "Typing speed", "Reduce motion", "Text size", "Typing effects", "Word Style", "Letter Effect", "Letter Tattoo", "Key sounds", "Key bindings", "Retreat"]);
   });
 
   it("moves with ↑ ↓ (wrapping), continues on Enter or Esc, opens the speed card", () => {

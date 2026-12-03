@@ -42,6 +42,8 @@ export const WORD_STYLES = ["classic", "carved-jade", "imperial-gold", "molten-g
 export type WordStyleSetting = typeof WORD_STYLES[number];
 export const LETTER_EFFECTS = ["fly-up", "fade", "ember-burn", "star-burst", "butterflies", "petals"] as const;
 export type LetterEffectSetting = typeof LETTER_EFFECTS[number];
+export const LETTER_TATTOOS = ["none", "peach-blossom", "lotus", "cloud", "flame", "frost", "butterfly"] as const;
+export type LetterTattooSetting = typeof LETTER_TATTOOS[number];
 
 /** `.settings` v1 (canon §23.1). `keymap`: action → event.code overrides of rules.ts KEYS. */
 export interface SettingsV1 {
@@ -51,6 +53,7 @@ export interface SettingsV1 {
   readonly typingFx: TypingFxSetting;
   readonly wordStyle: WordStyleSetting;
   readonly letterEffect: LetterEffectSetting;
+  readonly letterTattoo: LetterTattooSetting;
   readonly keySounds: boolean;
   readonly keymap: Readonly<Record<string, string>>;
   readonly pacing: boolean;
@@ -79,7 +82,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
     save: { v: 1, realm: 0, tuVi: 0, congPhap: [], daoQua: [], phapBao: null, mechLevels: {}, thuLau: 0, vanKhi: 0, thuHach: 0, stars: {}, wavesPaid: {} },
     skill: parseSkill(null),
     newwords: { v: 1, entries: [] },
-    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", keySounds: true, keymap: {}, pacing: true, quality: null },
+    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: {}, pacing: true, quality: null },
   };
   return values[name];
 }
@@ -147,12 +150,13 @@ function migrateSettings(raw: unknown): SettingsV1 | null {
   const typingFx = (["full", "soft", "off"] as const).find((value) => value === raw.typingFx) ?? base.typingFx;
   const wordStyle = WORD_STYLES.find(value => value === raw.wordStyle) ?? base.wordStyle;
   const letterEffect = LETTER_EFFECTS.find(value => value === raw.letterEffect) ?? base.letterEffect;
+  const letterTattoo = LETTER_TATTOOS.find(value => value === raw.letterTattoo) ?? base.letterTattoo;
   const keySounds = typeof raw.keySounds === "boolean" ? raw.keySounds : base.keySounds;
   const quality = raw.quality === null ? null : ((["low", "medium", "high"] as const).find((value) => value === raw.quality) ?? base.quality);
   const keymap = isRecord(raw.keymap)
     ? Object.fromEntries(Object.entries(raw.keymap).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""))
     : base.keymap;
-  return { v: 1, motion, textScale, typingFx, wordStyle, letterEffect, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
+  return { v: 1, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
 }
 
 /**

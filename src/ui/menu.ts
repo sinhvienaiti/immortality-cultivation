@@ -16,10 +16,11 @@ import type { UiSound } from "../audio/hooks";
 import type { KeyPanel } from "../app/input-router";
 import { ACCESS, KEYS, KEYS_UNUSED, SHOP_MODE, type KeyAction } from "../content/rules";
 import { el, keyCap, setClass, setShown, setText, uiButton, type MotionSetting, type TextScale } from "./skin";
-import { WORD_STYLES, LETTER_EFFECTS, type WordStyleSetting, type LetterEffectSetting, type TypingFxSetting } from "../app/storage";
+import { WORD_STYLES, LETTER_EFFECTS, LETTER_TATTOOS, type LetterTattooSetting, type WordStyleSetting, type LetterEffectSetting, type TypingFxSetting } from "../app/storage";
 import { installWordStyles, createWordPreview, WORD_STYLE_NAMES } from "./word-style";
 import { LETTER_EFFECT_MODULES, LETTER_EFFECT_NAMES } from "./word-fx-effect";
 import { createWordFlight } from "./word-flight";
+import { LETTER_TATTOO_NAMES } from "./letter-tattoo";
 import { motionReduced } from "./skin";
 
 export type PauseMenu = KeyPanel & { open(): void; close(): void; dispose(): void };
@@ -30,6 +31,7 @@ export interface MenuSettings {
   readonly typingFx: TypingFxSetting;
   readonly wordStyle: WordStyleSetting;
   readonly letterEffect: LetterEffectSetting;
+  readonly letterTattoo: LetterTattooSetting;
   readonly keySounds: boolean;
   /** Action → event.code overrides (canon §5.1 "đổi phím"). */
   readonly keymap: Readonly<Record<string, string>>;
@@ -45,7 +47,7 @@ export interface MenuCallbacks {
   onRetreat?(): void;
 }
 
-export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "wordStyle" | "letterEffect" | "keySounds" | "keys" | "retreat";
+export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "wordStyle" | "letterTattoo" | "letterEffect" | "keySounds" | "keys" | "retreat";
 
 export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: string }[] = [
   { id: "continue", label: "Resume" },
@@ -55,6 +57,7 @@ export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: str
   { id: "typingFx", label: "Typing effects" },
   { id: "wordStyle", label: "Word Style" },
   { id: "letterEffect", label: "Letter Effect" },
+  { id: "letterTattoo", label: "Letter Tattoo" },
   { id: "keySounds", label: "Key sounds" },
   { id: "keys", label: "Key bindings" },
   { id: "retreat", label: "Retreat" },
@@ -95,7 +98,7 @@ export function bindable(code: string): boolean {
   return !(KEYS_UNUSED as readonly string[]).includes(code);
 }
 
-const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", keySounds: true, keymap: {} };
+const DEFAULTS: MenuSettings = { motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: {} };
 const TYPING_EFFECTS: readonly TypingFxSetting[] = ["full", "soft", "off"];
 const EFFECT_LABELS = { full: "Full", soft: "Soft", off: "Off" } as const;
 
@@ -137,6 +140,7 @@ export class MenuModel {
     if (id === "text") return s.textScale + " %";
     if (id === "typingFx") return EFFECT_LABELS[s.typingFx];
     if (id === "wordStyle") return WORD_STYLE_NAMES[s.wordStyle];
+    if (id === "letterTattoo") return LETTER_TATTOO_NAMES[s.letterTattoo];
     if (id === "letterEffect") return LETTER_EFFECT_NAMES[s.letterEffect];
     if (id === "keySounds") return s.keySounds ? "On" : "Off";
     return "";
@@ -228,6 +232,8 @@ export class MenuModel {
       this.callbacks.onSettings?.({ wordStyle: WORD_STYLES[(WORD_STYLES.indexOf(s.wordStyle) + step + WORD_STYLES.length) % WORD_STYLES.length]! });
     } else if (id === "letterEffect") {
       this.callbacks.onSettings?.({ letterEffect: LETTER_EFFECTS[(LETTER_EFFECTS.indexOf(s.letterEffect) + step + LETTER_EFFECTS.length) % LETTER_EFFECTS.length]! });
+    } else if (id === "letterTattoo") {
+      this.callbacks.onSettings?.({ letterTattoo: LETTER_TATTOOS[(LETTER_TATTOOS.indexOf(s.letterTattoo) + step + LETTER_TATTOOS.length) % LETTER_TATTOOS.length]! });
     } else if (id === "keySounds") {
       this.callbacks.onSettings?.({ keySounds: !s.keySounds });
     }
@@ -248,6 +254,7 @@ export class MenuModel {
       case "text":
       case "typingFx":
       case "wordStyle":
+      case "letterTattoo":
       case "letterEffect":
       case "keySounds":
         this.change(1);
@@ -312,7 +319,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
 
   let previewEffect: LetterEffectSetting = "fly-up", previewId = 0, raf = 0;
   let previewStart = 0, previewTyped = 0;
-  const previewFlight = createWordFlight(veil, () => "full", () => previewEffect, () => model.settings().wordStyle, options.onLetterDeparture);
+  const previewFlight = createWordFlight(veil, () => "full", () => previewEffect, () => model.settings().wordStyle, options.onLetterDeparture, () => model.settings().letterTattoo);
   const stopPreview = (): void => {
     if (raf) doc.defaultView!.cancelAnimationFrame(raf);
     raf = 0;
@@ -352,21 +359,22 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
             draw();
           });
           button.append(el(doc, "span", "", item.label), el(doc, "span", "ic-menu__value", model.valueOf(item.id)));
-          if (item.id !== "wordStyle" && item.id !== "letterEffect") return button;
+          if (item.id !== "wordStyle" && item.id !== "letterEffect" && item.id !== "letterTattoo") return button;
           const group = el(doc,"div","ic-word-picker"), choices = el(doc,"div","ic-word-choices");
           choices.setAttribute("role","group"); choices.setAttribute("aria-label",item.label);
           const stylePicker = item.id === "wordStyle";
-          for (const id of stylePicker ? WORD_STYLES : LETTER_EFFECTS) {
-            const preview = createWordPreview(doc,stylePicker ? id as WordStyleSetting : s.wordStyle);
+          const tattooPicker = item.id === "letterTattoo";
+          for (const id of stylePicker ? WORD_STYLES : tattooPicker ? LETTER_TATTOOS : LETTER_EFFECTS) {
+            const preview = createWordPreview(doc,stylePicker ? id as WordStyleSetting : s.wordStyle, tattooPicker ? id as LetterTattooSetting : s.letterTattoo);
             const choice = uiButton(doc,"ic-word-choice",()=>{
-              options.onSettings?.(stylePicker ? {wordStyle:id as WordStyleSetting}:{letterEffect:id as LetterEffectSetting});
+              options.onSettings?.(stylePicker ? {wordStyle:id as WordStyleSetting}:tattooPicker?{letterTattoo:id as LetterTattooSetting}:{letterEffect:id as LetterEffectSetting});
               options.onSound?.("ui-confirm"); draw();
               const selected = list.querySelector(`[data-choice="${id}"] .ic-word-preview`) as HTMLElement | null;
-              if (selected && !stylePicker) animatePreview(selected,id as LetterEffectSetting);
+              if (selected && !stylePicker && !tattooPicker) animatePreview(selected,id as LetterEffectSetting);
             });
             choice.dataset.choice=id;
-            choice.setAttribute("aria-pressed",String(id === (stylePicker?s.wordStyle:s.letterEffect)));
-            choice.append(preview,el(doc,"span","",stylePicker?WORD_STYLE_NAMES[id as WordStyleSetting]:LETTER_EFFECT_NAMES[id as LetterEffectSetting]));
+            choice.setAttribute("aria-pressed",String(id === (stylePicker?s.wordStyle:tattooPicker?s.letterTattoo:s.letterEffect)));
+            choice.append(preview,el(doc,"span","",stylePicker?WORD_STYLE_NAMES[id as WordStyleSetting]:tattooPicker?LETTER_TATTOO_NAMES[id as LetterTattooSetting]:LETTER_EFFECT_NAMES[id as LetterEffectSetting]));
             choices.append(choice);
           }
           group.append(button,choices);return group;
