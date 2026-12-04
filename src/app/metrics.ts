@@ -1,9 +1,31 @@
 /** Small timing helpers used by live quality hints as well as diagnostics. */
-/** The p-th percentile (0–1) of `values` (0 for none). */
+// Synchronous scratch: callers retain their samples, never this work buffer.
+const selection: number[] = [];
+
+/** The p-th percentile (0–1) of `values` (0 for none), without sorting every frame. */
 export function percentile(values: readonly number[], p: number): number {
   if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * p)))]!;
+  selection.length = values.length;
+  for (let i = 0; i < values.length; i++) selection[i] = values[i]!;
+  const k = Math.min(values.length - 1, Math.max(0, Math.floor(values.length * p)));
+  let left = 0, right = selection.length - 1;
+  while (left < right) {
+    const pivot = selection[(left + right) >>> 1]!;
+    let i = left, j = right;
+    while (i <= j) {
+      while (selection[i]! < pivot) i++;
+      while (selection[j]! > pivot) j--;
+      if (i <= j) {
+        const value = selection[i]!;
+        selection[i++] = selection[j]!;
+        selection[j--] = value;
+      }
+    }
+    if (k <= j) right = j;
+    else if (k >= i) left = i;
+    else break;
+  }
+  return selection[k]!;
 }
 
 export function mean(values: readonly number[]): number {

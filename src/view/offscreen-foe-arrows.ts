@@ -30,11 +30,15 @@ export function offscreenFoeDirections(world: World, project: Projector, width: 
   const scale = height / 1080, size = offscreenArrowSize(height);
   const cx = width / 2, cy = height / 2, inset = 72 * scale;
   const rx = Math.max(1, cx - inset), ry = Math.max(1, cy - inset);
-  const candidates = world.beasts.list.filter(b => b.alive && !b.freed).map(b => {
+  const candidates: { b: World["beasts"]["list"][number]; x: number; z: number }[] = [];
+  const projected = { x: 0, y: 0, visible: false };
+  for (const b of world.beasts.list) {
+    if (!b.alive || b.freed) continue;
     const x = uToM(b.x), z = uToM(b.z);
-    const p = project(x, uToM(b.y), z, { x: 0, y: 0, visible: false });
-    return { b, x, z, p };
-  }).filter(c => !c.p.visible && Number.isFinite(c.p.x + c.p.y)).sort((a, b) => a.b.serial - b.b.serial);
+    const p = project(x, uToM(b.y), z, projected);
+    if (!p.visible && Number.isFinite(p.x + p.y)) candidates.push({ b, x, z });
+  }
+  candidates.sort((a, b) => a.b.serial - b.b.serial);
   const groups: typeof candidates[] = [];
   for (const c of candidates) {
     // Complete-link grouping avoids swallowing distant threats through a chain of neighbours.

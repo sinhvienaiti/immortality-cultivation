@@ -20,6 +20,7 @@ const heads: number[] = [];
 const next: number[] = [];
 const neighbours: number[] = [];
 const contacts: number[] = [];
+const radii: number[] = [];
 const pairA: number[] = [];
 const pairB: number[] = [];
 const slid: number[] = [];
@@ -339,7 +340,8 @@ export function separateSurvivalBeasts(world: World): void {
   // Reverse insertion makes every bucket traverse increasing pool slot.
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const b = list[i]!;
-    if (!ground(b)) continue;
+    radii[i] = ground(b) ? separationRadiusU(b) : 0;
+    if (radii[i] === 0) continue;
     const x = Math.floor((b.x - minX) / cell);
     const z = Math.floor((b.z - minZ) / cell);
     const bucket = z * columns + x;
@@ -347,17 +349,19 @@ export function separateSurvivalBeasts(world: World): void {
     heads[bucket] = i;
   }
   for (const a of list) {
-    if (!ground(a) || contacts[a.slot]! >= SEEK.maxNeighbours) continue;
+    if (radii[a.slot] === 0 || contacts[a.slot]! >= SEEK.maxNeighbours) continue;
     const gx = Math.floor((a.x - minX) / cell);
     const gz = Math.floor((a.z - minZ) / cell);
     neighbours.length = 0;
     for (let z = Math.max(0, gz - 1); z <= Math.min(rows - 1, gz + 1); z += 1) {
       for (let x = Math.max(0, gx - 1); x <= Math.min(columns - 1, gx + 1); x += 1) {
         for (let j = heads[z * columns + x]!; j >= 0; j = next[j]!) {
+          // Buckets are slot-ordered. Later entries cannot displace our eight lowest slots.
+          if (neighbours.length === SEEK.maxNeighbours && j >= neighbours[neighbours.length - 1]!) break;
           if (j <= a.slot || contacts[j]! >= SEEK.maxNeighbours) continue;
           const b = list[j]!;
           if (sharesCell(world, a, b)) continue;
-          const radius = separationRadiusU(a) + separationRadiusU(b);
+          const radius = radii[a.slot]! + radii[b.slot]!;
           if (dist2(a.x, a.z, b.x, b.z) >= radius * radius) continue;
           // Keep only the first eight slots across all nine buckets.
           let at = 0;
@@ -383,8 +387,9 @@ export function separateSurvivalBeasts(world: World): void {
       const b = list[pairB[i]!]!;
       let dx = b.x - a.x;
       let dz = b.z - a.z;
-      let d = isqrt(dx * dx + dz * dz);
-      const radius = separationRadiusU(a) + separationRadiusU(b);
+      const distance = isqrt(dx * dx + dz * dz);
+      let d = distance;
+      const radius = radii[a.slot]! + radii[b.slot]!;
       if (d >= radius) continue;
       const fixedA = pinned(world, a);
       const fixedB = pinned(world, b);
@@ -395,7 +400,7 @@ export function separateSurvivalBeasts(world: World): void {
         dz = RING_Z[direction]!;
         d = isqrt(dx * dx + dz * dz);
       }
-      const overlap = radius - isqrt(dist2(a.x, a.z, b.x, b.z)) + 2;
+      const overlap = radius - distance + 2;
       const hasA = world.survival.claims[a.slot]!.slot >= 0;
       const hasB = world.survival.claims[b.slot]!.slot >= 0;
       // Waiting beasts yield to an approaching ring owner; a settled bite always stays fixed.

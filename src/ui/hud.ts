@@ -300,6 +300,8 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   root.append(cards, cardDetail);
   host.append(root);
   let ownedKey = "";
+  let ownedCount = 0;
+  let cardLayoutKey = "";
   let cardArt: CardArtManifest | null = null;
   let loadingCardArt = false;
   const showCardDetail = (id: CardId, count: number, world: World): void => {
@@ -366,6 +368,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
         cardDetail.hidden = true;
         const counts = new Map<CardId, number>();
         for (const id of owned) counts.set(id, (counts.get(id) ?? 0) + 1);
+        ownedCount = counts.size;
         for (const [id, count] of counts) {
           if (!cardArt) break;
           const button = doc.createElement("button");
@@ -386,20 +389,26 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
           cards.append(button);
         }
       }
-      cards.hidden = !view.healthPrimary || owned.length === 0 || !!world.cardOffer;
-      cards.style.display = cards.hidden ? "none" : "grid";
+      setShown(cards, view.healthPrimary && owned.length > 0 && !world.cardOffer);
+      const display = cards.hidden ? "none" : "grid";
+      if (cards.style.display !== display) cards.style.display = display;
       if (cards.hidden) cardDetail.hidden = true;
       if (!cards.hidden) {
         const win = doc.defaultView;
-        const count = new Set(owned).size;
-        const layout = ownedCardsLayout(win?.innerWidth ?? 1280, win?.innerHeight ?? 720, count);
-        cards.style.left = layout.x + "px"; cards.style.top = layout.y + "px";
-        cards.style.width = layout.width + "px"; cards.style.height = layout.height + "px";
-        cards.style.setProperty("--card-cell", layout.cell + "px");
-        cards.style.setProperty("--card-gap", layout.gap + "px");
-        cards.style.gridTemplateColumns = `repeat(${Math.min(count, layout.columns)}, var(--card-cell))`;
-        cardDetail.style.left = layout.x + layout.width + 8 + "px";
-        cardDetail.style.top = layout.y + "px";
+        const count = ownedCount;
+        const width = win?.innerWidth ?? 1280, height = win?.innerHeight ?? 720;
+        const layoutKey = width + "|" + height + "|" + count;
+        if (layoutKey !== cardLayoutKey) {
+          cardLayoutKey = layoutKey;
+          const layout = ownedCardsLayout(width, height, count);
+          cards.style.left = layout.x + "px"; cards.style.top = layout.y + "px";
+          cards.style.width = layout.width + "px"; cards.style.height = layout.height + "px";
+          cards.style.setProperty("--card-cell", layout.cell + "px");
+          cards.style.setProperty("--card-gap", layout.gap + "px");
+          cards.style.gridTemplateColumns = `repeat(${Math.min(count, layout.columns)}, var(--card-cell))`;
+          cardDetail.style.left = layout.x + layout.width + 8 + "px";
+          cardDetail.style.top = layout.y + "px";
+        }
       }
       last = view;
       if (healthPrimary !== view.healthPrimary) {
@@ -415,7 +424,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       if (healthNotice) push(healthNotice.text, healthNotice.kind);
       wasHealthLow = view.healthLow;
       healthUrgency += ((view.healthLow ? 1 : 0) - healthUrgency) * (1 - Math.exp(-Math.max(0, info.dt) / 0.12));
-      life.fill.style.setProperty("opacity", String(1 - healthUrgency * (0.18 + 0.18 * Math.sin(nowS * 4))));
+      setVar(life.fill, "opacity", String(1 - healthUrgency * (0.18 + 0.18 * Math.sin(nowS * 4))));
       setVar(life.fill, "--c", view.healthPrimary ? PALETTE.heartLow : PALETTE.life);
       const waveLabel = hudWaveLabel(world);
       setShown(wave, waveLabel !== null);
