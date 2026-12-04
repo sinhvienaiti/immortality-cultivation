@@ -3,7 +3,10 @@
  * forest on flat rune formations, big pillar swords slam in with a white-gold flash and a spiky flame burst, then
  * everything dissolves into sparkles and the field is empty. No cracks, no smoke, no rocks.
  * Every visible shape is approved art or the real sword GLB: D4 v1/v3 sheath (sword-rain-v2), C4 formations and C6
- * pillar (sword-rain-mass), `fire-big-burst-v2` flipbook, library glint `star_07`. Code only places, times and tints.
+ * pillar (sword-rain-mass), v3 components (art-src/concept/sword-rain-v3, owner-approved 04/12): TP5 release-r1 at
+ * the hero, TP3a tremor-v2 per small landing, TP1 burst-v2 and TP4 shock-w2 per big sword; library glint `star_07`.
+ * Code only places, times and tints. Phase table: docs/games/tu-tien/skills/van-kiem-PHASES.md.
+ * Swap hooks: `FIELD_ART` (formation still, TP2 pending) and `drawDust` (TP3b pending).
  */
 import * as THREE from "three";
 import { BladeSet, loadSwordModels } from "./blades";
@@ -11,9 +14,12 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v3-r3b", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v4-r5", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
+const V3 = "/art-src/concept/sword-rain-v3/";
+/** Formation still. Hook: swap to the TP2 continuous field once it is approved (same C4 grid → set RUNE cells to FULL). */
+export const FIELD_ART = MASS + "C4-alpha.png";
 type Rect = readonly [number, number, number, number];
 const box = (x: number, y: number, w: number, h: number): Rect => [x / 1920, 1 - (y + h) / 1080, w / 1920, h / 1080];
 const FULL: Rect = [0, 0, 1, 1];
@@ -22,15 +28,19 @@ const SHEATH: readonly Rect[] = [box(577, 229, 765, 621), box(502, 215, 916, 649
 const SHEATH_AXIS = [Math.atan2(-621, 765), Math.atan2(-649, -916)];
 const RUNE: readonly Rect[] = [box(169, 316, 528, 421), box(697, 316, 528, 421), box(1225, 316, 529, 421)];
 const PILLAR: readonly Rect[] = [box(572, 116, 358, 826), box(950, 116, 357, 826)];
-/** fire-big-burst-v2: 8×4 cells, 32 frames, 24 fps, additive RGB. */
-const BURST_FRAMES = 32, BURST_FPS = 24;
-const burstCell = (f: number): Rect => {
-  const i = Math.min(BURST_FRAMES - 1, Math.max(0, Math.floor(f)));
-  return [(i % 8) / 8, 1 - (Math.floor(i / 8) + 1) / 4, 1 / 8, 1 / 4];
+/** A square N×N flipbook (row 0 at the top), premultiplied RGBA, played at `fps`. */
+interface Book { n: number; frames: number; fps: number }
+const RELEASE: Book = { n: 6, frames: 36, fps: 60 }; // TP5 release-r1, camera 55°
+const BURST: Book = { n: 6, frames: 36, fps: 48 };   // TP1 burst-v2, camera 55°, a little slower for weight
+const TREMOR: Book = { n: 4, frames: 16, fps: 50 };  // TP3a tremor-v2, top-down
+const SHOCK: Book = { n: 4, frames: 15, fps: 30 };   // TP4 shock-w2, top-down (cell 16 is empty)
+const DUST: Book = { n: 4, frames: 16, fps: 24 };   // TP3b dust2-b/-c, owner-approved 04/12, faint low puff
+const cellOf = (b: Book, f: number): Rect => {
+  const i = Math.min(b.frames - 1, Math.max(0, Math.floor(f)));
+  return [(i % b.n) / b.n, 1 - (Math.floor(i / b.n) + 1) / b.n, 1 / b.n, 1 / b.n];
 };
+const bookLen = (b: Book): number => b.frames / b.fps;
 const GOLD: readonly [number, number, number] = [1, .86, .52];
-/** Pushes the orange flame toward the skill's one gold. */
-const FLAME_GOLD: readonly [number, number, number] = [1, 1.18, .62];
 
 type Facing = "ground" | "camera" | "vertical";
 /** One instanced draw per source image; each instance reads one UV rect of it. */
@@ -46,7 +56,7 @@ class Cards {
   private readonly z = new THREE.Vector3(0, 0, 1);
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private n = 0;
-  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number) {
+  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, premul = false) {
     const geometry = new THREE.PlaneGeometry(1, 1);
     this.uv = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -58,7 +68,7 @@ class Cards {
           gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
       fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone;
         void main(){vec4 art=texture2D(tArt,vUv);
-          gl_FragColor=vec4(art.rgb*vTone.rgb,art.a*vTone.a);
+          gl_FragColor=${premul ? "vec4(art.rgb*vTone.rgb*vTone.a,1.)" : "vec4(art.rgb*vTone.rgb,art.a*vTone.a)"};
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -97,7 +107,8 @@ export interface MassRainHost {
   readonly camera: THREE.Camera;
   caster(out: THREE.Vector3): void;
   release(): void;
-  impact(wave: number, x: number, z: number): void;
+  /** `strength`: .3 small sword wave, 1 big sword. Drives camera shake, ground light and foe knock. */
+  impact(wave: number, x: number, z: number, strength: number): void;
 }
 
 const CHARGE_END = 1.0;
@@ -125,12 +136,12 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private pillarHot!: Cards;
-  private burst!: Cards; private glint!: Cards;
+  private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = [];
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
   private loaded = false;
-  private readonly beats: { at: number; spot: number }[] = [];
+  private readonly beats: { at: number; spot: number; strength: number }[] = [];
   constructor(private readonly host: MassRainHost, readonly quality: string) {
     const medium = quality === "medium";
     const cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
@@ -150,10 +161,10 @@ export class SwordRainMassFx {
       }
     };
     // 1. A small cluster, then one big sword closes it.
-    add(3, 1.15, .7, medium ? 20 : 44);
+    add(3, 1.15, .7, medium ? 18 : 26);
     this.bigs.push({ spot: 3, land: 2.05, variant: 0, height: 9 });
     // 2. The wide wave: hundreds of swords in streams over all five formations.
-    const wave = medium ? 110 : 300;
+    const wave = medium ? 90 : 150;
     for (let k = 0; k < 7; k++) add(k, 2.45 + k * .1, 1.7, Math.round(wave * (k === 0 ? .25 : .125)));
     // 3. The climax: four big swords, outer ones first, the centre last and largest.
     [1, 4, 2, 6, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + i * .2, variant: i % 2, height: spot === 0 ? 14 : 11 }));
@@ -163,8 +174,9 @@ export class SwordRainMassFx {
     this.group.name = "sword-rain-mass-dev-only";
     host.layer.add(this.group); this.group.add(this.blades.mesh);
     this.group.visible = false;
-    this.beats.push({ at: 1.2 + FALL, spot: 3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot })));
-    this.beats.splice(2, 0, { at: 3.0, spot: 0 });
+    // Small shake per sword wave (each formation's stream), strong on every big sword.
+    this.beats.push({ at: 1.2 + FALL, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: 1 })));
+    for (let k = 0; k < 7; k++) this.beats.push({ at: 2.45 + k * .1 + .5, spot: k, strength: .3 });
     this.beats.sort((p, q) => p.at - q.at);
     this.ready = this.load().then(() => { this.loaded = true; });
   }
@@ -173,16 +185,23 @@ export class SwordRainMassFx {
     const tex = async (path: string): Promise<THREE.Texture> => {
       const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
-    const [d4a, d4b, c4, c6, burst, star] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png", MASS + "C4-alpha.png",
-      MASS + "C6-alpha.png", "/art-src/lab/vfx/fire/fire-big-burst-v2.atlas.png", "/art-src/lab/tex/star_07.png"].map(tex));
-    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number): Cards => {
-      const c = new Cards(texture, n, name, add, order); this.batches.push(c); this.group.add(c.mesh); return c;
+    const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
+      FIELD_ART, MASS + "C6-alpha.png", "/art-src/lab/tex/star_07.png",
+      V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png"].map(tex));
+    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul = false): Cards => {
+      const c = new Cards(texture, n, name, add, order, premul); this.batches.push(c); this.group.add(c.mesh); return c;
     };
-    this.rune = make(c4!, 10, "runes", false, 1); this.runeGlow = make(c4!, 20, "runes-glow", true, 2);
-    this.sheaths = [make(d4a!, 220, "sheath-v1", true, 10), make(d4b!, 220, "sheath-v3", true, 10)];
+    this.rune = make(c4!, 10, "runes", false, 1); this.runeGlow = make(c4!, 12, "runes-glow", true, 2);
+    // Pooled: ~0.3 s each, so at most a few dozen live at once even with hundreds of landings.
+    this.tremor = make(tremor!, 96, "tremor", true, 3, true);
+    this.shock = make(shock!, 6, "shock", true, 4, true);
+    // Pooled faint dust puffs (0.67 s each), random pick of two approved variants.
+    this.dust = [make(dustB!, 80, "dust-b", true, 5, true), make(dustC!, 80, "dust-c", true, 5, true)];
+    this.sheaths = [make(d4a!, 120, "sheath-v1", true, 10), make(d4b!, 120, "sheath-v3", true, 10)];
     this.pillar = make(c6!, 6, "pillar", false, 9); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11);
-    this.burst = make(burst!, 12, "flame-burst", true, 12);
-    this.glint = make(star!, 640, "sparkles", true, 13);
+    this.burst = make(burst!, 40, "burst", true, 12, true);
+    this.release = make(release!, 1, "release", true, 12, true);
+    this.glint = make(star!, 480, "sparkles", true, 13);
     const models = await loadSwordModels(WEAPONS[0]!);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
     this.blades.setModel(models.full, models.lod);
@@ -207,7 +226,7 @@ export class SwordRainMassFx {
     if (this.clock >= MASS_RAIN.duration) { this.clear(); return; }
     if (!this.releaseSent && this.clock >= CHARGE_END) { this.releaseSent = true; this.host.release(); }
     while (this.sent < this.beats.length && this.clock >= this.beats[this.sent]!.at) {
-      const b = this.beats[this.sent]!, s = this.spots[b.spot]!; this.host.impact(this.sent++, s.x, s.z);
+      const b = this.beats[this.sent]!, s = this.spots[b.spot]!; this.host.impact(this.sent++, s.x, s.z, b.strength);
     }
     this.draw();
   }
@@ -230,8 +249,21 @@ export class SwordRainMassFx {
     const fade = 1 - smooth01((t - FADE_AT) / FADE_LEN);
     // Charge at the hero: a rune seal wakes, seven gold swords rise and launch skyward.
     const charge = smooth01(t / .3) * (1 - smooth01((t - CHARGE_END) / .25));
-    this.rune.put(cam, "ground", ox, .05, oz, 5, 5, t * .3, RUNE[1]!, charge * .8, 1.2);
-    this.runeGlow.put(cam, "ground", ox, .06, oz, 5, 5, t * .3, RUNE[1]!, charge * .6, 1.8);
+    const cd = 3 + 1.8 * smooth01(t / CHARGE_END);
+    this.rune.put(cam, "ground", ox, .05, oz, cd, cd, t * .3, RUNE[1]!, charge * .6, 1.1);
+    this.runeGlow.put(cam, "ground", ox, .06, oz, cd, cd, t * .3, RUNE[1]!, charge * .45, 1.6);
+    // Gold motes drawn in from all around toward the hero's hands.
+    if (t < CHARGE_END) for (let i = 0; i < 28; i++) {
+      const u = (t * 1.6 + i * .137) % 1, ang = i * 2.39996, r = 4.5 * (1 - u);
+      this.glint.put(cam, "camera", ox + Math.cos(ang) * r, .3 + u * 1.6, oz + Math.sin(ang) * r * .8, .3, .3, i, FULL, Math.sin(u * Math.PI) * charge, 2.6, GOLD);
+    }
+    // Release at the hero (TP5): a ≤ 3-frame gold flash, the upward ray bundle and the ground gust.
+    const rAge = t - CHARGE_END;
+    if (rAge >= 0 && rAge < bookLen(RELEASE)) {
+      const flash = rAge < FLASH ? 2.2 : 1.3;
+      this.release.put(cam, "camera", ox, 13 * .12, oz, 13, 13, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
+      this.runeGlow.put(cam, "ground", ox, .07, oz, 9, 9, t * .3, RUNE[1]!, Math.exp(-rAge * 4) * .55, rAge < FLASH ? 3 : 1.6);
+    }
     if (t < CHARGE_END + .3) {
       const launch = Math.max(0, t - CHARGE_END + .1);
       for (let i = 0; i < 7; i++) {
@@ -259,11 +291,22 @@ export class SwordRainMassFx {
         this.blades.setWhole(slot, px + s.dx * s.length / 2, tipY + s.length / 2, pz + s.dz * s.length / 2, -s.dx, -1, -s.dz, s.length, s.seed * 6);
         this.blades.look(slot++, 1, hit >= 0 && hit < FLASH ? 1.2 : .12, .9, .5, .08, dissolve, s.seed * 7);
       }
+      // Small landing (TP3a): one pooled tremor ring per sword, glowing on the ground under it.
+      if (hit >= 0 && hit < bookLen(TREMOR)) {
+        const d = 1.6 + s.seed * .8;
+        this.tremor.put(cam, "ground", s.x, .04 + s.seed * .01, s.z, d * 1.2, d * 1.2, s.seed * 6, cellOf(TREMOR, hit * TREMOR.fps), 1, 2.2);
+      }
+      // One landing in four also throws a small TP1 spiky burst (pooled with the big ones).
+      if (s.seed < .14 && hit >= 0 && hit < bookLen(BURST) * .6) {
+        const b = 2.2 + s.seed * 2;
+        this.burst.put(cam, "camera", s.x, b * .12, s.z, b, b, 0, cellOf(BURST, 4 + hit * BURST.fps * 1.4), .9, 1.3);
+      }
+      if (s.seed > .45 && hit >= 0 && hit < bookLen(DUST)) this.drawDust(s.x, s.z, hit, s.seed);
       if (hit < .12) {
         // Thin, dim, short trail: the sword's own shape dominates.
         const a = hit < 0 ? smooth01(age / .06) : 1 - hit / .12;
         this.tail.set(px + s.dx * s.length, tipY + s.length * 1.2, pz + s.dz * s.length);
-        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .3), pz), s.length * .6, s.sheath, a * .4, 1);
+        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .3), pz), s.length * .7, s.sheath, a * .6, 1.2);
       }
       // Dissolve into gold sparkles at the end.
       if (dissolve > .02 && dissolve < .99) {
@@ -275,9 +318,10 @@ export class SwordRainMassFx {
       if (lit < .01) continue;
       const d = s.size * (.7 + .3 * s.lit);
       this.rune.put(cam, "ground", s.x, .02 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .6 : .32), k === 0 ? 1.1 : .85);
-      this.runeGlow.put(cam, "ground", s.x, .03 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .45 : .2), k === 0 ? 1.6 : 1.2);
+      // Glow copy only on the main lotus: the outer formations' second card was pure overdraw.
+      if (k === 0) this.runeGlow.put(cam, "ground", s.x, .03, s.z, d, d, t * -.04, RUNE[s.cell]!, lit * .45, 1.6);
       // Gold motes drift up around every lit formation.
-      const motes = this.quality === "medium" ? 10 : 18;
+      const motes = this.quality === "medium" ? 5 : 8;
       for (let i = 0; i < motes; i++) {
         const ang = i * 2.39996 + k, r = Math.sqrt(((i * .618) % 1)) * s.size * .5, uu = (t * .35 + i * .137) % 1;
         this.glint.put(cam, "camera", s.x + Math.cos(ang) * r, .2 + uu * 3, s.z + Math.sin(ang) * r * .8,
@@ -295,20 +339,24 @@ export class SwordRainMassFx {
       const alpha = smooth01((pAge + .32) / .06) * (1 - gone) * fade;
       this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha, 1.3);
       const flash = pAge >= 0 && pAge < FLASH;
-      this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? 1 : .25), flash ? 3.6 : 1.4);
+      if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25), flash ? 2.4 : 1.4);
       if (pAge < .08) {
         const a = pAge < 0 ? 1 : 1 - pAge / .08;
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
       }
       if (pAge >= 0) {
-        const frame = pAge * BURST_FPS, size = g.spot === 0 ? 11 : 8;
-        if (frame < BURST_FRAMES) {
-          // The burst fans up from the base (pivot raised so its spikes rise off the formation).
-          this.burst.put(cam, "camera", s.x, size * .32, s.z, size, size, 0, burstCell(frame), 1, flash ? 2.6 : 1.25, FLAME_GOLD);
+        const size = g.spot === 0 ? 15 : 11;
+        if (pAge < bookLen(BURST)) {
+          // TP1: spiky gold flame burst; the card's base sits ~12 % below its centre.
+          this.burst.put(cam, "camera", s.x, size * .12, s.z, size, size, 0, cellOf(BURST, pAge * BURST.fps), 1, flash ? 1.6 : 1.35);
           // Ground light: the formation under the hit flares white-gold and settles back.
           const gl = flash ? 1 : Math.exp(-pAge * 3);
           this.runeGlow.put(cam, "ground", s.x, .04, s.z, s.size * 1.25, s.size * 1.25, t * .05, RUNE[s.cell]!, gl * .7, flash ? 2.6 : 1.4);
-          this.burst.put(cam, "ground", s.x, .08, s.z, size * 1.2, size * 1.2, g.land, burstCell(frame), .6, 1.0, FLAME_GOLD);
+        }
+        // TP4: the wide shock ring sweeps the ground (~17 m across on the centre lotus).
+        if (pAge < bookLen(SHOCK)) {
+          const d = g.spot === 0 ? 19 : 14;
+          this.shock.put(cam, "ground", s.x, .09, s.z, d, d, g.land * 3, cellOf(SHOCK, pAge * SHOCK.fps), 1, 1.5);
         }
         // The pillar breaks into sparkle motes as it fades.
         if (gone > 0 && gone < 1) {
@@ -321,6 +369,11 @@ export class SwordRainMassFx {
       }
     }
     this.blades.sync(); for (const b of this.batches) b.end();
+  }
+  /** TP3b: one faint low dust puff per small landing, beside the tremor ring; random variant, rotation and scale. */
+  private drawDust(x: number, z: number, age: number, seed: number): void {
+    const v = seed < .5 ? 0 : 1, d = 1.8 + ((seed * 13.7) % 1) * 1.2, a = .35 + ((seed * 7.3) % 1) * .15;
+    this.dust[v]!.put(this.host.camera, "camera", x, d * .22, z, d, d * .7, (seed * 29) % 1 * .6 - .3, cellOf(DUST, age * DUST.fps), a, 1);
   }
   state(): Record<string, unknown> {
     return { revision: MASS_RAIN.revision, time: this.clock, swords: this.count, radius: MASS_RAIN.radius, waves: this.sent,

@@ -20,10 +20,10 @@ buildField(view, { tint: "#7c848b", repeat: 6 });
 const caster = new LabCaster(); view.layers.actors.add(caster.root);
 const crowd = new THREE.Group(); crowd.name = "mass-rain-victims"; view.layers.actors.add(crowd);
 interface Part { mesh: THREE.InstancedMesh; transform: THREE.Matrix4; species: number }
-interface Victim { x: number; z: number; hitAt: number; hits: number; next: number }
+interface Victim { x: number; z: number; hitAt: number; hits: number; next: number; force: number }
 const parts: Part[] = [], victims: Victim[] = [];
 let count = 18, ready = false, paused = false, elapsed = 0, last = 0, phase = "Ready";
-const impacts: { wave: number; at: number; x: number; z: number }[] = [];
+const impacts: { wave: number; at: number; x: number; z: number; strength: number }[] = [];
 const matrix = new THREE.Matrix4(), world = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion();
 const scale = new THREE.Vector3(1, 1, 1), euler = new THREE.Euler(), tint = new THREE.Color();
 const impactPost = createImpactPostPass(16 / 9);
@@ -33,9 +33,9 @@ const light = new THREE.PointLight("#ffd36c", 0, 22, 1.6); view.layers.fx.add(li
 const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   caster: out => { out.set(caster.x, .8, caster.z); },
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
-  impact: (wave, x, z) => { impacts.push({ wave, at: fx.time, x, z }); light.position.set(x, 1.5, z); },
+  impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); },
 }, quality);
-for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0 });
+for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0 });
 function fixture(n: number): void {
   count = Math.max(0, Math.min(200, Math.round(n)));
   for (let i = 0; i < 200; i++) {
@@ -44,7 +44,7 @@ function fixture(n: number): void {
       const a = i * 2.39996, r = i < 14 ? 2.2 + (i % 4) * 1.55 : 10.5;
       v.x = MASS_RAIN.centreX + Math.cos(a) * r; v.z = MASS_RAIN.centreZ + Math.sin(a) * r;
     } else { v.x = (i % 20 - 9.5) * 1.65; v.z = -16 + Math.floor(i / 20) * 1.65; }
-    v.hitAt = -100; v.hits = v.next = 0;
+    v.hitAt = -100; v.hits = v.next = 0; v.force = 0;
   }
 }
 async function loadCrowd(): Promise<void> {
@@ -82,7 +82,13 @@ function update(dt: number): void {
     // Same exact 8.5 m boundary as the art. This fixture never claims sim damage.
     for (let k = v.next; k < impacts.length; k++) {
       const hit = impacts[k]!, dx = v.x - MASS_RAIN.centreX, dz = v.z - MASS_RAIN.centreZ;
-      if (dx * dx + dz * dz <= MASS_RAIN.radius * MASS_RAIN.radius) { v.hits++; v.hitAt = elapsed; }
+      if (dx * dx + dz * dz <= MASS_RAIN.radius * MASS_RAIN.radius) {
+        // Big swords knock foes back and bounce them; a small wave only jolts them (never overrides a running big knock).
+        const near = Math.hypot(v.x - hit.x, v.z - hit.z) < 9;
+        const f = hit.strength >= 1 ? (near ? 1 : .45) : .25;
+        if (f >= v.force || elapsed - v.hitAt > .7) { v.force = f; v.hitAt = elapsed; }
+        v.hits++;
+      }
       v.next = k + 1;
     }
   }
@@ -91,21 +97,30 @@ function update(dt: number): void {
     for (let i = p.species; i < count; i += 2) {
       const v = victims[i]!, age = elapsed - v.hitAt;
       const recoil = age >= 0 && age < 1.4 ? Math.sin(Math.min(1, age / 1.4) * Math.PI) : 0;
+      const slide = v.force >= 1 && age >= 0 ? smooth01(age / .5) : 0;
       const dx = v.x - MASS_RAIN.centreX, dz = v.z - MASS_RAIN.centreZ, len = Math.max(.2, Math.hypot(dx, dz));
-      const push = recoil * 1.9;
-      pos.set(v.x + dx / len * push, Math.sin(Math.min(1, age / .7) * Math.PI) * (age < .7 ? 1.1 : 0), v.z + dz / len * push);
+      const push = recoil * 3.6 * v.force * (1 - slide) + slide * 3.6;
+      // Bounce: one high hop then a small second hop on landing.
+      const hop = age < .55 ? Math.sin(age / .55 * Math.PI) * 1.8 : age < .85 ? Math.sin((age - .55) / .3 * Math.PI) * .3 : 0;
+      pos.set(v.x + dx / len * push, Math.max(0, hop) * v.force, v.z + dz / len * push);
       euler.set(recoil * .2, Math.atan2(caster.x - v.x, caster.z - v.z), recoil * (i % 2 ? -.3 : .3)); quat.setFromEuler(euler);
       world.compose(pos, quat, scale); matrix.multiplyMatrices(world, p.transform); p.mesh.setMatrixAt(n, matrix);
       tint.setRGB(1, 1 - recoil * .25, 1 - recoil * .5); p.mesh.setColorAt(n++, tint);
     }
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
   }
-  const hit = impacts.at(-1), age = hit ? fx.time - hit.at : 100;
-  light.intensity = age >= 0 && age < .05 ? 180 : age >= 0 && age < .9 ? 80 * (1 - smooth01(age / .9)) : 0;
+  const hit = impacts.at(-1), age = hit ? fx.time - hit.at : 100, power = hit?.strength ?? 0;
+  // Ground light under the hit (point light), scaled by strength.
+  light.intensity = (age >= 0 && age < .05 ? 180 : age >= 0 && age < .9 ? 80 * (1 - smooth01(age / .9)) : 0) * (power >= 1 ? 1 : .35);
   placeCamera(view.camera, 55, 51, -2, -4.5);
-  if (age >= 0 && age < .2) { const shake = (1 - age / .2) * .12; view.camera.position.x += Math.sin(age * 100) * shake; }
+  // Camera shake: small per sword wave, strong on big swords (decaying, two axes).
+  const shakeLen = power >= 1 ? .35 : .18;
+  if (age >= 0 && age < shakeLen) {
+    const k = (1 - age / shakeLen) ** 2 * (power >= 1 ? .32 : .06);
+    view.camera.position.x += Math.sin(age * 97) * k; view.camera.position.y += Math.sin(age * 131 + 1) * k * .7;
+  }
   resetImpactPostUniforms(impactPost);
-  if (hit && age >= 0 && age < .45) {
+  if (hit && power >= 1 && age >= 0 && age < .45) {
     setImpactTargetWorldPos(impactPost, impactAnchor.set(hit.x, .2, hit.z), view.camera);
     impactPost.uniforms.uFlash!.value = age < .05 ? .2 * (1 - age / .05) : 0;
     impactPost.uniforms.uRadialBlur!.value = age < .07 ? .018 * (1 - age / .07) : 0;
@@ -136,7 +151,7 @@ caster.start(); caster.place(-9, 3, 1, -1); fixture(Number(params.get("crowd") ?
 ready = api.ready = true; update(0); requestAnimationFrame(loop);
 window.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); cast(); } });
 if (params.get("ui") !== "0") {
-  const panel = document.createElement("aside"); panel.textContent = "MASS SWORD RAIN · v2 · Dev Lab";
+  const panel = document.createElement("aside"); panel.textContent = "MASS SWORD RAIN · v4 · Dev Lab";
   const button = document.createElement("button"); button.textContent = "Cast · Space"; button.onclick = () => { cast(); }; panel.append(button);
   const select = document.createElement("select");
   for (const n of [18, 200]) { const option = document.createElement("option"); option.value = String(n); option.textContent = `${n} beasts`; select.append(option); }
