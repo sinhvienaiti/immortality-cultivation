@@ -105,7 +105,9 @@ function update(dt: number): void {
       pos.set(v.x + dx / len * push, Math.max(0, hop) * v.force, v.z + dz / len * push);
       euler.set(recoil * .2, Math.atan2(caster.x - v.x, caster.z - v.z), recoil * (i % 2 ? -.3 : .3)); quat.setFromEuler(euler);
       world.compose(pos, quat, scale); matrix.multiplyMatrices(world, p.transform); p.mesh.setMatrixAt(n, matrix);
-      tint.setRGB(1, 1 - recoil * .25, 1 - recoil * .5); p.mesh.setColorAt(n++, tint);
+      // Hit flash: big hits burn the foe white-gold for a moment, then a warm glow while it is pushed.
+      const burn = v.force >= 1 && age >= 0 && age < .12 ? 3 : 1 + recoil * v.force;
+      tint.setRGB(burn, burn * (1 - recoil * .2), burn * (1 - recoil * .55)); p.mesh.setColorAt(n++, tint);
     }
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
   }
