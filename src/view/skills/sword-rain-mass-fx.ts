@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v6-r1", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v7-r1", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -35,8 +35,12 @@ const RELEASE: Book = { n: 6, frames: 36, fps: 60 }; // TP5 release-r1, camera 5
 const BURST: Book = { n: 6, frames: 36, fps: 48 };   // TP1 burst-v2, camera 55°, a little slower for weight
 const TREMOR: Book = { n: 4, frames: 16, fps: 50 };  // TP3a tremor-v2, top-down
 const SHOCK: Book = { n: 4, frames: 15, fps: 30 };   // TP4 shock-w2, top-down (cell 16 is empty)
-/** sprites/swords-glow.png: 6 cells of 128×512, tip at the bottom of the cell, premultiplied. */
-const SPRITE = (i: number): Rect => [(i % 6) / 6, 0, 1 / 6, 1];
+/** energy/energy-D2-comet.png (owner-approved 04/12): one 128×512 cell, tip at the bottom, premultiplied. */
+const SPRITE = (_i: number): Rect => [0, 0, 1, 1];
+/** Ground glow under each landed tip: VFX_LIBRARY `d2-cracks-radial-glow.png`, read as luminance and tinted gold (≤ 0.9 a channel). */
+const TIP_GLOW = "/art-src/vfx/frost-lance-demo2d/d2-cracks-radial-glow.png";
+const TIP_GOLD: readonly [number, number, number] = [.9, .62, .2];
+const TIP_FADE = .55;
 const DUST: Book = { n: 4, frames: 16, fps: 24 };   // TP3b dust2-b/-c, owner-approved 04/12, faint low puff
 const cellOf = (b: Book, f: number): Rect => {
   const i = Math.min(b.frames - 1, Math.max(0, Math.floor(f)));
@@ -59,7 +63,7 @@ class Cards {
   private readonly z = new THREE.Vector3(0, 0, 1);
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private n = 0;
-  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, premul = false) {
+  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, premul: boolean | "mono" = false) {
     const geometry = new THREE.PlaneGeometry(1, 1);
     this.uv = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -71,7 +75,7 @@ class Cards {
           gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
       fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone;
         void main(){vec4 art=texture2D(tArt,vUv);
-          gl_FragColor=${premul ? "vec4(art.rgb*vTone.rgb*vTone.a,1.)" : "vec4(art.rgb*vTone.rgb,art.a*vTone.a)"};
+          gl_FragColor=${premul === "mono" ? "vec4(vec3(max(art.r,max(art.g,art.b))*art.a)*vTone.rgb*vTone.a,1.)" : premul ? "vec4(art.rgb*vTone.rgb*vTone.a,1.)" : "vec4(art.rgb*vTone.rgb,art.a*vTone.a)"};
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -139,7 +143,7 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private pillarHot!: Cards;
-  private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards;
+  private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
@@ -188,10 +192,10 @@ export class SwordRainMassFx {
     const tex = async (path: string): Promise<THREE.Texture> => {
       const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
-    const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
+    const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
       FIELD_ART, MASS + "C6-alpha.png", "/art-src/lab/tex/star_07.png",
-      V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "sprites/swords-glow.png"].map(tex));
-    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul = false): Cards => {
+      V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/energy-D2-comet.png", TIP_GLOW].map(tex));
+    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul: boolean | "mono" = false): Cards => {
       const c = new Cards(texture, n, name, add, order, premul); this.batches.push(c); this.group.add(c.mesh); return c;
     };
     this.rune = make(c4!, 10, "runes", false, 1); this.runeGlow = make(c4!, 12, "runes-glow", true, 2);
@@ -201,6 +205,7 @@ export class SwordRainMassFx {
     // Pooled faint dust puffs (0.67 s each), random pick of two approved variants.
     this.dust = [make(dustB!, 80, "dust-b", true, 5, true), make(dustC!, 80, "dust-c", true, 5, true)];
     this.swords = make(swordArt!, this.count, "small-swords", true, 8, true);
+    this.tipGlow = make(tipGlow!, 120, "tip-glow", true, 3, "mono");
     this.sheaths = [make(d4a!, 160, "sheath-v1", true, 10), make(d4b!, 160, "sheath-v3", true, 10)];
     this.pillar = make(c6!, 6, "pillar", false, 9); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11);
     this.burst = make(burst!, 40, "burst", true, 12, true);
@@ -292,10 +297,15 @@ export class SwordRainMassFx {
       const dissolve = smooth01((t - FADE_AT - s.seed * .8) / .6);
       if (dissolve < .99) {
         // Sprite axis-locked upright (the fall is near vertical); mirrored at random for variety.
-        const w = s.length / 4 * (s.seed < .5 ? 1 : -1), glow = hit >= 0 && hit < FLASH ? 1.8 : hit < 0 ? 1.25 : 1.0;
+        const w = s.length / 4 * 1.3 * (s.seed < .5 ? 1 : -1), glow = hit >= 0 && hit < FLASH ? 1.8 : hit < 0 ? 1.25 : 1.0;
         this.swords.put(cam, "vertical", px, tipY + s.length / 2, pz, w, s.length, (s.seed - .5) * .3, SPRITE(Math.floor(s.seed * 60)), 1 - dissolve, glow);
       }
       // Small landing (TP3a): one pooled tremor ring per sword, glowing on the ground under it.
+      // Short gold ground glow under the landed tip.
+      if (hit >= 0 && hit < TIP_FADE) {
+        const g = 1.3 + s.seed * .5;
+        this.tipGlow.put(cam, "ground", px, .035, pz, g, g, s.seed * 6, FULL, 1 - smooth01(hit / TIP_FADE), 1, TIP_GOLD);
+      }
       if (hit >= 0 && hit < bookLen(TREMOR)) {
         const d = 1.6 + s.seed * .8;
         this.tremor.put(cam, "ground", s.x, .04 + s.seed * .01, s.z, d * 1.2, d * 1.2, s.seed * 6, cellOf(TREMOR, hit * TREMOR.fps), 1, 2.2);
