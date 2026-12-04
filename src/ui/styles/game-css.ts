@@ -29,6 +29,8 @@ ${Object.entries(TYPING_PALETTE).map(([name, hex]) => `  --${name}: ${hex};`).jo
 .ic-app { position: fixed; inset: 0; overflow: hidden; font-family: var(--kit-font-battle); color: ${p.text}; }
 .ic-canvas { position: absolute; inset: 0; }
 .ic-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+/* Modal panels must clear the sibling skill HUD's stacking context. */
+.ic-overlay:has(.ic-results:not([hidden]), .ic-menu-veil:not([hidden])) { z-index: 60; }
 /* Keep HUD raster surfaces separate from the continuously presented WebGL canvas. */
 .ic-overlay, .ic-hud { will-change: transform; }
 .ic-panel {

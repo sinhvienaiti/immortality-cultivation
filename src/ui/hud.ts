@@ -47,7 +47,7 @@ export interface HudView {
   readonly hpMax: number;
   readonly shield: number;
   readonly down: boolean;
-  /** Whole seconds until the player stands up (0 when standing). */
+  /** Whole seconds until revival (0 when standing or revival is unavailable). */
   readonly downLeftS: number;
   /** Chân Nguyên 0–100 (canon §6.6). */
   readonly chanNguyen: number;
@@ -98,6 +98,10 @@ export function postureName(beast: BeastState): string {
   return beast.elite !== null ? base + " · " + ({ cuong: "Frenzied", "thiet-bi": "Ironhide", "hoi-nguyen": "Regenerating" }[beast.elite]) : base;
 }
 
+function revivalAllowed(world: World): boolean {
+  return matchMode(world.header ?? {}) !== "survival" && world.phase !== "defeat" && world.phase !== "victory";
+}
+
 /** What the HUD shows for `seat` now (pure: reads the world and the local layer). */
 export function hudView(world: World, local: LocalState, seat: number): HudView {
   const formation = world.formation;
@@ -114,7 +118,7 @@ export function hudView(world: World, local: LocalState, seat: number): HudView 
     hpMax: local.hpMax,
     shield: local.shield,
     down: local.down,
-    downLeftS: local.down ? Math.max(0, Math.ceil((local.downUntil - local.tick) / SIM.tickHz)) : 0,
+    downLeftS: local.down && revivalAllowed(world) ? Math.max(0, Math.ceil((local.downUntil - local.tick) / SIM.tickHz)) : 0,
     chanNguyen: Math.floor((world.seats[seat]?.chanNguyenPm ?? 0) / 1000),
     heart,
     heartMax,
@@ -151,7 +155,7 @@ const REASONS: Readonly<Record<string, string>> = {
 const PILLAR_NAMES: Readonly<Record<string, string>> = { west: "West", east: "East" };
 
 /** The notice an event earns for `seat` (null: none). */
-export function noticeFor(event: SimEvent, seat: number): NoticeText | null {
+export function noticeFor(event: SimEvent, seat: number, canRevive = true): NoticeText | null {
   switch (event.type) {
     case "wave-start":
       // The persistent wave chip already shows this; avoid a duplicate below it.
@@ -170,7 +174,7 @@ export function noticeFor(event: SimEvent, seat: number): NoticeText | null {
     case "pillar":
       return event.stage === "crack" ? { text: "Pillar " + (PILLAR_NAMES[event.pillar] ?? event.pillar) + " cracked", kind: "warn" } : null;
     case "player-down":
-      return event.seat === seat ? { text: "Down: revive at core in " + PLAYER.downMs / 1000 + " s", kind: "warn" } : null;
+      return event.seat === seat ? { text: canRevive ? "Down: revive at core in " + PLAYER.downMs / 1000 + " s" : "You fell", kind: "warn" } : null;
     case "player-up":
       return event.seat === seat ? { text: "Revived", kind: "soft" } : null;
     case "rejected":
@@ -340,9 +344,9 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       if (text && !live.some(item => item.node.textContent === text)) onNotice?.();
       push(text, kind);
     },
-    onEvents(events: readonly SimEvent[], _world: World): void {
+    onEvents(events: readonly SimEvent[], world: World): void {
       for (const event of events) {
-        const notice = noticeFor(event, seat);
+        const notice = noticeFor(event, seat, revivalAllowed(world));
         if (notice !== null) push(notice.text, notice.kind);
         if (event.type === "linh-sa" && event.seat === seat && event.delta > 0) pulse = 0.35;
       }
@@ -422,7 +426,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       setVar(chan.fill, "--v", ratio(view.chanNguyen, CHAN_NGUYEN.full));
       setText(chan.num, view.chanNguyen + "/" + CHAN_NGUYEN.full);
       setClass(self, "is-down", view.down);
-      setText(down, view.down ? "Revive in " + view.downLeftS + " s" : "");
+      setText(down, view.down && view.downLeftS > 0 ? "Revive in " + view.downLeftS + " s" : "");
       setVar(heartFill, "--v", ratio(view.heart, view.heartMax));
       setVar(heartFill, "--c", view.heartLow ? PALETTE.heartLow : PALETTE.heart);
       setText(heartNum, viNumber(view.heart) + " / " + viNumber(view.heartMax));

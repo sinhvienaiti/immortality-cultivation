@@ -280,14 +280,16 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
     return { card, atlas, rarity: def.rarity, id, word: front.querySelector(".ic-run-cards__word")! };
   }
 
+  const ended = (world: World): boolean => world.phase === "defeat" || world.phase === "victory";
+
   function sync(): World {
     const world = options.world();
-    input.sync(artReady && world.cardOffer?.seat === options.seat ? world.cardOffer : undefined, world.tick);
+    input.sync(!ended(world) && artReady && world.cardOffer?.seat === options.seat ? world.cardOffer : undefined, world.tick);
     return world;
   }
 
   return {
-    get isOpen() { return options.world().cardOffer?.seat === options.seat; },
+    get isOpen() { const world = options.world(); return !ended(world) && world.cardOffer?.seat === options.seat; },
     handleLetter(letter) {
       const world = sync();
       const state = cardRenewState(world);
@@ -316,7 +318,7 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
     frame(world, info) {
       sync();
       const offer = world.cardOffer?.seat === options.seat ? world.cardOffer : undefined;
-      root.hidden = !offer && world.tick >= exitUntil;
+      root.hidden = ended(world) || (!offer && world.tick >= exitUntil);
       if (root.hidden) return;
       if (!offer) {
         footer.style.visibility = "hidden";
