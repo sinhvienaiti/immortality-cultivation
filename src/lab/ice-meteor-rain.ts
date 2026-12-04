@@ -1,4 +1,4 @@
-/** Dev-only xm26 controller: existing Skills Lab host, real beast art, radius-matched test victims. */
+/** Dev-only xa74 controller: approved ice components, real beast art, radius-matched victims. */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Renderer3D } from "../view/renderer";
@@ -126,7 +126,7 @@ export class IceMeteorRainLab {
     }
   }
   state(): Record<string, unknown> {
-    return { revision: this.fx.revision, enabled: this.enabled, count: this.count, time: this.fx.time, lastImpact: this.lastImpact,
+    return { revision: this.fx.revision, components: "xm29-I1-I4+xm31-J1-J3+J4-fix1", enabled: this.enabled, count: this.count, time: this.fx.time, lastImpact: this.lastImpact,
       radius: ICE_METEOR.radius, impacts: this.impacts, victimsHit: this.victims.slice(0, this.count).filter(v => v.hits > 0).length,
       hits: this.victims.slice(0, this.count).map(v => v.hits), audio: this.audio.state(), render: this.view.info() };
   }

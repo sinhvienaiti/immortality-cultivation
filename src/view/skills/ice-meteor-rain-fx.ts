@@ -9,6 +9,7 @@ export const ICE_METEOR = {
   flash: 3 / 60, aftermath: 3.8, duration: 8.0,
 } as const;
 const V = "/art-src/lab/vfx/";
+const COMPONENT = "/assets/immortality-cultivation/fx/ice-meteor-rain-v4/";
 const COLD = new THREE.Color(0.32, 0.71, 1.0);
 const WHITE = new THREE.Color(0.74, 0.91, 1.0);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -90,6 +91,27 @@ class ArtBatch {
     base.dispose();
   }
   begin(): void { this.n = 0; }
+  /** Fit approved components' padded canvases without changing any source pixels. */
+  fitComponent(image: HTMLImageElement): void {
+    const w = image.naturalWidth, h = image.naturalHeight;
+    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("Component alpha inspection unavailable");
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let left = w, top = h, right = 0, bottom = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = data[(y * w + x) * 4 + 3]!;
+      if (a <= 5) continue;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) throw new Error("Unsafe component alpha border: " + image.src);
+      left = Math.min(left, x); right = Math.max(right, x + 1);
+      top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+    }
+    if (left >= right || top >= bottom) throw new Error("Empty ice component: " + image.src);
+    const pad = Math.ceil(Math.max(right - left, bottom - top) * .025);
+    const u0 = Math.max(0, left - pad) / w, u1 = Math.min(w, right + pad) / w;
+    const v0 = 1 - Math.min(h, bottom + pad) / h, v1 = 1 - Math.max(0, top - pad) / h;
+    this.mesh.geometry.setAttribute("uv", new THREE.Float32BufferAttribute([u0, v1, u1, v1, u0, v0, u1, v0], 2));
+  }
   /** Crop only empty borders of large alpha cards, preserving their original UV/world mapping. */
   trimEmptyBorder(image: HTMLImageElement): void {
     const w = image.naturalWidth, h = image.naturalHeight;
@@ -137,7 +159,7 @@ export interface IceMeteorHost {
 }
 
 export class IceMeteorRainFx {
-  readonly revision = "xa72-r3";
+  readonly revision = "xa74-r1";
   readonly group = new THREE.Group();
   readonly ready: Promise<void>;
   readonly centres: readonly THREE.Vector3[] = [
@@ -173,6 +195,13 @@ export class IceMeteorRainFx {
   private readonly glint: ArtBatch;
   private readonly shardsArt: ArtBatch[];
   private readonly clusters: ArtBatch[];
+  private readonly tails: ArtBatch[];
+  private readonly sheaths: ArtBatch[];
+  private readonly formations: ArtBatch[];
+  private readonly billows: ArtBatch[];
+  private readonly bursts: ArtBatch[];
+  private readonly splinters: ArtBatch[];
+  private readonly growth = new Float32Array(6 * 4 * 5);
   private readonly ground: ArtBatch;
   private readonly rays: ArtBatch;
   private readonly sideCount: number;
@@ -182,20 +211,31 @@ export class IceMeteorRainFx {
     this.sideCount = quality === "low" ? 8 : quality === "medium" ? 12 : 24;
     const jobs: Promise<unknown>[] = [];
     const loader = new THREE.TextureLoader();
-    const art = (path: string, cap: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false, trim = false): ArtBatch => {
+    const art = (path: string, cap: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false, trim = false, component = false): ArtBatch => {
       let loaded!: () => void; let failed!: (e: unknown) => void;
       jobs.push(new Promise<void>((resolve, reject) => { loaded = resolve; failed = reject; }));
       let b: ArtBatch;
-      const t = loader.load(V + path, texture => {
-        if (trim) b.trimEmptyBorder(texture.image as HTMLImageElement);
-        loaded();
+      const t = loader.load((component ? COMPONENT : V) + path, texture => {
+        try {
+          if (component) b.fitComponent(texture.image as HTMLImageElement);
+          else if (trim) b.trimEmptyBorder(texture.image as HTMLImageElement);
+          loaded();
+        } catch (error) { failed(error); }
       }, undefined, failed); this.textures.push(t);
       t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = grid[0]! === 1;
       t.minFilter = t.generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
       b = new ArtBatch(t, cap, add, ground, grid, keyed, mono, bottom);
       this.batches.push(b); this.group.add(b.mesh); return b;
     };
-    this.sky = art("../../lab/firefly-sprint-2026-11-05/stills/skills/thunder-five-cloud-vortex-top.v2-try1.png", 8, true, true, [1, 1], true, true);
+    const part = (kit: number, file: string, cap: number, add = false, ground = false, bottom = false): ArtBatch =>
+      art(`components-xm${kit}/${file}.png`, cap, add, ground, [1, 1], false, false, bottom, false, true);
+    this.sky = part(31, "J1.v2", 3);
+    this.tails = [1, 2, 3].map(n => part(31, `J2.v${n}`, 12));
+    this.sheaths = [1, 2, 3].map(n => part(29, `I4.v${n}`, 12, true));
+    this.formations = [1, 2, 3].map(n => part(29, `I1.v${n}`, 8, true, true));
+    this.billows = [1, 2, 3].map(n => part(29, `I3.v${n}`, 48));
+    this.bursts = [1, 2, 3].map(n => part(31, `J4.fix1-try${n}`, 8));
+    this.splinters = [1, 2, 3].map(n => part(29, `I2.v${n}`, 16, false, false, true));
     this.orb = art("ice/ice-orb-loop.atlas.png", 16, true, false, [8, 8], true, true);
     this.silk = art("silk-wind/demo-2d-v2/G6.v1-try1-alpha.png", 70, true, false, [1, 1], false, true);
     this.silkB = art("silk-wind/demo-2d/W2.v1-try1-alpha.png", 70, true, false, [1, 1], false, true);
@@ -214,12 +254,20 @@ export class IceMeteorRainFx {
     this.cracks.mesh.material.defines.MASKED = 1;
     this.rays = art("../../skills/impact-tex/radial-rays-mask.png", 10, true, false, [1, 1], true, true);
     this.shardsArt = [0, 1, 2].map(i => art(`ice-ult/shard-${i}.png`, 100, false));
-    this.clusters = [0, 1, 2, 3].map(i => art(`ice-ult/cluster-${i}.png`, 18, false, false, [1, 1], false, false, true, true));
+    this.clusters = [1, 2, 3, 4].map(n => part(31, `J3.v${n}`, 12, false, false, true));
     this.group.add(...this.lights);
     for (let i = 0; i < this.shards.length; i += 6) {
-      const a = this.rng.range(0, Math.PI * 2), v = this.rng.range(2, 7);
-      this.shards[i] = Math.cos(a) * v; this.shards[i + 1] = this.rng.range(2, 8); this.shards[i + 2] = Math.sin(a) * v;
-      this.shards[i + 3] = this.rng.range(.12, .5); this.shards[i + 4] = this.rng.range(-4, 4); this.shards[i + 5] = this.rng.range(0, 6.28);
+      const a = this.rng.range(0, Math.PI * 2), v = this.rng.range(4, 11);
+      this.shards[i] = Math.cos(a) * v; this.shards[i + 1] = this.rng.range(3, 9); this.shards[i + 2] = Math.sin(a) * v;
+      this.shards[i + 3] = this.rng.range(.3, .85); this.shards[i + 4] = this.rng.range(-4, 4); this.shards[i + 5] = this.rng.range(0, 6.28);
+    }
+    for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) {
+      const o = (i * 4 + k) * 5;
+      this.growth[o] = this.rng.range(0, Math.PI * 2);
+      this.growth[o + 1] = k === 0 ? 0 : this.rng.range(2.3, 6.2);
+      this.growth[o + 2] = k === 0 ? 6.0 + this.rng.range(0, 2) : this.rng.range(2.6, 4.8);
+      this.growth[o + 3] = this.rng.range(-.16, .16);
+      this.growth[o + 4] = this.rng.range(0, .5);
     }
     jobs.push(this.loadModels());
     this.ready = Promise.all(jobs).then(() => { this.loaded = true; });
@@ -231,7 +279,7 @@ export class IceMeteorRainFx {
     for (let i = 0; i < 6; i++) {
       const model = sources[i % 2]!.scene.clone(true), mats: THREE.MeshStandardMaterial[] = [];
       const box = new THREE.Box3().setFromObject(model), centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-      const scale = 2.15 / Math.max(size.x, size.y, size.z);
+      const scale = 2.65 / Math.max(size.x, size.y, size.z);
       model.position.copy(centre).multiplyScalar(-scale); model.scale.setScalar(scale);
       model.traverse(o => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -278,15 +326,14 @@ export class IceMeteorRainFx {
       const charge = smooth01(t / .55) * (1 - smooth01((t - ICE_METEOR.charge) / .28));
       const skyA = smooth01(t / .6) * (1 - smooth01((t - 2.7) / .65));
       // K1: a broad, layered vortex suspended over the pack, with an open centre.
-      this.sky.put(-4, 9, -12, 22, 19, skyA * .34, COLD, 1.3, -t * .19);
-      this.sky.put(-4, 9.6, -12, 14, 12, skyA * .46, WHITE, 1.4, t * .37);
-      this.sky.put(-4, 10.2, -12, 8, 7, skyA * .63, WHITE, 1.8, -t * .51);
-      this.orb.put(-4, 10, -12, 2.8, 2.8, skyA * smooth01(t / 1.1), WHITE, 2.6, 0, (t * 24) % 47);
+      this.sky.put(-4, 10, -12, 23 + Math.sin(t * 2) * .7, 11, skyA * .65, WHITE, .8, Math.sin(t * .4) * .025);
+      this.sky.put(-4.2, 10.5, -12.2, 15, 6.5, skyA * .18, COLD, .9, -t * .12);
+      this.orb.put(-4, 10, -12, 1.6, 1.6, skyA * smooth01(t / 1.1) * .45, WHITE, 1.6, 0, (t * 24) % 47);
       this.orb.put(this.hand.x, this.hand.y + .25, this.hand.z, 2.2, 2.2, charge, WHITE, 2.4, t, (t * 24) % 47);
       for (let k = 0; k < 5; k++) {
         const u = (t * .7 + k / 5) % 1, a = u * Math.PI * 3 + k * 1.1;
         const rr = (1 - u) * 8;
-        this.silkB.put(-4 + Math.cos(a) * rr, 9 + u * 1.8, -12 + Math.sin(a) * rr, 7 - 3 * u, 3.8, skyA * .64, WHITE, 1.5, a + 1.57);
+        this.silkB.put(-4 + Math.cos(a) * rr, 9 + u * 1.8, -12 + Math.sin(a) * rr, 7 - 3 * u, 2.6, skyA * .17, COLD, .9, a + 1.57);
         this.silk.put(this.hand.x + Math.sin(t * 2 + k) * .4, this.hand.y + u * 4.3, this.hand.z - u * 1.7, 2.4, 1.1, charge * Math.sin(u * Math.PI) * .65, WHITE, 1.8, 1.2);
       }
       this.glint.put(this.hand.x, this.hand.y, this.hand.z, .65, .65, charge, WHITE, 2.5, -t * .6);
@@ -296,11 +343,6 @@ export class IceMeteorRainFx {
           const u = (t * .7 + n / 16) % 1, a = n * 2.4 + t * 1.4, r = 2.6 * (1 - u);
           this.glint.put(this.hand.x + Math.cos(a) * r, this.hand.y + (1 - u) * 1.4, this.hand.z + Math.sin(a) * r, .09 + u * .07, .09 + u * .07, charge * Math.sin(u * Math.PI), WHITE, 1.4);
         }
-      }
-      for (let n = 0; n < 9; n++) {
-        const a = n * Math.PI * 2 / 9 - t * .2;
-        this.smoke.put(-4 + Math.cos(a) * 8.5, 8.8 + Math.sin(a) * .35, -12 + Math.sin(a) * 6.8, 6.5, 3.1, skyA * .48, WHITE, .72, a * .2);
-        this.silk.put(-4 + Math.cos(a) * 6, 9 + Math.sin(a) * .4, -12 + Math.sin(a) * 5, 10, 2.0, skyA * .32, WHITE, .85, a + Math.PI / 2);
       }
       for (let i = 0; i < 6; i++) this.drawMeteor(i, t);
     }
@@ -318,12 +360,14 @@ export class IceMeteorRainFx {
       this.p.set(c.x * u + sx * v, .65 * u + sy * v, c.z * u + sz * v);
       const m = this.models[i]!; m.visible = true; m.position.copy(this.p); m.quaternion.copy(this.q); m.rotateY(t * .65 + i); m.scale.setScalar(entry * (i === 0 ? 1.7 : 1.35));
       // K2: a dressed body at every instant, with three broad painted frost bands and a dense wake.
-      this.silk.put(this.p.x, this.p.y, this.p.z, 4.3, 3.4, entry * .78, COLD, 2.6, t * .8);
-      const tail = 4.2 + 3.5 * u;
-      for (let k = 0; k < 3; k++) {
-        const off = (k - 1) * .34, bend = Math.sin(t * 6 + k * 2 + i) * .23;
-        (k === 1 ? this.silkB : this.silk).put(this.p.x - this.d.x * tail * .38 + off, this.p.y - this.d.y * tail * .38 + bend, this.p.z - this.d.z * tail * .38, tail * 1.8, 3.2 + k * .45, entry * (k === 1 ? .82 : .48), k === 1 ? WHITE : COLD, k === 1 ? 2.5 : 1.6, 0, 0, this.d);
+      const tail = 6.5 + 2.0 * u;
+      for (let k = 0; k < 2; k++) {
+        const bend = Math.sin(t * 6 + k * 2 + i) * .22, back = tail * (.43 + k * .12);
+        this.tails[(i + k) % 3]!.put(this.p.x - this.d.x * back, this.p.y - this.d.y * back + bend, this.p.z - this.d.z * back,
+          tail, 3.0 + k * .7, entry * (k ? .33 : .85), WHITE, 1.5, bend * .06, 0, this.d);
       }
+      this.sheaths[i % 3]!.put(this.p.x - this.d.x * 1.2, this.p.y - this.d.y * 1.2, this.p.z - this.d.z * 1.2,
+        4.4, 3.6 + .2 * Math.sin(t * 9 + i), entry * .6, WHITE, 2.8, .72 + Math.sin(t * 5 + i) * .07, 0, this.d);
       this.glint.put(this.p.x + .4, this.p.y - .25, this.p.z + .15, 1.0, 1.0, entry * .8, WHITE, 3.2, t * .9);
       this.ground.put(this.p.x, .045, this.p.z, 5.0, 5.0, entry * .33, COLD, 1.4);
       for (let n = 0; n < this.sideCount; n++) {
@@ -344,9 +388,15 @@ export class IceMeteorRainFx {
     }
     const light = this.lights[1]!;
     if (a < .23 && dominant === 1) { light.position.set(c.x, 2, c.z); light.intensity = 65 * (1 - a / .23); }
-    this.seal.put(c.x, .055 + i * .001, c.z, 2 * ICE_METEOR.radius * grow, 2 * ICE_METEOR.radius * grow, fade * .24 * dominant, COLD, 1.1, a * .16 + i);
+    this.formations[i % 3]!.put(c.x, .055 + i * .001, c.z, 2 * ICE_METEOR.radius * grow, 2 * ICE_METEOR.radius * grow, fade * .42, WHITE, 1.65, a * .12 + i * 1.1);
     this.cracks.put(c.x, .04 + i * .001, c.z, 2 * ICE_METEOR.radius, 2 * ICE_METEOR.radius, fade * grow * .25, COLD, .9, i * 1.7);
     this.ground.put(c.x, .03, c.z, 15 * grow, 15 * grow, fade * .3 * dominant, COLD, 1.2);
+    const burstAge = a - ICE_METEOR.flash;
+    if (burstAge >= 0 && burstAge < 1.3) {
+      const spread = smooth01(burstAge / .3), burstFade = 1 - smooth01((burstAge - .25) / 1.05);
+      this.bursts[i % 3]!.put(c.x, .5 + spread * .6, c.z, 4 + 14 * spread, 1.5 + 4 * spread,
+        burstFade * .78, WHITE, 1.7, Math.sin(i * 2) * .055);
+    }
     for (let w = 0; w < 2; w++) {
       const wa = a - w * .12;
       if (wa < 0 || wa > 1.25) continue;
@@ -354,20 +404,26 @@ export class IceMeteorRainFx {
       this.ring.put(c.x, .10 + w * .025, c.z, wr * 2.15, wr * 2.15, (1 - smooth01(wa / 1.25)) * .19 * dominant, WHITE, 1.0, w * 2.1 + i);
       for (let n = 0; n < 8; n++) {
         const angle = n * Math.PI / 4 + i * .7 + w * .4;
-        this.frostFront.put(c.x + Math.cos(angle) * wr * .84, .13 + w * .02, c.z + Math.sin(angle) * wr * .84, 7.5, 3.8, (1 - smooth01(wa / 1.25)) * .60 * dominant, WHITE, 1.6, -angle + 1.57 + Math.sin(wa * 5 + n) * .15);
+        this.frostFront.put(c.x + Math.cos(angle) * wr * .84, .13 + w * .02, c.z + Math.sin(angle) * wr * .84, 6.5, 3.0, (1 - smooth01(wa / 1.25)) * .32 * dominant, WHITE, 1.6, -angle + 1.57 + Math.sin(wa * 5 + n) * .15);
         this.mist.put(c.x + Math.cos(angle) * wr, .32 + wa * .2, c.z + Math.sin(angle) * wr, 4.0, 1.9, (1 - smooth01(wa / 1.25)) * .36 * dominant, WHITE, .9, angle * .2);
       }
     }
     for (let k = 0; k < 4; k++) {
-      const angle = k * 1.7 + i, offset = k === 0 ? 0 : 1.15;
-      const height = (k === 0 ? (i === 0 ? 8 : 6.6) : 3.8) * grow * (1 - .18 * smooth01((a - 2.5) / 1.3));
-      this.clusters[(i + k) % 4]!.put(c.x + Math.cos(angle) * offset, .02, c.z + Math.sin(angle) * offset, height * 1.2, height, fade, WHITE, dominant === 1 ? 1.35 : .86, (k - 1.5) * .09);
-      this.glint.put(c.x + Math.cos(angle) * offset, height * .75, c.z + Math.sin(angle) * offset, .5, .5, fade * grow * (.35 + .3 * Math.sin(a * 7 + k) ** 2), WHITE, dominant * 1.7);
+      const o = (i * 4 + k) * 5, angle = this.growth[o]!, offset = this.growth[o + 1]!;
+      const delay = .055 + offset * .035, age = a - delay, seed = this.growth[o + 4]!;
+      if (age < 0) continue;
+      const rise = smooth01(age / (.18 + seed * .15)), melt = 1 - smooth01((age - 1.8 - seed) / 1.35);
+      const height = this.growth[o + 2]! * rise * (.65 + .35 * melt);
+      const x = c.x + Math.cos(angle) * offset, z = c.z + Math.sin(angle) * offset;
+      const cluster = k < 2 ? this.clusters[(i + Math.floor(seed * 8)) % 4]! : this.splinters[(i + k) % 3]!;
+      cluster.put(x, .025 - (1 - melt) * .7, z, height * (k === 0 ? .85 : .9), height, melt, WHITE, 1.25, this.growth[o + 3]!);
+      this.glint.put(x, height * .75, z, .45, .45, melt * rise * (.35 + .3 * Math.sin(a * 7 + k) ** 2), WHITE, dominant * 1.9);
     }
-    for (let n = 0; n < 15; n++) {
-      const angle = n * 2.4 + i, drift = 1.0 + smooth01(a / 1.6) * 5.0;
-      const cloud = smooth01((a - .08) / .28) * (1 - smooth01((a - .9) / 1.8));
-      this.smoke.put(c.x + Math.cos(angle) * drift, .45 + Math.sin(n) * .18 + a * .09, c.z + Math.sin(angle) * drift, 4.3 + a * .45, 1.6 + a * .16, cloud * .48 * dominant, WHITE, .82, Math.sin(a + n) * .14);
+    for (let n = 0; n < 6; n++) {
+      const angle = n * 2.4 + i, drift = 1.0 + smooth01(a / 1.1) * 5.0;
+      const cloud = smooth01((a - .08 - n * .025) / .25) * (1 - smooth01((a - 1.6 - n * .06) / 1.8));
+      this.billows[(i + n) % 3]!.put(c.x + Math.cos(angle) * drift + a * .17, .55 + Math.sin(n) * .18 + a * .08,
+        c.z + Math.sin(angle) * drift, 5.2 + Math.sin(a * 2 + n) * .35, 2.4 + n % 2 * .5, cloud * .43, WHITE, 1.1, Math.sin(a + n) * .045);
     }
     for (let n = 0; n < this.sideCount; n++) {
       const o = (i * 32 + n) * 6, age = Math.min(a, 1.25);
