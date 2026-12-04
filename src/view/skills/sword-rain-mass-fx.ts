@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v5-r2", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v6-r1", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -164,10 +164,10 @@ export class SwordRainMassFx {
       }
     };
     // 1. A small cluster, then one big sword closes it.
-    add(3, 1.15, .7, medium ? 30 : 60);
+    add(3, 1.15, .7, medium ? 20 : 30);
     this.bigs.push({ spot: 3, land: 2.05, variant: 0, height: 9 });
     // 2. The wide wave: hundreds of swords in streams over all five formations.
-    const wave = medium ? 270 : 560;
+    const wave = medium ? 140 : 220; // owner 04/12: fewer swords, every one fully dressed
     for (let k = 0; k < 7; k++) add(k, 2.45 + k * .1, 1.7, Math.round(wave * (k === 0 ? .25 : .125)));
     // 3. The climax: four big swords, outer ones first, the centre last and largest.
     [1, 4, 2, 6, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + i * .2, variant: i % 2, height: spot === 0 ? 14 : 11 }));
@@ -201,7 +201,7 @@ export class SwordRainMassFx {
     // Pooled faint dust puffs (0.67 s each), random pick of two approved variants.
     this.dust = [make(dustB!, 80, "dust-b", true, 5, true), make(dustC!, 80, "dust-c", true, 5, true)];
     this.swords = make(swordArt!, this.count, "small-swords", true, 8, true);
-    this.sheaths = [make(d4a!, 120, "sheath-v1", true, 10), make(d4b!, 120, "sheath-v3", true, 10)];
+    this.sheaths = [make(d4a!, 160, "sheath-v1", true, 10), make(d4b!, 160, "sheath-v3", true, 10)];
     this.pillar = make(c6!, 6, "pillar", false, 9); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11);
     this.burst = make(burst!, 40, "burst", true, 12, true);
     this.release = make(release!, 1, "release", true, 12, true);
@@ -292,8 +292,8 @@ export class SwordRainMassFx {
       const dissolve = smooth01((t - FADE_AT - s.seed * .8) / .6);
       if (dissolve < .99) {
         // Sprite axis-locked upright (the fall is near vertical); mirrored at random for variety.
-        const w = s.length / 4 * (s.seed < .5 ? 1 : -1), glow = hit >= 0 && hit < FLASH ? 1.8 : hit < 0 ? 1.0 : .85;
-        this.swords.put(cam, "vertical", px, tipY + s.length / 2, pz, w, s.length, 0, SPRITE(Math.floor(s.seed * 60)), 1 - dissolve, glow);
+        const w = s.length / 4 * (s.seed < .5 ? 1 : -1), glow = hit >= 0 && hit < FLASH ? 1.8 : hit < 0 ? 1.25 : 1.0;
+        this.swords.put(cam, "vertical", px, tipY + s.length / 2, pz, w, s.length, (s.seed - .5) * .3, SPRITE(Math.floor(s.seed * 60)), 1 - dissolve, glow);
       }
       // Small landing (TP3a): one pooled tremor ring per sword, glowing on the ground under it.
       if (hit >= 0 && hit < bookLen(TREMOR)) {
@@ -306,11 +306,11 @@ export class SwordRainMassFx {
         this.burst.put(cam, "camera", s.x, b * .12, s.z, b, b, 0, cellOf(BURST, 4 + hit * BURST.fps * 1.4), .9, 1.3);
       }
       if (s.seed > .45 && hit >= 0 && hit < bookLen(DUST)) this.drawDust(s.x, s.z, hit, s.seed);
-      if (hit < .12 && (s.seed * 31) % 1 < .35) {
+      if (hit < .12) {
         // Thin, dim, short trail: the sword's own shape dominates.
         const a = hit < 0 ? smooth01(age / .06) : 1 - hit / .12;
         this.tail.set(px + s.dx * s.length, tipY + s.length * 1.2, pz + s.dz * s.length);
-        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .3), pz), s.length * .7, s.sheath, a * .6, 1.2);
+        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .3), pz), s.length * .7, s.sheath, a * .8, 1.4);
       }
       // Dissolve into gold sparkles at the end.
       if (dissolve > .02 && dissolve < .99) {
