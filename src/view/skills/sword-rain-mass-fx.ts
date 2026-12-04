@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v13-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v14-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -84,7 +84,7 @@ class Cards {
         void main(){vUv=iRect.xy+uv*iRect.zw;vTone=iTone;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vY=w.y;
           gl_Position=projectionMatrix*viewMatrix*w;}`,
       fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone; varying float vY;
-        void main(){${clipGround ? "if(vY<0.)discard;" : ""}vec4 art=texture2D(tArt,vUv);
+        void main(){${clipGround ? "if(vY<0.)discard;" : ""}vec4 art=texture2D(tArt,vUv);${clipGround ? "art.a*=smoothstep(0.,.3,vY);" : ""}
           gl_FragColor=${premul === "cut" ? "vec4(art.rgb*vTone.rgb,smoothstep(.4,.92,art.a)*vTone.a*.8)" : premul === "mono" ? "vec4(vec3(max(art.r,max(art.g,art.b))*art.a)*vTone.rgb*vTone.a,1.)" : premul ? "vec4(art.rgb*vTone.rgb*vTone.a,1.)" : "vec4(art.rgb*vTone.rgb,art.a*vTone.a)"};
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -164,7 +164,7 @@ export class SwordRainMassFx {
   private readonly textures: THREE.Texture[] = [];
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
-  private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private craterFront!: Cards; private dustFront!: Cards; private pillarHot!: Cards;
+  private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
   private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
@@ -245,10 +245,11 @@ export class SwordRainMassFx {
     this.pillar = make(c6!, 6, "pillar", false, 9, false, true); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11, false, true);
     // contact-big1 crater under each big sword (normal blend, its dark hole kept by alpha), plus a second pass of its
     // near half and a dust2-b puff drawn after the pillar so the near rim overlaps the blade base.
-    this.crater = make(craterArt!, 6, "crater", false, 2); this.craterFront = make(craterArt!, 6, "crater-front", false, 10);
-    this.dustFront = make(dustB!, 12, "dust-front", true, 10, true);
+    this.crater = make(craterArt!, 6, "crater", false, 2);
+    // v14: soft dust2-b/c puffs drawn after the pillar hide its base (no half-crater card, no straight edge).
+    this.dustFront = [make(dustB!, 12, "dust-front-b", true, 10, true), make(dustC!, 12, "dust-front-c", true, 10, true)];
     this.burst = make(burst!, 60, "burst", true, 12, true);
-    this.release = make(release!, 1, "release", true, 12, true);
+    this.release = make(release!, 2, "release", true, 12, true);
     this.glint = make(star!, 480, "sparkles", true, 13);
     const models = await loadSwordModels(WEAPONS[0]!);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
@@ -302,23 +303,25 @@ export class SwordRainMassFx {
     const charge = smooth01(t / .3) * (1 - smooth01((t - CHARGE_END) / .25));
     // v11: charge layers ~1.6× with a brightening ramp over the longer build.
     const ramp = smooth01(t / CHARGE_END), cd = (3 + 1.8 * ramp) * 1.6;
-    // v13: the seal hangs at the casting hand, facing the camera, and follows the hand through the cast; the ground
-    // under the hero only takes its light.
+    // v14: the seal floats ~2.7 m above the hero's head facing the camera; a soft column (one release-r1 ray-bundle
+    // frame stretched) joins it to the casting hand; motes gather into the seal.
     if (this.host.hand) this.host.hand(this.handAt); else this.handAt.set(ox, 1.3, oz);
     const hx = this.handAt.x, hy = this.handAt.y, hz = this.handAt.z, hd = cd * .42;
-    this.rune.put(cam, "camera", hx, hy, hz, hd, hd, t * .3, RUNE[1]!, charge * (.45 + .35 * ramp), 1.1);
-    this.runeGlow.put(cam, "camera", hx, hy, hz, hd, hd, t * .3, RUNE[1]!, charge * (.3 + .4 * ramp), 1.4 + 1.2 * ramp);
-    this.runeGlow.put(cam, "ground", ox, .06, oz, cd * .7, cd * .7, t * .3, RUNE[1]!, charge * (.12 + .2 * ramp), 1.2);
-    // Gold motes drawn in from all around toward the hero's hands.
-    if (t < CHARGE_END) for (let i = 0; i < 48; i++) {
+    const sx0 = ox, sy0 = 1.8 + 2.7, sz0 = oz;
+    this.rune.put(cam, "camera", sx0, sy0, sz0, hd, hd, t * .3, RUNE[1]!, charge * (.5 + .35 * ramp), 1.1);
+    this.runeGlow.put(cam, "camera", sx0, sy0, sz0, hd, hd, t * .3, RUNE[1]!, charge * (.3 + .4 * ramp), 1.4 + 1.2 * ramp);
+    const colH = sy0 - hy;
+    this.release.put(cam, "vertical", (sx0 + hx) / 2, (sy0 + hy) / 2, (sz0 + hz) / 2, 1.1 + .5 * ramp, colH * 1.15, 0, cellOf(RELEASE, 14), charge * (.35 + .45 * ramp), 1.3);
+    // Gold motes drawn in from all around toward the seal.
+    if (t < CHARGE_END) for (let i = 0; i < 40; i++) {
       const u = (t * 1.6 + i * .137) % 1, ang = i * 2.39996, r = 7.2 * (1 - u), gs = .72 * (.7 + .6 * ramp);
-      this.glint.put(cam, "camera", hx + Math.cos(ang) * r, hy + (.3 - hy) * (1 - u) + Math.sin(i * 1.7) * r * .25, hz + Math.sin(ang) * r * .8, gs, gs, i, FULL, Math.sin(u * Math.PI) * charge * (.6 + .4 * ramp), 3, GOLD);
+      this.glint.put(cam, "camera", sx0 + Math.cos(ang) * r, sy0 + (.3 - sy0) * (1 - u) + Math.sin(i * 1.7) * r * .25, sz0 + Math.sin(ang) * r * .8, gs, gs, i, FULL, Math.sin(u * Math.PI) * charge * (.6 + .4 * ramp), 3, GOLD);
     }
     // Release at the hero (TP5): a ≤ 3-frame gold flash, the upward ray bundle and the ground gust.
     const rAge = t - CHARGE_END;
     if (rAge >= 0 && rAge < bookLen(RELEASE)) {
       const flash = rAge < FLASH ? 2.2 : 1.3;
-      this.release.put(cam, "camera", hx, hy + 20 * .12 * .5, hz, 20, 20, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
+      this.release.put(cam, "camera", sx0, sy0, sz0, 16, 16, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
       this.runeGlow.put(cam, "ground", ox, .07, oz, 14, 14, t * .3, RUNE[1]!, Math.exp(-rAge * 4) * .55, rAge < FLASH ? 3 : 1.6);
     }
     if (t < CHARGE_END + .3) {
@@ -370,7 +373,7 @@ export class SwordRainMassFx {
         const b = 1.8 + s.seed * 1.2;
         this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85, 1.2);
       }
-      if (fr(2.9) < .55 && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
+      if (fr(2.9) < (this.quality === "medium" ? .3 : .45) && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
       if (hit >= 0 && !this.nearBig(s.x, s.z)) this.drawContact(s.x, s.z, hit, s.seed, H, 1 - dissolve);
       // Landed glint: star_07 flashes once at the guard.
       if (hit >= .03 && hit < .25) {
@@ -452,12 +455,14 @@ export class SwordRainMassFx {
     const cam = this.host.camera, d = w * 2, turn = g.land * 37.1 % (Math.PI * 2);
     const a = smooth01(age / .06) * alpha, tint: readonly [number, number, number] = [1.15, 1, .85];
     this.crater.put(cam, "ground", x, .05, z, d, d, turn, FULL, a, 1, tint);
-    // Near half again after the sword: yaw so the card's lower half points at the camera, shifted that way.
-    const yaw = Math.atan2(cam.position.x - x, cam.position.z - z);
-    this.craterFront.put(cam, "ground", x + Math.sin(yaw) * d / 4, .06, z + Math.cos(yaw) * d / 4, d, d / 2, yaw, [0, 0, 1, .5], a, 1, tint);
-    // Short dust2-b burst at the slam, then a low lingering puff hugging the blade base.
-    const burst = Math.max(0, 1 - age / .67), sz = w * (1.3 + .5 * (1 - burst));
-    this.dustFront.put(cam, "camera", x, sz * .2, z, sz, sz * .7, 0, cellOf(DUST, Math.min(age, .66) * DUST.fps), (.35 + .4 * burst) * alpha, 1);
+    // Three overlapping dust2-b/c puffs at the blade base: a short burst at the slam, then they hold a soft
+    // mid frame low and faint through the aftermath so the base never shows a hard edge.
+    const burst = Math.max(0, 1 - age / .67);
+    for (let k = 0; k < 3; k++) {
+      const off = (k - 1) * w * .28, sz = w * (1.1 + .25 * k) * (1.2 + .3 * (1 - burst)), f = age < .66 ? age * DUST.fps : 6 + k;
+      this.dustFront[k % 2]!.put(cam, "camera", x + off * Math.cos(turn), sz * .18, z + off * Math.sin(turn), sz, sz * .6, (k - 1) * .25,
+        cellOf(DUST, f), (.22 + .45 * burst) * alpha, 1);
+    }
   }
   /** Hook: animated swirl around a big sword (a ribbon strip as a rising, rotating, scrolling spiral that forms on
    * landing and unwinds; art in progress, nothing drawn until approved). */

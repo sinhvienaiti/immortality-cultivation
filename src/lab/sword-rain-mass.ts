@@ -38,7 +38,7 @@ const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   hand: out => caster.hand(out),
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
   impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); if (strength >= 1) hitStop = .07; },
-  swordHit: (x, z) => knock(x, z, 1.6, .8, .28, false),
+  swordHit: (x, z) => knock(x, z, 1.6, 1.0, .3, false),
 }, quality);
 for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0, sx: 0, sz: 0, ex: 0, ez: 0, knockAt: -100, knockLen: .25, flashAt: -100, big: false });
 let hitStop = 0, impactsSeen = 0;
@@ -103,14 +103,15 @@ function update(dt: number): void {
   // Big swords: a bigger knock (1.2 m) with a hop for foes within 6 m of the hit (view-only, no sim).
   for (; impactsSeen < impacts.length; impactsSeen++) {
     const hit = impacts[impactsSeen]!;
-    if (hit.strength >= 1) knock(hit.x, hit.z, 6, 1.2, .3, true);
+    if (hit.strength >= 1) knock(hit.x, hit.z, 6, 2.0, .35, true);
   }
   for (const p of parts) {
     let n = 0;
     for (let i = p.species; i < count; i += 2) {
       const v = victims[i]!, k = knockNow(v), kAge = elapsed - v.knockAt, fAge = elapsed - v.flashAt;
-      const hop = kAge >= 0 && kAge < .45 ? Math.sin(kAge / .45 * Math.PI) * (v.big ? .6 : .22) : 0;
-      const stagger = kAge >= 0 && kAge < .3 ? Math.sin(kAge / .3 * Math.PI) * (v.big ? .35 : .18) : 0;
+      // v14: small ~1 m push + .4 m hop; big ~2 m push, .8 m hop and a tumble up to 35° that recovers over .7 s.
+      const hop = kAge >= 0 && kAge < .5 ? Math.sin(kAge / .5 * Math.PI) * (v.big ? .8 : .4) : 0;
+      const tl = v.big ? .7 : .35, stagger = kAge >= 0 && kAge < tl ? Math.sin(Math.min(1, kAge / tl * 1.6) * Math.PI * .5) * (1 - smooth01((kAge - tl * .5) / (tl * .5))) * (v.big ? .61 : .25) : 0;
       pos.set(v.x + v.sx + (v.ex - v.sx) * k, hop, v.z + v.sz + (v.ez - v.sz) * k);
       euler.set(-stagger, Math.atan2(caster.x - v.x, caster.z - v.z), stagger * (i % 2 ? -.6 : .6)); quat.setFromEuler(euler);
       world.compose(pos, quat, scale); matrix.multiplyMatrices(world, p.transform); p.mesh.setMatrixAt(n, matrix);
