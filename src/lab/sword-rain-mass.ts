@@ -10,6 +10,7 @@ import { createImpactPostPass, resetImpactPostUniforms, setImpactTargetWorldPos 
 import { smooth01 } from "../view/skills/fxkit";
 
 const params = new URLSearchParams(location.search);
+const camLow = params.get("cam") === "low";
 const quality: Quality = params.get("q") === "medium" ? "medium" : "high";
 const host = document.getElementById("ic-lab");
 if (!host) throw new Error("Lab host missing");
@@ -121,7 +122,14 @@ function update(dt: number): void {
   const hit = impacts.at(-1), age = hit ? fx.time - hit.at : 100, power = hit?.strength ?? 0;
   // Ground light under the hit (point light), scaled by strength.
   light.intensity = (age >= 0 && age < .05 ? 180 : age >= 0 && age < .9 ? 80 * (1 - smooth01(age / .9)) : 0) * (power >= 1 ? 1 : .35);
-  placeCamera(view.camera, 55, 51, -2, -4.5);
+  // Lab preset "low" (?cam=low): ~18° pitch from near the hero's eye height, to see what breaks at eye level.
+  if (camLow) {
+    // Just behind and above the hero (~4 m), looking at the formation centre: ~16–18° down.
+    const dx = MASS_RAIN.centreX - caster.x, dz = MASS_RAIN.centreZ - caster.z, d = Math.hypot(dx, dz);
+    view.camera.position.set(caster.x - dx / d * 3, 4.2, caster.z - dz / d * 3);
+    view.camera.lookAt(MASS_RAIN.centreX, 0, MASS_RAIN.centreZ); view.camera.updateMatrixWorld(true);
+  }
+  else placeCamera(view.camera, 55, 51, -2, -4.5);
   // Camera shake: small per sword wave, strong on big swords (decaying, two axes).
   const shakeLen = power >= 1 ? .35 : .18;
   if (age >= 0 && age < shakeLen) {

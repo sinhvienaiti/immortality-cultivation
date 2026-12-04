@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v11-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v12-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -29,6 +29,12 @@ const SHEATH: readonly Rect[] = [box(577, 229, 765, 621), box(502, 215, 916, 649
 const SHEATH_AXIS = [Math.atan2(-621, 765), Math.atan2(-649, -916)];
 const RUNE: readonly Rect[] = [box(169, 316, 528, 421), box(697, 316, 528, 421), box(1225, 316, 529, 421)];
 const PILLAR: readonly Rect[] = [box(572, 116, 358, 826), box(950, 116, 357, 826)];
+/** Hook: big-sword art. Still the C6 board (baked spiral) until the clean big-sword sprite is approved. */
+export const BIG_ART = { path: "/art-src/concept/sword-rain-mass/C6-alpha.png", cells: PILLAR, blade: .65 } as const;
+/** Big swords drive in ~32 % of the blade, with a short slam-down overshoot. */
+const BIG_SINK = .32, BIG_OVERSHOOT = .06, BIG_SETTLE = .14;
+/** Small contacts keep out of this radius around a big sword's base, so its own crack reads. */
+const BIG_CLEAR = 2.4;
 /** A square N×N flipbook (row 0 at the top), premultiplied RGBA, played at `fps`. */
 interface Book { n: number; frames: number; fps: number }
 const RELEASE: Book = { n: 6, frames: 36, fps: 60 }; // TP5 release-r1, camera 55°
@@ -216,7 +222,7 @@ export class SwordRainMassFx {
       const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
     const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
-      FIELD_ART, MASS + "C6-alpha.png", "/art-src/lab/tex/star_07.png",
+      FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
       V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png"].map(tex));
     const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul: boolean | "mono" | "cut" = false, clip = false): Cards => {
       const c = new Cards(texture, n, name, add, order, premul, clip); this.batches.push(c); this.group.add(c.mesh); return c;
@@ -234,7 +240,7 @@ export class SwordRainMassFx {
     this.contact = make(contactArt!, this.count, "contact", false, 2, "cut");
     this.tipGlow = make(tipGlow!, 120, "tip-glow", true, 3, "mono");
     this.sheaths = [make(d4a!, 24, "sheath-v1", true, 10), make(d4b!, 24, "sheath-v3", true, 10)];
-    this.pillar = make(c6!, 6, "pillar", false, 9); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11);
+    this.pillar = make(c6!, 6, "pillar", false, 9, false, true); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11, false, true);
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 1, "release", true, 12, true);
     this.glint = make(star!, 480, "sparkles", true, 13);
@@ -354,7 +360,7 @@ export class SwordRainMassFx {
         this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85, 1.2);
       }
       if (fr(2.9) < .55 && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
-      if (hit >= 0) this.drawContact(s.x, s.z, hit, s.seed, H, 1 - dissolve);
+      if (hit >= 0 && !this.nearBig(s.x, s.z)) this.drawContact(s.x, s.z, hit, s.seed, H, 1 - dissolve);
       // Landed glint: star_07 flashes once at the guard.
       if (hit >= .03 && hit < .25) {
         const gy = (GUARD_AT * H - sink) * Math.cos(lean), k = Math.sin((hit - .03) / .22 * Math.PI);
@@ -385,8 +391,11 @@ export class SwordRainMassFx {
       const s = this.spots[g.spot]!, pAge = t - g.land;
       if (pAge < -.32) continue;
       const fall = pAge < 0 ? 1 - smooth01((pAge + .32) / .32) : 0;
-      const cell = PILLAR[g.variant]!, h = g.height, w = h * (cell[2] * 16 / 9) / cell[3];
-      const base = -.6 + fall * 14;
+      const cell = BIG_ART.cells[g.variant]!, h = g.height, w = h * (cell[2] * 16 / 9) / cell[3];
+      // Driven in: the tip ends ~32 % of the blade below ground (cut there), after a short slam past rest.
+      const rest = -BIG_SINK * BIG_ART.blade * h;
+      const slam = pAge >= 0 && pAge < BIG_SETTLE ? -Math.sin(pAge / BIG_SETTLE * Math.PI) * BIG_OVERSHOOT * h : 0;
+      const base = rest + fall * 14 + slam;
       const gone = smooth01((pAge - .9) / .45);
       const alpha = smooth01((pAge + .32) / .06) * (1 - gone) * fade;
       this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha, 1.3);
@@ -397,6 +406,8 @@ export class SwordRainMassFx {
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
       }
       if (pAge >= 0) {
+        this.drawBigCrack(s.x, s.z, pAge, g, alpha);
+        this.drawSwirl(s.x, s.z, base, h, pAge, g, alpha);
         const size = g.spot === 0 ? 15 : 11;
         if (pAge < bookLen(BURST)) {
           // TP1: spiky gold flame burst; the card's base sits ~12 % below its centre.
@@ -422,12 +433,20 @@ export class SwordRainMassFx {
     }
     this.blades.sync(); for (const b of this.batches) b.end();
   }
+  private nearBig(x: number, z: number): boolean {
+    return this.bigs.some(g => { const s = this.spots[g.spot]!; return (s.x - x) ** 2 + (s.z - z) ** 2 < BIG_CLEAR * BIG_CLEAR; });
+  }
+  /** Hook: the big-sword crack decal at its base (art in progress; nothing drawn until approved). */
+  private drawBigCrack(_x: number, _z: number, _age: number, _g: Big, _alpha: number): void { /* big crack art pending */ }
+  /** Hook: animated swirl around a big sword (a ribbon strip as a rising, rotating, scrolling spiral that forms on
+   * landing and unwinds; art in progress, nothing drawn until approved). */
+  private drawSwirl(_x: number, _z: number, _base: number, _h: number, _age: number, _g: Big, _alpha: number): void { /* swirl art pending */ }
   /** Hook: contact decal at the sword base (approved art pending; nothing is drawn until it lands). */
   private drawContact(x: number, z: number, age: number, seed: number, cardH: number, keep: number): void {
     // ~1.6–2.2× the guard width (the guard spans the card width, the art fills ~80 % of its square), random turn,
     // warm gold on the cracks by tint; fades in with the landing and out with the forest's dissolve.
-    const d = (1.6 + .6 * ((seed * 13.9) % 1)) * cardH / 4 / .8 * .7; // v11: 30 % smaller
-    this.contact.put(this.host.camera, "ground", x, .045 + seed * .004, z, d, d, seed * 41, FULL, smooth01(age / .08) * keep, 1, [1.35, 1.05, .62]);
+    const d = (1.6 + .6 * ((seed * 13.9) % 1)) * cardH / 4 / .8 * .35; // v12: half of v11
+    this.contact.put(this.host.camera, "ground", x, .045 + seed * .004, z, d, d, seed * 41, FULL, smooth01(age / .08) * keep * .35, 1, [1.35, 1.05, .62]);
   }
   /** TP3b: one faint low dust puff per small landing, beside the tremor ring; random variant, rotation and scale. */
   private drawDust(x: number, z: number, age: number, seed: number): void {
