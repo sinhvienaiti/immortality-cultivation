@@ -35,6 +35,7 @@ const impactAnchor = new THREE.Vector3();
 const light = new THREE.PointLight("#ffd36c", 0, 22, 1.6); view.layers.fx.add(light);
 const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   caster: out => { out.set(caster.x, .8, caster.z); },
+  hand: out => caster.hand(out),
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
   impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); if (strength >= 1) hitStop = .07; },
   swordHit: (x, z) => knock(x, z, 1.6, .8, .28, false),

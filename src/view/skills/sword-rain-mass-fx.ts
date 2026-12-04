@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v12-r2", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v13-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -128,6 +128,8 @@ export interface MassRainHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
   caster(out: THREE.Vector3): void;
+  /** Optional: the casting hand (world). The charge seal, motes and release burst follow it when given. */
+  hand?(out: THREE.Vector3): void;
   release(): void;
   /** `strength`: .3 small sword wave, 1 big sword. Drives camera shake, ground light and foe knock. */
   impact(wave: number, x: number, z: number, strength: number): void;
@@ -162,7 +164,7 @@ export class SwordRainMassFx {
   private readonly textures: THREE.Texture[] = [];
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
-  private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private craterFront!: Cards; private dustFront!: Cards; private pillarHot!: Cards;
+  private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private craterFront!: Cards; private dustFront!: Cards; private pillarHot!: Cards;
   private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
@@ -300,18 +302,23 @@ export class SwordRainMassFx {
     const charge = smooth01(t / .3) * (1 - smooth01((t - CHARGE_END) / .25));
     // v11: charge layers ~1.6× with a brightening ramp over the longer build.
     const ramp = smooth01(t / CHARGE_END), cd = (3 + 1.8 * ramp) * 1.6;
-    this.rune.put(cam, "ground", ox, .05, oz, cd, cd, t * .3, RUNE[1]!, charge * (.45 + .35 * ramp), 1.1);
-    this.runeGlow.put(cam, "ground", ox, .06, oz, cd, cd, t * .3, RUNE[1]!, charge * (.3 + .4 * ramp), 1.4 + 1.2 * ramp);
+    // v13: the seal hangs at the casting hand, facing the camera, and follows the hand through the cast; the ground
+    // under the hero only takes its light.
+    if (this.host.hand) this.host.hand(this.handAt); else this.handAt.set(ox, 1.3, oz);
+    const hx = this.handAt.x, hy = this.handAt.y, hz = this.handAt.z, hd = cd * .42;
+    this.rune.put(cam, "camera", hx, hy, hz, hd, hd, t * .3, RUNE[1]!, charge * (.45 + .35 * ramp), 1.1);
+    this.runeGlow.put(cam, "camera", hx, hy, hz, hd, hd, t * .3, RUNE[1]!, charge * (.3 + .4 * ramp), 1.4 + 1.2 * ramp);
+    this.runeGlow.put(cam, "ground", ox, .06, oz, cd * .7, cd * .7, t * .3, RUNE[1]!, charge * (.12 + .2 * ramp), 1.2);
     // Gold motes drawn in from all around toward the hero's hands.
     if (t < CHARGE_END) for (let i = 0; i < 48; i++) {
       const u = (t * 1.6 + i * .137) % 1, ang = i * 2.39996, r = 7.2 * (1 - u), gs = .72 * (.7 + .6 * ramp);
-      this.glint.put(cam, "camera", ox + Math.cos(ang) * r, .3 + u * 2.6, oz + Math.sin(ang) * r * .8, gs, gs, i, FULL, Math.sin(u * Math.PI) * charge * (.6 + .4 * ramp), 3, GOLD);
+      this.glint.put(cam, "camera", hx + Math.cos(ang) * r, hy + (.3 - hy) * (1 - u) + Math.sin(i * 1.7) * r * .25, hz + Math.sin(ang) * r * .8, gs, gs, i, FULL, Math.sin(u * Math.PI) * charge * (.6 + .4 * ramp), 3, GOLD);
     }
     // Release at the hero (TP5): a ≤ 3-frame gold flash, the upward ray bundle and the ground gust.
     const rAge = t - CHARGE_END;
     if (rAge >= 0 && rAge < bookLen(RELEASE)) {
       const flash = rAge < FLASH ? 2.2 : 1.3;
-      this.release.put(cam, "camera", ox, 20 * .12, oz, 20, 20, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
+      this.release.put(cam, "camera", hx, hy + 20 * .12 * .5, hz, 20, 20, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
       this.runeGlow.put(cam, "ground", ox, .07, oz, 14, 14, t * .3, RUNE[1]!, Math.exp(-rAge * 4) * .55, rAge < FLASH ? 3 : 1.6);
     }
     if (t < CHARGE_END + .3) {
@@ -410,7 +417,7 @@ export class SwordRainMassFx {
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
       }
       if (pAge >= 0) {
-        this.drawBigCrack(s.x, s.z, pAge, g, alpha, w);
+        this.drawBigCrack(s.x, s.z, pAge, g, smooth01((pAge + .32) / .06) * fade, w); // v13: stays through the aftermath, fades with the forest
         this.drawSwirl(s.x, s.z, base, h, pAge, g, alpha);
         const size = g.spot === 0 ? 15 : 11;
         if (pAge < bookLen(BURST)) {
@@ -442,7 +449,7 @@ export class SwordRainMassFx {
   }
   /** Hook: the big-sword crack decal at its base (art in progress; nothing drawn until approved). */
   private drawBigCrack(x: number, z: number, age: number, g: Big, alpha: number, w: number): void {
-    const cam = this.host.camera, d = w * 1.25, turn = g.land * 37.1 % (Math.PI * 2);
+    const cam = this.host.camera, d = w * 2, turn = g.land * 37.1 % (Math.PI * 2);
     const a = smooth01(age / .06) * alpha, tint: readonly [number, number, number] = [1.15, 1, .85];
     this.crater.put(cam, "ground", x, .05, z, d, d, turn, FULL, a, 1, tint);
     // Near half again after the sword: yaw so the card's lower half points at the camera, shifted that way.
