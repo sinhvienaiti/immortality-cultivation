@@ -48,6 +48,8 @@ function knock(x: number, z: number, reach: number, dist: number, len: number, b
     const cx = v.x + v.sx + (v.ex - v.sx) * k, cz = v.z + v.sz + (v.ez - v.sz) * k;
     const dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz);
     if (d > reach) continue;
+    // Only foes inside the skill's damage radius react (a reaction without damage would mislead).
+    if (Math.hypot(v.x - MASS_RAIN.centreX, v.z - MASS_RAIN.centreZ) > MASS_RAIN.radius) continue;
     const ux = d > .05 ? dx / d : 1, uz = d > .05 ? dz / d : 0;
     v.sx = cx - v.x; v.sz = cz - v.z; v.ex = v.sx + ux * dist; v.ez = v.sz + uz * dist;
     v.knockAt = elapsed; v.knockLen = len; v.flashAt = elapsed; v.big = big; v.hits++;
