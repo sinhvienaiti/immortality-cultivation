@@ -1,61 +1,56 @@
-/** xa75, dev-only: xm28 v2 art components; no sim or game-runtime import.
- * Reuses myriad-swords' instanced real blades/impostors and sword-rain's staggered strikes.
- * All silhouettes are supplied art. Shaders only place, tint and erode those images.
+/** Vạn kiếm v2 (dev-only lab). Replaces the rejected xa75 build.
+ * Every visible shape is owner-approved art (sword-rain-v2 D1–D4, sword-rain-mass C4/C6) or the real sword GLB.
+ * Code only places, rotates, scales, times and tints those images; nothing is drawn by shader maths.
  */
 import * as THREE from "three";
 import { BladeSet, loadSwordModels } from "./blades";
-import { loadSwordAtlas, SwordImpostors } from "./real-swords";
 import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "xa75-r3", radius: 8.5, duration: 8.2, centreX: 3, centreZ: -8 } as const;
-const ART = "/art-src/concept/";
-const rect = (x: number, y: number, w: number, h: number): readonly number[] => [x / 1920, 1 - (y + h) / 1080, w / 1920, h / 1080];
-const SEALS = [rect(150, 265, 550, 500), rect(700, 265, 530, 500), rect(1230, 265, 540, 500)];
-const CLOUDS = [rect(155, 355, 545, 405), rect(700, 355, 525, 405), rect(1235, 355, 535, 405)];
-const PILLARS = [rect(490, 85, 470, 915), rect(995, 85, 470, 915)];
-const BODIES = [rect(150, 455, 550, 140), rect(700, 455, 535, 140), rect(1225, 455, 545, 140)];
-const SILKS = [rect(150, 350, 550, 315), rect(700, 350, 535, 315), rect(1225, 350, 545, 315)];
-const SHARDS = [rect(190, 200, 570, 475), rect(770, 245, 455, 375), rect(1295, 245, 395, 430)];
-const FULL = [0, 0, 1, 1];
+export const MASS_RAIN = { revision: "v2-r3", radius: 8.5, duration: 8.8, centreX: 3, centreZ: -8 } as const;
+const V2 = "/art-src/concept/sword-rain-v2/";
+const MASS = "/art-src/concept/sword-rain-mass/";
+type Rect = readonly [number, number, number, number];
+/** Pixel box in a 1920×1080 source → UV rect (u, v, w, h). */
+const box = (x: number, y: number, w: number, h: number): Rect => [x / 1920, 1 - (y + h) / 1080, w / 1920, h / 1080];
+// Trimmed alpha bounds of each approved component (ImageMagick %@ at 3 %).
+const CRACK: readonly Rect[] = [box(385, 196, 1151, 689), box(385, 196, 1150, 688), box(314, 196, 1293, 685)];
+const DUST: readonly Rect[] = [box(451, 224, 1018, 632), box(341, 178, 1238, 723)];
+const DEBRIS: readonly Rect[] = [box(408, 253, 1104, 573), box(600, 253, 719, 573)];
+const SHEATH: readonly Rect[] = [box(577, 229, 765, 621), box(502, 215, 916, 649)];
+/** Screen angle of each sheath's tail → tip diagonal inside its card (v1 points down-right, v3 down-left). */
+const SHEATH_AXIS = [Math.atan2(-621, 765), Math.atan2(-649, -916)];
+const LOTUS: readonly Rect[] = [box(169, 316, 528, 421), box(697, 316, 528, 421), box(1225, 316, 529, 421)];
+const PILLAR: Rect = box(572, 116, 358, 826);
 
-/** One instanced draw per source atlas; UV rectangles never bake a whole skill. */
+type Facing = "ground" | "camera" | "vertical";
+/** One instanced draw per source image; each instance reads one UV rect of it. */
 class Cards {
   readonly mesh: THREE.InstancedMesh;
-  private readonly uvRect: THREE.InstancedBufferAttribute;
+  private readonly uv: THREE.InstancedBufferAttribute;
   private readonly tone: THREE.InstancedBufferAttribute;
-  private readonly erosion: THREE.InstancedBufferAttribute;
-  private readonly matrix = new THREE.Matrix4();
-  private readonly position = new THREE.Vector3();
-  private readonly scale = new THREE.Vector3();
-  private readonly quaternion = new THREE.Quaternion();
-  private readonly turn = new THREE.Quaternion();
-  private readonly euler = new THREE.Euler();
-  private readonly axis = new THREE.Vector3(0, 0, 1);
+  private readonly m = new THREE.Matrix4();
+  private readonly p = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly q = new THREE.Quaternion();
+  private readonly r = new THREE.Quaternion();
+  private readonly z = new THREE.Vector3(0, 0, 1);
+  private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private n = 0;
-  constructor(texture: THREE.Texture, noise: THREE.Texture, capacity: number, name: string, additive = false) {
+  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number) {
     const geometry = new THREE.PlaneGeometry(1, 1);
-    this.uvRect = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.uv = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.erosion = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute("iRect", this.uvRect); geometry.setAttribute("iTone", this.tone); geometry.setAttribute("iErode", this.erosion);
+    geometry.setAttribute("iRect", this.uv); geometry.setAttribute("iTone", this.tone);
     const material = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: texture }, tNoise: { value: noise } },
-      vertexShader: `attribute vec4 iRect; attribute vec4 iTone; attribute vec3 iErode;
-        varying vec2 vUv; varying vec2 vLocal; varying vec4 vTone; varying vec3 vErode;
-        void main(){vec2 local=uv-.5;
-          float c=cos(iErode.z),s=sin(iErode.z);
-          local=mat2(c,-s,s,c)*local+.5;
-          vUv=iRect.xy+clamp(local,0.,1.)*iRect.zw;vLocal=local;vTone=iTone;vErode=iErode;
+      uniforms: { tArt: { value: texture } },
+      vertexShader: `attribute vec4 iRect; attribute vec4 iTone; varying vec2 vUv; varying vec4 vTone;
+        void main(){vUv=iRect.xy+uv*iRect.zw;vTone=iTone;
           gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-      fragmentShader: `uniform sampler2D tArt; uniform sampler2D tNoise;
-        varying vec2 vUv; varying vec2 vLocal; varying vec4 vTone; varying vec3 vErode;
+      fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone;
         void main(){vec4 art=texture2D(tArt,vUv);
-          if(any(lessThan(vLocal,vec2(0.)))||any(greaterThan(vLocal,vec2(1.))))discard;
-          float field=texture2D(tNoise,vLocal*1.8+vec2(vErode.y,0.)).r;
-          float keep=1.-smoothstep(field-.12,field+.12,vErode.x);
-          gl_FragColor=vec4(art.rgb*vTone.rgb,art.a*vTone.a*keep);
+          gl_FragColor=vec4(art.rgb*vTone.rgb,art.a*vTone.a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -64,29 +59,34 @@ class Cards {
     });
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false;
-    this.mesh.count = 0; this.mesh.name = `mass-rain-${name}`; this.mesh.renderOrder = additive ? 9 : 5;
+    this.mesh.count = 0; this.mesh.name = `mass-rain-${name}`; this.mesh.renderOrder = order;
   }
   begin(): void { this.n = 0; }
-  put(camera: THREE.Camera, facing: "ground" | "camera" | "vertical", x: number, y: number, z: number,
-    w: number, h: number, angle: number, cell: readonly number[], alpha: number, gain = 1, erode = -0.2, seed = 0): void {
-    if (alpha < .002 || this.n >= this.mesh.instanceMatrix.count) return;
+  /** `angle`: around Y for ground cards, around the view axis for camera cards. `gain` brightens (HDR when > 1). */
+  put(cam: THREE.Camera, facing: Facing, x: number, y: number, z: number, w: number, h: number, angle: number,
+    cell: Rect, alpha: number, gain = 1, warm = 1): void {
+    if (alpha < .003 || w <= 0 || this.n >= this.mesh.instanceMatrix.count) return;
     const i = this.n++;
-    if (facing === "ground") this.quaternion.setFromEuler(this.euler.set(-Math.PI / 2, 0, 0));
-    else if (facing === "vertical") this.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(camera.position.x - x, camera.position.z - z));
-    else { this.quaternion.copy(camera.quaternion); this.turn.setFromAxisAngle(this.axis, angle); this.quaternion.multiply(this.turn); }
-    this.position.set(x, y, z); this.scale.set(w, h * (facing === "ground" ? .58 : 1), 1); this.matrix.compose(this.position, this.quaternion, this.scale);
-    this.mesh.setMatrixAt(i, this.matrix);
-    this.uvRect.setXYZW(i, cell[0]!, cell[1]!, cell[2]!, cell[3]!);
-    this.tone.setXYZW(i, gain, gain * .94, gain * .72, Math.min(1, alpha));
-    this.erosion.setXYZ(i, erode, seed, facing === "ground" ? angle : 0);
+    if (facing === "ground") { this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, angle).multiply(this.flat); }
+    else if (facing === "vertical") this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(cam.position.x - x, cam.position.z - z));
+    else { this.q.copy(cam.quaternion); this.r.setFromAxisAngle(this.z, angle); this.q.multiply(this.r); }
+    this.m.compose(this.p.set(x, y, z), this.q, this.s.set(w, h, 1));
+    this.mesh.setMatrixAt(i, this.m);
+    this.uv.setXYZW(i, cell[0], cell[1], cell[2], cell[3]);
+    this.tone.setXYZW(i, gain, gain * (warm < 1 ? 1 : .97), gain * (warm < 1 ? 1 : .9), Math.min(1, alpha));
   }
   end(): void {
     this.mesh.count = this.n;
-    for (const a of [this.mesh.instanceMatrix, this.uvRect, this.tone, this.erosion]) a.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true; this.uv.needsUpdate = true; this.tone.needsUpdate = true;
   }
   dispose(): void { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
 }
-interface RainSword { x: number; z: number; at: number; length: number; main: boolean; wave: number; seed: number }
+
+interface RainSword {
+  x: number; z: number; land: number; length: number; main: boolean; wave: number; seed: number;
+  /** Fall direction (unit, pointing at the tip) and the stuck tilt. */
+  dx: number; dz: number; crack: number; sheath: number; stay: boolean; marks: boolean;
+}
 export interface MassRainHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
@@ -94,205 +94,250 @@ export interface MassRainHost {
   release(): void;
   impact(wave: number, x: number, z: number): void;
 }
+
+const CHARGE_END = 1.3;
+const WAVE_AT = [1.45, 2.4, 3.35];
+const FALL = .55;
+const PILLAR_LAND = 4.3;
+const FLASH = .055; // ≤ 4 frames at 60 Hz: white-out is limited by time, never by dimming.
+
 export class SwordRainMassFx {
   readonly ready: Promise<void>;
   readonly group = new THREE.Group();
-  readonly strikes: { x: number; z: number; at: number; radius: number }[] = [];
-  private readonly blades = new BladeSet(29, 1.1, 5, { hero: false, mid: false });
-  private readonly far = new SwordImpostors(200, 8);
+  readonly count: number;
+  private readonly blades: BladeSet;
+  private readonly heroSlots = 34;
+  private readonly rain: RainSword[] = [];
+  private readonly clusters: { x: number; z: number }[] = [];
   private readonly origin = new THREE.Vector3();
-  private readonly p0 = new THREE.Vector3();
-  private readonly p1 = new THREE.Vector3();
+  private readonly a = new THREE.Vector3();
+  private readonly b = new THREE.Vector3();
+  private readonly tail = new THREE.Vector3();
+  private readonly tip = new THREE.Vector3();
   private readonly textures: THREE.Texture[] = [];
   private readonly batches: Cards[] = [];
-  private seal!: Cards; private cloud!: Cards; private pillar!: Cards;
-  private body!: Cards; private silk!: Cards; private shard!: Cards; private glint!: Cards; private ring!: Cards;
-  private readonly rain: RainSword[] = [];
+  private lotus!: Cards; private lotusGlow!: Cards; private crack!: Cards; private crackHot!: Cards;
+  private dust!: Cards; private debris!: Cards; private sheath!: Cards; private pillar!: Cards; private pillarHot!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
   private loaded = false;
-  readonly count: number;
+  private hitAt = -1;
   constructor(private readonly host: MassRainHost, readonly quality: string) {
-    this.count = quality === "medium" ? 120 : 180;
+    const perWave = quality === "medium" ? 26 : 44;
+    this.count = perWave * 3;
+    this.blades = new BladeSet(this.heroSlots + this.count, 1.1, this.heroSlots, { hero: false, mid: false });
     this.group.name = "sword-rain-mass-dev-only";
-    host.layer.add(this.group); this.group.add(this.blades.mesh, this.far.mesh);
+    host.layer.add(this.group); this.group.add(this.blades.mesh);
     this.group.visible = false;
-    const random = new Rand(7504);
-    for (let i = 0; i < this.count; i++) {
-      const wave = Math.floor(i / (this.count / 3)), j = i % (this.count / 3);
-      const a = random.range(0, Math.PI * 2), r = Math.sqrt(random.next()) * 7.9;
-      this.rain.push({ x: MASS_RAIN.centreX + Math.cos(a) * r, z: MASS_RAIN.centreZ + Math.sin(a) * r,
-        at: 1.45 + wave * .82 + random.range(0, .28), length: random.range(1.5, j < 8 ? 3.4 : 2.2), main: j < 8, wave, seed: random.next() });
+    const rnd = new Rand(9104);
+    const cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
+    for (let w = 0; w < 3; w++) {
+      const a = w * 2.1 + .5;
+      this.clusters.push({ x: cx + Math.cos(a) * 4.8, z: cz + Math.sin(a) * 4.2 });
     }
-    // Every small impact has a seal, and every wave has a unique pillar strike.
-    for (const s of this.rain) this.strikes.push({ x: s.x, z: s.z, at: s.at + 1.0, radius: 1.7 });
-    for (let wave = 0; wave < 3; wave++) this.strikes.push({ x: MASS_RAIN.centreX + (wave - 1) * 2.4,
-      z: MASS_RAIN.centreZ - (wave % 2) * 2.4, at: 2.5 + wave * .82, radius: MASS_RAIN.radius });
+    for (let w = 0; w < 3; w++) {
+      const c = this.clusters[w]!;
+      for (let j = 0; j < perWave; j++) {
+        const main = j < 8;
+        const ang = rnd.range(0, Math.PI * 2);
+        // Primaries ring the wave's cluster; secondaries fill the whole 8.5 m disc.
+        const r = main ? 1 + rnd.range(0, 3.6) : Math.sqrt(rnd.next()) * 8.3;
+        const ox = main ? c.x : cx, oz = main ? c.z : cz;
+        const tilt = rnd.range(.12, .3), dir = rnd.range(-.6, .6) - Math.PI / 2;
+        this.rain.push({
+          x: ox + Math.cos(ang) * r, z: oz + Math.sin(ang) * r * .85,
+          land: WAVE_AT[w]! + FALL + (main ? rnd.range(0, .22) : rnd.range(.05, .45)),
+          length: main ? rnd.range(2.6, 3.1) : rnd.range(1.3, 1.8), main, wave: w, seed: rnd.next(),
+          dx: Math.cos(dir) * tilt, dz: Math.sin(dir) * tilt * .5,
+          crack: j % 3, sheath: j % 2, stay: main && j % 2 === 0, marks: main || j % 3 === 0,
+        });
+      }
+    }
     this.ready = this.load().then(() => { this.loaded = true; });
   }
   private async load(): Promise<void> {
     const loader = new THREE.TextureLoader();
     const tex = async (path: string): Promise<THREE.Texture> => {
-      const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; this.textures.push(t); return t;
+      const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
-    const [c4, c5, c6, c1, c2, c3, noise, star, ring] = await Promise.all([
-      tex(ART + "sword-rain-mass/C4-alpha.png"), tex(ART + "sword-rain-mass/C5-alpha.png"), tex(ART + "sword-rain-mass/C6-alpha.png"),
-      ...[1, 2, 3].map(n => tex(ART + `flying-sword-energy/C${n}.v1-try1-alpha.png`)),
-      tex("/art-src/lab/tex/smoke_01.png"), tex("/art-src/lab/tex/star_07.png"), tex("/art-src/lab/tex/circle_03.png"),
-    ]);
-    noise!.wrapS = noise!.wrapT = THREE.RepeatWrapping;
-    const make = (t: THREE.Texture, n: number, name: string, add = false): Cards => {
-      const b = new Cards(t, noise!, n, name, add); this.batches.push(b); this.group.add(b.mesh); return b;
+    // One image per variant; variant choice per instance is the image (D1 v1–v3, D2 v1/v3, D3 v1/v2, D4 v1/v3).
+    const files = ["D1.v1", "D1.v2", "D1.v3", "D2.v1", "D2.v3", "D3.v1", "D3.v2", "D4.v1", "D4.v3"].map(n => V2 + n + "-alpha.png");
+    const t = await Promise.all([...files, MASS + "C4-alpha.png", MASS + "C6-alpha.png"].map(tex));
+    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number): Cards => {
+      const c = new Cards(texture, n, name, add, order); this.batches.push(c); this.group.add(c.mesh); return c;
     };
-    this.seal = make(c4!, 200, "formations"); this.cloud = make(c5!, 28, "solid-clouds"); this.pillar = make(c6!, 120, "pillar");
-    this.body = make(c1!, 220, "energy-bodies"); this.silk = make(c2!, 200, "thick-silk"); this.shard = make(c3!, 70, "shards");
-    this.glint = make(star!, 300, "glints", true); this.ring = make(ring!, 16, "shock-rings", true);
+    // Variants of one component share an index into these arrays.
+    this.crackSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-v${i + 1}`, false, 3));
+    this.crackHotSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-hot-v${i + 1}`, true, 4));
+    this.dustSet = [3, 4].map(i => make(t[i]!, 48, `dust-v${i === 3 ? 1 : 3}`, false, 7));
+    this.debrisSet = [5, 6].map(i => make(t[i]!, 24, `debris-v${i - 4}`, false, 8));
+    this.sheathSet = [7, 8].map(i => make(t[i]!, 80, `sheath-v${i === 7 ? 1 : 3}`, true, 10));
+    this.lotus = make(t[9]!, 6, "lotus", false, 5); this.lotusGlow = make(t[9]!, 6, "lotus-glow", true, 6);
+    this.pillar = make(t[10]!, 2, "pillar", false, 9); this.pillarHot = make(t[10]!, 2, "pillar-hot", true, 11);
+    this.crack = this.crackSet[0]!; this.crackHot = this.crackHotSet[0]!; this.dust = this.dustSet[0]!;
+    this.debris = this.debrisSet[0]!; this.sheath = this.sheathSet[0]!;
     const weapon = WEAPONS[0]!;
-    const [models, atlas] = await Promise.all([loadSwordModels(weapon), loadSwordAtlas(weapon.impostor)]);
-    if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires real sword GLBs; reload after the Vite optimizer is ready");
-    if (!atlas) throw new Error("Mass rain requires the approved sword atlas");
-    this.blades.setModel(models.full, models.lod); this.far.setAtlas(atlas);
-    applyBladeLook({ mode: "furnace", edge: [2.8, 1.5, .24], heat: [1.6, .75, .08], char: .55 });
+    const models = await loadSwordModels(weapon);
+    if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
+    this.blades.setModel(models.full, models.lod);
+    // Bright steel with a gold edge, not the charred furnace look the owner rejected.
+    applyBladeLook({ mode: "steel", edge: [2.4, 1.55, .45] });
   }
+  private crackSet: Cards[] = []; private crackHotSet: Cards[] = []; private dustSet: Cards[] = [];
+  private debrisSet: Cards[] = []; private sheathSet: Cards[] = [];
+
   cast(): boolean {
     if (!this.loaded || this.clock >= 0 && this.clock < MASS_RAIN.duration) return false;
-    this.clock = 0; this.sent = 0; this.releaseSent = false; this.group.visible = true; this.draw(); return true;
+    this.clock = 0; this.sent = 0; this.releaseSent = false; this.hitAt = -1; this.group.visible = true; this.draw(); return true;
   }
   clear(): void { this.clock = -1; this.group.visible = false; }
   get time(): number { return this.clock; }
+  /** Seconds since the last primary impact (for the host's ground light and post flash); -1 before any. */
+  get lastHit(): number { return this.hitAt < 0 ? -1 : this.clock - this.hitAt; }
   update(dt: number): void {
     if (this.clock < 0) return;
     this.clock += dt;
     if (this.clock >= MASS_RAIN.duration) { this.clear(); return; }
-    if (!this.releaseSent && this.clock >= 1.4) { this.releaseSent = true; this.host.release(); }
-    while (this.sent < 3 && this.clock >= 2.5 + this.sent * .82) {
-      const w = this.sent++; this.host.impact(w, MASS_RAIN.centreX + (w - 1) * 2.4, MASS_RAIN.centreZ - (w % 2) * 2.4);
+    if (!this.releaseSent && this.clock >= CHARGE_END) { this.releaseSent = true; this.host.release(); }
+    const beats = [...WAVE_AT.map(w => w + FALL + .08), PILLAR_LAND];
+    while (this.sent < 4 && this.clock >= beats[this.sent]!) {
+      const w = this.sent++, c = w < 3 ? this.clusters[w]! : { x: MASS_RAIN.centreX, z: MASS_RAIN.centreZ };
+      this.hitAt = beats[w]!; this.host.impact(w, c.x, c.z);
     }
     this.draw();
   }
+
+  /** D4 sheath around a sword from tail point a to tip point b (world), aligned to its screen direction. */
+  private sheathe(cam: THREE.Camera, tail: THREE.Vector3, tip: THREE.Vector3, len: number, v: number, alpha: number, gain: number): void {
+    const p0 = this.a.copy(tail).project(cam), p1 = this.b.copy(tip).project(cam);
+    const screen = Math.atan2(p1.y - p0.y, (p1.x - p0.x) * 16 / 9);
+    const cell = SHEATH[v]!, aspect = (cell[2] * 16 / 9) / cell[3];
+    const diag = len * 2.1, h = diag / Math.hypot(aspect, 1), w = h * aspect;
+    // Card centre sits back from the tip along the sword so the painted tip meets the real tip.
+    const k = diag * .46 / Math.max(.001, tip.distanceTo(tail));
+    const x = tip.x + (tail.x - tip.x) * k, y = tip.y + (tail.y - tip.y) * k, z = tip.z + (tail.z - tip.z) * k;
+    this.sheathSet[v]!.put(cam, "camera", x, y, z, w, h, screen - SHEATH_AXIS[v]!, cell, alpha, gain);
+  }
+
+  private impactLayers(cam: THREE.Camera, x: number, z: number, age: number, size: number, v: number, main: boolean, seed: number, t: number): void {
+    // D1 crack spreads from the hit point, glows hot, cools, then fades in the aftermath.
+    const spread = .3 + .7 * smooth01(age / .2), rot = seed * 6.28;
+    const fade = main || size > 4 ? 1 - smooth01((t - 7.0 - seed * .4) / 1.2) : 1 - smooth01((age - 1.1) / .7);
+    this.crackSet[v]!.put(cam, "ground", x, .03 + seed * .004, z, size * spread, size * spread, rot, CRACK[v]!, .4 * fade);
+    const hot = age < FLASH ? 4 : 1.2 + 2 * Math.exp(-(age - FLASH) * 1.1);
+    this.crackHotSet[v]!.put(cam, "ground", x, .04 + seed * .004, z, size * spread, size * spread, rot, CRACK[v]!,
+      Math.min(1, hot) * fade * (main ? 1 : .6), Math.max(1, hot));
+    if (!main) return;
+    // D2 dark rock dust rises and rolls outward; it settles and thins in the aftermath.
+    for (let k = 0; k < 2; k++) {
+      const da = age - k * .08;
+      if (da < 0) continue;
+      const grow = smooth01(da / 1.1), out = (k ? 1 : -1) * size * .22 * grow;
+      const w = size * (.45 + .55 * grow) * (k ? .85 : 1);
+      const settle = 1 - smooth01((da - 1.6) / 1.8);
+      this.dustSet[(k + v) % 2]!.put(cam, "camera", x + out, w * .34 + da * .35 * settle, z + k * .3, w, w * .62,
+        (k ? .05 : -.05) * grow, DUST[(k + v) % 2]!, .6 * smooth01(da / .12) * settle, 1, 0);
+    }
+    // D3 debris bursts out of the crack and falls back.
+    if (age < 1.1) {
+      const burst = smooth01(age / .18), drop = 1 - smooth01((age - .55) / .5);
+      const w = size * (.35 + .65 * burst);
+      this.debrisSet[v % 2]!.put(cam, "camera", x, w * .22 + 1.4 * age - 1.6 * age * age, z, w, w * .52, 0,
+        DEBRIS[v % 2]!, drop, 1, 0);
+    }
+  }
+
   private draw(): void {
     const t = this.clock, cam = this.host.camera, cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
     this.host.caster(this.origin); const ox = this.origin.x, oz = this.origin.z;
-    for (const b of this.batches) b.begin(); this.blades.hideAll(); this.far.begin();
-    const charge = smooth01(t / .3) * (1 - smooth01((t - 1.38) / .4));
-    this.seal.put(cam, "ground", ox, .08, oz, 5.4, 5.4, t * .12, SEALS[1]!, charge * .85, 1.5);
-    // Five separated uprights, never a crown/fan silhouette.
-    for (let i = 0; i < 5; i++) {
-      const x = ox + (i - 2) * .85, y = 3.8 + (i % 2) * .7 + .12 * Math.sin(t * 4 + i);
-      const len = 2.2 * (.75 + .25 * charge);
-      if (charge > .01) { this.blades.setWhole(i, x, y, oz - .2, 0, 1, 0, len); this.blades.look(i, charge, 0, .9, .55, .1, 1 - charge); }
-      this.pillar.put(cam, "camera", x, y, oz - .2, .8, len, Math.PI, PILLARS[i % 2]!, charge * .85, 1.3);
-      this.glint.put(cam, "camera", x, y + .7, oz - .2, .45, .45, t, FULL, charge * .6, 2.4);
-    }
-    const link = charge * smooth01(t / .75);
-    for (let j = 0; j < 6; j++) {
-      const u = (j + .5) / 6, x = ox + (cx - ox) * u, z = oz + (cz - oz) * u;
-      const p0 = this.p0.set(ox, .9, oz).project(cam), p1 = this.p1.set(cx, .6, cz).project(cam);
-      const a = Math.atan2(p1.y - p0.y, (p1.x - p0.x) * 16 / 9);
-      for (let lane = -1; lane <= 1; lane++) {
-        this.silk.put(cam, "camera", x + lane * .48, 1.1 + Math.sin(u * Math.PI) * (.5 + lane * .12), z,
-          4.0, 1.5 + .2 * Math.sin(t * 5 + j + lane), a + Math.sin(t * 4 + j) * .04,
-          SILKS[(j + lane + 3) % 3]!, link * (lane === 0 ? .75 : .4), lane === 0 ? 1.65 : 1.15);
+    for (const b of this.batches) b.begin(); this.blades.hideAll();
+    let hero = 0, mid = this.heroSlots;
+    // 1. Charge at the hero: a lotus seal wakes under the feet, five real swords rise in sheaths, then launch skyward.
+    const charge = smooth01(t / .35) * (1 - smooth01((t - CHARGE_END) / .3));
+    this.lotus.put(cam, "ground", ox, .05, oz, 6 * (.6 + .4 * smooth01(t / .6)), 6 * (.6 + .4 * smooth01(t / .6)),
+      t * .25, LOTUS[1]!, charge * .7, 1.1);
+    this.lotusGlow.put(cam, "ground", ox, .06, oz, 6, 6, t * .25, LOTUS[1]!, charge * .55, 1.8);
+    if (t < CHARGE_END + .35) {
+      const launch = Math.max(0, t - CHARGE_END + .1);
+      for (let i = 0; i < 7; i++) {
+        const sx = ox + (i - 3) * .75, sz = oz + .3 - Math.abs(i - 3) * .2;
+        const tipY = 2.4 + smooth01(t / .9) * 1.2 + (i % 2) * .4 + 30 * launch * launch;
+        const len = 2.3;
+        this.blades.setWhole(hero, sx, tipY - len / 2, sz, 0, 1, 0, len, t * 2 + i);
+        this.blades.look(hero++, .6 + .4 * charge, 0, .9, .62, .18);
+        this.sheathe(cam, this.tail.set(sx, tipY - len - .6, sz), this.tip.set(sx, tipY, sz), len, i % 2, charge * .9, 1.5);
       }
     }
-    let main = 5;
-    for (let i = 0; i < this.rain.length; i++) {
-      const s = this.rain[i]!, age = t - s.at, u = Math.max(0, Math.min(1, age / 1.0));
-      if (age < 0 || age > 1.32) continue;
-      const y = .2 + 7.8 * (1 - u * u), x = s.x + (1 - u) * .28;
-      const a = smooth01(age / .1) * (1 - smooth01((age - 1.02) / .32));
-      if (s.main && main < 29) {
-        this.blades.setWhole(main, x, y + s.length / 2, s.z, 0, -1, 0, s.length);
-        this.blades.look(main++, 1, age > 1 && age < 1.05 ? 1 : 0, .9, .5, .06, 1 - a);
-      } else this.far.push(x, y + s.length, s.z, x, y, s.z, a, .05, .5);
-      const bright = s.main ? 1.9 : 1.0;
-      if (s.main || i % 3 === 0) {
-        this.pillar.put(cam, "camera", x, y + s.length * .5, s.z, s.length * .45, s.length, 0,
-          PILLARS[i % 2]!, a * (s.main ? .95 : .7), s.main ? 1.5 : .8);
-      } else this.body.put(cam, "camera", x, y + s.length * .5, s.z, s.length, .42, -Math.PI / 2,
-        BODIES[i % 3]!, a * .72, bright);
-      if (age < 1.02) this.silk.put(cam, "camera", x, y + s.length + .9, s.z, s.length + 1.2 + s.seed * 1.8,
-        s.main ? .7 : .52, -Math.PI / 2 + Math.sin(t * 9 + i) * .035, SILKS[i % 3]!, a * (s.main ? .7 : .42), bright);
-      const hitAge = age - 1.0;
-      if (hitAge > 0) this.glint.put(cam, "camera", s.x, .25, s.z, .8, .8, 0, FULL, Math.exp(-hitAge * 15), 3.4);
-    }
-    // Small formations bloom at individual impacts, then a hierarchy of larger clusters.
-    for (let i = 0; i < this.rain.length; i++) {
-      const s = this.rain[i]!, age = t - s.at - 1.0;
+    // 2–3. Waves: primaries big and bright, secondaries smaller and dimmer; every landing cracks the ground.
+    for (const s of this.rain) {
+      const age = t - (s.land - FALL);
       if (age < 0) continue;
-      const grow = smooth01(age / .35), cool = 1 - smooth01((t - 5.2 - s.seed * .7) / 2.1);
-      const size = (s.main ? 2.6 : .85 + s.seed * .55) * (.3 + .7 * grow);
-      this.seal.put(cam, "ground", s.x, .045 + (i % 3) * .002, s.z, size, size,
-        s.seed * 6 + age * (s.main ? .08 : -.04), SEALS[i % 3]!, grow * cool * (s.main ? .44 : .16), s.main ? 1.25 : .65,
-        t < 6.2 ? -.2 : -.1 + (t - 6.2) * .24, s.seed);
-    }
-    for (let wave = 0; wave < 3; wave++) {
-      const x = cx + (wave - 1) * 2.4, z = cz - (wave % 2) * 2.4, age = t - 2.5 - wave * .82;
-      if (age < -.42) continue;
-      const flight = 1 - smooth01((age + .42) / .42), settle = 1 - smooth01((age - .32) / .38);
-      const alpha = smooth01((age + .42) / .09) * settle;
-      // The HDR highlight lasts three frames; the body remains rich gold afterward.
-      this.pillar.put(cam, "vertical", x, 5.8 + flight * 10, z, 5.6, 12, 0, PILLARS[wave % 2]!, alpha,
-        age >= 0 && age <= .05 ? 3.4 : 1.75);
-      if (age < 0) continue;
-      const bloom = smooth01(age / .32), cool = 1 - smooth01((age - 2.5) / 2.0);
-      const d = (wave === 2 ? 7.8 : 6.0) * (.25 + .75 * bloom);
-      this.seal.put(cam, "ground", x, .07, z, d, d, wave * 1.5 + age * .06, SEALS[wave === 2 ? 0 : wave + 1]!, bloom * cool * (wave === 2 ? .9 : .62),
-        wave === 2 ? 2 : 1.1, age < 3.7 ? -.2 : -.1 + (age - 3.7) * .3, wave * .3);
-      if (age < .8) {
-        for (let ray = 0; ray < 8; ray++) {
-          const a = ray * Math.PI / 4 + wave * .25, reach = smooth01(age / .5) * 6;
-          this.silk.put(cam, "ground", x + Math.cos(a) * reach, .12, z + Math.sin(a) * reach,
-            4.2, 1.7, a, SILKS[ray % 3]!, (1 - smooth01(age / .8)) * .8, 1.8);
+      const u = Math.min(1, age / FALL), hit = age - FALL;
+      const tipY = hit < 0 ? 6.5 * (1 - u * u) : -s.length * .32;
+      // The sword travels along its own tilted axis and lands tip-first at (x, z).
+      const back = hit < 0 ? (1 - u * u) * 6.5 : 0;
+      const px = s.x + s.dx * back, pz = s.z + s.dz * back;
+      const keep = hit < 0 ? 1 : s.stay ? 1 - smooth01((t - 6.6) / .9) : 1 - smooth01((hit - .35) / .3);
+      if (keep > .01) {
+        const flash = hit >= 0 && hit < FLASH ? 1.5 : 0;
+        const dissolve = hit < 0 ? 0 : 1 - keep;
+        const slot = s.main && hero < this.heroSlots ? hero++ : mid < this.heroSlots + this.count ? mid++ : -1;
+        if (slot >= 0) {
+          this.blades.setWhole(slot, px + s.dx * s.length / 2, tipY + s.length / 2, pz + s.dz * s.length / 2, -s.dx, -1, -s.dz, s.length, s.seed * 6);
+          this.blades.look(slot, s.main ? 1 : .75, flash, .9, .6, .16, dissolve);
         }
-        this.glint.put(cam, "camera", x, .4, z, 3.8, 3.8, 0, FULL, Math.exp(-age * 18), 4);
       }
-      for (let k = 0; k < 2; k++) {
-        const rAge = age - k * .15;
-        if (rAge < 0 || rAge > .85) continue;
-        const size = MASS_RAIN.radius * 2 * smooth01(rAge / .72);
-        this.ring.put(cam, "ground", x, .09, z, size, size, 0, FULL, (1 - smooth01(rAge / .85)) * .58, .9);
+      if (hit < .12) {
+        // Travel is never bare: a thick D4 sheath trails each falling sword and snaps off on landing.
+        const a = hit < 0 ? smooth01(age / .08) : 1 - hit / .12;
+        this.tail.set(px + s.dx * s.length * 1.5, tipY + s.length * 1.5, pz + s.dz * s.length * 1.5);
+        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.1, tipY), pz), s.length * 1.1, s.sheath, a * (s.main ? .95 : .55), s.main ? 1.7 : .9);
+      }
+      if (hit >= 0 && s.marks) this.impactLayers(cam, s.x, s.z, hit, s.main ? 3.2 : 1.4, s.crack, s.main, s.seed, t);
+    }
+    // Secondary lotus seals: one dim seal under each wave's cluster.
+    for (let w = 0; w < 3; w++) {
+      const c = this.clusters[w]!, age = t - WAVE_AT[w]! - FALL;
+      if (age < 0) continue;
+      const bloom = smooth01(age / .3), fade = 1 - smooth01((t - 5.6) / 1.4);
+      this.lotus.put(cam, "ground", c.x, .015, c.z, 4.6 * (.5 + .5 * bloom), 4.6 * (.5 + .5 * bloom), w * 1.3 + age * .05,
+        LOTUS[w === 1 ? 2 : 1]!, bloom * fade * .32, .85);
+    }
+    // 4. The one accent: a giant C6 pillar sword plunges into the centre lotus.
+    const pAge = t - PILLAR_LAND;
+    if (pAge > -.4) {
+      const fall = pAge < 0 ? 1 - smooth01((pAge + .4) / .4) : 0;
+      const h = 15, w = h * (PILLAR[2] * 16 / 9) / PILLAR[3];
+      const base = -1.1 + fall * 16;
+      const alpha = smooth01((pAge + .4) / .08) * (1 - smooth01((pAge - 1.8) / .7));
+      this.pillar.put(cam, "vertical", cx, base + h / 2, cz, w, h, 0, PILLAR, alpha, 1.25);
+      this.pillarHot.put(cam, "vertical", cx, base + h / 2, cz, w * 1.04, h * 1.02, 0, PILLAR, alpha * (pAge >= 0 && pAge < FLASH ? 1 : .18), pAge >= 0 && pAge < FLASH ? 3.5 : 1.3);
+      if (pAge < .1) {
+        const a = pAge < 0 ? 1 : 1 - pAge / .1;
+        this.sheathe(cam, this.tail.set(cx + .3, base + h * 1.25, cz), this.tip.set(cx, base + .4, cz), h * .55, 0, a * .7, 1.3);
+        this.sheathe(cam, this.tail.set(cx - .3, base + h * 1.25, cz), this.tip.set(cx, base + .4, cz), h * .55, 1, a * .7, 1.3);
+      }
+      if (pAge >= 0) {
+        const bloom = smooth01(pAge / .35), fade = 1 - smooth01((t - 7.2) / 1.0);
+        this.lotus.put(cam, "ground", cx, .02, cz, 10 * (.4 + .6 * bloom), 10 * (.4 + .6 * bloom), pAge * .06, LOTUS[0]!, bloom * fade, 1.2);
+        this.lotusGlow.put(cam, "ground", cx, .025, cz, 10.2, 10.2, pAge * .06, LOTUS[0]!, (pAge < FLASH ? 1 : .45 * Math.exp(-pAge * .8)) * fade, pAge < FLASH ? 3 : 1.3);
+        this.impactLayers(cam, cx, cz, pAge, 6.0, 0, false, .2, t);
+        // Wide main burst: a ring of dust banks and debris around the 8.5 m footprint.
+        for (let k = 0; k < (this.quality === "medium" ? 5 : 7); k++) {
+          const ang = k * Math.PI * 2 / (this.quality === "medium" ? 5 : 7) + .3, r = 3 + 4.5 * smooth01(pAge / 1.2);
+          this.impactLayers(cam, cx + Math.cos(ang) * r, cz + Math.sin(ang) * r * .8, pAge - k * .02, 4, (k + 1) % 3, true, (k * .37) % 1, t);
+        }
       }
     }
-    // Solid painted billows separated by lanes through the crowd; dark cavities remain normal-blended.
-    const clouds = this.quality === "medium" ? 16 : 24;
-    for (let i = 0; i < clouds; i++) {
-      const a = i * 2.39996, r = 3.0 + (i % 4) * 1.15, start = 2.65 + Math.floor(i / 8) * .55 + (i % 4) * .1, age = t - start;
-      if (age < 0) continue;
-      const grow = smooth01(age / .65), fade = 1 - smooth01((t - 5.3 - (i % 3) * .24) / 2.4);
-      const size = (i % 3 === 0 ? 6.4 : 3.8 + (i % 3) * .5) * (.55 + .45 * grow);
-      this.cloud.put(cam, "camera", cx + Math.cos(a) * (r + age * .17), .15 + size * .34 + (i % 3) * .15 + grow * .2,
-        cz + Math.sin(a) * (r + age * .17), size * (1 + Math.sin(age * .8 + i) * .045), size * .68, Math.sin(age * .6 + i) * .09,
-        CLOUDS[i % 3]!, grow * fade * .96, i % 4 === 0 ? 1.0 : .85,
-        t < 6.1 ? -.2 : -.1 + (t - 6.1) * .22, i * .12);
-    }
-    // Embedded remnants, shards and fine gold dust share the impact footprint.
-    for (let i = 0; i < 9; i++) {
-      const s = this.rain[i * 5]!, age = t - s.at - 1.01;
-      if (age < 0) continue;
-      const fade = 1 - smooth01((t - 5.9) / 2.2);
-      this.far.push(s.x + .1, 1.6, s.z, s.x, .04, s.z, .65 * fade, .1, .8);
-      if (t > 4) this.shard.put(cam, "camera", s.x + Math.sin(age * 2 + i) * .4, .7 + .4 * Math.sin(age * 3 + i), s.z,
-        .5, .4, age * .4, SHARDS[i % 3]!, .4 * fade, .8);
-    }
-    const dustFade = smooth01(t / .4) * (1 - smooth01((t - 6.2) / 2));
-    for (let i = 0; i < (this.quality === "medium" ? 80 : 140); i++) {
-      const a = i * 2.39996 + t * .18, r = Math.sqrt((i * .61803) % 1) * MASS_RAIN.radius;
-      const u = (t * .22 + i * .137) % 1;
-      this.glint.put(cam, "camera", cx + Math.cos(a) * r, .3 + u * 3, cz + Math.sin(a) * r,
-        i % 11 === 0 ? .24 : .065, i % 11 === 0 ? .24 : .065, t * .3, FULL,
-        Math.sin(u * Math.PI) * dustFade * .6, i % 11 === 0 ? 1.6 : .9);
-    }
-    this.blades.sync(); this.far.end(); for (const b of this.batches) b.end();
+    this.blades.sync(); for (const b of this.batches) b.end();
   }
   state(): Record<string, unknown> {
     return { revision: MASS_RAIN.revision, time: this.clock, swords: this.count, radius: MASS_RAIN.radius, waves: this.sent,
       instances: Object.fromEntries(this.batches.map(b => [b.mesh.name, b.mesh.count])) };
   }
   dispose(): void {
-    this.clear(); for (const b of this.batches) b.dispose(); this.far.dispose();
-    // Blade geometries/materials belong to the shared model cache.
+    this.clear(); for (const b of this.batches) b.dispose();
     this.group.removeFromParent(); for (const t of this.textures) t.dispose();
   }
 }

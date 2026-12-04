@@ -1,4 +1,4 @@
-/** Dedicated xa75 skills lab. Shares xa60/xa69's renderer, field, caster and blade pipeline. */
+/** Vạn kiếm v2 skills lab (replaces xa75). Shares xa60/xa69's renderer, field, caster and blade pipeline. */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createRenderer, placeCamera } from "../view/renderer";
@@ -74,9 +74,9 @@ function cast(): boolean {
 }
 function update(dt: number): void {
   elapsed += dt;
-  if (fx.time >= 0 && fx.time < 1.4) caster.charge("k7", Math.min(1, fx.time / 1.4), MASS_RAIN.centreX, MASS_RAIN.centreZ);
+  if (fx.time >= 0 && fx.time < 1.3) caster.charge("k7", Math.min(1, fx.time / 1.3), MASS_RAIN.centreX, MASS_RAIN.centreZ);
   caster.update(dt); fx.update(dt);
-  phase = fx.time < 0 ? "Ready" : fx.time < 1.4 ? "M1 · Charge" : fx.time < 4.4 ? "M2 · Mass sword rain" : fx.time < 5.8 ? "M3 · Formation bloom" : "M4 · Aftermath";
+  phase = fx.time < 0 ? "Ready" : fx.time < 1.3 ? "M1 · Charge" : fx.time < 4.3 ? "M2 · Sword waves" : fx.time < 5.4 ? "M3 · Pillar and lotus" : "M4 · Aftermath";
   for (let i = 0; i < count; i++) {
     const v = victims[i]!;
     // Same exact 8.5 m boundary as the art. This fixture never claims sim damage.
