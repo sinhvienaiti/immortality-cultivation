@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createSoundHooks, SilentMixer, soundFor } from "../../src/audio/hooks";
-import { soundCard, SOUNDS } from "../../src/audio/catalog";
+import { BACKLOG_WIRING, soundCard, SOUNDS } from "../../src/audio/catalog";
 import { TELEGRAPHS } from "../../src/content/data/telegraphs";
 import { AUDIO } from "../../src/content/rules";
 import type { LocalState, SimEvent, World } from "../../src/content/types";
@@ -35,9 +35,10 @@ function filesUnder(dir: string): string[] {
 describe("the sound catalogue (canon §22)", () => {
   it("keeps M0a silent and enables only the recorded card, realm and key ids (558/582/586)", () => {
     const audible = new Set(["key-letter", "key-wrong", "key-lock", "key-word", "card-reveal-common", "card-reveal-rare", "card-reveal-legendary", "card-pick", "card-renew", "card-pass", "proc-burn", "proc-chain", "proc-shield", "proc-heal", "talisman-drop-mortal", "talisman-drop-spirit", "talisman-drop-heaven", "talisman-pickup", "talisman-pouch-full", "realm-open", "realm-close", "scribe-voice", "trial-key", "trial-error", "trial-tick", "grade-heaven", "grade-mastery", "grade-adept", "grade-novice", "backlash", "talisman-seal", "talisman-burn"]);
+    for (const id of Object.keys(BACKLOG_WIRING)) audible.add(id);
     expect(SOUNDS.length).toBeGreaterThan(0);
     for (const card of SOUNDS) expect(card.silent, card.id).toBe(!audible.has(card.id));
-    expect(SOUNDS.filter(card => !card.silent)).toHaveLength(32);
+    expect(SOUNDS.filter(card => !card.silent)).toHaveLength(56);
   });
 
   it("keeps the canon groups, recorded libraries and fifteen 620 backlog ids unique", () => {

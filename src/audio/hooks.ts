@@ -16,7 +16,7 @@ import { AUDIO, TALISMAN_RULES } from "../content/rules";
 import { cardDefsFor } from "../content/data/talisman-cards";
 import type { CardId, SimEvent, World } from "../content/types";
 import { HEART_LOW_PCT } from "../ui/styles/palette";
-import { SOUNDS, soundCard, BACKLOG_SOUNDS, backlogCard, backlogMajor, type AudioBus, type SoundCard } from "./catalog";
+import { SOUNDS, soundCard, BACKLOG_WIRING, BACKLOG_SOUNDS, backlogCard, backlogMajor, type AudioBus, type SoundCard } from "./catalog";
 import { mmToU } from "../sim/fixed";
 import { COMPONENT_SOUNDS, componentCard, componentId, formationSoundElement, IR_FILE } from "./skill-library";
 import { subscribeViewSound, type ViewSoundCue } from "./skill-cues";
@@ -768,16 +768,17 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
           }
         } else if (id !== null) {
           const recording = LEGACY_RECORDINGS[id] ?? id;
-          const isBacklog = backlogCard(recording) !== undefined, reduced = options.reduced?.() ?? false;
-          const major = backlogMajor(recording);
+          const isBacklog = backlogCard(recording) !== undefined || BACKLOG_WIRING[id] !== undefined, reduced = options.reduced?.() ?? false;
+          const major = backlogMajor(recording) || (BACKLOG_WIRING[id]?.tier ?? 0) >= 5;
           // Coalesce routine contacts/rewards by cue and simulation time, not render frequency.
           const bucket = event.type === "hit" || event.type === "death" || (event.type === "linh-sa" && event.reason === "kill");
           const last = backlogTimes.get(recording) ?? -Infinity;
           if (isBacklog && bucket && event.tick - last < (reduced ? 8 : 3)) continue;
           if (isBacklog) backlogTimes.set(recording, event.tick);
-          pending.push({ id, ...(isBacklog ? { gainDb: (reduced ? -6 : 0) - (recording.startsWith("foe-") && !major && !recording.includes("telegraph") ? 4 : 0), major, send: reduced ? .025 : major ? .2 : .07,
-            ...(reduced && !major && !recording.includes("telegraph") ? { duration: .6 } : {}) } : {}) });
+          pending.push({ id, ...(BACKLOG_WIRING[id] ? { duration: soundCard(id)!.lengthMs / 1000, fadeSeconds: .008 } : {}), ...(isBacklog ? { gainDb: (reduced ? -6 : 0) - (recording.startsWith("foe-") && !major && !recording.includes("telegraph") ? 4 : 0), major, send: reduced ? .025 : major ? .2 : .07,
+            ...(reduced && !major && !recording.includes("telegraph") ? { duration: Math.min(.6, (soundCard(id) ?? backlogCard(recording))!.lengthMs / 1000) } : {}) } : {}) });
         }
+        if (event.type === "victory" && event.stars > 0) pending.push({ id: "reward-star-award", gainDb: options.reduced?.() ? -6 : 0 });
         if (event.type === "realm-open") pending.push({ id: "scribe-voice", delaySeconds: .4, tag: "scribe" });
         if (event.type === "realm-close") pending.push({ id: "realm-close", afterPrevious: true });
         if (event.type === "phase" && (event.phase === "victory" || event.phase === "defeat")) finishRealm();

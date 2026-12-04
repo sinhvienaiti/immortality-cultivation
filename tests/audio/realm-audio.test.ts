@@ -1,4 +1,4 @@
-import { BACKLOG_SOUNDS } from "../../src/audio/catalog";
+import { BACKLOG_WIRING, BACKLOG_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ const world = () => createWorld(stage, 1, testHeader({ mode: "survival", skillMo
 describe("582 recorded component library", () => {
   it("preserves eighteen realm ids, ten card ids and the four UX8 key ids", () => {
     const cards = ["card-reveal-common", "card-reveal-rare", "card-reveal-legendary", "card-pick", "card-renew", "card-pass", "proc-burn", "proc-chain", "proc-shield", "proc-heal"];
-    expect(SOUNDS.filter(c => !c.silent).map(c => c.id).sort()).toEqual([...cards, ...IDS, "key-letter", "key-wrong", "key-lock", "key-word"].sort());
+    expect(SOUNDS.filter(c => !c.silent).map(c => c.id).sort()).toEqual([...Object.keys(BACKLOG_WIRING), ...cards, ...IDS, "key-letter", "key-wrong", "key-lock", "key-word"].sort());
   });
   it("ships distinct Vorbis variants, provenance, prompts and measured levels within the time caps", () => {
     const root = "public/assets/immortality-cultivation/audio/sfx/realm/";
@@ -98,7 +98,7 @@ describe("582 sim event routing", () => {
     expect(soundFor(blocked, 1, w)).toBeNull();
     expect(soundFor(blocked, 0)).toBeNull();
   });
-  it("keeps lifecycle and slot-state notices unmapped; slot results use silent 620 ids", () => {
+  it("keeps lifecycle and slot-state notices unmapped; slot results use recorded xa78 ids", () => {
     const events: SimEvent[] = [{ type: "talisman-magnet", tick: 1, seat: 0, uid: 1 }, { type: "talisman-expire", tick: 1, uid: 1 },
       { type: "talisman-replaced", tick: 1, uid: 1 }, { type: "talisman-ready", tick: 1, seat: 0, uid: 1 },
       { type: "slot-unlocked", tick: 1, seat: 0, slot: 3, uid: 1 },
@@ -108,7 +108,7 @@ describe("582 sim event routing", () => {
     for (const event of events) {
       const id = soundFor(event, 0);
       if (event.type === "slot-unlocked" || event.type === "slot-upgraded" || event.type === "slot-maxed") {
-        expect(id).toBe(event.type); expect(soundCard(id!)!.silent).toBe(true);
+        expect(id).toBe(event.type); expect(soundCard(id!)!.silent).toBe(false);
       } else expect(id).toBeNull();
     }
   });

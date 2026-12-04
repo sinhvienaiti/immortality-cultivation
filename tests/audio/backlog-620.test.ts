@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import type { TrialSheet } from "../../src/app/trial-build";
-import { SOUNDS, soundCard } from "../../src/audio/catalog";
+import { BACKLOG_WIRING, SOUNDS, soundCard } from "../../src/audio/catalog";
 import { createSoundHooks, RecordedCardAudio, soundFor } from "../../src/audio/hooks";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import type { CardId, EventOf, LocalState, SimEvent, TrialKind } from "../../src/content/types";
@@ -28,7 +28,7 @@ const routes: { id: string; event: Extract<SimEvent, { readonly seat: number }> 
 const ids = [...routes.map(row => row.id), "trial-backspace", "trial-submit"];
 afterEach(() => vi.unstubAllGlobals());
 
-describe("620 silent event contracts", () => {
+describe("xa78 recorded event contracts", () => {
   it.each(routes)("routes $id once, only for its seat, without changing simulation state", ({ id, event }) => {
     const w = world(), before = hashWorldHex(w), hooks = createSoundHooks({ audio: false });
     expect(soundFor(event, 0, w)).toBe(id);
@@ -42,29 +42,52 @@ describe("620 silent event contracts", () => {
     hooks.dispose();
   });
 
-  it.each(ids)("keeps %s silent, fileless, unique and safe in the recorded sink", id => {
+  it.each(ids)("wires %s to two or three existing recorded variants", id => {
     const card = soundCard(id)!;
     expect(SOUNDS.filter(row => row.id === id)).toHaveLength(1);
-    expect(card.silent).toBe(true); expect(card).not.toHaveProperty("files");
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
-    const createBufferSource = vi.fn(() => { throw Error("silent cue started a source"); });
-    const createGain = () => ({ gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} });
-    const audio = new RecordedCardAudio(() => ({ state: "running", createBufferSource, createGain, close: async () => {} }) as unknown as AudioContext, new EventTarget());
-    audio.preload();
-    expect(() => audio.play(card)).not.toThrow();
-    expect(audio.play({ ...card, silent: false })).toBeUndefined();
-    expect(createBufferSource).not.toHaveBeenCalled();
-    audio.dispose();
+    expect(card.silent).toBe(false);
+    expect(card.files!.length).toBeGreaterThanOrEqual(2);
+    expect(card.files!.length).toBeLessThanOrEqual(3);
+    for (const file of card.files!) expect(existsSync("public" + file)).toBe(true);
+    expect(BACKLOG_WIRING[id]).toBeDefined();
   });
 
-  it("does not send silent ids to a playback sink and drains each UI cue once", () => {
+  it("drains each recorded event and UI cue once to the playback sink", () => {
     const sink = { preload: vi.fn(), play: vi.fn(), dispose: vi.fn() };
     const hooks = createSoundHooks({ audio: sink }), w = world();
     hooks.onEvents(routes.map(row => row.event), w);
     hooks.playTrialBackspace(); hooks.playTrialSubmit();
     hooks.frame(w, info); hooks.frame(w, info);
     expect(hooks.mixer.log).toEqual(ids);
-    expect(sink.play).not.toHaveBeenCalled();
+    expect(sink.play.mock.calls.map(call => call[0].id)).toEqual(ids);
+    hooks.dispose();
+  });
+
+  it("applies recorded legacy cues, major priority, reduced level and tail caps", () => {
+    const calls: { id: string; options: any }[] = [];
+    const sink = { preload() {}, play(card: { id: string }, options: unknown) { calls.push({ id: card.id, options }); return undefined; }, dispose() {} };
+    const hooks = createSoundHooks({ audio: sink, reduced: () => true }), w = world();
+    hooks.onEvents([{ type: "skill-fx", tick: 1, seat: 0, skill: "k", stage: "ultimate", x: 0, z: 0, toX: 0, toZ: 0, count: 1 },
+      { type: "victory", tick: 1, stars: 3 } as SimEvent], w);
+    hooks.frame(w, info);
+    expect(calls.find(c => c.id === "kiem-ultimate")?.options).toMatchObject({ major: true, gainDb: -6, send: .025 });
+    expect(calls.filter(c => c.id === "reward-star-award")).toHaveLength(1);
+    hooks.frame(w, info);
+    expect(calls.filter(c => c.id === "reward-star-award")).toHaveLength(1);
+    for (const id of Object.keys(BACKLOG_WIRING)) {
+      const card = soundCard(id)!;
+      expect(card.silent).toBe(false);
+      expect(card.files!.length).toBeGreaterThanOrEqual(2);
+      for (const file of card.files!) expect(existsSync("public" + file)).toBe(true);
+    }
+    hooks.dispose();
+  });
+
+  it("keeps reduced backlog cues without legacy cards safe", () => {
+    const hooks = createSoundHooks({ audio: false, reduced: () => true }), w = world();
+    expect(() => hooks.onEvents([{ type: "linh-sa", tick: 1, reason: "kill", seat: 0, delta: 1, total: 201 }], w)).not.toThrow();
+    hooks.frame(w, info);
+    expect(hooks.mixer.log).toContain("reward-linh-sa-pickup");
     hooks.dispose();
   });
 
@@ -78,7 +101,7 @@ describe("620 silent event contracts", () => {
     hooks.playTrialBackspace(); hooks.playTrialSubmit(); hooks.frame(w, info);
     expect(hooks.mixer.log).toEqual(["trial-backspace", "trial-submit"]);
     hooks.typedCardLetter(); hooks.setBusMuted("typing", true); hooks.frame(w, info);
-    expect(sink.play).not.toHaveBeenCalled();
+    expect(sink.play).toHaveBeenCalledTimes(2);
     hooks.dispose();
   });
 
@@ -103,7 +126,7 @@ describe("620 silent event contracts", () => {
     hooks.dispose();
   });
 
-  it("keeps every new proc silent and preserves same-tick coalescing", () => {
+  it("voices every new proc once and preserves same-tick coalescing", () => {
     const hooks = createSoundHooks({ audio: false }), w = world();
     expect(soundFor(proc("scribes-blessing"), 0)).toBe("proc-scribes-blessing");
     for (const kind of ["scribes-blessing", "echo-thread", "scholars-echo", "grand-lexicon", "shatter-armor"] as const) {

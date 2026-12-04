@@ -1,10 +1,10 @@
 /**
- * Silent sound hooks (canon §22, D26, Q6 of tools/audio-lab/DECISIONS.md):
+ * Recorded and pending sound hooks (canon §22, D26, Q6):
  * the sound-id catalogue as canon §22 cards (purpose, the 4-part shape
  * prepare / attack / body / tail, size by the action's size, length, bus,
  * priority). Wave-card and realm ids use recorded Firefly components (558/582);
- * UX8 keys use recorded components too (586). The 620 backlog ids and other
- * M0a ids stay silent without files until approved recordings enter this catalogue.
+ * UX8 keys use recorded components too (586). xa78 reuses these libraries for
+ * the 620 backlog and legacy sword hooks; unmatched ids remain silent.
  * Real sounds come at
  * M0b from recorded CC0 or Audio Lab through the owner's blind listening
  * board, written up in docs/audio/SOUND_LIST.md; never synthesized (no
@@ -14,6 +14,7 @@
  * (M1), beasts by class 14, Vương 6, tide 2, formation 4, UI 4, Tĩnh Tu 5.
  * Owner: Lane 6.
  */
+import { componentCard } from "./skill-library";
 import type { AUDIO } from "../content/rules";
 
 export type AudioBus = (typeof AUDIO.buses)[number];
@@ -103,7 +104,7 @@ const key = (id: string, shape: [string, string, string, string], lengthMs: numb
 });
 
 /** Other legacy M0a ids stay silent; recorded cards, realm and keys are audible. */
-export const SOUNDS: readonly SoundCard[] = [
+const BASE_SOUNDS: readonly SoundCard[] = [
   // Leave room for the slowest pitch and Vorbis decoder padding in the UX8 time caps.
   key("key-letter", ["—", "gõ gỗ khô", "nét bút và dây đàn mảnh", "đuôi thấp rất ngắn"], 100, -12),
   key("key-wrong", ["—", "gõ sơn mài trầm", "tiếng gỗ tắt nhanh", "đuôi thấp tắt êm"], 80, -6),
@@ -357,3 +358,39 @@ export const BACKLOG_SOUNDS: readonly SoundCard[] = Object.entries(BACKLOG_DEFS)
 export const backlogCard = (id: string): SoundCard | undefined => BACKLOG_SOUNDS.find(c => c.id === id);
 export const backlogMajor = (id: string): boolean => BACKLOG_DEFS[id as keyof typeof BACKLOG_DEFS]?.major ?? false;
 // xa25 end
+
+/** xa78: reuse recorded ingredients at the existing authoritative event hooks. */
+export const BACKLOG_WIRING: Readonly<Record<string, { source: string; tier: number; gainDb: number }>> = {
+  "kiem-auto": { source: "component:cast", tier: 2, gainDb: -15 },
+  "kiem-volley": { source: "component:cast", tier: 3, gainDb: -10 },
+  "kiem-line": { source: "component:cast", tier: 4, gainDb: -7 },
+  "kiem-ward": { source: "proc-shield", tier: 3, gainDb: -8 },
+  "kiem-ward-block": { source: "component:impact-spirit", tier: 3, gainDb: -10 },
+  "kiem-dash": { source: "component:cast-wind", tier: 2, gainDb: -12 },
+  "kiem-zone": { source: "component:cast", tier: 4, gainDb: -6 },
+  "kiem-ultimate": { source: "component:impact-spirit", tier: 6, gainDb: -2 },
+  "heart-hit": { source: "component:impact-stone-earth", tier: 3, gainDb: -10 },
+  "still-mind-layer-1": { source: "proc-shield", tier: 2, gainDb: -13 },
+  "still-mind-layer-2": { source: "proc-shield", tier: 2, gainDb: -11 },
+  "still-mind-layer-3": { source: "proc-shield", tier: 3, gainDb: -9 },
+  "still-mind-lost": { source: "talisman-burn", tier: 1, gainDb: -12 },
+  "still-mind-pulse": { source: "proc-shield", tier: 3, gainDb: -10 },
+  "slot-unlocked": { source: "ui-upgrade", tier: 1, gainDb: -5 },
+  "slot-upgraded": { source: "ui-upgrade", tier: 1, gainDb: -7 },
+  "slot-maxed": { source: "ui-confirm", tier: 1, gainDb: -8 },
+  "trial-backspace": { source: "trial-key", tier: 0, gainDb: -12 },
+  "trial-submit": { source: "trial-key", tier: 0, gainDb: -8 },
+  "proc-echo-thread": { source: "component:cast", tier: 3, gainDb: -12 },
+  "proc-scholars-echo": { source: "component:cast", tier: 3, gainDb: -13 },
+  "proc-grand-lexicon": { source: "proc-shield", tier: 3, gainDb: -9 },
+  "proc-shatter-armor": { source: "foe-elite-armor-break", tier: 3, gainDb: -7 },
+  "proc-scribes-blessing": { source: "proc-heal", tier: 2, gainDb: -12 },
+};
+export const SOUNDS: readonly SoundCard[] = BASE_SOUNDS.map(card => {
+  const route = BACKLOG_WIRING[card.id];
+  if (!route) return card;
+  const source = BASE_SOUNDS.find(entry => entry.id === route.source) ?? backlogCard(route.source) ?? componentCard(route.source);
+  if (!source?.files?.length) throw new Error("Missing xa78 recording: " + card.id);
+  return { ...card, silent: false, files: source.files.slice(0, 3), gainDb: route.gainDb,
+    lengthMs: Math.min(card.lengthMs, source.lengthMs) };
+});
