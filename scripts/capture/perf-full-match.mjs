@@ -8,8 +8,8 @@ import { pipeline } from "node:stream/promises";
 import { createGzip, gzipSync } from "node:zlib";
 import { pipelineMeter } from "./pipeline-meter.mjs";
 
-const out = "/Volumes/SS990TPRO/htdocs/typing-game-review/owner-review/2026-11-30/tu-tien/perf-full-match";
-const quality = process.env.Q ?? "medium", label = process.env.LABEL ?? "before", scenario = process.env.CASE ?? "match";
+const out = process.env.OUT ?? "/Volumes/SS990TPRO/htdocs/typing-game-review/owner-review/2026-11-30/tu-tien/perf-full-match";
+let quality = process.env.Q ?? "medium", label = process.env.LABEL ?? "before", scenario = process.env.CASE ?? "match";
 const seconds = Number(process.env.SECONDS ?? 900), video = process.env.VIDEO === "1";
 const diagnostic = process.env.DIAG === "1";
 const native = process.env.NATIVE === "1";
@@ -17,9 +17,9 @@ const traceSeconds = Number(process.env.TRACE_SECONDS ?? 45);
 const traceDelay = Number(process.env.TRACE_DELAY ?? 0);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 await mkdir(out, { recursive: true });
-const profile = await mkdtemp(join(out, "prof-xa29-"));
+const profile = await mkdtemp("/tmp/prof-xa77-");
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
-  "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
+  "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-features=DialMediaRouteProvider", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
   "--disable-background-networking", "--ignore-gpu-blocklist", "--use-angle=metal",
   ...(!native ? ["--disable-gpu-vsync", "--disable-frame-rate-limit"] : []), "--autoplay-policy=no-user-gesture-required",
   "--window-size=1920,1080", `--user-data-dir=${profile}`, "about:blank",
@@ -58,8 +58,10 @@ const wait = async expression => {
 
 // Meter GL submissions and allocated texture storage, including render targets. No GPU readback or clock replacement.
 function meter() {
+  performance.setResourceTimingBufferSize(10000);
   const m = window.__matchMeter = { frameData: new Float64Array(500000 * 10), frameCount: 0, uploadCounts: {}, uploads: [], shaders: [], textures: new Map(), bytes: 0, calls: 0, triangles: 0, started: 0, previous: 0, enabled: false };
   const proto = WebGL2RenderingContext.prototype;
+  m.longTasks = []; new PerformanceObserver(list => { if (m.enabled) for (const e of list.getEntries()) m.longTasks.push({at:e.startTime-m.started,ms:e.duration,name:e.name}); }).observe({type:"longtask",buffered:true});
   let bound = null;
   const wrap = (name, before, after) => { const old = proto[name]; proto[name] = function() { const a=arguments; before?.call(this, a); const r = old.apply(this, a); after?.call(this, a, r); return r; }; };
   wrap("bindTexture", a => { bound = a[1]; });
@@ -176,14 +178,14 @@ function neckParity(cfg) {
 }
 
 // A fast typist with actual local movement and normal commands. The sim's numbers and clock remain unchanged.
-function bot() {
+function bot(crowd = false) {
   const ic = window.__ic, w = ic.world();
   const state = window.__matchBot = { maxLive: 0, marks: [], stopped: false, lastWord: "", nextKey: 0, lastMove: 0 };
   const move = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code, key: code, bubbles: true }));
   let previousMask = 0;
   const setMask = mask => { ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].forEach((k, i) => { if ((mask & (1 << i)) !== (previousMask & (1 << i))) move(k, !!(mask & (1 << i))); }); previousMask = mask; };
   const mark = (name, data = {}) => state.marks.push({ name, at: performance.now() - window.__matchMeter.started, tick: w.tick, ...data });
-  let lastWave = -1, lastPhase = "";
+  let lastWave = -1, lastPhase = "", crowdDone = !crowd;
   const frostCasts = new Set();
   state.timer = setInterval(() => {
     if (state.stopped) return;
@@ -208,6 +210,11 @@ function bot() {
       if (target) { const dx = target.x - l.x, dz = target.z - l.z, margin = target.boss ? 120000 : 18000; mask = (Math.abs(dx) > margin ? dx > 0 ? 8 : 4 : 0) | (Math.abs(dz) > margin ? dz > 0 ? 2 : 1 : 0); }
       setMask(mask);
     }
+    if (!crowdDone && w.waves.index >= 3 && w.phase === "wave") {
+      if (w.beasts.live >= 25 || ic.state().heart < 250) {
+        crowdDone = true; mark("crowd-pressure", { live: w.beasts.live });
+      } else state.nextKey = now + 100;
+    }
     if (now < state.nextKey || l.down) return;
     const nearest = w.beasts.list.filter(b=>b.alive).sort((a,b)=>(a.x-l.x)**2+(a.z-l.z)**2-(b.x-l.x)**2-(b.z-l.z)**2)[0];
     const aim = nearest ? {x:nearest.x,z:nearest.z} : null;
@@ -227,12 +234,13 @@ function bot() {
 
 const quant = (a, p) => { const s = [...a].sort((x,y) => x-y); return s[Math.min(s.length - 1, Math.floor(s.length * p))] ?? 0; };
 const summary = a => ({ p50: quant(a,.5), p95: quant(a,.95), p99: quant(a,.99), worst: a.reduce((n,x)=>Math.max(n,x),0) });
-let tracing = false, traceDone, nativeSample;
+let tracing = false, traceDone, traceCompletion, nativeSample;
 async function stopTrace() {
   if (!tracing) return;
-  const done = new Promise(r => { traceDone = r; });
-  await send("Tracing.end", {}, true);
-  const { stream } = await done;
+  await send("Tracing.end", {}, true).catch(error => {
+    if (!String(error).includes("Tracing is not started")) throw error;
+  });
+  const { stream } = await traceCompletion;
   const zipped = createGzip();
   const writing = pipeline(zipped, createWriteStream(join(out, `trace-${label}-${quality}-${scenario}.json.gz`)));
   for (;;) {
@@ -245,7 +253,17 @@ async function stopTrace() {
   await writing;
   tracing = false;
 }
-try { await (async () => {
+try { do {
+  if (process.env.QUEUE) {
+  const queue = JSON.parse(await readFile(process.env.QUEUE, "utf8"));
+  if (!queue.length) { await sleep(1000); continue; }
+  const job = queue.shift();
+  await writeFile(process.env.QUEUE, JSON.stringify(queue));
+  if (job.stop) break;
+  ({quality, label, scenario} = job);
+  exceptions.length = networkErrors.length = warnings.length = 0;
+  }
+  await (async () => {
   const target = await send("Target.createTarget", { url: "about:blank" }, true);
   session = (await send("Target.attachToTarget", { targetId: target.targetId, flatten: true }, true)).sessionId;
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
@@ -282,20 +300,25 @@ try { await (async () => {
   const battleReadyMs = await evaluate("performance.now()");
   // Prep is included: asset/shader work before wave 1 is reported separately from the match gates.
   const captureStartedAt = new Date().toISOString();
-  await evaluate(`performance.mark("xa37-battle-start"); window.__matchMeter.started = performance.now(); window.__matchMeter.enabled = true; (${bot.toString()})()`);
   if (diagnostic) { await send("Profiler.enable"); await send("Profiler.start"); }
   if (!video) {
-    if (traceDelay > 0) await sleep(traceDelay * 1000);
-    listeners.set("Tracing.tracingComplete", p => traceDone?.(p));
+    if (traceDelay > 0) {
+      await evaluate(`window.__matchMeter.started = performance.now(); window.__matchMeter.enabled = true; (${bot.toString()})(${process.env.CROWD === "1" && scenario === "match"})`);
+      await sleep(traceDelay * 1000);
+    }
+    traceCompletion = new Promise(resolve => { traceDone = resolve; });
+    listeners.set("Tracing.tracingComplete", p => traceDone(p));
     await send("Tracing.start", { transferMode:"ReturnAsStream", traceConfig: {
       recordMode:"recordAsMuchAsPossible", traceBufferSizeInKb:1048576,
-      includedCategories:["devtools.timeline", "v8", "blink.user_timing", ...(scenario === "match" || process.env.TRACE_GPU === "0" ? [] : ["gpu"]), ...(process.env.GPU_DETAIL === "1" ? ["gpu.angle", "gpu.service", "disabled-by-default-gpu.service"] : [])],
+      includedCategories:["devtools.timeline", "v8", "blink.user_timing", ...(scenario === "match" || process.env.TRACE_GPU !== "1" ? [] : ["gpu"]), ...(process.env.GPU_DETAIL === "1" ? ["gpu.angle", "gpu.service", "disabled-by-default-gpu.service"] : [])],
       excludedCategories:["*"],
     } }, true); tracing = true;
-    await evaluate('performance.mark("xa37-trace-sync", {detail:{started:window.__matchMeter.started, now:performance.now()}})');
   } else {
     await evaluate(`(() => { const s=document.querySelector('canvas').captureStream(30),chunks=[]; const rec=new MediaRecorder(s,{mimeType:'video/webm;codecs=vp9',videoBitsPerSecond:6000000});window.__video={rec,chunks};rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start(250); })()`);
   }
+  // Starting the profiler/tracer can block the page; keep that tool overhead outside the match.
+  if (!(traceDelay > 0 && !video)) await evaluate(`performance.mark("xa37-battle-start"); window.__matchMeter.started = performance.now(); window.__matchMeter.enabled = true; (${bot.toString()})(${process.env.CROWD === "1" && scenario === "match"})`);
+  if (!video) await evaluate('performance.mark("xa37-trace-sync", {detail:{started:window.__matchMeter.started, now:performance.now()}})');
   if (process.env.SAMPLE_GPU === "1") {
     const { processInfo } = await send("SystemInfo.getProcessInfo", {}, true);
     const gpu = processInfo.find(process => process.type.toLowerCase() === "gpu");
@@ -317,7 +340,7 @@ try { await (async () => {
     const { profile: cpuProfile } = await send("Profiler.stop");
     await writeFile(join(out, `cpu-${label}-${quality}-${scenario}.json.gz`), gzipSync(JSON.stringify(cpuProfile)));
   }
-  const data = await evaluate("(() => {const m=window.__matchMeter;m.enabled=false;window.__matchBot.stopped=true;clearInterval(window.__matchBot.timer);return {frames:Array.from({length:m.frameCount},(_,i)=>Array.from(m.frameData.subarray(i*10,i*10+10))),uploadCounts:m.uploadCounts,uploads:m.uploads,shaders:m.shaders,glStalls:m.glStalls??[],pipelines:m.pipelineFirstUses??[],pipelineWarm:m.pipelineWarm??[],marks:window.__matchBot.marks,chunks:performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js')).map(r=>({url:r.name,at:r.startTime-m.started,ms:r.duration})),final:window.__ic.state(),events:window.__ic.events(),maxLive:window.__matchBot.maxLive,header:window.__ic.world().header,xlPreload:window.__xlPreload??null};})()");
+  const data = await evaluate("(() => {const m=window.__matchMeter;m.enabled=false;window.__matchBot.stopped=true;clearInterval(window.__matchBot.timer);return {longTasks:m.longTasks,frames:Array.from({length:m.frameCount},(_,i)=>Array.from(m.frameData.subarray(i*10,i*10+10))),uploadCounts:m.uploadCounts,uploads:m.uploads,shaders:m.shaders,glStalls:m.glStalls??[],pipelines:m.pipelineFirstUses??[],pipelineWarm:m.pipelineWarm??[],marks:window.__matchBot.marks,chunks:performance.getEntriesByType('resource').map(r=>({url:r.name,at:r.startTime-m.started,ms:r.duration})),final:window.__ic.state(),events:window.__ic.events(),maxLive:window.__matchBot.maxLive,header:window.__ic.world().header,xlPreload:window.__xlPreload??null};})()");
   if (video) {
     const base64 = await evaluate(`new Promise(resolve=>{const s=window.__video;s.rec.onstop=async()=>{const b=new Uint8Array(await new Blob(s.chunks).arrayBuffer());let t='';for(let i=0;i<b.length;i+=32768)t+=String.fromCharCode(...b.subarray(i,i+32768));resolve(btoa(t));};s.rec.stop();})`);
     await writeFile(join(out,"match-30s.webm"),Buffer.from(base64,"base64"));
@@ -336,8 +359,9 @@ try { await (async () => {
   const file=join(out,`perf-${label}.json`); let report={};try{report=JSON.parse(await readFile(file,"utf8"));}catch{}
   report[scenario === "match" ? quality : `${quality}-${scenario}`]=result; await writeFile(file,JSON.stringify(report));
   const shot=await send("Page.captureScreenshot",{format:"jpeg",quality:85});await writeFile(join(out,`${label}-${quality}-${scenario}.jpg`),Buffer.from(shot.data,"base64"));
-  console.log(JSON.stringify({result:{...result,frames:result.frames.length,uploads:result.uploads.length,shaders:result.shaders.length}}));
-})() } finally {
+  console.log(JSON.stringify({done:{quality,label,scenario,activeMatch,exceptions,networkErrors}}));
+await send("Target.closeTarget", {targetId: target.targetId}, true);
+})() } while (process.env.QUEUE); } finally {
   if (nativeSample?.exitCode === null) nativeSample.kill("SIGTERM");
   try { await stopTrace(); } catch {}
   try { await send("Browser.close",{},true); } catch {}

@@ -185,3 +185,71 @@ it("restores loading hooks after overlapping restart preparation and a failed co
   expect(manager.itemStart).toBe(start);
   expect(first.mesh.visible).toBe(false); expect(next.mesh.count).toBe(0);
 });
+
+it("prepares restored ward lighting offscreen without enabling the live lights", async () => {
+  const { view, gl } = fixture();
+  const warm = new THREE.PointLight(), teal = new THREE.PointLight();
+  warm.name = "open-ward-warm"; teal.name = "open-ward-teal";
+  warm.visible = teal.visible = false; view.scene.add(warm, teal);
+  const variants: boolean[][] = [];
+  vi.mocked(gl.render).mockImplementation(scene => {
+    variants.push([scene.getObjectByName(warm.name)!.visible, scene.getObjectByName(teal.name)!.visible]);
+    expect(warm.visible).toBe(false); expect(teal.visible).toBe(false);
+  });
+  await beginSceneWarmup(view)!();
+  expect(variants).toEqual([[false, false], [true, true]]);
+  expect(gl.compileAsync).toHaveBeenCalledTimes(2);
+  expect(warm.visible).toBe(false); expect(teal.visible).toBe(false);
+});
+
+it("prepares hidden ward lighting when preparation precedes the first presenter update", async () => {
+  const { view, gl } = fixture();
+  const light = new THREE.PointLight(); light.name = "open-ward-warm"; view.scene.add(light);
+  await beginSceneWarmup(view)!();
+  expect(gl.compileAsync).toHaveBeenCalledTimes(2);
+  expect(light.visible).toBe(true);
+});
+
+it("keeps live state intact when preparing the second lighting variant fails", async () => {
+  const { view, gl, mesh, target } = fixture();
+  const light = new THREE.PointLight(); light.name = "open-ward-warm"; view.scene.add(light);
+  vi.mocked(gl.compileAsync).mockResolvedValueOnce(view.scene).mockRejectedValueOnce(new Error("compile failed"));
+  await expect(beginSceneWarmup(view)!()).rejects.toThrow("compile failed");
+  expect(light.visible).toBe(true);
+  expect(mesh.visible).toBe(false);
+  expect(mesh.count).toBe(0);
+  expect(gl.setRenderTarget).toHaveBeenLastCalledWith(target);
+});
+
+it("includes the hero presence rim when warming mixed initial light states", async () => {
+  const { view, gl } = fixture();
+  const ward = new THREE.PointLight(); ward.name = "open-ward-warm";
+  const player = new THREE.Group(); player.name = "player";
+  const presence = new THREE.Group(); presence.name = "fx-presence-kit"; presence.visible = false;
+  const rim = new THREE.PointLight(); rim.name = "test-rim";
+  presence.add(rim); player.add(presence); view.scene.add(ward, player);
+  const variants: boolean[][] = [];
+  vi.mocked(gl.render).mockImplementation(scene => {
+    variants.push([scene.getObjectByName(ward.name)!.visible, scene.getObjectByName(rim.name)!.visible]);
+  });
+  await beginSceneWarmup(view)!();
+  expect(variants).toEqual([[true, false], [false, false], [true, true]]);
+  expect(ward.visible).toBe(true); expect(rim.visible).toBe(true); expect(presence.visible).toBe(false);
+});
+
+it.each([false, true])("restores boss surfaces after preparing the death fade (failure=%s)", async fail => {
+  const { view, gl, mesh, target } = fixture();
+  const boss = new THREE.Group(); boss.name = "boss-model-taotie"; boss.add(mesh); view.scene.add(boss);
+  const material = mesh.material as THREE.MeshBasicMaterial;
+  const variants: boolean[] = [];
+  vi.mocked(gl.render).mockImplementation(() => {
+    variants.push(material.transparent);
+    if (fail && material.transparent) throw new Error("fade draw failed");
+  });
+  const ready = beginSceneWarmup(view)!();
+  if (fail) await expect(ready).rejects.toThrow("fade draw failed"); else await ready;
+  expect(variants).toEqual([false, true]);
+  expect(material.transparent).toBe(false); expect(material.opacity).toBe(1);
+  expect(mesh.visible).toBe(false); expect(mesh.count).toBe(0);
+  expect(gl.setRenderTarget).toHaveBeenLastCalledWith(target);
+});

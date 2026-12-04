@@ -118,52 +118,88 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       // Use the real pixel workload: a tiny target links shaders but does not touch the texture pages
       // and driver render paths that the first full-size boss draw needs.
       try {
-        // compileAsync submits the entire traversal synchronously before it starts waiting.
-        // Submit small groups first; the final async call only waits for the cached programs.
-        await uploadSpread(draws, object => {
-          const children = object.children;
-          const material = (object as THREE.Mesh).material;
-          const list = Array.isArray(material) ? material : [material];
-          const shown = list.map(m => m.visible);
+        const warmScene = async (): Promise<void> => {
+          // compileAsync submits the entire traversal synchronously before it starts waiting.
+          // Submit small groups first; the final async call only waits for the cached programs.
+          await uploadSpread(draws, object => {
+            const children = object.children;
+            const material = (object as THREE.Mesh).material;
+            const list = Array.isArray(material) ? material : [material];
+            const shown = list.map(m => m.visible);
+            gl.setRenderTarget(target);
+            try { for (const m of list) m.visible = true; object.children = []; gl.compile(object, view.camera, scene); }
+            finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
+          }, frame);
           gl.setRenderTarget(target);
-          try { for (const m of list) m.visible = true; object.children = []; gl.compile(object, view.camera, scene); }
-          finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
-        }, frame);
-        gl.setRenderTarget(target);
-        let compiled: Promise<THREE.Object3D>;
-        try { compiled = gl.compileAsync(scene, view.camera); }
-        finally { gl.setRenderTarget(previous); }
-        await compiled;
-        await uploadSpread(materials, material => {
-          const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
-          state.currentProgram?.getUniforms();
-        }, frame);
-        // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
-        await uploadSpread(draws, object => {
-          const geometry = (object as THREE.Mesh).geometry;
-          const material = (object as THREE.Mesh).material;
-          const list = Array.isArray(material) ? material : [material];
-          const shown = list.map(m => m.visible);
-          const state = empty.get(geometry);
-          gl.setRenderTarget(target);
-          try {
-            object.layers.mask = masks.get(object)!;
-            for (const m of list) m.visible = true;
-            if (state) {
-              geometry.setDrawRange(0, Infinity);
-              if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+          let compiled: Promise<THREE.Object3D>;
+          try { compiled = gl.compileAsync(scene, view.camera); }
+          finally { gl.setRenderTarget(previous); }
+          await compiled;
+          await uploadSpread(materials, material => {
+            const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
+            state.currentProgram?.getUniforms();
+          }, frame);
+          // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
+          await uploadSpread(draws, object => {
+            const geometry = (object as THREE.Mesh).geometry;
+            const material = (object as THREE.Mesh).material;
+            const list = Array.isArray(material) ? material : [material];
+            const shown = list.map(m => m.visible);
+            const transparent = list.map(m => m.transparent);
+            let boss = false;
+            for (let parent: THREE.Object3D | null = object; parent; parent = parent.parent) {
+              if (parent.name.startsWith("boss-model-")) { boss = true; break; }
             }
-            gl.render(scene, view.camera);
-          } finally {
-            list.forEach((m, i) => { m.visible = shown[i]!; });
-            object.layers.mask = 0;
-            if (state) {
-              geometry.setDrawRange(state.start, state.count);
-              if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
+            const state = empty.get(geometry);
+            gl.setRenderTarget(target);
+            try {
+              object.layers.mask = masks.get(object)!;
+              for (const m of list) m.visible = true;
+              if (state) {
+                geometry.setDrawRange(0, Infinity);
+                if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+              }
+              gl.render(scene, view.camera);
+              // Boss death fades switch opaque surfaces (including outlines) to
+              // transparent. Prepare that existing program while the scene is offscreen.
+              if (boss && transparent.some(value => !value)) {
+                for (const m of list) if (!m.transparent) { m.transparent = true; m.needsUpdate = true; }
+                gl.render(scene, view.camera);
+              }
+            } finally {
+              list.forEach((m, i) => {
+                m.visible = shown[i]!;
+                if (m.transparent !== transparent[i]) { m.transparent = transparent[i]!; m.needsUpdate = true; }
+              });
+              object.layers.mask = 0;
+              if (state) {
+                geometry.setDrawRange(state.start, state.count);
+                if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
+              }
+              gl.setRenderTarget(previous);
             }
-            gl.setRenderTarget(previous);
+          }, frame);
+        };
+        await warmScene();
+        // Combat hides the ward and hero presence lights; cleanup restores them. Prepare
+        // both light counts offscreen; otherwise the first cast or result frame
+        // relinks scene materials. Only the detached snapshot is changed.
+        const idleLights = ["open-ward-warm", "open-ward-teal"]
+          .map(name => scene.getObjectByName(name))
+          .filter((object): object is THREE.Light => object instanceof THREE.Light);
+        scene.getObjectByName("player")?.getObjectByName("fx-presence-kit")?.traverse(object => {
+          if (object instanceof THREE.Light) idleLights.push(object);
+        });
+        if (idleLights.length) {
+          // Preparation can precede the first presenter update, so the initial
+          // snapshot can be mixed while models settle. Prepare both stable states.
+          const initial = idleLights.map(light => light.visible);
+          for (const visible of [false, true]) {
+            if (initial.every(value => value === visible)) continue;
+            for (const light of idleLights) light.visible = visible;
+            await warmScene();
           }
-        }, frame);
+        }
         for (const [object, mask] of masks) object.layers.mask = mask;
         // Disabled ShaderPasses (boss haze, impact optics) do not belong to the main scene.
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
