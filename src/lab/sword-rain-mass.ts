@@ -36,7 +36,7 @@ const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   caster: out => { out.set(caster.x, .8, caster.z); },
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
   impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); if (strength >= 1) hitStop = .07; },
-  swordHit: (x, z) => knock(x, z, 1.6, .35, .25, false),
+  swordHit: (x, z) => knock(x, z, 1.6, .8, .28, false),
 }, quality);
 for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0, sx: 0, sz: 0, ex: 0, ez: 0, knockAt: -100, knockLen: .25, flashAt: -100, big: false });
 let hitStop = 0, impactsSeen = 0;
@@ -95,9 +95,9 @@ function update(dt: number): void {
   // Brief hit-stop on big swords: the skill and the foes run at 15 % speed for 70 ms.
   if (hitStop > 0) { hitStop -= dt; dt *= .15; }
   elapsed += dt;
-  if (fx.time >= 0 && fx.time < 1) caster.charge("k7", Math.min(1, fx.time / 1), MASS_RAIN.centreX, MASS_RAIN.centreZ);
+  if (fx.time >= 0 && fx.time < 1.3) caster.charge("k7", Math.min(1, fx.time / 1.3), MASS_RAIN.centreX, MASS_RAIN.centreZ);
   caster.update(dt); fx.update(dt);
-  phase = fx.time < 0 ? "Ready" : fx.time < 1 ? "M1 · Charge" : fx.time < 4.5 ? "M2 · Sword streams" : fx.time < 5.9 ? "M3 · Big swords" : "M4 · Fade";
+  phase = fx.time < 0 ? "Ready" : fx.time < 1.3 ? "M1 · Charge" : fx.time < 4.8 ? "M2 · Sword streams" : fx.time < 6.2 ? "M3 · Big swords" : "M4 · Fade";
   // Big swords: a bigger knock (1.2 m) with a hop for foes within 6 m of the hit (view-only, no sim).
   for (; impactsSeen < impacts.length; impactsSeen++) {
     const hit = impacts[impactsSeen]!;
@@ -107,13 +107,13 @@ function update(dt: number): void {
     let n = 0;
     for (let i = p.species; i < count; i += 2) {
       const v = victims[i]!, k = knockNow(v), kAge = elapsed - v.knockAt, fAge = elapsed - v.flashAt;
-      const hop = v.big && kAge >= 0 && kAge < .45 ? Math.sin(kAge / .45 * Math.PI) * .6 : 0;
+      const hop = kAge >= 0 && kAge < .45 ? Math.sin(kAge / .45 * Math.PI) * (v.big ? .6 : .22) : 0;
       const stagger = kAge >= 0 && kAge < .3 ? Math.sin(kAge / .3 * Math.PI) * (v.big ? .35 : .18) : 0;
       pos.set(v.x + v.sx + (v.ex - v.sx) * k, hop, v.z + v.sz + (v.ez - v.sz) * k);
       euler.set(-stagger, Math.atan2(caster.x - v.x, caster.z - v.z), stagger * (i % 2 ? -.6 : .6)); quat.setFromEuler(euler);
       world.compose(pos, quat, scale); matrix.multiplyMatrices(world, p.transform); p.mesh.setMatrixAt(n, matrix);
       // Gold hit flash: hot for 0.1 s (white-gold on big swords), then a short warm fall-off.
-      const f = fAge >= 0 && fAge < .1 ? (v.big ? 3.2 : 2.2) : fAge >= 0 && fAge < .35 ? 1 + (v.big ? 1.4 : .8) * (1 - (fAge - .1) / .25) : 1;
+      const f = fAge >= 0 && fAge < .1 ? (v.big ? 4.2 : 2.8) : fAge >= 0 && fAge < .35 ? 1 + (v.big ? 1.4 : .8) * (1 - (fAge - .1) / .25) : 1;
       tint.setRGB(f, f * .82, f * (v.big && fAge < .1 ? .7 : .38)); p.mesh.setColorAt(n++, tint);
     }
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
