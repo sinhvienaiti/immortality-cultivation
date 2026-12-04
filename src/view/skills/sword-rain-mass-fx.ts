@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v9-r1", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v10-r1", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -44,7 +44,7 @@ const TIP_FADE = .55;
 /** Sword sprite layout (share of the card height from the tip): guard centre, blade share; true aspect 1:4. */
 const FILL = .83, GUARD_AT = .6, SINK = .37 * .57; // shares of the card height: sword, guard above tip, ~37 % of the 57 % blade sunk
 /** Small sword length, m: ~110 px tall at 1280×720 on the 55° play camera (measured, see state()). */
-const SMALL_LEN: readonly [number, number] = [5.6, 6.5];
+const SMALL_LEN: readonly [number, number] = [4.0, 4.6];
 const DUST: Book = { n: 4, frames: 16, fps: 24 };   // TP3b dust2-b/-c, owner-approved 04/12, faint low puff
 const cellOf = (b: Book, f: number): Rect => {
   const i = Math.min(b.frames - 1, Math.max(0, Math.floor(f)));
@@ -123,10 +123,14 @@ export interface MassRainHost {
   release(): void;
   /** `strength`: .3 small sword wave, 1 big sword. Drives camera shake, ground light and foe knock. */
   impact(wave: number, x: number, z: number, strength: number): void;
+  /** One small sword landed at (x, z): view-only foe reactions. */
+  swordHit?(x: number, z: number): void;
 }
 
 const CHARGE_END = 1.0;
-const FALL = .38;
+/** Small-sword fall (v10, owner "đường bay hơi ngắn"): 14 m along the axis (was 7 m) in 0.52 s (was 0.38 s).
+ * Spawn moves earlier; landing times and wave beats are unchanged. */
+const FALL = .52, DROP = 14;
 const FLASH = .055; // ≤ 4 frames at 60 Hz: white-out is limited by time, never by dimming.
 const FADE_AT = 5.9; // fast, clean fade to an empty field
 const FADE_LEN = 1.4;
@@ -154,6 +158,7 @@ export class SwordRainMassFx {
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
+  private swordsSent = 0;
   private loaded = false;
   private readonly beats: { at: number; spot: number; strength: number }[] = [];
   constructor(private readonly host: MassRainHost, readonly quality: string) {
@@ -169,16 +174,22 @@ export class SwordRainMassFx {
     const add = (spot: number, from: number, span: number, n: number): void => {
       const s = this.spots[spot]!;
       for (let i = 0; i < n; i++) {
-        const ang = rnd.range(0, Math.PI * 2), r = Math.sqrt(rnd.next()) * s.size * .5;
-        this.rain.push({ x: s.x + Math.cos(ang) * r, z: s.z + Math.sin(ang) * r * .8, land: from + rnd.range(0, span),
+        // Jittered scatter with a minimum spacing, so landed swords never pack into parallel bundles.
+        let x = s.x, z = s.z;
+        for (let tries = 0; tries < 12; tries++) {
+          const ang = rnd.range(0, Math.PI * 2), r = Math.sqrt(rnd.next()) * s.size * .62;
+          x = s.x + Math.cos(ang) * r; z = s.z + Math.sin(ang) * r * .85;
+          if (this.rain.every(o => (o.x - x) ** 2 + (o.z - z) ** 2 > .95 * .95)) break;
+        }
+        this.rain.push({ x, z, land: from + rnd.range(0, span),
           length: rnd.range(SMALL_LEN[0], SMALL_LEN[1]), spot, seed: rnd.next(), dx: rnd.range(-.08, .08), dz: rnd.range(-.05, .05), sheath: i % 2 });
       }
     };
     // 1. A small cluster, then one big sword closes it.
-    add(3, 1.15, .7, medium ? 12 : 20);
+    add(3, 1.15, .7, medium ? 18 : 28);
     this.bigs.push({ spot: 3, land: 2.05, variant: 0, height: 9 });
     // 2. The wide wave: hundreds of swords in streams over all five formations.
-    const wave = medium ? 78 : 120; // owner 04/12 (v8): fewer, bigger jade swords
+    const wave = medium ? 122 : 192; // v10: more, smaller swords (~80 px)
     for (let k = 0; k < 7; k++) add(k, 2.45 + k * .1, 1.7, Math.round(wave * (k === 0 ? .25 : .125)));
     // 3. The climax: four big swords, outer ones first, the centre last and largest.
     [1, 4, 2, 6, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + i * .2, variant: i % 2, height: spot === 0 ? 14 : 11 }));
@@ -189,7 +200,7 @@ export class SwordRainMassFx {
     host.layer.add(this.group); this.group.add(this.blades.mesh);
     this.group.visible = false;
     // Small shake per sword wave (each formation's stream), strong on every big sword.
-    this.beats.push({ at: 1.2 + FALL, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: 1 })));
+    this.beats.push({ at: 1.58, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: 1 })));
     for (let k = 0; k < 7; k++) this.beats.push({ at: 2.45 + k * .1 + .5, spot: k, strength: .3 });
     this.beats.sort((p, q) => p.at - q.at);
     this.ready = this.load().then(() => { this.loaded = true; });
@@ -234,7 +245,7 @@ export class SwordRainMassFx {
 
   cast(): boolean {
     if (!this.loaded || this.clock >= 0 && this.clock < MASS_RAIN.duration) return false;
-    this.clock = 0; this.sent = 0; this.releaseSent = false; this.group.visible = true; this.draw(); return true;
+    this.clock = 0; this.sent = 0; this.swordsSent = 0; this.releaseSent = false; this.group.visible = true; this.draw(); return true;
   }
   clear(): void { this.clock = -1; this.group.visible = false; }
   get time(): number { return this.clock; }
@@ -245,6 +256,9 @@ export class SwordRainMassFx {
     if (!this.releaseSent && this.clock >= CHARGE_END) { this.releaseSent = true; this.host.release(); }
     while (this.sent < this.beats.length && this.clock >= this.beats[this.sent]!.at) {
       const b = this.beats[this.sent]!, s = this.spots[b.spot]!; this.host.impact(this.sent++, s.x, s.z, b.strength);
+    }
+    while (this.swordsSent < this.rain.length && this.clock >= this.rain[this.swordsSent]!.land) {
+      const s = this.rain[this.swordsSent++]!; this.host.swordHit?.(s.x, s.z);
     }
     this.draw();
   }
@@ -307,7 +321,7 @@ export class SwordRainMassFx {
       const lean = (4 + 6 * fr(17.3)) * Math.PI / 180 * (fr(11.1) < .5 ? 1 : -1);
       const sink = SINK * H * (1 + (fr(3.1) - .5) * .2);
       const ccam = Math.atan2(cam.position.x - s.x, cam.position.z - s.z), ax = -Math.sin(lean) * Math.cos(ccam), az = Math.sin(lean) * Math.sin(ccam), ay = Math.cos(lean);
-      const along = hit < 0 ? (1 - u * u) * 7 : -sink * smooth01(hit / .06); // tip distance along the axis from the ground point
+      const along = hit < 0 ? (1 - u * u) * DROP : -sink * smooth01(hit / .06); // tip distance along the axis from the ground point
       const px = s.x + ax * along, pz = s.z + az * along;
       const dissolve = smooth01((t - FADE_AT - s.seed * .8) / .6);
       if (dissolve < .99) {
@@ -326,7 +340,8 @@ export class SwordRainMassFx {
         const b = 1.8 + s.seed * 1.2;
         this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85, 1.2);
       }
-      if (hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
+      if (fr(2.9) < .55 && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
+      if (hit >= 0) this.drawContact(s.x, s.z, hit, s.seed);
       // Landed glint: star_07 flashes once at the guard.
       if (hit >= .03 && hit < .25) {
         const gy = (GUARD_AT * H - sink) * Math.cos(lean), k = Math.sin((hit - .03) / .22 * Math.PI);
@@ -345,7 +360,7 @@ export class SwordRainMassFx {
       // Glow copy only on the main lotus: the outer formations' second card was pure overdraw.
       if (k === 0) this.runeGlow.put(cam, "ground", s.x, .03, s.z, d, d, t * -.04, RUNE[s.cell]!, lit * .45, 1.6);
       // Gold motes drift up around every lit formation.
-      const motes = this.quality === "medium" ? 5 : 8;
+      const motes = this.quality === "medium" ? 3 : 5;
       for (let i = 0; i < motes; i++) {
         const ang = i * 2.39996 + k, r = Math.sqrt(((i * .618) % 1)) * s.size * .5, uu = (t * .35 + i * .137) % 1;
         this.glint.put(cam, "camera", s.x + Math.cos(ang) * r, .2 + uu * 3, s.z + Math.sin(ang) * r * .8,
@@ -394,6 +409,8 @@ export class SwordRainMassFx {
     }
     this.blades.sync(); for (const b of this.batches) b.end();
   }
+  /** Hook: contact decal at the sword base (approved art pending; nothing is drawn until it lands). */
+  private drawContact(_x: number, _z: number, _age: number, _seed: number): void { /* contact still pending */ }
   /** TP3b: one faint low dust puff per small landing, beside the tremor ring; random variant, rotation and scale. */
   private drawDust(x: number, z: number, age: number, seed: number): void {
     const v = seed < .5 ? 0 : 1, d = 1.8 + ((seed * 13.7) % 1) * 1.2, a = .35 + ((seed * 7.3) % 1) * .15;

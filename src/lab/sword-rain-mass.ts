@@ -20,7 +20,9 @@ buildField(view, { tint: "#7c848b", repeat: 6 });
 const caster = new LabCaster(); view.layers.actors.add(caster.root);
 const crowd = new THREE.Group(); crowd.name = "mass-rain-victims"; view.layers.actors.add(crowd);
 interface Part { mesh: THREE.InstancedMesh; transform: THREE.Matrix4; species: number }
-interface Victim { x: number; z: number; hitAt: number; hits: number; next: number; force: number }
+/** View-only reaction: an eased knock from (sx, sz) to (ex, ez) offsets, a gold flash and, on big swords, a hop. */
+interface Victim { x: number; z: number; hitAt: number; hits: number; next: number; force: number;
+  sx: number; sz: number; ex: number; ez: number; knockAt: number; knockLen: number; flashAt: number; big: boolean }
 const parts: Part[] = [], victims: Victim[] = [];
 let count = 18, ready = false, paused = false, elapsed = 0, last = 0, phase = "Ready";
 const impacts: { wave: number; at: number; x: number; z: number; strength: number }[] = [];
@@ -33,9 +35,24 @@ const light = new THREE.PointLight("#ffd36c", 0, 22, 1.6); view.layers.fx.add(li
 const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   caster: out => { out.set(caster.x, .8, caster.z); },
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
-  impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); },
+  impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); if (strength >= 1) hitStop = .07; },
+  swordHit: (x, z) => knock(x, z, 1.6, .35, .25, false),
 }, quality);
-for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0 });
+for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0, sx: 0, sz: 0, ex: 0, ez: 0, knockAt: -100, knockLen: .25, flashAt: -100, big: false });
+let hitStop = 0, impactsSeen = 0;
+const knockNow = (v: Victim): number => smooth01((elapsed - v.knockAt) / v.knockLen);
+/** Push every foe within `reach` of (x, z) away by `dist` m over `len` s, starting from where it is now. */
+function knock(x: number, z: number, reach: number, dist: number, len: number, big: boolean): void {
+  for (let i = 0; i < count; i++) {
+    const v = victims[i]!, k = knockNow(v);
+    const cx = v.x + v.sx + (v.ex - v.sx) * k, cz = v.z + v.sz + (v.ez - v.sz) * k;
+    const dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz);
+    if (d > reach) continue;
+    const ux = d > .05 ? dx / d : 1, uz = d > .05 ? dz / d : 0;
+    v.sx = cx - v.x; v.sz = cz - v.z; v.ex = v.sx + ux * dist; v.ez = v.sz + uz * dist;
+    v.knockAt = elapsed; v.knockLen = len; v.flashAt = elapsed; v.big = big; v.hits++;
+  }
+}
 function fixture(n: number): void {
   count = Math.max(0, Math.min(200, Math.round(n)));
   for (let i = 0; i < 200; i++) {
@@ -44,7 +61,7 @@ function fixture(n: number): void {
       const a = i * 2.39996, r = i < 14 ? 2.2 + (i % 4) * 1.55 : 10.5;
       v.x = MASS_RAIN.centreX + Math.cos(a) * r; v.z = MASS_RAIN.centreZ + Math.sin(a) * r;
     } else { v.x = (i % 20 - 9.5) * 1.65; v.z = -16 + Math.floor(i / 20) * 1.65; }
-    v.hitAt = -100; v.hits = v.next = 0; v.force = 0;
+    v.hitAt = -100; v.hits = v.next = 0; v.force = 0; v.sx = v.sz = v.ex = v.ez = 0; v.knockAt = v.flashAt = -100; v.big = false;
   }
 }
 async function loadCrowd(): Promise<void> {
@@ -68,46 +85,34 @@ async function loadCrowd(): Promise<void> {
 }
 function cast(): boolean {
   if (!ready || fx.time >= 0) return false;
-  impacts.length = 0; fixture(count); phase = "M1 · Charge";
+  impacts.length = 0; impactsSeen = 0; fixture(count); phase = "M1 · Charge";
   caster.faceTo(MASS_RAIN.centreX, MASS_RAIN.centreZ); caster.charge("k7", .1, MASS_RAIN.centreX, MASS_RAIN.centreZ);
   return fx.cast();
 }
 function update(dt: number): void {
+  // Brief hit-stop on big swords: the skill and the foes run at 15 % speed for 70 ms.
+  if (hitStop > 0) { hitStop -= dt; dt *= .15; }
   elapsed += dt;
   if (fx.time >= 0 && fx.time < 1) caster.charge("k7", Math.min(1, fx.time / 1), MASS_RAIN.centreX, MASS_RAIN.centreZ);
   caster.update(dt); fx.update(dt);
   phase = fx.time < 0 ? "Ready" : fx.time < 1 ? "M1 · Charge" : fx.time < 4.5 ? "M2 · Sword streams" : fx.time < 5.9 ? "M3 · Big swords" : "M4 · Fade";
-  for (let i = 0; i < count; i++) {
-    const v = victims[i]!;
-    // Same exact 8.5 m boundary as the art. This fixture never claims sim damage.
-    for (let k = v.next; k < impacts.length; k++) {
-      const hit = impacts[k]!, dx = v.x - MASS_RAIN.centreX, dz = v.z - MASS_RAIN.centreZ;
-      if (dx * dx + dz * dz <= MASS_RAIN.radius * MASS_RAIN.radius) {
-        // Big swords knock foes back and bounce them; a small wave only jolts them (never overrides a running big knock).
-        const near = Math.hypot(v.x - hit.x, v.z - hit.z) < 9;
-        const f = hit.strength >= 1 ? (near ? 1 : .45) : .25;
-        if (f >= v.force || elapsed - v.hitAt > .7) { v.force = f; v.hitAt = elapsed; }
-        v.hits++;
-      }
-      v.next = k + 1;
-    }
+  // Big swords: a bigger knock (1.2 m) with a hop for foes within 6 m of the hit (view-only, no sim).
+  for (; impactsSeen < impacts.length; impactsSeen++) {
+    const hit = impacts[impactsSeen]!;
+    if (hit.strength >= 1) knock(hit.x, hit.z, 6, 1.2, .3, true);
   }
   for (const p of parts) {
     let n = 0;
     for (let i = p.species; i < count; i += 2) {
-      const v = victims[i]!, age = elapsed - v.hitAt;
-      const recoil = age >= 0 && age < 1.4 ? Math.sin(Math.min(1, age / 1.4) * Math.PI) : 0;
-      const slide = v.force >= 1 && age >= 0 ? smooth01(age / .5) : 0;
-      const dx = v.x - MASS_RAIN.centreX, dz = v.z - MASS_RAIN.centreZ, len = Math.max(.2, Math.hypot(dx, dz));
-      const push = recoil * 3.6 * v.force * (1 - slide) + slide * 3.6;
-      // Bounce: one high hop then a small second hop on landing.
-      const hop = age < .55 ? Math.sin(age / .55 * Math.PI) * 1.8 : age < .85 ? Math.sin((age - .55) / .3 * Math.PI) * .3 : 0;
-      pos.set(v.x + dx / len * push, Math.max(0, hop) * v.force, v.z + dz / len * push);
-      euler.set(recoil * .2, Math.atan2(caster.x - v.x, caster.z - v.z), recoil * (i % 2 ? -.3 : .3)); quat.setFromEuler(euler);
+      const v = victims[i]!, k = knockNow(v), kAge = elapsed - v.knockAt, fAge = elapsed - v.flashAt;
+      const hop = v.big && kAge >= 0 && kAge < .45 ? Math.sin(kAge / .45 * Math.PI) * .6 : 0;
+      const stagger = kAge >= 0 && kAge < .3 ? Math.sin(kAge / .3 * Math.PI) * (v.big ? .35 : .18) : 0;
+      pos.set(v.x + v.sx + (v.ex - v.sx) * k, hop, v.z + v.sz + (v.ez - v.sz) * k);
+      euler.set(-stagger, Math.atan2(caster.x - v.x, caster.z - v.z), stagger * (i % 2 ? -.6 : .6)); quat.setFromEuler(euler);
       world.compose(pos, quat, scale); matrix.multiplyMatrices(world, p.transform); p.mesh.setMatrixAt(n, matrix);
-      // Hit flash: big hits burn the foe white-gold for a moment, then a warm glow while it is pushed.
-      const burn = v.force >= 1 && age >= 0 && age < .12 ? 3 : 1 + recoil * v.force;
-      tint.setRGB(burn, burn * (1 - recoil * .2), burn * (1 - recoil * .55)); p.mesh.setColorAt(n++, tint);
+      // Gold hit flash: hot for 0.1 s (white-gold on big swords), then a short warm fall-off.
+      const f = fAge >= 0 && fAge < .1 ? (v.big ? 3.2 : 2.2) : fAge >= 0 && fAge < .35 ? 1 + (v.big ? 1.4 : .8) * (1 - (fAge - .1) / .25) : 1;
+      tint.setRGB(f, f * .82, f * (v.big && fAge < .1 ? .7 : .38)); p.mesh.setColorAt(n++, tint);
     }
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
   }
@@ -143,7 +148,7 @@ const state = (): Record<string, unknown> => ({ ...fx.state(), ready, quality, c
 const api = { ready: false, renderer: view.stage.renderer, cast,
   crowd: fixture, state, pause: (value: boolean) => { paused = value; },
   step: (dt: number) => { if (!paused) throw new Error("Pause before deterministic stepping"); update(dt); },
-  clear: () => { fx.clear(); fixture(count); impacts.length = 0; light.intensity = 0; },
+  clear: () => { fx.clear(); fixture(count); impacts.length = 0; impactsSeen = 0; light.intensity = 0; },
   dispose: () => { ready = false; fx.dispose(); view.dispose(); },
 };
 declare global { interface Window { __massRain?: typeof api } }
