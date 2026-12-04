@@ -101,7 +101,7 @@ function update(dt: number): void {
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
   }
   const hit = impacts.at(-1), age = hit ? fx.time - hit.at : 100;
-  light.intensity = age >= 0 && age < .05 ? 180 : age >= 0 && age < .5 ? 65 * (1 - smooth01(age / .5)) : 0;
+  light.intensity = age >= 0 && age < .05 ? 180 : age >= 0 && age < .9 ? 80 * (1 - smooth01(age / .9)) : 0;
   placeCamera(view.camera, 55, 51, -2, -4.5);
   if (age >= 0 && age < .2) { const shake = (1 - age / .2) * .12; view.camera.position.x += Math.sin(age * 100) * shake; }
   resetImpactPostUniforms(impactPost);

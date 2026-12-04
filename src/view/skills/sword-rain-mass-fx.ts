@@ -11,7 +11,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v3-r1", radius: 8.5, duration: 7.4, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v3-r3b", radius: 8.5, duration: 8.0, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 type Rect = readonly [number, number, number, number];
@@ -104,7 +104,7 @@ const CHARGE_END = 1.0;
 const FALL = .38;
 const FLASH = .055; // ≤ 4 frames at 60 Hz: white-out is limited by time, never by dimming.
 const FADE_AT = 5.9; // fast, clean fade to an empty field
-const FADE_LEN = .9;
+const FADE_LEN = 1.4;
 
 export class SwordRainMassFx {
   readonly ready: Promise<void>;
@@ -134,10 +134,11 @@ export class SwordRainMassFx {
   constructor(private readonly host: MassRainHost, readonly quality: string) {
     const medium = quality === "medium";
     const cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
-    this.spots.push({ x: cx, z: cz, size: 7.5, cell: 0, lit: 0 });
-    for (let k = 0; k < 4; k++) {
-      const ang = k * Math.PI / 2 + Math.PI / 4;
-      this.spots.push({ x: cx + Math.cos(ang) * 5.2, z: cz + Math.sin(ang) * 4.4, size: 4.6, cell: 1 + (k % 2), lit: 0 });
+    // One clear centre lotus, six formations spread over the whole foe area.
+    this.spots.push({ x: cx, z: cz, size: 8.5, cell: 0, lit: 0 });
+    for (let k = 0; k < 6; k++) {
+      const ang = k * Math.PI / 3 + Math.PI / 6;
+      this.spots.push({ x: cx + Math.cos(ang) * 7.2, z: cz + Math.sin(ang) * 6.2, size: 5.6, cell: 1 + (k % 2), lit: 0 });
     }
     const rnd = new Rand(31204);
     const add = (spot: number, from: number, span: number, n: number): void => {
@@ -145,17 +146,17 @@ export class SwordRainMassFx {
       for (let i = 0; i < n; i++) {
         const ang = rnd.range(0, Math.PI * 2), r = Math.sqrt(rnd.next()) * s.size * .5;
         this.rain.push({ x: s.x + Math.cos(ang) * r, z: s.z + Math.sin(ang) * r * .8, land: from + rnd.range(0, span),
-          length: rnd.range(1.7, 2.3), spot, seed: rnd.next(), dx: rnd.range(-.08, .08), dz: rnd.range(-.05, .05), sheath: i % 2 });
+          length: rnd.range(2.4, 3.0), spot, seed: rnd.next(), dx: rnd.range(-.08, .08), dz: rnd.range(-.05, .05), sheath: i % 2 });
       }
     };
     // 1. A small cluster, then one big sword closes it.
-    add(3, 1.15, .7, medium ? 18 : 30);
+    add(3, 1.15, .7, medium ? 20 : 44);
     this.bigs.push({ spot: 3, land: 2.05, variant: 0, height: 9 });
     // 2. The wide wave: hundreds of swords in streams over all five formations.
-    const wave = medium ? 110 : 190;
-    for (let k = 0; k < 5; k++) add(k, 2.45 + k * .12, 1.7, Math.round(wave * (k === 0 ? .28 : .18)));
+    const wave = medium ? 110 : 300;
+    for (let k = 0; k < 7; k++) add(k, 2.45 + k * .1, 1.7, Math.round(wave * (k === 0 ? .25 : .125)));
     // 3. The climax: four big swords, outer ones first, the centre last and largest.
-    [1, 4, 2, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + i * .2, variant: i % 2, height: spot === 0 ? 13 : 10 }));
+    [1, 4, 2, 6, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + i * .2, variant: i % 2, height: spot === 0 ? 14 : 11 }));
     this.rain.sort((p, q) => p.land - q.land);
     this.count = this.rain.length;
     this.blades = new BladeSet(this.heroSlots + this.count, 1.1, this.heroSlots, { hero: false, mid: false });
@@ -177,16 +178,21 @@ export class SwordRainMassFx {
     const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number): Cards => {
       const c = new Cards(texture, n, name, add, order); this.batches.push(c); this.group.add(c.mesh); return c;
     };
-    this.rune = make(c4!, 8, "runes", false, 1); this.runeGlow = make(c4!, 8, "runes-glow", true, 2);
-    this.sheaths = [make(d4a!, 140, "sheath-v1", true, 10), make(d4b!, 140, "sheath-v3", true, 10)];
+    this.rune = make(c4!, 10, "runes", false, 1); this.runeGlow = make(c4!, 20, "runes-glow", true, 2);
+    this.sheaths = [make(d4a!, 220, "sheath-v1", true, 10), make(d4b!, 220, "sheath-v3", true, 10)];
     this.pillar = make(c6!, 6, "pillar", false, 9); this.pillarHot = make(c6!, 6, "pillar-hot", true, 11);
     this.burst = make(burst!, 12, "flame-burst", true, 12);
-    this.glint = make(star!, 360, "sparkles", true, 13);
+    this.glint = make(star!, 640, "sparkles", true, 13);
     const models = await loadSwordModels(WEAPONS[0]!);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
     this.blades.setModel(models.full, models.lod);
+    // Lab-only: warm the silver hilt and guard to the skill's gold (the model cache is this page's own).
+    for (const m of [models.full.material, models.lod.material].flat()) {
+      const c = (m as THREE.Material & { color?: THREE.Color }).color;
+      if (c) c.setRGB(1, .7, .28);
+    }
     // The whole blade glows gold (furnace heat band from the spine, no charring), white-gold edge.
-    applyBladeLook({ mode: "furnace", edge: [2.6, 1.6, .35], heat: [.9, .55, .1], char: 1, heatFrom: .05 });
+    applyBladeLook({ mode: "furnace", edge: [2.2, 1.15, .18], heat: [.9, .46, .05], char: 1, heatFrom: .05 });
   }
 
   cast(): boolean {
@@ -232,7 +238,7 @@ export class SwordRainMassFx {
         const sx = ox + (i - 3) * .6, sz = oz + .2 - Math.abs(i - 3) * .15;
         const tipY = 2 + smooth01(t / .7) * .9 + (i % 2) * .3 + 34 * launch * launch, len = 1.5;
         this.blades.setWhole(i, sx, tipY - len / 2, sz, 0, 1, 0, len, t * 2 + i);
-        this.blades.look(i, 1, .5, .9, .7, .25);
+        this.blades.look(i, 1, .12, .9, .5, .08);
         this.sheathe(cam, this.tail.set(sx, tipY - len - .5, sz), this.tip.set(sx, tipY, sz), len, i % 2, charge * .9, 1.6);
       }
     }
@@ -246,29 +252,30 @@ export class SwordRainMassFx {
       const spot = this.spots[s.spot]!;
       if (hit >= 0) spot.lit = Math.max(spot.lit, smooth01((t - s.land + .1) / .4));
       // Near-vertical fall from 7 m; landed swords stand upright and keep glowing (no grey, no vanishing).
-      const back = hit < 0 ? (1 - u * u) * 7 : 0, tipY = hit < 0 ? back : -s.length * .12;
+      const back = hit < 0 ? (1 - u * u) * 4.2 : 0, tipY = hit < 0 ? back : -s.length * .12;
       const px = s.x + s.dx * back, pz = s.z + s.dz * back;
-      const dissolve = smooth01((t - FADE_AT - s.seed * .4) / .5);
+      const dissolve = smooth01((t - FADE_AT - s.seed * .8) / .6);
       if (dissolve < .99) {
         this.blades.setWhole(slot, px + s.dx * s.length / 2, tipY + s.length / 2, pz + s.dz * s.length / 2, -s.dx, -1, -s.dz, s.length, s.seed * 6);
-        this.blades.look(slot++, 1, hit >= 0 && hit < FLASH ? 1.5 : .55, .9, .7, .25, dissolve, s.seed * 7);
+        this.blades.look(slot++, 1, hit >= 0 && hit < FLASH ? 1.2 : .12, .9, .5, .08, dissolve, s.seed * 7);
       }
-      if (hit < .25) {
-        const a = hit < 0 ? smooth01(age / .06) : 1 - hit / .25;
-        this.tail.set(px + s.dx * s.length * 1.6, tipY + s.length * 1.6, pz + s.dz * s.length * 1.6);
-        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY), pz), s.length, s.sheath, a * .9, 1.6);
+      if (hit < .12) {
+        // Thin, dim, short trail: the sword's own shape dominates.
+        const a = hit < 0 ? smooth01(age / .06) : 1 - hit / .12;
+        this.tail.set(px + s.dx * s.length, tipY + s.length * 1.2, pz + s.dz * s.length);
+        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .3), pz), s.length * .6, s.sheath, a * .4, 1);
       }
       // Dissolve into gold sparkles at the end.
-      if (dissolve > .02 && dissolve < .99 && (s.seed * 100 | 0) % 2 === 0) {
-        this.glint.put(cam, "camera", s.x, s.length * (.3 + dissolve * .8), s.z, .35, .35, s.seed * 6, FULL, Math.sin(dissolve * Math.PI), 2.2, GOLD);
+      if (dissolve > .02 && dissolve < .99) {
+        this.glint.put(cam, "camera", s.x, s.length * (.3 + dissolve * 1.2), s.z, .5, .5, s.seed * 6, FULL, Math.sin(dissolve * Math.PI), 2.6, GOLD);
       }
     }
     for (let k = 0; k < this.spots.length; k++) {
       const s = this.spots[k]!, lit = s.lit * fade;
       if (lit < .01) continue;
       const d = s.size * (.7 + .3 * s.lit);
-      this.rune.put(cam, "ground", s.x, .02 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .75 : .55), k === 0 ? 1.15 : .95);
-      this.runeGlow.put(cam, "ground", s.x, .03 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .7 : .45), k === 0 ? 1.8 : 1.4);
+      this.rune.put(cam, "ground", s.x, .02 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .6 : .32), k === 0 ? 1.1 : .85);
+      this.runeGlow.put(cam, "ground", s.x, .03 + k * .002, s.z, d, d, t * (k % 2 ? .05 : -.04), RUNE[s.cell]!, lit * (k === 0 ? .45 : .2), k === 0 ? 1.6 : 1.2);
       // Gold motes drift up around every lit formation.
       const motes = this.quality === "medium" ? 10 : 18;
       for (let i = 0; i < motes; i++) {
@@ -294,11 +301,14 @@ export class SwordRainMassFx {
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
       }
       if (pAge >= 0) {
-        const frame = pAge * BURST_FPS, size = g.spot === 0 ? 7.5 : 5.5;
+        const frame = pAge * BURST_FPS, size = g.spot === 0 ? 11 : 8;
         if (frame < BURST_FRAMES) {
           // The burst fans up from the base (pivot raised so its spikes rise off the formation).
-          this.burst.put(cam, "camera", s.x, size * .32, s.z, size, size, 0, burstCell(frame), 1, flash ? 3.2 : 1.9, FLAME_GOLD);
-          this.burst.put(cam, "ground", s.x, .08, s.z, size * 1.2, size * 1.2, g.land, burstCell(frame), .8, 1.4, FLAME_GOLD);
+          this.burst.put(cam, "camera", s.x, size * .32, s.z, size, size, 0, burstCell(frame), 1, flash ? 2.6 : 1.25, FLAME_GOLD);
+          // Ground light: the formation under the hit flares white-gold and settles back.
+          const gl = flash ? 1 : Math.exp(-pAge * 3);
+          this.runeGlow.put(cam, "ground", s.x, .04, s.z, s.size * 1.25, s.size * 1.25, t * .05, RUNE[s.cell]!, gl * .7, flash ? 2.6 : 1.4);
+          this.burst.put(cam, "ground", s.x, .08, s.z, size * 1.2, size * 1.2, g.land, burstCell(frame), .6, 1.0, FLAME_GOLD);
         }
         // The pillar breaks into sparkle motes as it fades.
         if (gone > 0 && gone < 1) {
