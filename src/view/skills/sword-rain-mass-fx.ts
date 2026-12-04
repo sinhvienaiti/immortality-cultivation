@@ -1,5 +1,5 @@
 /** Vạn kiếm v2 (dev-only lab). Replaces the rejected xa75 build.
- * Every visible shape is owner-approved art (sword-rain-v2 D1–D4, sword-rain-mass C4/C6) or the real sword GLB.
+ * Every visible shape is owner-approved art (sword-rain-v2 D1 fissures and D4; D2 dust and D3 debris removed by the owner 04/12, sword-rain-mass C4/C6) or the real sword GLB.
  * Code only places, rotates, scales, times and tints those images; nothing is drawn by shader maths.
  */
 import * as THREE from "three";
@@ -8,7 +8,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v2-r3", radius: 8.5, duration: 8.8, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v2-r4", radius: 8.5, duration: 8.8, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 type Rect = readonly [number, number, number, number];
@@ -38,19 +38,22 @@ class Cards {
   private readonly z = new THREE.Vector3(0, 0, 1);
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private n = 0;
-  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number) {
+  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, fissure = false) {
     const geometry = new THREE.PlaneGeometry(1, 1);
     this.uv = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute("iRect", this.uv); geometry.setAttribute("iTone", this.tone);
     const material = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: texture } },
+      uniforms: { tArt: { value: texture }, uFissure: { value: fissure ? 1 : 0 } },
       vertexShader: `attribute vec4 iRect; attribute vec4 iTone; varying vec2 vUv; varying vec4 vTone;
         void main(){vUv=iRect.xy+uv*iRect.zw;vTone=iTone;
           gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-      fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone;
+      fragmentShader: `uniform sampler2D tArt; uniform float uFissure; varying vec2 vUv; varying vec4 vTone;
         void main(){vec4 art=texture2D(tArt,vUv);
-          gl_FragColor=vec4(art.rgb*vTone.rgb,art.a*vTone.a);
+          // D1 masked to its fissure lines: warm bright pixels keep, the grey stone (r≈b) is discarded.
+          float m=mix(1.,smoothstep(.16,.42,art.r-art.b)*smoothstep(.3,.6,art.r),uFissure);
+          if(uFissure>.5&&m<.02)discard;
+          gl_FragColor=vec4(art.rgb*vTone.rgb,art.a*vTone.a*m);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -116,8 +119,7 @@ export class SwordRainMassFx {
   private readonly tip = new THREE.Vector3();
   private readonly textures: THREE.Texture[] = [];
   private readonly batches: Cards[] = [];
-  private lotus!: Cards; private lotusGlow!: Cards; private crack!: Cards; private crackHot!: Cards;
-  private dust!: Cards; private debris!: Cards; private sheath!: Cards; private pillar!: Cards; private pillarHot!: Cards;
+  private lotus!: Cards; private lotusGlow!: Cards; private pillar!: Cards; private pillarHot!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
@@ -162,21 +164,17 @@ export class SwordRainMassFx {
       const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
     // One image per variant; variant choice per instance is the image (D1 v1–v3, D2 v1/v3, D3 v1/v2, D4 v1/v3).
-    const files = ["D1.v1", "D1.v2", "D1.v3", "D2.v1", "D2.v3", "D3.v1", "D3.v2", "D4.v1", "D4.v3"].map(n => V2 + n + "-alpha.png");
+    const files = ["D1.v1", "D1.v2", "D1.v3", "D4.v1", "D4.v3"].map(n => V2 + n + "-alpha.png");
     const t = await Promise.all([...files, MASS + "C4-alpha.png", MASS + "C6-alpha.png"].map(tex));
-    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number): Cards => {
-      const c = new Cards(texture, n, name, add, order); this.batches.push(c); this.group.add(c.mesh); return c;
+    const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, fissure = false): Cards => {
+      const c = new Cards(texture, n, name, add, order, fissure); this.batches.push(c); this.group.add(c.mesh); return c;
     };
     // Variants of one component share an index into these arrays.
-    this.crackSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-v${i + 1}`, false, 3));
-    this.crackHotSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-hot-v${i + 1}`, true, 4));
-    this.dustSet = [3, 4].map(i => make(t[i]!, 48, `dust-v${i === 3 ? 1 : 3}`, false, 7));
-    this.debrisSet = [5, 6].map(i => make(t[i]!, 24, `debris-v${i - 4}`, false, 8));
-    this.sheathSet = [7, 8].map(i => make(t[i]!, 80, `sheath-v${i === 7 ? 1 : 3}`, true, 10));
-    this.lotus = make(t[9]!, 6, "lotus", false, 5); this.lotusGlow = make(t[9]!, 6, "lotus-glow", true, 6);
-    this.pillar = make(t[10]!, 2, "pillar", false, 9); this.pillarHot = make(t[10]!, 2, "pillar-hot", true, 11);
-    this.crack = this.crackSet[0]!; this.crackHot = this.crackHotSet[0]!; this.dust = this.dustSet[0]!;
-    this.debris = this.debrisSet[0]!; this.sheath = this.sheathSet[0]!;
+    this.crackSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-v${i + 1}`, false, 3, true));
+    this.crackHotSet = [0, 1, 2].map(i => make(t[i]!, 64, `crack-hot-v${i + 1}`, true, 4, true));
+    this.sheathSet = [3, 4].map(i => make(t[i]!, 200, `sheath-v${i === 3 ? 1 : 3}`, true, 10));
+    this.lotus = make(t[5]!, 6, "lotus", false, 5); this.lotusGlow = make(t[5]!, 6, "lotus-glow", true, 6);
+    this.pillar = make(t[6]!, 2, "pillar", false, 9); this.pillarHot = make(t[6]!, 2, "pillar-hot", true, 11);
     const weapon = WEAPONS[0]!;
     const models = await loadSwordModels(weapon);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
@@ -184,8 +182,7 @@ export class SwordRainMassFx {
     // Bright steel with a gold edge, not the charred furnace look the owner rejected.
     applyBladeLook({ mode: "steel", edge: [2.4, 1.55, .45] });
   }
-  private crackSet: Cards[] = []; private crackHotSet: Cards[] = []; private dustSet: Cards[] = [];
-  private debrisSet: Cards[] = []; private sheathSet: Cards[] = [];
+  private crackSet: Cards[] = []; private crackHotSet: Cards[] = []; private sheathSet: Cards[] = [];
 
   cast(): boolean {
     if (!this.loaded || this.clock >= 0 && this.clock < MASS_RAIN.duration) return false;
@@ -224,28 +221,10 @@ export class SwordRainMassFx {
     // D1 crack spreads from the hit point, glows hot, cools, then fades in the aftermath.
     const spread = .3 + .7 * smooth01(age / .2), rot = seed * 6.28;
     const fade = main || size > 4 ? 1 - smooth01((t - 7.0 - seed * .4) / 1.2) : 1 - smooth01((age - 1.1) / .7);
-    this.crackSet[v]!.put(cam, "ground", x, .03 + seed * .004, z, size * spread, size * spread, rot, CRACK[v]!, .4 * fade);
+    this.crackSet[v]!.put(cam, "ground", x, .03 + seed * .004, z, size * spread, size * spread, rot, CRACK[v]!, .9 * fade, .75);
     const hot = age < FLASH ? 4 : 1.2 + 2 * Math.exp(-(age - FLASH) * 1.1);
     this.crackHotSet[v]!.put(cam, "ground", x, .04 + seed * .004, z, size * spread, size * spread, rot, CRACK[v]!,
       Math.min(1, hot) * fade * (main ? 1 : .6), Math.max(1, hot));
-    if (!main) return;
-    // D2 dark rock dust rises and rolls outward; it settles and thins in the aftermath.
-    for (let k = 0; k < 2; k++) {
-      const da = age - k * .08;
-      if (da < 0) continue;
-      const grow = smooth01(da / 1.1), out = (k ? 1 : -1) * size * .22 * grow;
-      const w = size * (.45 + .55 * grow) * (k ? .85 : 1);
-      const settle = 1 - smooth01((da - 1.6) / 1.8);
-      this.dustSet[(k + v) % 2]!.put(cam, "camera", x + out, w * .34 + da * .35 * settle, z + k * .3, w, w * .62,
-        (k ? .05 : -.05) * grow, DUST[(k + v) % 2]!, .6 * smooth01(da / .12) * settle, 1, 0);
-    }
-    // D3 debris bursts out of the crack and falls back.
-    if (age < 1.1) {
-      const burst = smooth01(age / .18), drop = 1 - smooth01((age - .55) / .5);
-      const w = size * (.35 + .65 * burst);
-      this.debrisSet[v % 2]!.put(cam, "camera", x, w * .22 + 1.4 * age - 1.6 * age * age, z, w, w * .52, 0,
-        DEBRIS[v % 2]!, drop, 1, 0);
-    }
   }
 
   private draw(): void {
@@ -274,19 +253,25 @@ export class SwordRainMassFx {
       const age = t - (s.land - FALL);
       if (age < 0) continue;
       const u = Math.min(1, age / FALL), hit = age - FALL;
-      const tipY = hit < 0 ? 6.5 * (1 - u * u) : -s.length * .32;
+      const tipY = hit < 0 ? 6.5 * (1 - u * u) : -s.length * .2;
       // The sword travels along its own tilted axis and lands tip-first at (x, z).
       const back = hit < 0 ? (1 - u * u) * 6.5 : 0;
       const px = s.x + s.dx * back, pz = s.z + s.dz * back;
-      const keep = hit < 0 ? 1 : s.stay ? 1 - smooth01((t - 6.6) / .9) : 1 - smooth01((hit - .35) / .3);
+      const keep = 1 - smooth01((t - 7.3 - s.seed * .4) / .9);
       if (keep > .01) {
         const flash = hit >= 0 && hit < FLASH ? 1.5 : 0;
         const dissolve = hit < 0 ? 0 : 1 - keep;
         const slot = s.main && hero < this.heroSlots ? hero++ : mid < this.heroSlots + this.count ? mid++ : -1;
         if (slot >= 0) {
           this.blades.setWhole(slot, px + s.dx * s.length / 2, tipY + s.length / 2, pz + s.dz * s.length / 2, -s.dx, -1, -s.dz, s.length, s.seed * 6);
-          this.blades.look(slot, s.main ? 1 : .75, flash, .9, .6, .16, dissolve);
+          this.blades.look(slot, 1, flash, .9, .6, .16, dissolve);
         }
+      }
+      if (hit >= .12 && keep > .01) {
+        // Landed: the D4 sheath settles into a steady glow around the stuck sword (no fade to grey).
+        this.tail.set(px + s.dx * s.length * 1.1, tipY + s.length * 1.1, pz + s.dz * s.length * 1.1);
+        this.sheathe(cam, this.tail, this.tip.set(px, Math.max(.05, tipY + s.length * .2), pz), s.length * .75, s.sheath,
+          keep * (s.main ? .55 : .35) * (.9 + .1 * Math.sin(t * 3 + s.seed * 9)), s.main ? 1.3 : 1);
       }
       if (hit < .12) {
         // Travel is never bare: a thick D4 sheath trails each falling sword and snaps off on landing.
