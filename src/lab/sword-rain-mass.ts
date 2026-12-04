@@ -74,9 +74,9 @@ function cast(): boolean {
 }
 function update(dt: number): void {
   elapsed += dt;
-  if (fx.time >= 0 && fx.time < 1.3) caster.charge("k7", Math.min(1, fx.time / 1.3), MASS_RAIN.centreX, MASS_RAIN.centreZ);
+  if (fx.time >= 0 && fx.time < 1) caster.charge("k7", Math.min(1, fx.time / 1), MASS_RAIN.centreX, MASS_RAIN.centreZ);
   caster.update(dt); fx.update(dt);
-  phase = fx.time < 0 ? "Ready" : fx.time < 1.3 ? "M1 · Charge" : fx.time < 4.3 ? "M2 · Sword waves" : fx.time < 5.4 ? "M3 · Pillar and lotus" : "M4 · Aftermath";
+  phase = fx.time < 0 ? "Ready" : fx.time < 1 ? "M1 · Charge" : fx.time < 4.5 ? "M2 · Sword streams" : fx.time < 5.9 ? "M3 · Big swords" : "M4 · Fade";
   for (let i = 0; i < count; i++) {
     const v = victims[i]!;
     // Same exact 8.5 m boundary as the art. This fixture never claims sim damage.
