@@ -18,9 +18,9 @@
  */
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { ELITE_TRAITS } from "../content/data/elites";
-import { ELITES, FLOW, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
+import { ELITES, FLOW, LOAD, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, Phase, SpeciesId, WaveDef, WaveGroupDef, WaveState, World, WorldInit } from "../content/types";
-import { survivalWaveGroups } from "./survival-waves";
+import { survivalWaveGroups, unusedSummonGroups } from "./survival-waves";
 import { directorWaveStart } from "./director";
 import { openCardOffer } from "./cards";
 import { onBreakStart } from "./shop";
@@ -213,9 +213,9 @@ export function checkWaves(world: World): void {
   const survival = matchMode(world.header) === "survival" && world.arena === "open";
   // Survival waves keep their schedule while survivors from older waves remain on the field.
   const timedOut = survival && world.tick >= waves.startedAt + msToTicks(mulDiv(spawnMs(world, world.stage.waves[w - 1]!.durationMs), SURVIVAL.spawn.durationStretchPm, 1000));
-  const clear = survival ? world.beasts.live === 0 : waves.liveByWave[w] === 0;
+  const clear = survival ? world.beasts.live === 0 && world.spawn.pending.length === 0 && world.survival!.portalCount === 0 : waves.liveByWave[w] === 0;
   if (waves.endedThrough < w && allOut && (clear || (timedOut && w < waves.total)) && world.tick > waves.startedAt) endWave(world, w);
-  if (world.phase === "boss" && waves.bossStarted && world.beasts.live === 0) win(world);
+  if (world.phase === "boss" && waves.bossStarted && world.beasts.live === 0 && world.spawn.pending.length === 0 && (world.survival?.portalCount ?? 0) === 0) win(world);
 }
 
 function endWave(world: World, wave: number): void {
@@ -245,6 +245,19 @@ export function isWaveOver(world: World, wave: number): boolean {
 
 /** Cleanup calls this for every dead beast: its wave's live count. */
 export function onBeastGone(world: World, beast: BeastState): void {
+  const replacements = unusedSummonGroups(world, beast);
+  if (replacements.length > 0) {
+    const wave = beast.tier === "boss" ? world.waves.total : beast.wave;
+    const gap = msToTicks(LOAD.gateGapMs);
+    const end = wave === world.waves.index
+      ? world.waves.startedAt + msToTicks(mulDiv(spawnMs(world, world.stage.waves[wave - 1]!.durationMs), SURVIVAL.spawn.durationStretchPm, 1000))
+      : world.tick;
+    const span = Math.max(end - world.tick, gap * replacements.length);
+    for (let i = 0; i < replacements.length; i++) {
+      enqueueGroup(world, replacements[i]!, wave, world.tick + Math.floor(span * (i + 1) / replacements.length));
+    }
+    if (wave === world.waves.index) world.waves.groupsTotal += replacements.length;
+  }
   const byWave = world.waves.liveByWave;
   if (beast.wave >= 0 && beast.wave < byWave.length && byWave[beast.wave]! > 0) byWave[beast.wave] = byWave[beast.wave]! - 1;
 }

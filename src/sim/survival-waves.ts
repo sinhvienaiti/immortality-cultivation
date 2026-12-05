@@ -1,8 +1,8 @@
 /** Survival headcounts; the campaign plan and its analytic load filter stay untouched. */
 import { BOSSES } from "../content/data/boss";
-import { GENERALS } from "../content/data/beasts";
-import { SURVIVAL } from "../content/rules";
-import type { WaveGroupDef, World } from "../content/types";
+import { BEASTS, GENERALS } from "../content/data/beasts";
+import { SURVIVAL, matchMode } from "../content/rules";
+import type { BeastState, WaveGroupDef, World } from "../content/types";
 
 export function survivalWaveGroups(world: World, wave: number): readonly WaveGroupDef[] {
   const def = world.stage.waves[wave - 1]!;
@@ -34,4 +34,47 @@ export function survivalWaveGroups(world: World, wave: number): readonly WaveGro
     counts[best]! += unit; left -= unit;
   }
   return def.groups.flatMap((g, i) => counts[i]! > 0 ? [{ ...g, count: counts[i]! }] : []);
+}
+
+/** Cleanup calls once per dead summoner; spent calls never become replacement beasts. */
+export function unusedSummonGroups(world: World, beast: BeastState): readonly WaveGroupDef[] {
+  if (matchMode(world.header) !== "survival" || world.arena !== "open" || beast.summoned) return [];
+  const wave = beast.tier === "boss" ? world.waves.total : beast.wave;
+  const def = world.stage.waves[wave - 1];
+  if (world.stage.waves.length !== 6 || def?.id !== `m0a-w${wave}`) return [];
+  let budget = 0;
+  if (beast.tier === "general" && beast.species === "lang-dau-dan") {
+    const howl = GENERALS["lang-dau-dan"].howl;
+    budget = Math.max(0, howl.perWave - beast.howls) * howl.count;
+  } else if (beast.tier === "boss" && beast.species === world.stage.boss && world.waves.bossStarted) {
+    const boss = BOSSES[world.stage.boss];
+    const callWeight = boss.summon.reduce((sum, g) => sum + BEASTS[g.species].w100 * g.count, 0);
+    const calls = callWeight > 0 ? Math.floor(world.boss.summonedW100 / callWeight) : 0;
+    // Match survivalWaveGroups' fixed open-front reserve even when a probe swaps the boss.
+    budget = Math.max(0, SURVIVAL.bossSummonCalls - calls) * BOSSES["tuong-lieu"].summon.reduce((sum, g) => sum + g.count, 0);
+  }
+  if (budget === 0) return [];
+  const ordinary = def.groups.filter(g => !g.general);
+  const total = ordinary.reduce((sum, g) => sum + g.count, 0);
+  const counts = ordinary.map(() => 0);
+  let left = budget;
+  while (left > 0) {
+    let best = -1, score = -1_000_000;
+    for (let i = 0; i < ordinary.length; i++) {
+      const g = ordinary[i]!, unit = g.cluster ? 7 : 1;
+      if (unit > left) continue;
+      const deficit = budget * g.count - counts[i]! * total;
+      if (deficit > score) { best = i; score = deficit; }
+    }
+    if (best < 0) break;
+    const unit = ordinary[best]!.cluster ? 7 : 1;
+    counts[best]! += unit; left -= unit;
+  }
+  // Small groups retain the existing gate cadence; elites become ordinary beasts.
+  return ordinary.flatMap((g, i) => {
+    const unit = g.cluster ? 7 : 1;
+    return Array.from({ length: counts[i]! / unit }, () => ({
+      atMs: 0, gate: g.gate, species: g.species, count: unit, ...(g.cluster ? { cluster: true } : {}),
+    }));
+  });
 }
