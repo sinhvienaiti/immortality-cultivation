@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v17", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v18", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -38,6 +38,8 @@ const BIG_SINK = .32, BIG_OVERSHOOT = .06, BIG_SETTLE = .14;
 /** C7 blade at the ground line is ~.057 h wide vs C6 ~.099 h; crater and dust occluder keep C6's size ratio to the
  * blade, so they scale by .76 of the (narrower) C7 card width. */
 const BIG_BASE_FIT = .76;
+/** v18: rock chunks lifted to light grey (exposure 1.5) with a warm gold gain, each channel ≤ .9. */
+const DEBRIS_TINT: readonly [number, number, number] = [.9, .84, .7];
 /** Small contacts keep out of this radius around a big sword's base, so its own crack reads. */
 const BIG_CLEAR = 2.4;
 /** A square N×N flipbook (row 0 at the top), premultiplied RGBA, played at `fps`. */
@@ -488,12 +490,12 @@ export class SwordRainMassFx {
       const small = i >= 10, fl = .6 + .3 * h(1), tt = age / fl;
       if (tt >= 1.15) continue;
       const ang = h(2) * Math.PI * 2, out = (small ? 1.2 + 1.3 * h(3) : 2 + 2 * h(3)) * Math.min(tt, 1);
-      const top = small ? .8 + .7 * h(4) : 1.5 + h(4), yy = Math.max(0, 4 * top * tt * (1 - tt)) + .15;
-      const size = small ? .2 + .2 * h(5) : .4 + .6 * h(5), cellI = Math.floor(h(6) * 8);
+      const top = small ? 1.2 + .8 * h(4) : 2.5 + h(4), yy = Math.max(0, 4 * top * tt * (1 - tt)) + .15;
+      const size = small ? .5 + .3 * h(5) : 1 + h(5), cellI = Math.floor(h(6) * 8);
       const cell = box((cellI % 4) * 384 * 1.25, (cellI >> 2) * 512 * 1080 / 1024, 384 * 1.25, 512 * 1080 / 1024);
       const spin = (h(7) - .5) * 9 * age, mirror = h(8) < .5 ? -1 : 1;
-      const a = alpha * smooth01(age / .03) * (tt < .85 ? 1 : 1 - smooth01((tt - .85) / .3)), dark = tt < .25 ? .7 : .85;
-      this.debris.put(cam, "camera", x + Math.cos(ang) * out, yy, z + Math.sin(ang) * out, size * mirror, size * 4 / 3, spin, cell, a, 1, [dark, dark * .95, dark * .9]);
+      const a = alpha * smooth01(age / .03) * (tt < .85 ? 1 : 1 - smooth01((tt - .85) / .3));
+      this.debris.put(cam, "camera", x + Math.cos(ang) * out, yy, z + Math.sin(ang) * out, size * mirror, size * 4 / 3, spin, cell, a, 1.5, DEBRIS_TINT);
     }
   }
   /** Hook: animated swirl around a big sword (a ribbon strip as a rising, rotating, scrolling spiral that forms on
