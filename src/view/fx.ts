@@ -48,6 +48,8 @@ import { createLineVolleyFx } from "./line-volley-fx";
 import { createDamageNumbers, createHitFx, createInkSmoke, type DamageNumbers, type HitFx, type InkSmoke } from "./hitfx";
 import type { Renderer3D } from "./renderer";
 import { createSwords, LINE_SWORD, type SwordOptions, type SwordPool } from "./swords";
+import { SWORD_COMPONENTS } from "./skills/sword-components-flag";
+
 
 /** Lane 1's factories (view/hitfx.ts, view/swords.ts); tests and the preview pass their own. */
 export interface FxDeps {
@@ -395,7 +397,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             if (event.source === "slot1" && lineFx !== null && event.seat === seat) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
             else if (!crescentHit && !frostHit) { if (!swordBridge?.ownsHit(event)) hitFx.spark(p.x, p.y, p.z, event.tier); }
             if (event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null && !swordBridge?.number(event, p)) {
-              const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + 0.6, nz = p.z, tier = event.tier, style = numberStyle(event);
+              const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + (frostHit ? 2.6 : 0.6), nz = p.z, /* claude r8 (judges: numbers stacked over the ice): frost numbers float above the eruption */ tier = event.tier, style = numberStyle(event);
               const shown = (total = amount): void => { show(serial, total, nx, ny, nz, tier, style); };
               shown();
             }
@@ -548,7 +550,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       for (let k = 0; k < zones.length; k += 1) {
         const mark = zones[k]!;
         const zone = k < zoneCount ? list![k]! : null;
-        mark.active = zone !== null && zone.untilTick > world.tick;
+        // Swordfall components: the art formation marks the area, so the plain ring stand-in stays hidden.
+        mark.active = zone !== null && zone.untilTick > world.tick && !SWORD_COMPONENTS;
         mark.mesh.visible = mark.active;
         if (zone === null || !mark.active) continue;
         mark.id = zone.id;

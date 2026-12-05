@@ -66,7 +66,7 @@ export class SwordGroundArt {
   }
 
   /** A formation under a live zone this frame. `age` s since it opened, `hold` 0..1 its closing fade. */
-  formation(key: number, x: number, z: number, radius: number, age: number, hold: number): void {
+  formation(key: number, x: number, z: number, radius: number, age: number, hold: number, pulse = 0): void {
     let f = this.formations.find(o => o.key === key) ?? this.formations.find(o => !o.used && o.level < 0.01) ?? this.formations[0]!;
     if (f.key !== key) { f.key = key; f.flare = 1; }
     f.used = true;
@@ -78,9 +78,11 @@ export class SwordGroundArt {
       m.visible = alpha > 0.003; m.position.set(x, y, z); m.scale.setScalar(size); m.rotation.y = rot; m.material.uniforms.opacity!.value = alpha;
     };
     const flare = f.flare;
-    place(f.arcs, r * 3.4, this.time * 0.12, f.level * (0.85 + 0.4 * flare), 0.03);
-    place(f.blades, r * 2.4, -this.time * 0.22, f.level * (0.6 + 0.4 * flare), 0.035);
-    place(f.core, r * 1.35, this.time * 0.35, f.level * (0.55 + 0.35 * flare), 0.04);
+    // `pulse` (0–1): the three script layers breathe out of phase (Swordfall components), so the field never reads static.
+    const breathe = (k: number, ph: number) => 1 - pulse + pulse * (0.55 + 0.45 * Math.sin(this.time * k + ph));
+    place(f.arcs, r * 3.4, this.time * 0.12, f.level * (0.85 + 0.4 * flare) * breathe(2.1, 0), 0.03);
+    place(f.blades, r * 2.4, -this.time * 0.22, f.level * (0.6 + 0.4 * flare) * breathe(2.7, 2.1), 0.035);
+    place(f.core, r * 1.35, this.time * 0.35, f.level * (0.55 + 0.35 * flare) * breathe(3.3, 4.2), 0.04);
   }
 
   /** Re-light the formation on a sim beat (small; the opening ring is the accent). */
