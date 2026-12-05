@@ -10,7 +10,8 @@ export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0
   const doc = host.ownerDocument;
   const panel = doc.createElement("fieldset");
   panel.className = "ic-panel ic-slot4-choice";
-  panel.style.cssText = "position:absolute;left:16px;top:16px;z-index:50;max-width:calc(100% - 32px);padding:10px;pointer-events:auto";
+  // Keep the prep HUD/timer above and the shop drawer to the right unobstructed.
+  panel.style.cssText = "position:absolute;left:16px;top:220px;z-index:50;box-sizing:border-box;max-width:calc(100% - clamp(260px, 21vw, 400px) - 40px);padding:10px;pointer-events:auto";
   const legend = doc.createElement("legend");
   legend.textContent = "Slot 4";
   panel.append(legend);
