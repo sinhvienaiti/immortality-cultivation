@@ -143,6 +143,8 @@ export interface MassRainOptions {
   readonly desaturate?: number;
   /** Scales the hot bursts and flashes (Swordfall: white-out ≤ 6 %); 1 keeps the lab. */
   readonly hot?: number;
+  /** Swordfall components (owner-approved 05/12, metal-components *.alpha.png): caster seal, falling streak, core burst. */
+  readonly components?: { readonly seal: string; readonly streak: string; readonly core: string };
 }
 export interface MassRainHost {
   readonly layer: THREE.Group;
@@ -185,7 +187,7 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private debris!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
-  private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
+  private burst!: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
@@ -276,6 +278,13 @@ export class SwordRainMassFx {
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 2, "release", true, 12, true);
     this.glint = make(star!, 480, "sparkles", true, 13);
+    const comp = this.options.components;
+    if (comp) {
+      const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
+      this.seal = make(sealArt!, 2, "caster-seal", true, 3, true);
+      this.streak = make(streakArt!, this.count + 8, "fall-streak", true, 9, true);
+      this.core = make(coreArt!, 60, "core-burst", true, 12, true);
+    }
     const models = await loadSwordModels(this.options.weapon ?? WEAPONS[0]!);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
     this.blades.setModel(models.full, models.lod);
@@ -362,6 +371,12 @@ export class SwordRainMassFx {
       const u = (t * 1.6 + i * .137) % 1, ang = i * 2.39996, r = 7.2 * (1 - u), gs = .72 * (.7 + .6 * ramp);
       this.glint.put(cam, "camera", sx0 + Math.cos(ang) * r, sy0 + (.3 - sy0) * (1 - u) + Math.sin(i * 1.7) * r * .25, sz0 + Math.sin(ang) * r * .8, gs, gs, i, FULL, Math.sin(u * Math.PI) * charge * (.6 + .4 * ramp), 3, GOLD);
     }
+    // Caster seal (component): scales in and turns under the hero through the charge, flares at the release, fades by 1.9 s.
+    if (this.seal && t < CHARGE_END + .6) {
+      const grow = .55 + .45 * smooth01(t / .5), out = 1 - smooth01((t - CHARGE_END - .1) / .5), d = 5.2 * grow;
+      const flare = t >= CHARGE_END && t < CHARGE_END + FLASH ? 2.2 : 1.25 + .5 * ramp;
+      this.seal.put(cam, "ground", ox, .05, oz, d, d, t * .45, FULL, smooth01(t / .25) * out * .9, flare * Math.max(.5, this.hot));
+    }
     // Release at the hero (TP5): a ≤ 3-frame gold flash, the upward ray bundle and the ground gust.
     const rAge = t - CHARGE_END;
     if (rAge >= 0 && rAge < bookLen(RELEASE)) {
@@ -404,6 +419,11 @@ export class SwordRainMassFx {
         const shake = hit >= 0 && hit < .15 ? Math.sin(hit * 70) * (1 - hit / .15) * 1.5 * Math.PI / 180 : 0;
         const cx = px + ax * H / 2, cy = ay * along + ay * H / 2, cz = pz + az * H / 2;
         const batch = hit < 0 ? this.swords : this.landed;
+        // Falling streak (component): a long light trail above the sword along its axis, tip at the blade tip.
+        if (this.streak && hit < 0) {
+          const sl = H * 2.2, sw = sl / 1.5 * .45;
+          this.streak.put(cam, "vertical", px + ax * sl * .48, ay * along + ay * sl * .48, pz + az * sl * .48, sw, sl, lean, FULL, .85 * smooth01(u / .15), 1.5);
+        }
         drawn = batch.put(cam, "vertical", cx, cy, cz, w, H, lean + shake, SPRITE(0), 1 - dissolve, hit >= 0 && hit < FLASH ? 1.5 : 1);
       }
       // Ground contact (approved art only): short gold ground glow, a small burst-v2 spike flash, a faint dust puff.
@@ -416,7 +436,9 @@ export class SwordRainMassFx {
       if (!drawn && hit >= 0) continue;
       if (hit >= 0 && hit < bookLen(BURST) * .45) {
         const b = 1.8 + s.seed * 1.2;
-        this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85 * this.hot, 1.2);
+        if (this.core) { const k = hit / (bookLen(BURST) * .45), cb = b * .8 * (.6 + .5 * smooth01(k * 3));
+          this.core.put(cam, "camera", px, .35, pz, cb, cb, s.seed * 6, FULL, (1 - smooth01(k)) * .9 * this.hot, 1.3); }
+        else this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85 * this.hot, 1.2);
       }
       if (fr(2.9) < (this.quality === "medium" ? .3 : .45) && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
       if (hit >= 0 && !this.nearBig(s.x, s.z)) this.drawContact(s.x, s.z, hit, s.seed, H, 1 - dissolve);
@@ -424,6 +446,12 @@ export class SwordRainMassFx {
       if (hit >= .03 && hit < .25) {
         const gy = (GUARD_AT * H - sink) * Math.cos(lean), k = Math.sin((hit - .03) / .22 * Math.PI);
         this.glint.put(cam, "camera", px, gy, pz, .9, .9, s.seed * 6, FULL, k, 2.4, GOLD);
+      }
+      // Sword-forest aftermath (components on): a soft guard glow and one rising mote on every second landed sword.
+      if (this.core && hit > .3 && dissolve < .9 && s.seed * 997 % 2 < 1) {
+        const gy = (GUARD_AT * H - sink) * Math.cos(lean), pulse = .55 + .45 * Math.sin(t * 3 + s.seed * 20), uu = (t * .4 + s.seed * 3) % 1;
+        this.glint.put(cam, "camera", px, gy, pz, 1.1, 1.1, t + s.seed * 6, FULL, pulse * .45 * (1 - dissolve), 1.6, GOLD);
+        this.glint.put(cam, "camera", px + Math.sin(s.seed * 40) * .4, gy + uu * 2.4, pz, .22, .22, t, FULL, Math.sin(uu * Math.PI) * .8 * (1 - dissolve), 2.4, GOLD);
       }
       // Dissolve into gold sparkles at the end.
       if (dissolve > .02 && dissolve < .99) {
@@ -460,6 +488,7 @@ export class SwordRainMassFx {
       this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha, 1.3);
       const flash = pAge >= 0 && pAge < FLASH;
       if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25) * this.hot, flash ? 2.4 : 1.4);
+      if (this.streak && pAge < .05) { const sl = h * 1.4; this.streak.put(cam, "vertical", s.x, base + h * .2 + sl * .5, s.z, sl / 1.5 * .5, sl, 0, FULL, pAge < 0 ? .9 : 1 - pAge / .05, 1.6); }
       if (pAge < .08) {
         const a = pAge < 0 ? 1 : 1 - pAge / .08;
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
@@ -470,7 +499,9 @@ export class SwordRainMassFx {
         const size = g.spot === 0 ? 15 : 11;
         if (pAge < bookLen(BURST)) {
           // TP1: spiky gold flame burst; the card's base sits ~12 % below its centre.
-          this.burst.put(cam, "camera", s.x, size * .12, s.z, size, size, 0, cellOf(BURST, pAge * BURST.fps), this.hot, (flash ? 1.6 : 1.35) * this.hot);
+          if (this.core) { const k = pAge / bookLen(BURST), cs = size * .62 * (.55 + .55 * smooth01(k * 4));
+            this.core.put(cam, "camera", s.x, 1.2, s.z, cs, cs, t * .2, FULL, (1 - smooth01(k)) * this.hot, (flash ? 1.6 : 1.3) * this.hot); }
+          else this.burst.put(cam, "camera", s.x, size * .12, s.z, size, size, 0, cellOf(BURST, pAge * BURST.fps), this.hot, (flash ? 1.6 : 1.35) * this.hot);
           // Ground light: the formation under the hit flares white-gold and settles back.
           const gl = flash ? 1 : Math.exp(-pAge * 3);
           this.runeGlow.put(cam, "ground", s.x, .04, s.z, s.size * 1.25, s.size * 1.25, t * .05, RUNE[s.cell]!, gl * .7, flash ? 2.6 : 1.4);

@@ -42,8 +42,11 @@ const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
   impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z);
     if (strength >= 1) { hitStop = .07; ground.ring(x, z, 4.4, 1.5, .8); ground.crack(x, z, 3.6, .95, 3); } },
-  swordHit: (x, z) => knock(x, z, 1.8, 1.6, .32, false),
-}, quality, { desaturate: .62, hot: .5 });
+  swordHit: (x, z) => knock(x, z, 2.2, 2.0, .3, false),
+}, quality, { desaturate: .62, hot: .5, components: {
+  seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
+  streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
+  core: "/art-src/lab/vfx/metal-components/core-burst.v1-try1.alpha.png" } });
 for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0, sx: 0, sz: 0, ex: 0, ez: 0, knockAt: -100, knockLen: .25, flashAt: -100, big: false });
 let hitStop = 0, impactsSeen = 0;
 const knockNow = (v: Victim): number => smooth01((elapsed - v.knockAt) / v.knockLen);
@@ -179,7 +182,7 @@ caster.start(); caster.place(-9, 3, 1, -1); fixture(Number(params.get("crowd") ?
 ready = api.ready = true; update(0); requestAnimationFrame(loop);
 window.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); cast(); } });
 if (params.get("ui") !== "0") {
-  const panel = document.createElement("aside"); panel.textContent = "SWORDFALL FORMATION · v1 · Dev Lab";
+  const panel = document.createElement("aside"); panel.textContent = "SWORDFALL FORMATION · v2 · Dev Lab";
   const button = document.createElement("button"); button.textContent = "Cast · Space"; button.onclick = () => { cast(); }; panel.append(button);
   const select = document.createElement("select");
   for (const n of [18, 200]) { const option = document.createElement("option"); option.value = String(n); option.textContent = `${n} beasts`; select.append(option); }
