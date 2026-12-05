@@ -70,8 +70,10 @@ const cellOf = (b: Book, f: number): Rect => {
 const bookLen = (b: Book): number => b.frames / b.fps;
 const GOLD: readonly [number, number, number] = [1, .86, .52];
 /** r17 (owner: "để nó 1 màu vàng kim thôi"): the single gold hue of the planted gold swords and their glow. r19 (owner:
- * "hơi đậm quá, chuyển sang màu giống này", the core-burst art): soft champagne gold, sRGB (1, .86, .53) at full. */
-const GOLD_HUE: readonly [number, number, number] = [1, .72, .24];
+ * "hơi đậm quá, chuyển sang màu giống này", the core-burst art): soft champagne gold; r20 ("vàng vẫn đậm"): paler, sRGB (1, .9, .65) at full. */
+const GOLD_HUE: readonly [number, number, number] = [1, .8, .37];
+/** r20 (owner: "thiếu ánh phản xạ lấp lánh"): the pale-gold star glints that twinkle on the gold blades (≤ 1 a channel). */
+const GOLD_STAR: readonly [number, number, number] = [1, .82, .45];
 /** r18 (owner: "đã nói là làm hẳn màu vàng kim đi rồi"): every layer on a gold sword stays at or under .85 a channel (no
  * HDR, no bloom), so stacked glow never clips to white: the blade keeps sRGB min/max(RGB) about .5–.65, gold
  * not white (measured, meas-gold.mjs in the capture folder). */
@@ -314,7 +316,7 @@ export class SwordRainMassFx {
     this.dustFront = [make(dustB!, 12, "dust-front-b", true, 10, true), make(dustC!, 12, "dust-front-c", true, 10, true)];
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 2, "release", true, 12, true);
-    this.glint = make(star!, this.options.components ? 960 : 480, "sparkles", true, 13);
+    this.glint = make(star!, this.options.components ? 1600 : 480, "sparkles", true, 13);
     const comp = this.options.components;
     if (comp) {
       const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
@@ -353,15 +355,16 @@ export class SwordRainMassFx {
         };
         // r16 (owner: "màu năng lượng vàng kim / vàng óng"): gold energy, not dull metal: warm gold self-light ≤ .9 a
         // channel, half metal so the glow is not swallowed, the fresnel rim (look) carries the thin HDR gold edge.
-        const material = paint("#e8cf95", [.85, .73, .49], .22, .3); material.metalness = 1; if (this.plantEnv) material.envMapIntensity = .5; // r17: one gold hue, no white // owner ref: core-burst palette
+        // r20: polished (rough .15) under the room env so a bright highlight slides along each blade as the camera moves.
+        const material = paint("#f0ddaa", [.85, .76, .58], .06, .15); material.metalness = 1; if (this.plantEnv) material.envMapIntensity = .7; // r17: one gold hue, no white // owner ref: core-burst palette
         // r18: the gold metal's final colour is locked to the one gold hue (its own brightness kept, soft knee under
-        // .85 so it never blooms): no env highlight, edge line or dissolve edge can read white.
+        // 1 so the sliding highlight reads but never clips to white): no env highlight, edge line or dissolve edge can read white.
         const baseCompile = material.onBeforeCompile;
         material.onBeforeCompile = (shader, r) => {
           baseCompile.call(material, shader, r);
           shader.fragmentShader = shader.fragmentShader.replace("#include <tonemapping_fragment>", `{
     float swM = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
-    swM = swM < .6 ? swM : .6 + .25 * (1. - exp(-(swM - .6) / .25));
+    swM = swM < .7 ? swM : .7 + .3 * (1. - exp(-(swM - .7) / .3));
     gl_FragColor.rgb = vec3(${GOLD_HUE.map(v => v.toFixed(3)).join(", ")}) * swM;
   }
   #include <tonemapping_fragment>`);
@@ -700,6 +703,16 @@ export class SwordRainMassFx {
         const u = (t * .45 + seed * 3.7 + j * .5) % 1, d = L * (.25 + .8 * u), tw = Math.sin(u * Math.PI) * (.6 + .4 * Math.sin(t * 9 + seed * 13 + j));
         this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .26, .26, t * 2 + j, FULL, tw * a * 1.6, GOLD_MAX, GOLD_HUE);
       }
+      // r20: three tiny pale-gold star glints per blade (same instanced sparkle batch), each a ~.25 s twinkle at a new
+      // random point along the blade every cycle, staggered by sword and slot.
+      const live = (1 - dissolve) * smooth01((hit - .2) / .2);
+      for (let j = 0; live > 0 && j < 3; j++) {
+        const per = 1.1 + .6 * ((seed * 31.7 + j * .29) % 1), clock = t / per + seed * 5.3 + j * .37, slot = Math.floor(clock), u = clock - slot;
+        if (u > .24) continue;
+        const h = (q: number): number => { const v = Math.sin(slot * 12.9898 + seed * 78.233 + j * 37.719 + q) * 43758.5453; return v - Math.floor(v); };
+        const d = L * (.32 + .62 * h(1)), sz = .14 + .1 * h(2), tw = Math.sin(u / .24 * Math.PI);
+        this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, sz, sz, h(3) * .5 - .25, FULL, tw * live, .9, GOLD_STAR);
+      }
     }
     if (hit > .05 && hit < .5 && dissolve < .5) {
       const k = (hit - .05) / .45, d = L * (.25 + .7 * smooth01(k));
@@ -754,7 +767,7 @@ export class SwordRainMassFx {
     // ~1.6–2.2× the guard width (the guard spans the card width, the art fills ~80 % of its square), random turn,
     // warm gold on the cracks by tint; fades in with the landing and out with the forest's dissolve.
     const d = (1.6 + .6 * ((seed * 13.9) % 1)) * cardH / 4 / .8 * .35; // v12: half of v11
-    this.contact.put(this.host.camera, "ground", x, .045 + seed * .004, z, d, d, seed * 41, FULL, smooth01(age / .08) * keep * .35, 1, gold ? [1.1, .79, .26] : [1.35, 1.05, .62]);
+    this.contact.put(this.host.camera, "ground", x, .045 + seed * .004, z, d, d, seed * 41, FULL, smooth01(age / .08) * keep * .35, 1, gold ? [1.1, .88, .41] : [1.35, 1.05, .62]);
   }
   /** TP3b: one faint low dust puff per small landing, beside the tremor ring; random variant, rotation and scale. */
   private drawDust(x: number, z: number, age: number, seed: number, gold = false): void {
