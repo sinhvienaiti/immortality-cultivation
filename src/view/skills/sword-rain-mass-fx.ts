@@ -74,6 +74,9 @@ const GOLD: readonly [number, number, number] = [1, .86, .52];
 const GOLD_HUE: readonly [number, number, number] = [1, .8, .37];
 /** r20 (owner: "thiếu ánh phản xạ lấp lánh"): the pale-gold star glints that twinkle on the gold blades (≤ 1 a channel). */
 const GOLD_STAR: readonly [number, number, number] = [1, .82, .45];
+/** r21 (owner: "thiếu sự tương phản… như 1 cái kiếm chết"): a richer mid-gold body under bright champagne edges. */
+const GOLD_BODY: readonly [number, number, number] = [1, .62, .17];
+const GOLD_EDGE: readonly [number, number, number] = [1, .86, .52];
 /** r18 (owner: "đã nói là làm hẳn màu vàng kim đi rồi"): every layer on a gold sword stays at or under .85 a channel (no
  * HDR, no bloom), so stacked glow never clips to white: the blade keeps sRGB min/max(RGB) about .5–.65, gold
  * not white (measured, meas-gold.mjs in the capture folder). */
@@ -213,7 +216,7 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private debris!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
-  private burst!: Cards; private goldSheath?: Cards; private goldRays?: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
+  private burst!: Cards; private goldSheath?: Cards; private goldRays?: Cards; private goldFlare?: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
@@ -316,14 +319,16 @@ export class SwordRainMassFx {
     this.dustFront = [make(dustB!, 12, "dust-front-b", true, 10, true), make(dustC!, 12, "dust-front-c", true, 10, true)];
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 2, "release", true, 12, true);
-    this.glint = make(star!, this.options.components ? 1600 : 480, "sparkles", true, 13);
+    this.glint = make(star!, this.options.components ? 2600 : 480, "sparkles", true, 13);
     const comp = this.options.components;
     if (comp) {
       const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
       this.seal = make(sealArt!, 2, "caster-seal", true, 3, true); this.seal.decal(); this.rune.decal(); this.runeGlow.decal();
-      this.streak = make(streakArt!, this.count + 8, "fall-streak", true, 9, true);
+      this.streak = make(streakArt!, this.count * 2 + 8, "fall-streak", true, 9, true);
       this.core = make(coreArt!, 60, "core-burst", true, 12, true);
       this.goldRays = make(coreArt!, this.count + this.bigs.length, "gold-rays", true, 12, true);
+      // r21: the core-burst art as a small flare at each gold sword's top now and then (one instanced draw).
+      this.goldFlare = make(coreArt!, this.count, "gold-flare", true, 13, true);
       // r16: the approved silk sheath still around each gold planted blade (one instanced additive draw).
       this.goldSheath = make(await tex("/art-src/lab/vfx/metal-components/sheath.v1-try1.png"), this.count + this.bigs.length, "gold-sheath", true, 10, true);
       if (comp.blade && this.rainBlades) {
@@ -362,10 +367,14 @@ export class SwordRainMassFx {
         const baseCompile = material.onBeforeCompile;
         material.onBeforeCompile = (shader, r) => {
           baseCompile.call(material, shader, r);
+          // r21: body in a richer mid gold (brightness kept, knee under .75); the silhouette (fresnel) and the cutting
+          // edges (edge field) light up as bright champagne-gold lines, slightly HDR so they glow like the core-burst spokes.
+          const v3 = (c: readonly number[]): string => `vec3(${c.map(v => v.toFixed(3)).join(", ")})`;
           shader.fragmentShader = shader.fragmentShader.replace("#include <tonemapping_fragment>", `{
     float swM = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
-    swM = swM < .7 ? swM : .7 + .3 * (1. - exp(-(swM - .7) / .3));
-    gl_FragColor.rgb = vec3(${GOLD_HUE.map(v => v.toFixed(3)).join(", ")}) * swM;
+    swM = swM < .5 ? swM : .5 + .25 * (1. - exp(-(swM - .5) / .25));
+    float swEdgeK = clamp(smoothstep(.4, .8, swFr) * (.5 + .5 * swOn) + swLine * 1.2, 0., 1.);
+    gl_FragColor.rgb = mix(${v3(GOLD_BODY)} * swM, ${v3(GOLD_EDGE)} * 1.18, swEdgeK);
   }
   #include <tonemapping_fragment>`);
         };
@@ -698,7 +707,26 @@ export class SwordRainMassFx {
       this.goldSheath?.put(cam, "vertical", tipX + ax * k, tipY + ay * k, tipZ + az * k, L * 1.1, L * .22, -Math.PI / 2 - screen, FULL, sa, .7, GOLD_HUE);
       // Core-burst look (owner ref): thin crisp rays where the blade meets the ground, champagne sparkles climbing it.
       const g = L * .25; // ground point along the axis from the tip
-      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, .9 + .2 * shimmer, .9 + .2 * shimmer, t * .3 + seed * 6, FULL, a * .45, .8, GOLD_HUE);
+      // r21: the core-burst image itself as a starburst at the ground contact: a bright flash on landing that shrinks
+      // to a soft twinkle pulsing on its own beat (bright centre allowed: it is light around the sword).
+      const on = 1 - dissolve, land = 1 - smooth01((hit - .04) / .35), beat = Math.max(0, Math.sin(t * (2.1 + 1.3 * ((seed * 17.3) % 1)) + seed * 40));
+      const fs = (.6 + .25 * beat * beat) + 1.5 * land, fa = on * smooth01(hit / .04) * Math.max(land, .35 + .5 * beat * beat);
+      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, fs, fs, seed * 6 + t * .15, FULL, fa, 1, GOLD_EDGE);
+      const hh = (q: number, slot: number): number => { const v = Math.sin(slot * 12.9898 + seed * 78.233 + q) * 43758.5453; return v - Math.floor(v); };
+      // A smaller flare flashes at the sword's top now and then (every ~2–4 s, ~.3 s).
+      { const per = 2 + 2 * ((seed * 23.1) % 1), c = t / per + seed * 3.1, sl = Math.floor(c), u = (c - sl) * per;
+        if (u < .3 && hh(4, sl) < .7) { const k = Math.sin(u / .3 * Math.PI), top = L * .97, z0 = .45 + .2 * hh(5, sl);
+          this.goldFlare?.put(cam, "camera", tipX + ax * top, tipY + ay * top, tipZ + az * top, z0 + .25 * k, z0 + .25 * k, hh(6, sl) * 3, FULL, k * on, 1, GOLD_EDGE); } }
+      // Thin gold light streaks shoot up the blade from the base now and then (every ~1.6–3 s, .4 s).
+      { const per = 1.6 + 1.4 * ((seed * 41.9) % 1), c = t / per + seed * 7.7, sl = Math.floor(c), u = (c - sl) * per;
+        if (u < .4 && this.streak) { const k = u / .4, sl2 = L * .45, head = g + (L * .95 - g) * smooth01(k), mid = head - sl2 * .5;
+          const th = Math.atan2(cam.position.x - (tipX + ax * mid), cam.position.z - (tipZ + az * mid)), lx = ax * Math.cos(th) - az * Math.sin(th);
+          this.streak.put(cam, "vertical", tipX + ax * mid, tipY + ay * mid, tipZ + az * mid, L * .07, -sl2, Math.atan2(-lx, ay), FULL, Math.sin(k * Math.PI) * on * .9, 1, GOLD_EDGE); } }
+      // Gold motes drift up around the sword (two per sword, slow, staggered).
+      for (let j = 0; j < 2; j++) {
+        const u = (t * (.22 + .1 * ((seed * 13.7 + j * .41) % 1)) + seed * 2.9 + j * .5) % 1, ang = seed * 50 + j * 3.1 + t * .6, r = .35 + .25 * Math.sin(seed * 9 + j);
+        this.glint.put(cam, "camera", tipX + ax * g + Math.cos(ang) * r, .15 + u * L * .9, tipZ + az * g + Math.sin(ang) * r, .1, .1, 0, FULL, Math.sin(u * Math.PI) * on * .8, .85, GOLD_EDGE);
+      }
       for (let j = 0; j < 2; j++) {
         const u = (t * .45 + seed * 3.7 + j * .5) % 1, d = L * (.25 + .8 * u), tw = Math.sin(u * Math.PI) * (.6 + .4 * Math.sin(t * 9 + seed * 13 + j));
         this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .26, .26, t * 2 + j, FULL, tw * a * 1.6, GOLD_MAX, GOLD_HUE);
