@@ -1,0 +1,129 @@
+/** M0a measurement only: real match inputs, cold-start deck, no learning sender. */
+import { registerHooks } from 'node:module';
+import { TRIAL_DECK_WORDS } from '../../src/content/data/trial-set';
+import { THANH_THACH_AI } from '../../src/content/data/stage-m0a';
+import { PRESETS, quantizeOrigin } from '../../src/content/rules';
+import type { LiveWord, SimCommand } from '../../src/content/types';
+import { BAND_MODES, type BandMode } from '../../src/kit/balance/bands';
+import { BOT_IDS, HumanTypist, botParams, type BotId, type KeyEvent, type Tactics } from '../../src/kit/balance/typist';
+import { createRng } from '../../src/kit/platform/rng';
+import { createLocal } from '../../src/local/index';
+import { createWorld, stepMatch } from '../../src/sim/world';
+import { hashWorld, hashLocal, hex32 } from '../../src/sim/hash';
+import { inTelegraph } from '../../src/sim/telegraph';
+import { paceFor } from '../../src/sim/pace';
+import { buildDeck } from '../../src/typing/deck';
+import { typedTotal, supportTotal } from '../../src/sim/shares';
+import { mobileArrows, shopCommand } from './survival-bot';
+import { typedWordEvent, learningRuleProblems, type IcLearningEvent } from '../../src/app/learning';
+const hook = registerHooks({ load: (url, context, next) => url.endsWith('.css') ? { format: 'module', source: 'export {};', shortCircuit: true } : next(url, context) });
+const { loadMatch, matchRulesHash } = await import('../../src/app/app');
+hook.deregister();
+
+export interface Scenario { seed: number; preset: BandMode; bot: BotId; pacing: boolean; mobile?: boolean; tactics?: Tactics }
+export const scenarioName = (s: Scenario): string => s.bot + (s.mobile ? '@mobile' : s.tactics ? '@' + s.tactics : '');
+export function matrix(): Scenario[] {
+  const rows: Scenario[] = [];
+  for (const preset of BAND_MODES) for (let seed = 1; seed <= 20; seed++) {
+    for (const bot of BOT_IDS) rows.push({ seed, preset, bot, pacing: true });
+    rows.push({ seed, preset, bot: 'standard', pacing: true, mobile: true });
+    for (const tactics of ['good', 'poor'] as const) rows.push({ seed, preset, bot: 'standard', pacing: true, tactics });
+    rows.push({ seed, preset, bot: 'standard', pacing: false });
+  }
+  return rows;
+}
+export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
+  const params = botParams(options.bot, options.tactics ? { tactics: options.tactics } : {});
+  const rng = createRng((options.seed ^ 0xb07b07) >>> 0);
+  const hand = new HumanTypist(params, rng.ai);
+  const header = loadMatch({ mode: 'heart', seed: options.seed, stage: THANH_THACH_AI, preset: options.preset,
+    pacing: options.pacing, loadout: { guard: 'ward', tamPhap: 'kiem-tam' },
+    profile: { e: options.bot === 'no-type' ? 35 : params.wpm, a: Math.round(params.accuracy * 1000), cv: Math.round(params.cv * 1000) },
+    records: TRIAL_DECK_WORDS.map(w => ({ wordId: w.en, text: w.en, level: w.level, group: 'new', mastery: 0, recalls: 0 })), level: 2, dueCount: 0, nowMs: 10000000,
+  }, { buildDeck, kPm: p => paceFor(p).kPm, rulesHash: matchRulesHash,
+    ledger: () => ({ remaining: () => 8, take: () => true, snapshot: () => ({ v: 1, entries: [] }) }) }).header;
+  const world = createWorld(THANH_THACH_AI, options.seed, header);
+  const local = createLocal(0, world.stage, world.gPm);
+  const checkpoints: { tick: number; world: string; local: string }[] = [];
+  const mark = () => checkpoints.push({ tick: world.tick, world: hex32(hashWorld(world)), local: hex32(hashLocal(local)) });
+  let target = '', queue: { at: number; event: KeyEvent }[] = [], menuAt = 0, selectAt = 0, breakAt = -1;
+  let maxLive = 0, unsafe = 0, assumed = 0, completed = 0, casts = 0, tier2Ticks = 0, castMismatchTicks = 0;
+  const drafts: IcLearningEvent[] = [], seen = new Map<string, { tick: number; wave: number }[]>();
+  const identity = (w: LiveWord) => `${w.index}:${w.born}:${w.wordId}`;
+  while (world.tick < maxTicks && world.phase !== 'victory' && world.phase !== 'defeat') {
+    const commands: SimCommand[] = [];
+    const inputs = options.mobile && world.tick % 30 === 0 ? [{ type: 'arrows' as const, mask: mobileArrows(world, local) }] : [];
+    if (world.phase === 'prep') commands.push({ type: 'start' });
+    if (world.phase === 'break') {
+      if (breakAt < 0) breakAt = world.tick;
+      if (PRESETS[world.preset].breakMs === 'enter' && world.tick - breakAt >= 900) commands.push({ type: 'continue' });
+    } else breakAt = -1;
+    if (params.tactics !== 'none' && world.tick >= menuAt) {
+      const buy = shopCommand(world, 0);
+      if (buy) { commands.push(buy); menuAt = world.tick + hand.lookAway(); }
+    }
+    if (options.bot !== 'no-type' && world.tick >= menuAt) {
+      if (world.casts.prepared[0] && world.beasts.live > 0) commands.push({ type: 'ultimate', seat: 0, origin: quantizeOrigin(local), aim: null });
+      let word = world.words.live.find(w => identity(w) === target && w.kitSlot >= 0 && !w.jammed && (w.state === 'ready' || w.state === 'typing'));
+      if (!word) {
+        queue = []; target = '';
+        if (world.tick >= selectAt) {
+          const ward = world.words.live.find(w => w.seat === 0 && w.slot === 3 && w.kitSlot >= 0 && !w.jammed && (w.state === 'ready' || w.state === 'typing') && world.telegraphs.active.some(t => !t.cancelled && t.strikeTick-world.tick >= Math.ceil((w.text.length*12/Math.max(1,params.wpm)+0.6)*60) && inTelegraph(t,local.x,local.z)));
+          const rank = (w: LiveWord) => w.kind === 'cleanse' ? 0 : w.kind === 'seal' ? 1 : w.slot === 5 ? 2 : w.slot === 2 ? 3 : w.slot === 4 ? 4 : w === ward ? 5 : w.slot === 1 ? 6 : 99;
+          const ready = world.words.live.filter(w => w.seat === 0 && w.kitSlot >= 0 && !w.jammed && (w.state === 'ready' || w.state === 'typing') && rank(w) < 99).sort((a,b) => rank(a)-rank(b) || a.born-b.born || a.index-b.index);
+          word = params.tactics === 'poor' && ready.length ? ready[rng.ai.int(0, ready.length - 1)] : ready[0];
+          if (word) {
+            target = identity(word);
+            selectAt = world.tick; // the typist's own reflex and look-away already pace word choice (xa92 fix 06/12)
+            queue = hand.word(word.text.slice(word.typed), { familiarity: word.assumed || word.group === 'known' ? 'known' : word.group === 'new' ? 'new' : 'learning', live: ready.length, minute: world.tick / 3600 }).events.map(event => ({ at: selectAt + event.at, event }));
+          }
+        }
+      }
+      if (word && queue.length === 0) queue = hand.word(word.text.slice(word.typed), { familiarity: word.assumed ? 'known' : 'new', live: world.words.liveCap, minute: world.tick/3600 }).events.map(event => ({ at: world.tick + event.at, event }));
+      const next = queue[0];
+      if (word && next && next.at <= world.tick) {
+        const router = world.words.sessions[0]!.router;
+        if (router.lock >= 0 && router.lock !== word.kitSlot) commands.push({ type: 'release', seat: 0 });
+        else {
+          queue.shift();
+          if (next.event.kind === 'abandon') { commands.push({ type: 'release', seat: 0 }); target = ''; queue = []; }
+          else if (next.event.kind === 'key') {
+            const letter = next.event.correct ? word.text.charCodeAt(word.typed) - 97 : next.event.key.charCodeAt(0) - 97;
+            if (letter >= 0 && letter < 26) commands.push({ type: 'key', seat: 0, letter, ms: Math.floor(world.tick * 1000 / 60), origin: quantizeOrigin(local), aim: null });
+          }
+          // Wrong letters are rejected by the real router; Backspace consumes its planned delay.
+        }
+      }
+    }
+    stepMatch(world, local, inputs, commands);
+    maxLive = Math.max(maxLive, world.words.live.filter(w => w.kitSlot >= 0 && (w.state === 'ready' || w.state === 'typing')).length);
+    if (world.words.sessions.some(session => session.letters.partner.some(partner => partner >= 0))) tier2Ticks++;
+    for (const e of world.events.drain()) {
+      if (e.type === 'word-assigned') {
+        if (e.assumed) assumed++;
+        if (!e.assumed && !header.deck.find(w => w.wordId === e.wordId)?.assumed && (e.slot !== 4 || world.waves.index > 2)) unsafe++;
+        if (e.group === 'new') { const entries = seen.get(e.wordId) ?? []; entries.push({ tick: world.tick, wave: world.waves.index }); seen.set(e.wordId, entries); }
+      }
+      if (e.type === 'word-complete') { completed++; if (e.scored) drafts.push(typedWordEvent(e, '2026-12-06T00:00:00.000Z', { dryRun: true, bot: true, wave: world.waves.index })); }
+      if (e.type === 'cast' && e.state === 'resolved') casts++;
+    }
+    if (world.casts.nextAction.reduce((a,b)=>a+b,0) !== completed) castMismatchTicks++;
+    if (world.tick % 600 === 0) mark();
+  }
+  if (checkpoints.at(-1)?.tick !== world.tick) mark();
+  const outcome = world.phase === 'victory' ? 'won' : world.phase === 'defeat' ? 'lost' : 'quit';
+  const learningProblems = learningRuleProblems(drafts);
+  const repeats = [...seen.values()].every(entries => {
+    let last = -2700, count = 0;
+    for (const e of entries) if (e.wave < 4 && e.tick-last >= 2700) { count++; last = e.tick; }
+    return count >= (options.bot === 'child' ? 2 : 3);
+  });
+  const endState = { phase: world.phase, beastsLive: world.beasts.live,
+    words: world.words.live.filter(w => w.seat === 0).map(w => ({ kind: w.kind, slot: w.slot, kitSlot: w.kitSlot, state: w.state, jammed: w.jammed })) };
+  return { options, header, checkpoints, outcome, endTick: world.tick, endWave: world.waves.index, endState,
+    flow: world.director.kit.meter.summary(outcome), pace: world.director.kit.pace.summary(),
+    damage: { typed: typedTotal(world.shares), other: supportTotal(world.shares), slot1: world.shares.typedBySlot[1] ?? 0 },
+    learning: { drafts: drafts.length, problems: learningProblems, unsafe, assumed, repeats, newWords: seen.size, maxLive, tier2Ticks }, completed, casts, castMismatchTicks, duplicateActions: world.casts.duplicates,
+    learnOk: drafts.length > 0 && !learningProblems.length && unsafe === 0 && repeats && tier2Ticks === 0 && maxLive <= (options.preset === 'relax' ? 5 : 8) };
+}
+export type M0aRun = ReturnType<typeof runM0a>;
