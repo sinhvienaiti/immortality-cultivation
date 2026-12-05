@@ -11,7 +11,8 @@
  */
 import * as THREE from "three";
 import { BladeSet, loadSwordModels } from "./blades";
-import { applyBladeLook } from "./sword-material";
+import { applyBladeLook, patchSwordMaterial } from "./sword-material";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
@@ -151,7 +152,7 @@ export interface MassRainOptions {
   /** Scales the hot bursts and flashes (Swordfall: white-out ≤ 6 %); 1 keeps the lab. */
   readonly hot?: number;
   /** Swordfall components (owner-approved 05/12, metal-components *.alpha.png): caster seal, falling streak, core burst. */
-  readonly components?: { readonly seal: string; readonly streak: string; readonly core: string; readonly blade?: string };
+  readonly components?: { readonly seal: string; readonly streak: string; readonly core: string; readonly blade?: string; readonly bladeLod?: string };
 }
 export interface MassRainHost {
   readonly layer: THREE.Group;
@@ -162,6 +163,8 @@ export interface MassRainHost {
   release(): void;
   /** `strength`: .3 small sword wave, 1 big sword. Drives camera shake, ground light and foe knock. */
   impact(wave: number, x: number, z: number, strength: number): void;
+  /** Optional: the WebGL renderer, for the planted swords' own small room environment (the game scene has none). */
+  readonly renderer?: THREE.WebGLRenderer;
   /** One small sword landed at (x, z): view-only foe reactions. */
   swordHit?(x: number, z: number): void;
 }
@@ -183,6 +186,8 @@ export class SwordRainMassFx {
   readonly count: number;
   private readonly blades: BladeSet;
   private readonly rainBlades?: BladeSet;
+  /** Owner 05/12 (r13 "kiếm vàng cắm đất nhìn rất 2d"): planted swords are the 3D platinum GLB, small and big sets. */
+  private readonly planted?: BladeSet; private readonly plantedBig?: BladeSet; private plantEnv: THREE.WebGLRenderTarget | null = null;
   /** Hero charge before the cast (components): 0–1 typing progress, -1 none; `preAlpha` eases it in and out. */
   private pre = -1; private preAlpha = 0; private preTime = 0;
   private readonly heroSlots = 8;
@@ -252,9 +257,11 @@ export class SwordRainMassFx {
       let k = 0;
       for (let i = 0; i < this.rain.length && k < RAIN_GLB; i += 4) this.rain[i]!.glb = k++;
       this.rainBlades = new BladeSet(RAIN_GLB, 1.1, RAIN_GLB, { hero: false, mid: false });
+      this.planted = new BladeSet(this.rain.length, 1.1, this.rain.length, { hero: false, mid: false });
+      this.plantedBig = new BladeSet(this.bigs.length, 1.1, this.bigs.length, { hero: false, mid: false });
     }
     this.group.name = "sword-rain-mass-dev-only";
-    host.layer.add(this.group); this.group.add(this.blades.mesh); if (this.rainBlades) this.group.add(this.rainBlades.mesh);
+    host.layer.add(this.group); this.group.add(this.blades.mesh); if (this.rainBlades) this.group.add(this.rainBlades.mesh); if (this.planted) this.group.add(this.planted.mesh); if (this.plantedBig) this.group.add(this.plantedBig.mesh);
     this.group.visible = false;
     // Small shake per sword wave (each formation's stream), strong on every big sword.
     this.beats.push({ at: 1.58 + SHIFT, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: g.mid ? 1.2 : 1, ...(g.ox !== undefined ? { ox: g.ox, oz: g.oz ?? 0 } : {}) })));
@@ -312,6 +319,22 @@ export class SwordRainMassFx {
         // Platinum read on the dark play ground: a soft cool-white self light so the blade never goes grey-black.
         m.full.material.emissive.setRGB(.5, .49, .45); m.full.material.emissiveIntensity = 1; m.full.material.envMapIntensity = 1.6;
         this.rainBlades.setModel(m.full, m.full);
+        // Planted: its own lit PBR copy (normal/roughness maps kept), a small room env so the metal is not grey,
+        // and a warm champagne self-light read through the base map so it stays gold-platinum, not flat.
+        const material = m.full.material.clone();
+        patchSwordMaterial(material, m.full.look);
+        material.color.setRGB(1, .9, .72); material.emissive.setRGB(.62, .47, .24); material.emissiveMap = material.map; material.emissiveIntensity = .18;
+        const gl = this.host.renderer;
+        if (gl) {
+          const pmrem = new THREE.PMREMGenerator(gl), room = new RoomEnvironment();
+          this.plantEnv = pmrem.fromScene(room, .04); room.dispose(); pmrem.dispose();
+          material.envMap = this.plantEnv.texture; material.envMapIntensity = .7;
+        }
+        const own = { ...m.full, material };
+        // Small planted swords on the decimated copy (same UVs and maps, GPU budget); big ones keep the full mesh.
+        const lod = comp.bladeLod ? (await loadSwordModels({ model: comp.bladeLod.replace(/^\/art-src\//, artRoot) })).full : null;
+        const small = lod?.real ? { ...lod, material } : own;
+        this.planted?.setModel(small, small); this.plantedBig?.setModel(own, own);
       }
     }
     const models = await loadSwordModels(this.options.weapon ?? WEAPONS[0]!);
@@ -391,7 +414,7 @@ export class SwordRainMassFx {
   private drawPre(): void {
     const cam = this.host.camera, a = this.preAlpha, p = Math.max(0, this.pre), tt = this.preTime;
     this.host.caster(this.origin); const ox = this.origin.x, oz = this.origin.z;
-    for (const b of this.batches) b.begin(); this.blades.hideAll(); this.rainBlades?.hideAll();
+    for (const b of this.batches) b.begin(); this.blades.hideAll(); this.rainBlades?.hideAll(); this.planted?.hideAll(); this.plantedBig?.hideAll();
     const d = 7.5 * (.5 + .5 * smooth01(p * 1.5));
     this.seal!.put(cam, "ground", ox, .05, oz, d, d, tt * .45, FULL, a * (.6 + .4 * p), 1.2 + .8 * p);
     this.runeGlow.put(cam, "ground", ox, .06, oz, d * .55, d * .55, -tt * .3, RUNE[1]!, a * p * .7, 1.4 + p);
@@ -408,12 +431,12 @@ export class SwordRainMassFx {
       this.blades.look(i, born, .1, .92, .88, .78);
       this.sheathe(cam, this.tail.set(sx, sy - len, sz), this.tip.set(sx, sy + len / 2, sz), len, i % 2, born * .6, 1.3);
     }
-    this.blades.sync(); this.rainBlades?.sync(); for (const b of this.batches) b.end();
+    this.blades.sync(); this.rainBlades?.sync(); this.planted?.sync(); this.plantedBig?.sync(); for (const b of this.batches) b.end();
   }
   private draw(): void {
     const t = this.clock, cam = this.host.camera;
     this.host.caster(this.origin); const ox = this.origin.x, oz = this.origin.z;
-    for (const b of this.batches) b.begin(); this.blades.hideAll(); this.rainBlades?.hideAll();
+    for (const b of this.batches) b.begin(); this.blades.hideAll(); this.rainBlades?.hideAll(); this.planted?.hideAll(); this.plantedBig?.hideAll();
     const fade = 1 - smooth01((t - FADE_AT) / FADE_LEN);
     // Charge at the hero: a rune seal wakes, seven gold swords rise and launch skyward.
     const charge = smooth01(t / .3) * (1 - smooth01((t - CHARGE_END) / .25));
@@ -459,7 +482,8 @@ export class SwordRainMassFx {
     // Formations light up as their swords land; the main lotus is the brightest.
     for (const s of this.spots) s.lit = 0;
     this.audit.impacts = 0; this.audit.landedDrawn = 0;
-    for (const s of this.rain) {
+    for (let k = 0; k < this.rain.length; k++) {
+      const s = this.rain[k]!;
       const age = t - (s.land - FALL);
       if (age < 0) break;
       const u = Math.min(1, age / FALL), hit = age - FALL;
@@ -480,8 +504,10 @@ export class SwordRainMassFx {
       if (this.rainBlades && s.glb === undefined && (s.seed * 1000 | 0) % 2 === 1) continue;
       if (s.glb !== undefined && this.rainBlades && dissolve < .99) {
         const L = s.length * 1.7, tipY = ay * along, cxg = px + ax * L / 2, cyg = tipY + ay * L / 2, czg = pz + az * L / 2;
-        this.rainBlades.setWhole(s.glb, cxg, cyg, czg, -ax, -ay, -az, L, s.seed * 6);
-        this.rainBlades.look(s.glb, .8, hit >= 0 && hit < FLASH ? .8 : .05, .92, .9, .84, dissolve);
+        if (hit < 0 || !this.planted) {
+          this.rainBlades.setWhole(s.glb, cxg, cyg, czg, -ax, -ay, -az, L, s.seed * 6);
+          this.rainBlades.look(s.glb, .8, hit >= 0 && hit < FLASH ? .8 : .05, .92, .9, .84, dissolve);
+        } else this.plant(cam, k, cxg, cyg, czg, ax, ay, az, tipY, px, pz, L, s.seed, hit, dissolve);
         if (hit < 0) this.streak!.put(cam, "vertical", px + ax * L * 1.1, tipY + ay * L * 1.1, pz + az * L * 1.1, L * .5, L * 2.2, lean, FULL, .9 * smooth01(u / .15), 1.6);
         drawn = true;
       } else if (dissolve < .99) {
@@ -494,7 +520,14 @@ export class SwordRainMassFx {
           const sl = H * 2.2, sw = sl / 1.5 * .45;
           this.streak.put(cam, "vertical", px + ax * sl * .48, ay * along + ay * sl * .48, pz + az * sl * .48, sw, sl, lean, FULL, .85 * smooth01(u / .15), 1.5);
         }
-        drawn = batch.put(cam, "vertical", cx, cy, cz, w, H, lean + shake, SPRITE(0), 1 - dissolve, hit >= 0 && hit < FLASH ? 1.5 : 1);
+        // r13: once planted the sprite cross-fades (5 frames) into the 3D sword, same axis, ~25 % of the blade sunk.
+        const cross = this.planted && hit >= 0 ? smooth01(hit / .08) : 0;
+        drawn = batch.put(cam, "vertical", cx, cy, cz, w, H, lean + shake, SPRITE(0), (1 - dissolve) * (1 - cross), hit >= 0 && hit < FLASH ? 1.5 : 1);
+        if (this.planted && hit >= 0) {
+          const L = s.length * 1.25, tipAlong = -.25 * L * smooth01(hit / .06), tx = s.x + ax * tipAlong, ty = ay * tipAlong, tz = s.z + az * tipAlong;
+          this.plant(cam, k, tx + ax * L / 2, ty + ay * L / 2, tz + az * L / 2, ax, ay, az, ty, tx, tz, L, s.seed, hit, Math.max(dissolve, 1 - cross));
+          drawn = true;
+        }
       }
       // Ground contact (approved art only): short gold ground glow, a small burst-v2 spike flash, a faint dust puff.
       if (hit >= 0 && hit < TIP_FADE) {
@@ -544,7 +577,8 @@ export class SwordRainMassFx {
       }
     }
     // Big pillar swords: slam, white-gold flash, spiky gold flame burst at the base, dissolve into motes.
-    for (const g of this.bigs) {
+    for (let gi = 0; gi < this.bigs.length; gi++) {
+      const g = this.bigs[gi]!;
       const sp = this.spots[g.spot]!, pAge = t - g.land;
       const s = g.ox === undefined ? sp : { ...sp, x: sp.x + g.ox * this.spread, z: sp.z + (g.oz ?? 0) * this.spread };
       if (pAge < -.32) continue;
@@ -556,9 +590,17 @@ export class SwordRainMassFx {
       const base = rest + fall * 14 + slam;
       const gone = smooth01((pAge - .9) / .45);
       const alpha = smooth01((pAge + .32) / .06) * (1 - gone) * fade;
-      this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha, 1.3);
+      // r13: on landing the C7 card cross-fades (5 frames) into the 3D platinum sword, scaled up, slightly tilted.
+      const bigCross = this.plantedBig && pAge >= 0 ? smooth01(pAge / .08) : 0;
+      this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha * (1 - bigCross), 1.3);
       const flash = pAge >= 0 && pAge < FLASH;
-      if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25) * this.hot, flash ? 2.4 : 1.4);
+      if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25) * this.hot * (1 - bigCross), flash ? 2.4 : 1.4);
+      if (this.plantedBig && pAge >= 0) {
+        const L = h * BIG_ART.blade, tilt = (3 + 3 * ((gi * .37) % 1)) * Math.PI / 180, yaw = gi * 2.39996;
+        const ax = Math.sin(tilt) * Math.cos(yaw), ay = Math.cos(tilt), az = Math.sin(tilt) * Math.sin(yaw);
+        this.plantedBig.setWhole(gi, s.x + ax * L / 2, base + ay * L / 2, s.z + az * L / 2, -ax, -ay, -az, L, gi * 1.7);
+        this.plantedBig.look(gi, .2, flash ? .7 : 0, 1, .82, .48, 1 - alpha * bigCross);
+      }
       if (this.streak && pAge < .05) { const sl = h * 1.4; this.streak.put(cam, "vertical", s.x, base + h * .2 + sl * .5, s.z, sl / 1.5 * .5, sl, 0, FULL, pAge < 0 ? .9 : 1 - pAge / .05, 1.6); }
       if (pAge < .08) {
         const a = pAge < 0 ? 1 : 1 - pAge / .08;
@@ -592,7 +634,18 @@ export class SwordRainMassFx {
         }
       }
     }
-    this.blades.sync(); this.rainBlades?.sync(); for (const b of this.batches) b.end();
+    this.blades.sync(); this.rainBlades?.sync(); this.planted?.sync(); this.plantedBig?.sync(); for (const b of this.batches) b.end();
+  }
+  /** r13: one planted 3D sword (blade centre, axis up the blade, tip height), a champagne rim, and a thin glint that
+   * runs from the ground up the blade once after landing. */
+  private plant(cam: THREE.Camera, i: number, cx: number, cy: number, cz: number, ax: number, ay: number, az: number,
+    tipY: number, tipX: number, tipZ: number, L: number, seed: number, hit: number, dissolve: number): void {
+    this.planted!.setWhole(i, cx, cy, cz, -ax, -ay, -az, L, seed * 6);
+    this.planted!.look(i, .15, hit < FLASH ? .6 : 0, 1, .82, .48, dissolve);
+    if (hit > .05 && hit < .5 && dissolve < .5) {
+      const k = (hit - .05) / .45, d = L * (.25 + .7 * smooth01(k));
+      this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .22, .8, 0, FULL, Math.sin(k * Math.PI) * .9, 2.2, GOLD);
+    }
   }
   private nearBig(x: number, z: number): boolean {
     return this.bigs.some(g => { const s = this.spots[g.spot]!, bx = s.x + (g.ox ?? 0) * this.spread, bz = s.z + (g.oz ?? 0) * this.spread; return (bx - x) ** 2 + (bz - z) ** 2 < BIG_CLEAR * BIG_CLEAR; });
@@ -655,6 +708,6 @@ export class SwordRainMassFx {
   }
   dispose(): void {
     this.clear(); for (const b of this.batches) b.dispose();
-    this.group.removeFromParent(); for (const t of this.textures) t.dispose();
+    this.group.removeFromParent(); for (const t of this.textures) t.dispose(); this.plantEnv?.dispose();
   }
 }

@@ -13,7 +13,7 @@ files.push(['art-src/lab/vfx/metal-components/shockring.v1-try1-round.png','impa
 for (const n of ['concept/sword-rain-v2/D4.v1-alpha.png','concept/sword-rain-v2/D4.v3-alpha.png','concept/sword-rain-mass/C4-alpha.png',
   'concept/sword-rain-v3/big/C7-alpha.png','concept/sword-rain-v3/big/debris-alpha.png','concept/sword-rain-v3/energy/gold-G2d.png',
   ...['release-r1','tremor-v2','burst-v2','shock-w2','dust2-b','dust2-c','contact-C2','contact-big1'].map(f=>`concept/sword-rain-v3/${f}.png`),
-  'lab/tex/star_07.png','lab/vfx/metal-components/caster-seal.v1-try1.alpha.png','lab/vfx/metal-components/sword-streak.v1-try3.alpha.png','lab/vfx/metal-components/core-burst.v1-try1.alpha.png','lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1.glb','lab/vfx/metal-ult/impact-crack-b.png','lab/vfx/metal-ult/impact-crack-b-glow.png','vfx/frost-lance-demo2d/d2-cracks-radial-glow.png'])
+  'lab/tex/star_07.png','lab/vfx/metal-components/caster-seal.v1-try1.alpha.png','lab/vfx/metal-components/sword-streak.v1-try3.alpha.png','lab/vfx/metal-components/core-burst.v1-try1.alpha.png','lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1.glb','lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.lod1200.glb','lab/vfx/metal-ult/impact-crack-b.png','lab/vfx/metal-ult/impact-crack-b-glow.png','vfx/frost-lance-demo2d/d2-cracks-radial-glow.png'])
   files.push([`art-src/${n}`, `mass/${n}`]);
 for (const n of ["radial-rays", "sword-streak-field", "burst-star", "slash-crescent", "cracked-brush-burst"]) files.push([`art-src/skills/impact-tex/${n}-mask.png`, `impact/${n}-mask.png`]);
 // Metal intentionally declares zero flipbooks (element-metal.ts). Crescent already ships its Metal atlas.

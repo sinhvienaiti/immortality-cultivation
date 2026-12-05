@@ -203,7 +203,7 @@ export class SwordFxBridge {
     const weapon = { ...weaponById(DEFAULT_WEAPON)!, model: HERO_ASSETS.sword, swarm: HERO_ASSETS.sword.replace(".glb", `-fx-${renderer.quality === "medium" || renderer.quality === "low" ? "medium" : "high"}.glb`), impostor: undefined };
     // Swordfall's travel and aftermath: the owner-approved mass rain (lab v18 parts), centred on the sim's zone.
     setMassRainArtRoot(BASE + "mass/");
-    const mass = new SwordRainMassFx({ layer: this.group, camera: renderer.camera,
+    const mass = new SwordRainMassFx({ layer: this.group, camera: renderer.camera, ...(renderer.stage.renderer ? { renderer: renderer.stage.renderer } : {}),
       caster: out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); },
       release() {},
       impact: (_wave, x, z, strength) => {
@@ -218,7 +218,8 @@ export class SwordFxBridge {
         seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
         streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
         core: "/art-src/lab/vfx/metal-components/core-burst.v1-try1.alpha.png",
-        blade: "/art-src/lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1.glb" } } : {}) });
+        blade: "/art-src/lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1.glb",
+        bladeLod: "/art-src/lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.lod1200.glb" } } : {}) });
     mass.ready.then(() => { if (!this.disposed) this.mass = mass; }, error => console.warn("Swordfall mass rain unavailable", error));
     this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL)])
       .then(async ([, , models]) => {
