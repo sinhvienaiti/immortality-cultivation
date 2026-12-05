@@ -252,9 +252,9 @@ describe("602 fan arena", () => {
     expect(() => createReplayHeader({ ...request, mode: undefined }, [], 0, 1000, "hash")).toThrow(error);
   });
 
-  // Tickets 612/614/614b/622 change the talisman rules digest; xa85 also changes the shared skill table and both header pins.
-  it("pins xa85 no-flag header JSON and isolates the arena rules table", () => {
-    for (const [skillMode, sha] of [[undefined, "329cc751e93f9878d03bb224ffd5b5cc6011e949c91e255533e219d21a4b79e7"], ["slots", "329cc751e93f9878d03bb224ffd5b5cc6011e949c91e255533e219d21a4b79e7"], ["talisman", "f1f52ccadd521b7228e43fb8b23547972600d0d668852a11ac8c6982c51a0e28"]] as const) {
+  // Tickets 612/614/614b/622 change the talisman rules digest; xa90 also changes the shared skill table and both header pins.
+  it("pins xa90 no-flag header JSON and isolates the arena rules table", () => {
+    for (const [skillMode, sha] of [[undefined, "4e51b6fe0bc5e42791c9599cfc1cf2ea02fe8dbe5df53694fdd2a5cfa4fd6f5c"], ["slots", "4e51b6fe0bc5e42791c9599cfc1cf2ea02fe8dbe5df53694fdd2a5cfa4fd6f5c"], ["talisman", "306c70e1df8d672fb65ec02b98640d9f7545170db0bf5ccb1c95425a36993d7e"]] as const) {
       const h = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode });
       expect(createHash("sha256").update(JSON.stringify(h)).digest("hex")).toBe(sha);
       expect(Object.hasOwn(setup(h), "arena")).toBe(false);

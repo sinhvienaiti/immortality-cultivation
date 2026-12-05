@@ -94,11 +94,11 @@ describe("match loading and the replay header", () => {
     expect(contentHash([{ a: 1 }])).not.toBe(contentHash([{ a: 2 }]));
   });
 
-  it("pins xa85 heart rule hashes and adds both card tables only to survival", () => {
-    expect(matchRulesHash(STAGE)).toBe("d9459ddd");
-    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("d9459ddd");
-    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("902a90b6");
-    expect(matchRulesHash(THANH_THACH_AI)).toBe("b3cb2ecb");
+  it("pins xa90 heart rule hashes and adds both card tables only to survival", () => {
+    expect(matchRulesHash(STAGE)).toBe("78f17531");
+    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("78f17531");
+    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("1d026e6a");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("d262bbcf");
     const survival = matchRulesHash(THANH_THACH_AI, { mode: "survival" });
     expect(survival).not.toBe("bec09b2c"); // Measured immediately before C1.
     expect(survival).not.toBe(matchRulesHash(THANH_THACH_AI, { mode: "heart" }));

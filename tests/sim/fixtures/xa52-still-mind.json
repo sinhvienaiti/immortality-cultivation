@@ -9,7 +9,7 @@
   "header": {
     "v": 1,
     "gameId": "immortality-cultivation",
-    "rulesHash": "208fb8c5",
+    "rulesHash": "700c8139",
     "seed": 1,
     "stageId": "m0a-thanh-thach-ai",
     "preset": "challenge",
@@ -841,35 +841,35 @@
     "slotTyping": {
       "keys": [
         0,
-        377,
+        358,
         260,
-        36,
-        97
+        37,
+        89
       ],
       "eventKeys": [
         0,
-        371,
-        257,
-        37,
-        94
+        352,
+        256,
+        40,
+        88
       ],
       "uses": [
         0,
-        80,
-        43,
-        9,
-        15
+        76,
+        42,
+        8,
+        14
       ],
       "completed": [
         0,
-        85,
+        80,
         47,
-        9,
-        16
+        8,
+        15
       ]
     },
     "wardStats": {
-      "starts": 9,
+      "starts": 8,
       "blocks": 22
     },
     "slotUnlocks": [
@@ -886,40 +886,41 @@
         "wave": 4
       }
     ],
-    "bossTick": 31332,
+    "bossTick": 30495,
     "slotGrades": [
       [
         0,
         0,
-        2,
+        3,
         3,
         2,
         0
       ]
     ],
-    "realTimeMs": 671870.3333333334,
-    "trialMs": 121187,
+    "realTimeMs": 641352,
+    "trialMs": 115352,
     "grades": [
       "adept",
       "novice",
       "mastery",
       "adept",
-      "adept",
       "mastery",
       "adept",
+      "adept",
       "mastery",
-      "adept"
+      "mastery",
+      "novice"
     ],
     "drops": 12,
-    "fires": 9,
+    "fires": 10,
     "guaranteeFires": 1,
     "guaranteeDrops": 1,
-    "uniqueFires": 9,
-    "crowdKills": 195,
+    "uniqueFires": 10,
+    "crowdKills": 197,
     "talismanCrowdKills": 0,
-    "talismanDamage": 20419,
-    "baseSwordDamage": 12537,
-    "autoDamage": 3121,
+    "talismanDamage": 22494,
+    "baseSwordDamage": 11201,
+    "autoDamage": 2572,
     "trials": [
       {
         "tick": 5019,
@@ -1021,22 +1022,121 @@
         "grade": "mastery"
       },
       {
-        "tick": 20756,
+        "tick": 21053,
         "seat": 0,
         "uid": 4,
-        "elapsedMs": 14275,
+        "elapsedMs": 7170,
+        "kind": "truth",
+        "tier": "mortal",
+        "quick": true,
+        "talisman": "sword-ward",
+        "wave": 5,
+        "live": 7,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 90.3,
+        "sampledWpm": 35.0851744706012,
+        "readThinkMs": 3500,
+        "plannedElapsedMs": 7170,
+        "items": 1,
+        "chars": 5,
+        "limitMs": 8891,
+        "expectedMs": 5557,
+        "allowedSlips": 1,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 7750,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "170a646b"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 22529,
+        "seat": 0,
+        "uid": 5,
+        "elapsedMs": 5628,
+        "kind": "question",
+        "tier": "mortal",
+        "quick": true,
+        "talisman": "sword-ward",
+        "wave": 5,
+        "live": 1,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 90.3,
+        "sampledWpm": 33.835507251532086,
+        "readThinkMs": 3500,
+        "plannedElapsedMs": 5628,
+        "items": 1,
+        "chars": 5,
+        "limitMs": 8891,
+        "expectedMs": 5557,
+        "allowedSlips": 0,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 9873,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 0,
+          "timedOut": false,
+          "keysDigest": "16d908a5"
+        },
+        "grade": "mastery"
+      },
+      {
+        "tick": 22856,
+        "seat": 0,
+        "uid": 6,
+        "elapsedMs": 12522,
         "kind": "mend",
+        "tier": "mortal",
+        "quick": false,
+        "talisman": "cloudpiercer",
+        "wave": 5,
+        "live": 7,
+        "nearby": 0,
+        "targeted": false,
+        "hpPct": 96.3,
+        "sampledWpm": 36.305580472840255,
+        "readThinkMs": 5000,
+        "plannedElapsedMs": 12522,
+        "items": 2,
+        "chars": 15,
+        "limitMs": 16776,
+        "expectedMs": 10485,
+        "allowedSlips": 0,
+        "score": {
+          "accBps": 10000,
+          "speedBps": 8373,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 1,
+          "timedOut": false,
+          "keysDigest": "543cecca"
+        },
+        "grade": "adept"
+      },
+      {
+        "tick": 26603,
+        "seat": 0,
+        "uid": 7,
+        "elapsedMs": 13386,
+        "kind": "truth",
         "tier": "spirit",
         "quick": false,
         "talisman": "swordfall-formation",
-        "wave": 5,
-        "live": 2,
+        "wave": 6,
+        "live": 7,
         "nearby": 0,
         "targeted": false,
-        "hpPct": 83.3,
-        "sampledWpm": 35.0851744706012,
+        "hpPct": 91.5,
+        "sampledWpm": 36.167720114910416,
         "readThinkMs": 6500,
-        "plannedElapsedMs": 14275,
+        "plannedElapsedMs": 13386,
         "items": 3,
         "chars": 17,
         "limitMs": 20273,
@@ -1044,179 +1144,113 @@
         "allowedSlips": 1,
         "score": {
           "accBps": 10000,
-          "speedBps": 8876,
+          "speedBps": 9465,
           "questionErrors": 0,
           "slips": 0,
           "corrected": 1,
           "timedOut": false,
-          "keysDigest": "a1bff263"
+          "keysDigest": "157b0fd5"
         },
         "grade": "adept"
       },
       {
-        "tick": 24114,
+        "tick": 28921,
         "seat": 0,
-        "uid": 5,
-        "elapsedMs": 20160,
-        "kind": "scripture",
-        "tier": "spirit",
-        "quick": false,
-        "talisman": "swordfall-formation",
-        "wave": 5,
-        "live": 4,
-        "nearby": 1,
-        "targeted": true,
-        "hpPct": 93.9,
-        "sampledWpm": 39.85998193165602,
-        "readThinkMs": 2000,
-        "plannedElapsedMs": 20160,
-        "items": 1,
-        "chars": 45,
-        "limitMs": 26240,
-        "expectedMs": 16400,
-        "allowedSlips": 2,
-        "score": {
-          "accBps": 10000,
-          "speedBps": 8134,
-          "questionErrors": 0,
-          "slips": 0,
-          "corrected": 6,
-          "timedOut": false,
-          "keysDigest": "7b6076c2"
-        },
-        "grade": "adept"
-      },
-      {
-        "tick": 26452,
-        "seat": 0,
-        "uid": 6,
-        "elapsedMs": 16800,
-        "kind": "question",
+        "uid": 8,
+        "elapsedMs": 17620,
+        "kind": "mend",
         "tier": "heaven",
         "quick": false,
         "talisman": "celestial-sword-rain",
-        "wave": 5,
-        "live": 0,
-        "nearby": 0,
+        "wave": 6,
+        "live": 16,
+        "nearby": 11,
         "targeted": false,
-        "hpPct": 91.4,
-        "sampledWpm": 39.29687744879451,
+        "hpPct": 91,
+        "sampledWpm": 37.141279701724976,
         "readThinkMs": 8000,
-        "plannedElapsedMs": 16800,
+        "plannedElapsedMs": 17620,
         "items": 4,
-        "chars": 25,
-        "limitMs": 27062,
-        "expectedMs": 16914,
+        "chars": 26,
+        "limitMs": 27611,
+        "expectedMs": 17257,
         "allowedSlips": 1,
         "score": {
           "accBps": 10000,
-          "speedBps": 10067,
+          "speedBps": 9793,
           "questionErrors": 0,
           "slips": 0,
           "corrected": 1,
           "timedOut": false,
-          "keysDigest": "3f0d27f5"
+          "keysDigest": "fdeceaca"
         },
         "grade": "mastery"
       },
       {
-        "tick": 28948,
-        "seat": 0,
-        "uid": 7,
-        "elapsedMs": 15986,
-        "kind": "mend",
-        "tier": "spirit",
-        "quick": false,
-        "talisman": "crescent-barrage",
-        "wave": 6,
-        "live": 3,
-        "nearby": 1,
-        "targeted": true,
-        "hpPct": 89.9,
-        "sampledWpm": 36.05593964595057,
-        "readThinkMs": 6500,
-        "plannedElapsedMs": 15986,
-        "items": 3,
-        "chars": 20,
-        "limitMs": 21920,
-        "expectedMs": 13700,
-        "allowedSlips": 1,
-        "score": {
-          "accBps": 10000,
-          "speedBps": 8569,
-          "questionErrors": 0,
-          "slips": 0,
-          "corrected": 2,
-          "timedOut": false,
-          "keysDigest": "2a378d57"
-        },
-        "grade": "adept"
-      },
-      {
-        "tick": 30552,
+        "tick": 30312,
         "seat": 0,
         "uid": 10,
-        "elapsedMs": 6093,
+        "elapsedMs": 5247,
         "kind": "question",
         "tier": "mortal",
         "quick": true,
         "talisman": "radiant-step",
         "wave": 6,
-        "live": 1,
+        "live": 0,
         "nearby": 0,
         "targeted": false,
-        "hpPct": 78.4,
-        "sampledWpm": 37.0195818371789,
+        "hpPct": 87.9,
+        "sampledWpm": 34.349276693518675,
         "readThinkMs": 3500,
-        "plannedElapsedMs": 6093,
+        "plannedElapsedMs": 5247,
         "items": 1,
-        "chars": 7,
-        "limitMs": 9987,
-        "expectedMs": 6242,
+        "chars": 4,
+        "limitMs": 8342,
+        "expectedMs": 5214,
         "allowedSlips": 0,
         "score": {
           "accBps": 10000,
-          "speedBps": 10244,
+          "speedBps": 9937,
           "questionErrors": 0,
           "slips": 0,
           "corrected": 0,
           "timedOut": false,
-          "keysDigest": "1198e69f"
+          "keysDigest": "ccbd0411"
         },
         "grade": "mastery"
       },
       {
-        "tick": 31281,
+        "tick": 31214,
         "seat": 0,
         "uid": 9,
-        "elapsedMs": 14847,
+        "elapsedMs": 20753,
         "kind": "truth",
         "tier": "spirit",
         "quick": false,
         "talisman": "swordfall-formation",
         "wave": 6,
-        "live": 0,
+        "live": 1,
         "nearby": 0,
         "targeted": false,
-        "hpPct": 82,
-        "sampledWpm": 30.18919900262258,
+        "hpPct": 89.9,
+        "sampledWpm": 27.04876806818041,
         "readThinkMs": 6500,
-        "plannedElapsedMs": 14847,
+        "plannedElapsedMs": 20753,
         "items": 3,
         "chars": 20,
         "limitMs": 21920,
         "expectedMs": 13700,
         "allowedSlips": 1,
         "score": {
-          "accBps": 9444,
-          "speedBps": 9227,
-          "questionErrors": 1,
-          "slips": 1,
-          "corrected": 0,
+          "accBps": 10000,
+          "speedBps": 6601,
+          "questionErrors": 0,
+          "slips": 0,
+          "corrected": 2,
           "timedOut": false,
-          "keysDigest": "78f49489"
+          "keysDigest": "0cf9bf4e"
         },
-        "grade": "adept"
+        "grade": "novice"
       }
     ],
     "seed": 1,
@@ -1299,9 +1333,9 @@
         },
         {
           "pick": 4,
-          "openedAt": 18558,
-          "startedAt": 18594,
-          "commandAt": 18717,
+          "openedAt": 18736,
+          "startedAt": 18772,
+          "commandAt": 18895,
           "choice": "insight-resonance",
           "word": "chair",
           "typed": "chair",
@@ -1313,13 +1347,13 @@
         },
         {
           "pick": 5,
-          "openedAt": 24780,
-          "startedAt": 24816,
-          "commandAt": 24927,
+          "openedAt": 24366,
+          "startedAt": 24402,
+          "commandAt": 24531,
           "choice": "afterglow-blades",
-          "word": "insect",
-          "typed": "insect",
-          "plannedTicks": 111,
+          "word": "basket",
+          "typed": "basket",
+          "plannedTicks": 129,
           "keys": 6,
           "wrongKeys": 0,
           "abandons": 0,
@@ -1327,14 +1361,14 @@
         },
         {
           "pick": 6,
-          "openedAt": 30711,
-          "startedAt": 30747,
-          "commandAt": 30853,
+          "openedAt": 29856,
+          "startedAt": 29892,
+          "commandAt": 30016,
           "choice": "tribulation-conduit",
-          "word": "chair",
-          "typed": "chair",
-          "plannedTicks": 106,
-          "keys": 5,
+          "word": "heater",
+          "typed": "heater",
+          "plannedTicks": 124,
+          "keys": 6,
           "wrongKeys": 0,
           "abandons": 0,
           "synthetic": false
@@ -1372,7 +1406,7 @@
         {
           "wave": 5,
           "completed": true,
-          "healX10000": 0,
+          "healX10000": 600000,
           "capX10000": 2000000,
           "hitCap": false
         },
@@ -1386,11 +1420,11 @@
       ]
     },
     "outcome": "victory",
-    "endTick": 33041,
-    "simulatedTicks": 33041,
+    "endTick": 31560,
+    "simulatedTicks": 31560,
     "endWave": 6,
     "endedThrough": 6,
-    "hp": 967,
+    "hp": 899,
     "hpMax": 1000,
     "waveHp": [
       {
@@ -1416,40 +1450,40 @@
       },
       {
         "wave": 4,
-        "tick": 18558,
-        "hp": 833,
+        "tick": 18736,
+        "hp": 903,
         "hpMax": 1000,
-        "pct": 83.3
+        "pct": 90.3
       },
       {
         "wave": 5,
-        "tick": 24780,
-        "hp": 914,
+        "tick": 24366,
+        "hp": 915,
         "hpMax": 1000,
-        "pct": 91.4
+        "pct": 91.5
       },
       {
         "wave": 6,
-        "tick": 31009,
-        "hp": 820,
+        "tick": 30010,
+        "hp": 879,
         "hpMax": 1000,
-        "pct": 82
+        "pct": 87.9
       }
     ],
     "damage": {
-      "typed": 32956,
+      "typed": 33695,
       "total": 38343,
-      "slot1": 12537,
-      "mechanism": 2266,
+      "slot1": 11201,
+      "mechanism": 2076,
       "consumable": 0,
       "formation": 0,
-      "auto": 3121,
+      "auto": 2572,
       "typedBySlot": [
         0,
-        12537,
-        12128,
+        11201,
+        11742,
         0,
-        8291,
+        10752,
         0
       ],
       "seal": 0,
@@ -1457,51 +1491,49 @@
     },
     "economy": {
       "earned": 945,
-      "spent": 885,
-      "left": 260
+      "spent": 825,
+      "left": 320
     },
     "incoming": {
       "bySpecies": {
-        "nham-vien": 372,
-        "thiet-giap-tru": 507,
-        "phong-lang": 110,
+        "nham-vien": 135,
+        "thiet-giap-tru": 214,
+        "phong-lang": 71,
         "thach-thu": 21,
-        "hoa-nha": 98,
-        "lang-dau-dan": 2,
-        "thiet-boi-lang-vuong": 103
+        "hoa-nha": 110,
+        "thiet-boi-lang-vuong": 40
       },
       "byDef": {
-        "nham-vien-throw-heart": 372,
-        "thiet-giap-tru-ram": 470,
-        "hero-strike:melee": 170,
-        "hoa-nha-dive-heart": 98,
-        "vuong-vo-xe": 40,
-        "vuong-thiet-boi-xung": 63
+        "nham-vien-throw-heart": 135,
+        "thiet-giap-tru-ram": 203,
+        "hero-strike:melee": 103,
+        "hoa-nha-dive-heart": 110,
+        "vuong-vo-xe": 40
       },
       "lethal": null
     },
     "control": {
-      "hardTicks": 1298,
-      "foeTicks": 109932,
-      "maxBeastPct": 34.970238095238095,
+      "hardTicks": 515,
+      "foeTicks": 95081,
+      "maxBeastPct": 34.840425531914896,
       "worst": {
-        "tick": 23030,
-        "serial": 302,
-        "species": "nham-vien",
-        "age": 672,
-        "hardTicks": 235,
+        "tick": 15950,
+        "serial": 196,
+        "species": "lang-dau-dan",
+        "age": 376,
+        "hardTicks": 131,
         "mode": "downed"
       }
     },
     "stats": {
-      "words": 184,
-      "keys": 916,
-      "wrongKeys": 43,
-      "strayKeys": 13,
+      "words": 169,
+      "keys": 839,
+      "wrongKeys": 40,
+      "strayKeys": 10,
       "kills": 452,
-      "maxLive": 20,
+      "maxLive": 21,
       "movedTicks": 0,
-      "releases": 2,
+      "releases": 3,
       "ultimates": 0,
       "rejected": {}
     },
@@ -1643,150 +1675,135 @@
       },
       {
         "tick": 16800,
-        "world": "636c8c1b",
-        "local": "4041e462"
+        "world": "28848ce0",
+        "local": "b990955a"
       },
       {
         "tick": 17400,
-        "world": "8ba0edc7",
-        "local": "e0d26793"
+        "world": "7d4804a8",
+        "local": "56193ab8"
       },
       {
         "tick": 18000,
-        "world": "36e9c08a",
-        "local": "15c94e02"
+        "world": "a3f3c834",
+        "local": "b56f0d33"
       },
       {
         "tick": 18600,
-        "world": "42057745",
-        "local": "58a97046"
+        "world": "7541ac14",
+        "local": "6333404b"
       },
       {
         "tick": 19200,
-        "world": "04c5b6ee",
-        "local": "98383b16"
+        "world": "b3db057f",
+        "local": "5b0deba1"
       },
       {
         "tick": 19800,
-        "world": "936e80d8",
-        "local": "424cfce6"
+        "world": "123576b9",
+        "local": "39b24b61"
       },
       {
         "tick": 20400,
-        "world": "788cc69c",
-        "local": "63d6a817"
+        "world": "934dc1e6",
+        "local": "f164b9d8"
       },
       {
         "tick": 21000,
-        "world": "d7d22360",
-        "local": "94d7cc1b"
+        "world": "98453843",
+        "local": "7865a8b2"
       },
       {
         "tick": 21600,
-        "world": "e3695d9a",
-        "local": "71350e24"
+        "world": "39aca5e1",
+        "local": "d1c5788e"
       },
       {
         "tick": 22200,
-        "world": "4d2e3821",
-        "local": "4e23b1e0"
+        "world": "5bf04927",
+        "local": "2ba386ae"
       },
       {
         "tick": 22800,
-        "world": "8548f8a1",
-        "local": "22a5a405"
+        "world": "0570aacb",
+        "local": "c8b82835"
       },
       {
         "tick": 23400,
-        "world": "fd5c1d31",
-        "local": "c07e78bc"
+        "world": "b4375ec7",
+        "local": "5823fe97"
       },
       {
         "tick": 24000,
-        "world": "10e4e0e9",
-        "local": "f89649a2"
+        "world": "7cb49f28",
+        "local": "a0cc05e9"
       },
       {
         "tick": 24600,
-        "world": "e83ff2f4",
-        "local": "0d260ed6"
+        "world": "55f4477d",
+        "local": "a881b733"
       },
       {
         "tick": 25200,
-        "world": "652a42f5",
-        "local": "ff6a4ef3"
+        "world": "57c0761b",
+        "local": "09e80853"
       },
       {
         "tick": 25800,
-        "world": "589a104a",
-        "local": "e6e46cd3"
+        "world": "9ea99431",
+        "local": "aec2dc53"
       },
       {
         "tick": 26400,
-        "world": "61c7d5da",
-        "local": "12891ae0"
+        "world": "d8213f47",
+        "local": "fcc926fd"
       },
       {
         "tick": 27000,
-        "world": "77476b7a",
-        "local": "bd4ca8fc"
+        "world": "b90fae93",
+        "local": "65a407f9"
       },
       {
         "tick": 27600,
-        "world": "6821499b",
-        "local": "bbe09327"
+        "world": "d7c6667b",
+        "local": "d8c30900"
       },
       {
         "tick": 28200,
-        "world": "453696a2",
-        "local": "bc7b1371"
+        "world": "cb5e3800",
+        "local": "aa539388"
       },
       {
         "tick": 28800,
-        "world": "d2e2af51",
-        "local": "247bf7b6"
+        "world": "649faeb0",
+        "local": "b389a1e5"
       },
       {
         "tick": 29400,
-        "world": "17ba4f4a",
-        "local": "69ef61cf"
+        "world": "92e8730a",
+        "local": "f2010941"
       },
       {
         "tick": 30000,
-        "world": "fd18f19c",
-        "local": "77841233"
+        "world": "c49e08a8",
+        "local": "db12633f"
       },
       {
         "tick": 30600,
-        "world": "3cee7ddd",
-        "local": "998b1a86"
+        "world": "e7349c7d",
+        "local": "37c38d3b"
       },
       {
         "tick": 31200,
-        "world": "fcb937bb",
-        "local": "fb83f3f5"
+        "world": "b088a917",
+        "local": "c019e12a"
       },
       {
-        "tick": 31800,
-        "world": "6e830563",
-        "local": "130f95e7"
-      },
-      {
-        "tick": 32400,
-        "world": "2bf1ddbc",
-        "local": "9302342f"
-      },
-      {
-        "tick": 33000,
-        "world": "666f03ad",
-        "local": "54da8af7"
-      },
-      {
-        "tick": 33041,
-        "world": "891bfd0a",
-        "local": "e07bb8d9"
+        "tick": 31560,
+        "world": "d3332f0f",
+        "local": "125ceb12"
       }
     ]
   },
-  "resultSha256": "e4d2746bd39b88bce9660d1dfdd3ba77ac70a7d0be65a22768e42480ca1eaff3"
+  "resultSha256": "26e919cf95acc6c958b1047b28e7dbad3c8ea0d69a6e6e34251dc0b93dee3959"
 }

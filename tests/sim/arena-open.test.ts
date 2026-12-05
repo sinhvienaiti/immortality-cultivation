@@ -233,10 +233,10 @@ describe("602b open arena", () => {
     expect(createReplayHeader(request,[],0,1000,"hash").arena).toBe("open");
     expect(matchRulesHash(stage,{mode:"survival",arena:"open"})).not.toBe(matchRulesHash(stage,{mode:"survival"}));
   });
-  it("pins xa85 headers while preserving blocked cells and flow hashes", () => {
+  it("pins xa90 headers while preserving blocked cells and flow hashes", () => {
     const pins=[
-      [undefined,"329cc751e93f9878d03bb224ffd5b5cc6011e949c91e255533e219d21a4b79e7","ddf50ac0e0613e541ab3e963d613842fe735a1c242e95e7ea6d5a577df7b89dc","5285d5ce68ef5b93fb29044b88dae365146edb3ba82e404366d344eb3372f9df"],
-      ["fan","5ab31c91312260da1584122691efe592d4e6acd09aad1b9244d43d565f6100fe","55c16c893b3a2543443b0d1d040c198858e75df9da5c0892df548e1a781c3cb0","81bcea113da5af122423aea39106396eebe6f2a9f6a26c4b7b942ea50fcc1bde"],
+      [undefined,"4e51b6fe0bc5e42791c9599cfc1cf2ea02fe8dbe5df53694fdd2a5cfa4fd6f5c","ddf50ac0e0613e541ab3e963d613842fe735a1c242e95e7ea6d5a577df7b89dc","5285d5ce68ef5b93fb29044b88dae365146edb3ba82e404366d344eb3372f9df"],
+      ["fan","54fd4de617cde89eb14b2c9b5a773c4405e3dc6cd76fecc76ba9f3bee923de77","55c16c893b3a2543443b0d1d040c198858e75df9da5c0892df548e1a781c3cb0","81bcea113da5af122423aea39106396eebe6f2a9f6a26c4b7b942ea50fcc1bde"],
     ] as const;
     for(const [arena,hpin,bpin,fpin] of pins) {const h=survivalHeader({seed:1,preset:"balanced",bot:"standard",policy:"stand",arena}),f=createField(stageOf(h));expect(sha(JSON.stringify(h))).toBe(hpin);expect(sha(f.blocked)).toBe(bpin);expect(sha(JSON.stringify(f.flows))).toBe(fpin);}
   });

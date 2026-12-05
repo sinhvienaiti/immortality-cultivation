@@ -163,7 +163,7 @@ describe("T8 trial hand and unchanged slots", () => {
     expect(rebuild(run.header,run.log!,run.endTick,false).hashes()).toEqual({world:run.checkpoints.at(-1)!.world,local:run.checkpoints.at(-1)!.local});
   });
 
-  it("retains option keys and pins the deliberate xa85 header/results when options are absent", () => {
+  it("retains option keys and pins the deliberate xa90 header/results when options are absent", () => {
     const saved=JSON.parse(readFileSync(new URL("./fixtures/xa52-slots.json",import.meta.url),"utf8"));
     expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(matrix(2).filter(o=>o.preset==="balanced").length);
     expect(key(base)).toBe("lac-kiem-tran:balanced:standard:stand:greedy-damage:1");

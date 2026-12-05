@@ -175,7 +175,7 @@ describe("612 Still Mind Aegis", () => {
     const { rulesHash, ...legacyHeader } = baseline.header;
     const { rulesHash: currentRulesHash, ...currentHeader } = header;
     expect(currentHeader).toEqual(legacyHeader);
-    expect(currentRulesHash).toBe(rulesHash); // xa85 changes the rules digest; this talisman match stays identical.
+    expect(currentRulesHash).toBe(rulesHash); // xa90 changes the rules digest and Swordfall targets; compare the regenerated full match.
     expect(result.checkpoints).toEqual(baseline.result.checkpoints);
     expect(JSON.stringify(result)).toBe(JSON.stringify(baseline.result));
     expect(createHash("sha256").update(JSON.stringify(result)).digest("hex")).toBe(baseline.resultSha256);
