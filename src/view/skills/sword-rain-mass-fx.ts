@@ -15,10 +15,11 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v15", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v16", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
+const K_ULT = "/art-src/lab/vfx/metal-ult/";
 /** Formation still. Hook: swap to the TP2 continuous field once it is approved (same C4 grid → set RUNE cells to FULL). */
 export const FIELD_ART = MASS + "C4-alpha.png";
 type Rect = readonly [number, number, number, number];
@@ -168,7 +169,7 @@ export class SwordRainMassFx {
   private readonly textures: THREE.Texture[] = [];
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
-  private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
+  private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
   private burst!: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
@@ -227,9 +228,9 @@ export class SwordRainMassFx {
     const tex = async (path: string): Promise<THREE.Texture> => {
       const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
-    const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt, craterArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
+    const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt, craterArt, crackArt, crackGlowArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
       FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
-      V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png", V3 + "contact-big1.png"].map(tex));
+      V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png", V3 + "contact-big1.png", K_ULT + "impact-crack-b.png", K_ULT + "impact-crack-b-glow.png"].map(tex));
     const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul: boolean | "mono" | "cut" = false, clip = false): Cards => {
       const c = new Cards(texture, n, name, add, order, premul, clip); this.batches.push(c); this.group.add(c.mesh); return c;
     };
@@ -250,6 +251,8 @@ export class SwordRainMassFx {
     // contact-big1 crater under each big sword (normal blend, its dark hole kept by alpha), plus a second pass of its
     // near half and a dust2-b puff drawn after the pillar so the near rim overlaps the blade base.
     this.crater = make(craterArt!, 6, "crater", false, 2);
+    // v16: impact-crack-b (+glow) radiating from each big-sword base, additive over its black ground.
+    this.crack = make(crackArt!, 6, "crack", true, 3); this.crackGlow = make(crackGlowArt!, 6, "crack-glow", true, 3);
     // v14: soft dust2-b/c puffs drawn after the pillar hide its base (no half-crater card, no straight edge).
     this.dustFront = [make(dustB!, 12, "dust-front-b", true, 10, true), make(dustC!, 12, "dust-front-c", true, 10, true)];
     this.burst = make(burst!, 60, "burst", true, 12, true);
@@ -460,6 +463,11 @@ export class SwordRainMassFx {
     const cam = this.host.camera, d = w * 2, turn = g.land * 37.1 % (Math.PI * 2);
     const a = smooth01(age / .06) * alpha, tint: readonly [number, number, number] = [1.15, 1, .85];
     this.crater.put(cam, "ground", x, .05, z, d, d, turn, FULL, a, 1, tint);
+    // v16: cracks grow out from the base over .15 s at the slam (alpha fades with the forest via `alpha`).
+    const grow = smooth01(age / .15), cd = d * 1.5 * (.35 + .65 * grow), earth: readonly [number, number, number] = [1, .62, .3];
+    this.crackGlow.put(cam, "ground", x, .06, z, cd * 1.1, cd * 1.1, turn, FULL, a * grow * .45, 1, earth);
+    this.crack.put(cam, "ground", x, .07, z, cd, cd, turn, FULL, a * grow * .85, age < .2 ? 1.4 : 1, earth);
+    this.drawBigDebris(x, z, age, g, alpha, w);
     // Three overlapping dust2-b/c puffs at the blade base: a short burst at the slam, then they hold a soft
     // mid frame low and faint through the aftermath so the base never shows a hard edge.
     const burst = Math.max(0, 1 - age / .67);
@@ -469,6 +477,8 @@ export class SwordRainMassFx {
         cellOf(DUST, f), (.22 + .45 * burst) * alpha, 1);
     }
   }
+  /** Hook: rock chunks thrown up at the big-sword slam (sprite in progress; nothing drawn until approved). */
+  private drawBigDebris(_x: number, _z: number, _age: number, _g: Big, _alpha: number, _w: number): void { /* debris sprite pending */ }
   /** Hook: animated swirl around a big sword (a ribbon strip as a rising, rotating, scrolling spiral that forms on
    * landing and unwinds; art in progress, nothing drawn until approved). */
   private drawSwirl(_x: number, _z: number, _base: number, _h: number, _age: number, _g: Big, _alpha: number): void { /* swirl art pending */ }

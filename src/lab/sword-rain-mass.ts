@@ -38,7 +38,7 @@ const fx = new SwordRainMassFx({ layer: view.layers.fx, camera: view.camera,
   hand: out => caster.hand(out),
   release: () => caster.release("k7", MASS_RAIN.centreX, MASS_RAIN.centreZ),
   impact: (wave, x, z, strength) => { impacts.push({ wave, at: fx.time, x, z, strength }); light.position.set(x, 1.5, z); if (strength >= 1) hitStop = .07; },
-  swordHit: (x, z) => knock(x, z, 1.6, 1.0, .3, false),
+  swordHit: (x, z) => knock(x, z, 1.8, 1.6, .32, false),
 }, quality);
 for (let i = 0; i < 200; i++) victims.push({ x: 0, z: 0, hitAt: -100, hits: 0, next: 0, force: 0, sx: 0, sz: 0, ex: 0, ez: 0, knockAt: -100, knockLen: .25, flashAt: -100, big: false });
 let hitStop = 0, impactsSeen = 0;
@@ -100,17 +100,17 @@ function update(dt: number): void {
   if (fx.time >= 0 && fx.time < 1.3) caster.charge("k7", Math.min(1, fx.time / 1.3), MASS_RAIN.centreX, MASS_RAIN.centreZ);
   caster.update(dt); fx.update(dt);
   phase = fx.time < 0 ? "Ready" : fx.time < 1.3 ? "M1 · Charge" : fx.time < 4.8 ? "M2 · Sword streams" : fx.time < 6.2 ? "M3 · Big swords" : "M4 · Fade";
-  // Big swords: a bigger knock (1.2 m) with a hop for foes within 6 m of the hit (view-only, no sim).
+  // Big swords: a bigger knock (3.2 m) with a hop for foes within 6 m of the hit (view-only, no sim).
   for (; impactsSeen < impacts.length; impactsSeen++) {
     const hit = impacts[impactsSeen]!;
-    if (hit.strength >= 1) knock(hit.x, hit.z, 6, 2.0, .35, true);
+    if (hit.strength >= 1) knock(hit.x, hit.z, 6, 3.2, .4, true);
   }
   for (const p of parts) {
     let n = 0;
     for (let i = p.species; i < count; i += 2) {
       const v = victims[i]!, k = knockNow(v), kAge = elapsed - v.knockAt, fAge = elapsed - v.flashAt;
-      // v14: small ~1 m push + .4 m hop; big ~2 m push, .8 m hop and a tumble up to 35° that recovers over .7 s.
-      const hop = kAge >= 0 && kAge < .5 ? Math.sin(kAge / .5 * Math.PI) * (v.big ? .8 : .4) : 0;
+      // v16: small ~1.6 m push + .8 m hop; big ~3.2 m push, 1.6 m hop and a tumble up to 35° that recovers over .7 s.
+      const hl = v.big ? .6 : .45, hop = kAge >= 0 && kAge < hl ? Math.sin(kAge / hl * Math.PI) * (v.big ? 1.6 : .8) : 0;
       const tl = v.big ? .7 : .35, stagger = kAge >= 0 && kAge < tl ? Math.sin(Math.min(1, kAge / tl * 1.6) * Math.PI * .5) * (1 - smooth01((kAge - tl * .5) / (tl * .5))) * (v.big ? .61 : .25) : 0;
       pos.set(v.x + v.sx + (v.ex - v.sx) * k, hop, v.z + v.sz + (v.ez - v.sz) * k);
       euler.set(-stagger, Math.atan2(caster.x - v.x, caster.z - v.z), stagger * (i % 2 ? -.6 : .6)); quat.setFromEuler(euler);
