@@ -639,6 +639,16 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
         duration: cue.phase === "pulse" ? .1 : cue.phase === "close" ? .45 : .65, send: reduced ? .025 : .1, rate: cue.enemy ? .82 : 1 });
       return;
     }
+    if (cue.kind === "emerge") {
+      // Recorded ingredients only: an ash cast slowed into a rumble, a stone impact for the break-out, a thunder crack.
+      const g = reduced ? -6 : 0;
+      if (cue.phase === "rumble") ingredient("cast", "ash", { bus: "enemies", rate: .62, gainDb: g - 4, duration: 1.1, send: reduced ? .04 : .12 });
+      else if (cue.phase === "burst") {
+        ingredient("impact-stone", "earth", { bus: "enemies", rate: .7, gainDb: g + 2, duration: .8, major: true, send: reduced ? .05 : .18 });
+        ingredient("world-close", "earth", { bus: "enemies", rate: .8, gainDb: g - 6, duration: 1.4, send: reduced ? .05 : .25 });
+      } else ingredient("impact-spirit", "thunder", { bus: "enemies", rate: .85, gainDb: g - 5, duration: .5, send: reduced ? .04 : .2 });
+      return;
+    }
     const base: AudioPlayOptions = { bus: "enemies", rate: cue.element === "earth" ? .76 : .82, gainDb: reduced ? -5 : 0, send: reduced ? .04 : .15 };
     if (cue.phase === "charge") ingredient("cast", cue.element === "earth" ? "ash" : cue.element, { ...base, duration: 1.5 });
     if (cue.phase === "launch") ingredient("flyby", cue.element, { ...base, gainDb: (base.gainDb ?? 0) - 4, duration: .6 });

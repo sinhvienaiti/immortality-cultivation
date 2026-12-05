@@ -27,6 +27,7 @@ import type { CrowdInstance } from "./crowd";
 import type { Renderer3D } from "./renderer";
 import { levelAim } from "../lab/xiangliu-cobra";
 import { createXiangliuSkillFx, RAIN_SLOTS, type Residue, type XiangliuElement, type XiangliuSkillFx } from "./xiangliu-fx/skill-fx";
+import { createXiangliuEmergeFx, type XiangliuEmergeFx } from "./xiangliu-fx/emerge-fx";
 import { HEAD_ELEMENT } from "./xiangliu-fx/blast-table";
 import { emitViewSound, bossSoundElement } from "../audio/skill-cues";
 import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
@@ -1300,6 +1301,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   const spit = { serial: -1, on: false, kit: KITS.fire, look: HEAD_ORB["head-1"]!, launch: new THREE.Vector3(), target: new THREE.Vector3(), launched: false };
   /** Skill VFX power pass (owner 29/11 "sao kỹ năng của boss nhìn xấu vậy"): ./xiangliu-fx/skill-fx.ts. */
   let skill: XiangliuSkillFx | null = null;
+  let emerge: XiangliuEmergeFx | null = null;
   /** Skill VFX colour per head (element, sparks): the derived lock-ring tints read pink on the ember and lava heads. */
   const EMBER = [1, .52, .2] as const;
   /** Round 2 (29/11 judges: "only fire and violet are distinct"): one clearly separate hue per head, plus how smoky it is. */
@@ -1793,18 +1795,23 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
     savedMatrix.length = 0;
   }
   // ── Build ──
+  let emergeFx!: XiangliuEmergeFx;
   try {
     const [, loadedSkill] = await Promise.all([buildNecks(), (async () => {
-      const [, , , loaded] = await Promise.all([buildSmoke(), buildSpit(), buildPitDecal(),
-        createXiangliuSkillFx(VFX, (url) => texture(url), camera, reduced)]);
+      const [, , , loaded, loadedEmerge] = await Promise.all([buildSmoke(), buildSpit(), buildPitDecal(),
+        createXiangliuSkillFx(VFX, (url) => texture(url), camera, reduced),
+        // Owner 06/12: the break-out of the ground (dust column with lightning hidden inside), on the rise clock.
+        createXiangliuEmergeFx(VFX, (url) => texture(url))]);
+      emergeFx = loadedEmerge;
       // Upload library art while the worker resizes model maps, before the first charge can start.
       await preloadTextures(textures);
       return loaded;
     })()]);
-    skill = loadedSkill;
+    skill = loadedSkill; emerge = emergeFx;
   } finally { resizeWorker?.terminate(); }
   await uploads;
   fx.add(skill.group); // fx children are placed in world coordinates
+  fx.add(emergeFx.group);
   if (renderer) {
     // Warm boss and skill shaders during preload, before their first visible pose or spit.
     const hidden: THREE.Object3D[] = [];
@@ -1895,6 +1902,9 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   const animator = new BossAnimator(new THREE.Object3D(), [], BOSS_ASSETS.taotie);
   const heroWorld = new THREE.Vector3(Number.NaN, 0, Number.NaN), worldQ = new THREE.Quaternion(), worldInv = new THREE.Quaternion();
   let anchored = false, riseT = 0, sinkT = 0, dying = false, flinchT = -1, realT = 0;
+  /** Emergences so far (first rise and each burrow re-emergence): varies the dust and bolt layout. */
+  let emergeSeed = 0, lastRiseT = 0;
+  const pitCentre = new THREE.Vector3();
   let pendingAttack: { at: number; def?: string; toX?: number; toZ?: number; id?: number } | null = null;
   const sinkPos = new THREE.Vector3();
   let burrow: World["boss"]["burrow"], burrowX = 0, burrowZ = 0, burrowTick = 0, burrowStart = -1, burrowMoved = false;
@@ -1982,6 +1992,16 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       hitFlinch = flinchT >= 0 ? Math.sin(Math.PI * flinchT / .5) * .5 : 0;
       pose(time);
       updateShoves();
+      if (emerge) {
+        if (debugEmerge.__xlEmerge !== emergeProbe) debugEmerge.__xlEmerge = emergeProbe; // the boss being posed owns the probe
+        if (riseT < lastRiseT) emergeSeed += 1;
+        lastRiseT = riseT;
+        // __xlEmergeOff: capture A/B switch (scripts/capture/xiangliu-emerge.mjs measures the rise with and without it).
+        emerge.update(dying || (globalThis as { __xlEmergeOff?: boolean }).__xlEmergeOff ? -1 : riseT, pitCentre.copy(root.position), RADIUS * WORLD_SCALE, camera, emergeSeed * 1.37 + .5, reduced());
+        if (emerge.shake > shakeNow && reducedVfx("xiangliu", reduced()).screenShake) shakeNow = emerge.shake;
+        const l = emerge.light;
+        if (l.intensity > blastLight.intensity) { blastLight.position.copy(l.pos); blastLight.color.copy(l.colour); blastLight.intensity = l.intensity; blastLight.distance = l.distance; }
+      }
       if (skill) {
         skill.end();
         // The skill's light (mouth glow, travelling orb light, blast) drives the one shared point light: no new lights,
@@ -2008,6 +2028,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       decalOpacity(rise * fade);
     },
     dispose(): void {
+      if (debugEmerge.__xlEmerge === emergeProbe) delete debugEmerge.__xlEmerge;
       if (renderer) renderer.stage.composer.removePass(heatHaze);
       if (scene) { scene.onBeforeRender = before ?? (() => {}); scene.onAfterRender = after ?? (() => {}); }
       animator.dispose();
@@ -2021,6 +2042,13 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       images.forEach((image) => image.close?.());
       heatHaze.dispose();
     },
+  };
+  // Capture probe (read-only getters; the posed boss claims it): the emergence clock and the pit on screen.
+  const debugEmerge = globalThis as { __xlEmerge?: unknown }, probeV = new THREE.Vector3();
+  const emergeProbe = {
+    get age() { return root.visible && !dying ? riseT : -1; },
+    get seed() { return emergeSeed; },
+    screen() { probeV.copy(root.position).project(camera); return { x: probeV.x * .5 + .5, y: .5 - probeV.y * .5 }; },
   };
   if (renderer) {
     // Seed the hidden render with a real, risen pose. Keep the birth clock, anchor and solver state

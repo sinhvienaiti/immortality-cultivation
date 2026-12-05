@@ -23,7 +23,9 @@ const copies = [
   ...heads.flatMap((h) => [[`${h}.head.glb`, `${h}.head.glb`], [`${h}.neck-lod.glb`, `${h}.neck.glb`]].map(([f, t]) => [`art-src/kings/xiangliu-v4/dark/tripo/${f}`, `beasts/kings/xiangliu/${t}`])),
   ["art-src/kings/xiangliu-v4/pit/lava-pit-b.v1-try1-alpha-clean.png", "beasts/kings/xiangliu/lava-pit.png"],
   ...["beast/beast-death-ink-smoke", "meta/meditation-heart-demon-smoke-loop", "boss/boss-death-ink-smoke-ring", "earth/earth-ground-impact", "fire/fire-spark-spray",
-    "thunder/thunder-scorch-crack-top", "fire/fire-ring-burst", "cutin-mat/cutin-ember-drift"]
+    "thunder/thunder-scorch-crack-top", "fire/fire-ring-burst", "cutin-mat/cutin-ember-drift",
+    // Owner 06/12 emergence (src/view/xiangliu-fx/emerge-fx.ts): the earth burst and the lightning hidden in the dust, full size.
+    "earth/earth-big-burst", "thunder/thunder-pillar"]
     .map((f) => [`art-src/lab/vfx/${f}.atlas.png`, `fx/xiangliu/${f}.atlas.png`]),
 ];
 for (const [from, to] of copies) {
@@ -87,7 +89,8 @@ for (const [f, half] of [["fire/dragonhold-flame-trail", true], ["fire/strip-fir
 // Round 2 (29/11): the boss mark, the metal-ult radial crack and its soft glow (library stills, re-tinted per element).
 // Round 3 (29/11): the shadow head's lingering void cracks (void-ult ground-cracks still).
 // v7 (29/11): the green heads' roots, leaves, sprouts and spores (library wood-ult sprites, ticket 395, RGBA 512 px).
-for (const f of ["metal-ult/impact-crack-b.png", "metal-ult/impact-crack-b-glow.png", "void-ult/ground-cracks.png",
+for (const f of ["cloud-puffs/cloud01.png", // owner 06/12 emergence dust column (Unity Labs CC0 Cloud01 flipbook, 8 × 8)
+  "metal-ult/impact-crack-b.png", "metal-ult/impact-crack-b-glow.png", "void-ult/ground-cracks.png",
   "wood-ult/leaf.png", "wood-ult/sprout-leaf.png", "wood-ult/spore.png", "wood-ult/root-0.png", "wood-ult/root-1.png", "wood-ult/root-2.png", "wood-ult/root-3.png"]) {
   const dest = resolve(root, "public/assets/immortality-cultivation/fx/xiangliu", f);
   await mkdir(dirname(dest), { recursive: true });
