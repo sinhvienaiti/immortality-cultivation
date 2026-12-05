@@ -16,12 +16,12 @@ type GMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 /** Luminance of the approved art × the tint (the sigil sheets are painted ice-blue; v2 wears them in gold and platinum). */
 function groundMaterial(map: THREE.Texture, colour: THREE.Color, gain: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, tint: { value: colour.clone() }, opacity: { value: 0 }, gain: { value: gain } },
+    uniforms: { map: { value: map }, tint: { value: colour.clone() }, opacity: { value: 0 }, gain: { value: gain }, cap: { value: 99 } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float opacity; uniform float gain; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float opacity; uniform float gain; uniform float cap; varying vec2 vUv;
       void main(){ vec4 t = texture2D(map, vUv); float l = dot(t.rgb, vec3(0.3, 0.5, 0.2)) * t.a;
         vec3 c = tint * l + vec3(1.0, 0.95, 0.85) * smoothstep(0.55, 1.0, l) * 0.6;
-        gl_FragColor = vec4(c * opacity * gain, 1.0); }`,
+        gl_FragColor = vec4(min(c * opacity * gain, vec3(cap)), 1.0); }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });
 }
@@ -55,10 +55,15 @@ export class SwordGroundArt {
       this.group.add(m); return m;
     };
     for (let i = 0; i < slots; i++) {
-      // The seal reads through the king's body and the crowd (a projected formation, not a floor decal).
-      const blades2 = mat(blades, PLATINUM, 3), arcs2 = mat(arcs, CHAMPAGNE, 3);
-      blades2.material.depthTest = arcs2.material.depthTest = false;
-      this.formations.push({ core: mat(core, CHAMPAGNE, 3), blades: blades2, arcs: arcs2, used: false, key: -1, level: 0, flare: 0 });
+      // Owner 05/12 (r10): the formation is a floor decal the foes stand on. Depth-tested (boss, foes, hero and swords
+      // occlude it), no depth write, pulled onto the ground by polygon offset, each channel capped at 0.9 so bloom
+      // cannot spread it over the actors.
+      const f = { core: mat(core, CHAMPAGNE, 3), blades: mat(blades, PLATINUM, 3), arcs: mat(arcs, CHAMPAGNE, 3), used: false, key: -1, level: 0, flare: 0 };
+      for (const m of [f.core, f.blades, f.arcs]) {
+        m.material.depthTest = true; m.material.polygonOffset = true; m.material.polygonOffsetFactor = -1; m.material.polygonOffsetUnits = -4;
+        m.material.uniforms.cap!.value = 0.9; m.renderOrder = 2; // with the other ground marks, before the transparent VFX
+      }
+      this.formations.push(f);
     }
     for (let i = 0; i < 4; i++) this.rings.push({ mesh: mat(ring, PLATINUM, 4), age: 1, life: 0, r0: 0, r1: 0, peak: 0, spin: 0 });
     for (let i = 0; i < 3; i++) this.cracks.push({ mesh: mat(crack, CHAMPAGNE, 2), age: 1, life: 0, r0: 0, r1: 0, peak: 0, spin: 0 });

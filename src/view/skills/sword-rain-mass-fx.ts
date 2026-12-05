@@ -106,6 +106,12 @@ class Cards {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false;
     this.mesh.count = 0; this.mesh.name = `mass-rain-${name}`; this.mesh.renderOrder = order;
   }
+  /** Owner 05/12 (r10): formation cards are floor decals; each output channel stays ≤ `cap` (bloom-safe). */
+  cap = 99;
+  decal(): void {
+    const m = this.mesh.material as THREE.ShaderMaterial;
+    m.depthTest = true; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; this.cap = .9;
+  }
   begin(): void { this.n = 0; }
   /** `angle`: around Y for ground cards, around the view axis for camera cards. `gain` × `tint` is the colour (HDR > 1). */
   put(cam: THREE.Camera, facing: Facing, x: number, y: number, z: number, w: number, h: number, angle: number,
@@ -122,7 +128,8 @@ class Cards {
     this.m.compose(this.p.set(x, y, z), this.q, this.s.set(w, h, 1));
     this.mesh.setMatrixAt(i, this.m);
     this.uv.setXYZW(i, cell[0], cell[1], cell[2], cell[3]);
-    this.tone.setXYZW(i, gain * tint[0], gain * tint[1], gain * tint[2], Math.min(1, alpha));
+    const a = Math.min(1, alpha), k = this.cap < 99 && facing === "ground" ? Math.min(1, this.cap / Math.max(1e-3, gain * Math.max(tint[0], tint[1], tint[2]) * a)) : 1;
+    this.tone.setXYZW(i, gain * tint[0] * k, gain * tint[1] * k, gain * tint[2] * k, a);
     return true;
   }
   end(): void {
@@ -292,7 +299,7 @@ export class SwordRainMassFx {
     const comp = this.options.components;
     if (comp) {
       const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
-      this.seal = make(sealArt!, 2, "caster-seal", true, 3, true);
+      this.seal = make(sealArt!, 2, "caster-seal", true, 3, true); this.seal.decal(); this.rune.decal(); this.runeGlow.decal();
       this.streak = make(streakArt!, this.count + 8, "fall-streak", true, 9, true);
       this.core = make(coreArt!, 60, "core-burst", true, 12, true);
       if (comp.blade && this.rainBlades) {
@@ -383,7 +390,7 @@ export class SwordRainMassFx {
     for (const b of this.batches) b.begin(); this.blades.hideAll(); this.rainBlades?.hideAll();
     const d = 7.5 * (.5 + .5 * smooth01(p * 1.5));
     this.seal!.put(cam, "ground", ox, .05, oz, d, d, tt * .45, FULL, a * (.6 + .4 * p), 1.2 + .8 * p);
-    this.runeGlow.put(cam, "camera", ox, 4.4, oz, 2.6 * (.5 + .5 * p), 2.6 * (.5 + .5 * p), -tt * .3, RUNE[1]!, a * p * .7, 1.4 + p);
+    this.runeGlow.put(cam, "ground", ox, .06, oz, d * .55, d * .55, -tt * .3, RUNE[1]!, a * p * .7, 1.4 + p);
     this.release.put(cam, "vertical", ox, 2.6, oz, 1.4 + 1.2 * p, 5.4, 0, cellOf(RELEASE, 14), a * (.3 + .5 * p), 1.4);
     for (let i = 0; i < 28; i++) {
       const u = (tt * 1.3 + i * .137) % 1, ang = i * 2.39996, r = 5.5 * (1 - u), gs = .5 + .3 * p;
