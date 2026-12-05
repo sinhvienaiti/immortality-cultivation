@@ -56,7 +56,8 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!pending) {
     pending = new Promise(resolve => {
       const image = new Image();
-      image.onload = () => resolve(image);
+      // Decode off the main thread before first use: a lazy decode inside drawImage stalled break frames 50-117 ms (xa93).
+      image.onload = () => { (image.decode ? image.decode() : Promise.resolve()).then(() => resolve(image), () => resolve(image)); };
       image.onerror = () => resolve(null);
       image.src = src;
     });
