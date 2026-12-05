@@ -3021,11 +3021,11 @@ export class SwordSkillFx {
       const a = j * Math.PI / 3;
       const cx = x + Math.cos(a) * radius, cz = z + Math.sin(a) * radius;
       this.show(HERO.k4 + j, cx, 0.55, cz, Math.cos(a) * 0.12, -1, Math.sin(a) * 0.12, K4_SWORD * hold);
-      this.beamAt(cx, 0.02, cz, 0, 1, 0, 3.4, 0.3, -1, 0.4 * hold, 0.4 * hold, 0.02, 0.7, 0);
-      if (beat && j < 3) this.beamAt(cx, 0.7, cz, -Math.cos(a), 0, -Math.sin(a), radius * 2, 0.75, 0.26, 1.2, 0.85, 0.1, 0.15, 0.09);
+      // v2: thin pale pillars; the ground formation carries the area, so the crossing bands stay narrow and brief.
+      this.beamAt(cx, 0.02, cz, 0, 1, 0, 2.6, 0.18, -1, 0.22 * hold, 0.2 * hold, 0.02, 0.7, 0);
+      if (beat && j < 2) this.beamAt(cx, 0.7, cz, -Math.cos(a), 0, -Math.sin(a), radius * 2, 0.35, 0.2, 0.8, 0.5, 0.1, 0.15, 0.09);
     }
     if (beat) {
-      this.groundShockAt(x, z, 0.5, radius, 0.4, 0.6);
       this.twinkle(x, 0.8, z, 2.2, 0.16, 1);
     }
   }

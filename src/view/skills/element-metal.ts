@@ -56,12 +56,13 @@ function renorm(u: [number, number, number]): [number, number, number] {
  */
 const CLEAR_WIND_TONE: Readonly<Record<SwordSlot, readonly [accent: string, rim: string]>> = {
   // Round 3a (P8): the basic shot and slot 1 in the school's white and cyan (slot 1 was jade: "a green smudge").
-  auto: ["#bfeeff", "#2aaeea"],
-  k1: ["#a6e4ff", "#1f9ee8"],
+  // 05/12 in-game v2 (owner-approved keyframes): the three Metal sword skills in platinum-white and champagne gold.
+  auto: ["#f4eee0", "#d2ad66"],
+  k1: ["#f2e9d4", "#c99f52"],
   k2: ["#74d0f2", "#3ba9e0"],
   guard: ["#f0e2b4", "#cfa65a"],
   dash: ["#d6e9f0", "#97c3d8"],
-  k4: ["#7fdcaa", "#35b483"],
+  k4: ["#f6e8c4", "#c79a4e"],
   k5: ["#86e2b6", "#41b8e0"],
 };
 

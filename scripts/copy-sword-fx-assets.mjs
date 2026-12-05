@@ -7,6 +7,8 @@ if(!/^public\/assets\/\*\*\s*$/m.test(await readFile(resolve(root,'.gitignore'),
 const sheets=['circle_05','star_09','star_07','trace_06','slash_02','smoke_07','dirt_02','dirt_03','circle_02','circle_03','light_01','twirl_01'];
 const files=sheets.map(n=>[`art-src/lab/tex/${n}.png`,`tex/${n}.png`]);
 files.push(['art-src/lab/vfx/aura/qi-streak-3.png','aura/qi-streak-3.png'],['art-src/lab/vfx/sigils/metal-crack.png','sigils/metal-crack.png']);
+// 05/12 in-game v2: approved Metal components (VFX_LIBRARY), unchanged.
+files.push(['art-src/lab/vfx/metal-components/shockring.v1-try1-round.png','impact/shockring-round.png'],['art-src/lab/vfx/metal-ult/impact-crack-b.png','impact/metal-crack-radial.png'],['art-src/lab/vfx/metal-components/sheath.v1-try1.png','aura/metal-sheath.png']);
 for (const n of ["radial-rays", "sword-streak-field", "burst-star", "slash-crescent", "cracked-brush-burst"]) files.push([`art-src/skills/impact-tex/${n}-mask.png`, `impact/${n}-mask.png`]);
 // Metal intentionally declares zero flipbooks (element-metal.ts). Crescent already ships its Metal atlas.
 for(const [src,dest]of files){const to=resolve(root,'public/assets/immortality-cultivation/fx/sword',dest);await mkdir(dirname(to),{recursive:true});await copyFile(resolve(root,src),to);}
