@@ -1,3 +1,4 @@
+import { survivalRest } from "./survival-rest";
 /**
  * Beast behaviour (canon §10, data/beasts.ts): fill a spawned beast from its
  * def (HP = round(W × 90 × g(K) × preset), PB-06; W × 1.6 for elites), walk
@@ -380,6 +381,7 @@ function moveBoss(world: World, beast: BeastState): void {
 
 /** Moves every live beast one tick; then elites (regen, Ấn requests). */
 export function stepBeasts(world: World): void {
+  if (survivalRest(world)) return;
   if (world.phase === "victory" || world.phase === "defeat") return;
   const tick = world.tick;
   const stats = world.stats;

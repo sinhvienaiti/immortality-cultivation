@@ -211,7 +211,7 @@ export function checkWaves(world: World): void {
     if (w === 6) openCardOffer(world);
   }
   const survival = matchMode(world.header) === "survival" && world.arena === "open";
-  // Survival waves keep their schedule while survivors from older waves remain on the field.
+  // Survival waves keep their schedule; survivors freeze during break and resume in warning.
   const timedOut = survival && world.tick >= waves.startedAt + msToTicks(mulDiv(spawnMs(world, world.stage.waves[w - 1]!.durationMs), SURVIVAL.spawn.durationStretchPm, 1000));
   const clear = survival ? world.beasts.live === 0 && world.spawn.pending.length === 0 && world.survival!.portalCount === 0 : waves.liveByWave[w] === 0;
   if (waves.endedThrough < w && allOut && (clear || (timedOut && w < waves.total)) && world.tick > waves.startedAt) endWave(world, w);

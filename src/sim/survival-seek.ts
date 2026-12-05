@@ -1,3 +1,4 @@
+import { survivalRest } from "./survival-rest";
 /** Survival S3: hero seek, six-cell melee rings and bounded integer separation. */
 import { arenaBounds, clampToArena } from "./arena";
 import { SURVIVAL } from "../content/rules";
@@ -28,6 +29,7 @@ const previousSlots: number[][] = [];
 
 /** Push straight away, clamped to the field; distant ring owners release their cells immediately. */
 export function pushBeast(world: World, beast: BeastState, fromPoint: PointU, distanceU: number): void {
+  if (survivalRest(world)) return;
   if (!beast.alive || beast.boss || distanceU <= 0) return;
   let dx = beast.x - fromPoint.x;
   let dz = beast.z - fromPoint.z;

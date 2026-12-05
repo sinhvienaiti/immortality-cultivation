@@ -1,3 +1,4 @@
+import { survivalRest } from "./survival-rest";
 /** Survival overrides retain legacy IDs without changing the heart rules hash. */
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { SURVIVAL, TALISMAN_RULES } from "../content/rules";
@@ -12,7 +13,7 @@ export function survivalMeleeGap(world: World, seat: number): number {
 
 /** Applies to melee and telegraphs alike, before the local shield. */
 export function realmInvulnerable(world: World, seat: number, tick = world.tick): boolean {
-  return tick < (world.talismans?.invulnUntilTick?.[seat] ?? 0);
+  return survivalRest(world) || tick < (world.talismans?.invulnUntilTick?.[seat] ?? 0);
 }
 
 export function survivalDamageTaken(world: World, seat: number, amount: number, tick = world.tick, wardHalves = false): number {

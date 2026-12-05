@@ -1,3 +1,4 @@
+import { survivalRest } from "./survival-rest";
 /**
  * Constant pressure (canon §10.8): bites at the heart edge (swarm 1, small 2,
  * medium 4 a second, carried below one HP), Nham Viên throws every 3 s (a
@@ -258,6 +259,7 @@ function capture(world: World, beast: BeastState): void {
 
 /** Resolves due beast strikes, then bites, captures and starts new attacks. The Vương and summons are boss.ts. */
 export function stepBeastAttacks(world: World): void {
+  if (survivalRest(world)) return;
   if (world.phase === "victory" || world.phase === "defeat") return;
   for (const t of dueTelegraphs(world)) {
     if (t.source === null || SUMMON_TELEGRAPHS.includes(t.def)) continue;

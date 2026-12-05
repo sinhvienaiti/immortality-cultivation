@@ -1,3 +1,4 @@
+import { survivalRest } from "./survival-rest";
 // Source: games/dragon-hold/src/sim/boss.ts @06cd4e6 (adapted: shape only — per-general skill clock, a wind-up the general stands still for, resolve at its tick; Tru Đàn and the three-phase Thú Vương written for canon §10.4–10.5)
 /**
  * Lang Đầu Đàn and Thiết Bối Lang Vương (canon §10.4, §10.5).
@@ -387,6 +388,7 @@ function blastBeasts(world: World, t: ActiveTelegraph, bite: boolean): void {
 
 /** Generals' Tru Đàn, the Vương's phases and mechanics, then the telegraph sweep. */
 export function stepBoss(world: World): void {
+  if (survivalRest(world)) return;
   if (world.phase === "victory" || world.phase === "defeat") return;
   stepTaotieWaves(world);
   resolveDue(world);
