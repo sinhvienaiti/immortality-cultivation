@@ -692,62 +692,347 @@
         },
         {
           "tick": 33000,
-          "world": "fbb0f577",
-          "local": "07be4984"
+          "world": "e308f406",
+          "local": "3ecf095b"
         },
         {
           "tick": 33600,
-          "world": "40063783",
-          "local": "1f27fa74"
+          "world": "869f079a",
+          "local": "6c04b393"
         },
         {
           "tick": 34200,
-          "world": "bafc4393",
-          "local": "affd85b5"
+          "world": "78ac5652",
+          "local": "e9735772"
         },
         {
           "tick": 34800,
-          "world": "f7c493c1",
-          "local": "4b088b68"
+          "world": "7546e973",
+          "local": "3ec9db12"
         },
         {
           "tick": 35400,
-          "world": "5e4b9f57",
-          "local": "ec5d0fc8"
+          "world": "e0b6fa58",
+          "local": "efc2e63c"
         },
         {
           "tick": 36000,
-          "world": "1098a73a",
-          "local": "182f1758"
+          "world": "f68f354e",
+          "local": "fb15a43c"
         },
         {
           "tick": 36600,
-          "world": "19cc9704",
-          "local": "ad9310d5"
+          "world": "487bd91c",
+          "local": "c9929cbc"
         },
         {
           "tick": 37200,
-          "world": "7ce21661",
-          "local": "52da3ad5"
+          "world": "4b806e18",
+          "local": "fe63007c"
         },
         {
           "tick": 37800,
-          "world": "8f6ae480",
-          "local": "71272865"
+          "world": "9dd78dd4",
+          "local": "373ce1bc"
         },
         {
           "tick": 38400,
-          "world": "8281d817",
-          "local": "65c7876b"
+          "world": "ca9a1172",
+          "local": "96c8bc3c"
         },
         {
-          "tick": 38954,
-          "world": "aadd7d11",
-          "local": "bcbebbbe"
+          "tick": 39000,
+          "world": "a9bfe6f2",
+          "local": "8dd8e03c"
+        },
+        {
+          "tick": 39600,
+          "world": "87c14d89",
+          "local": "059a1cfc"
+        },
+        {
+          "tick": 40200,
+          "world": "d44b7660",
+          "local": "4f2019bc"
+        },
+        {
+          "tick": 40800,
+          "world": "fbad7f16",
+          "local": "a0bea0bc"
+        },
+        {
+          "tick": 41400,
+          "world": "f95336f7",
+          "local": "f7e50e3c"
+        },
+        {
+          "tick": 42000,
+          "world": "982bb18c",
+          "local": "5217f27c"
+        },
+        {
+          "tick": 42600,
+          "world": "96eae5ed",
+          "local": "98cd2e3c"
+        },
+        {
+          "tick": 43200,
+          "world": "97366840",
+          "local": "1159c8bc"
+        },
+        {
+          "tick": 43800,
+          "world": "462757f2",
+          "local": "abb9ebbc"
+        },
+        {
+          "tick": 44400,
+          "world": "06dbc5d4",
+          "local": "3c007ffc"
+        },
+        {
+          "tick": 45000,
+          "world": "9abe140b",
+          "local": "6e73e73c"
+        },
+        {
+          "tick": 45600,
+          "world": "9fbe9554",
+          "local": "094e853c"
+        },
+        {
+          "tick": 46200,
+          "world": "8ed1bacb",
+          "local": "c06ab6bc"
+        },
+        {
+          "tick": 46800,
+          "world": "378e2aa8",
+          "local": "05f04c7c"
+        },
+        {
+          "tick": 47400,
+          "world": "71a02d7f",
+          "local": "91f3a5bc"
+        },
+        {
+          "tick": 48000,
+          "world": "dc9185f8",
+          "local": "cde9433c"
+        },
+        {
+          "tick": 48600,
+          "world": "48a450e6",
+          "local": "ee2e2f3c"
+        },
+        {
+          "tick": 49200,
+          "world": "e4a393d6",
+          "local": "f33be9fc"
+        },
+        {
+          "tick": 49800,
+          "world": "b93b8638",
+          "local": "36c79fbc"
+        },
+        {
+          "tick": 50400,
+          "world": "5e278f84",
+          "local": "134036bc"
+        },
+        {
+          "tick": 51000,
+          "world": "a4c023f7",
+          "local": "2850bf3c"
+        },
+        {
+          "tick": 51600,
+          "world": "74a355b4",
+          "local": "2c18007c"
+        },
+        {
+          "tick": 52200,
+          "world": "f5fd8ab5",
+          "local": "f8b2f73c"
+        },
+        {
+          "tick": 52800,
+          "world": "e0d64381",
+          "local": "f9e26ebc"
+        },
+        {
+          "tick": 53400,
+          "world": "eb2541b4",
+          "local": "8f55b5bc"
+        },
+        {
+          "tick": 54000,
+          "world": "42023b71",
+          "local": "47c180fc"
+        },
+        {
+          "tick": 54600,
+          "world": "92e4c4d3",
+          "local": "289e6e3c"
+        },
+        {
+          "tick": 55200,
+          "world": "2f8dd3d0",
+          "local": "fc0b283c"
+        },
+        {
+          "tick": 55800,
+          "world": "4cb71fe0",
+          "local": "d41f36bc"
+        },
+        {
+          "tick": 56400,
+          "world": "4469d7e6",
+          "local": "f23b867c"
+        },
+        {
+          "tick": 57000,
+          "world": "38330644",
+          "local": "6d8711bc"
+        },
+        {
+          "tick": 57600,
+          "world": "3395d610",
+          "local": "7648b43c"
+        },
+        {
+          "tick": 58200,
+          "world": "3585b5b7",
+          "local": "f3c4783c"
+        },
+        {
+          "tick": 58800,
+          "world": "ea9a9bb7",
+          "local": "4aeb36fc"
+        },
+        {
+          "tick": 59400,
+          "world": "d6685ee5",
+          "local": "421369bc"
+        },
+        {
+          "tick": 60000,
+          "world": "ec8071d8",
+          "local": "a2c5d2bc"
+        },
+        {
+          "tick": 60600,
+          "world": "bff542d8",
+          "local": "40afba3c"
+        },
+        {
+          "tick": 61200,
+          "world": "a227facd",
+          "local": "ed0cf07c"
+        },
+        {
+          "tick": 61800,
+          "world": "64b371fd",
+          "local": "b7f34a3c"
+        },
+        {
+          "tick": 62400,
+          "world": "c7b9a01d",
+          "local": "dd83cebc"
+        },
+        {
+          "tick": 63000,
+          "world": "c1265a0f",
+          "local": "f5b07bbc"
+        },
+        {
+          "tick": 63600,
+          "world": "dbcaecf5",
+          "local": "f1e777fc"
+        },
+        {
+          "tick": 64200,
+          "world": "467a63d2",
+          "local": "05588d3c"
+        },
+        {
+          "tick": 64800,
+          "world": "5ed736ac",
+          "local": "5732ef3c"
+        },
+        {
+          "tick": 65400,
+          "world": "c17be2e5",
+          "local": "a45d8cbc"
+        },
+        {
+          "tick": 66000,
+          "world": "368bc22c",
+          "local": "d401027c"
+        },
+        {
+          "tick": 66600,
+          "world": "1f464afc",
+          "local": "2802edbc"
+        },
+        {
+          "tick": 67200,
+          "world": "209494d6",
+          "local": "2bc7f93c"
+        },
+        {
+          "tick": 67800,
+          "world": "552df7aa",
+          "local": "2eb2053c"
+        },
+        {
+          "tick": 68400,
+          "world": "172db22c",
+          "local": "d5a111fc"
+        },
+        {
+          "tick": 69000,
+          "world": "7ffe2e6f",
+          "local": "719c3fbc"
+        },
+        {
+          "tick": 69600,
+          "world": "59b62de7",
+          "local": "0b4edcbc"
+        },
+        {
+          "tick": 70200,
+          "world": "0cd56606",
+          "local": "1584753c"
+        },
+        {
+          "tick": 70800,
+          "world": "37641b59",
+          "local": "c6e5527c"
+        },
+        {
+          "tick": 71400,
+          "world": "b84f100a",
+          "local": "11a4353c"
+        },
+        {
+          "tick": 72000,
+          "world": "13f3a8ce",
+          "local": "d6b3f4bc"
+        },
+        {
+          "tick": 72600,
+          "world": "7cf2f8ad",
+          "local": "6c37e5bc"
+        },
+        {
+          "tick": 72604,
+          "world": "8516ad87",
+          "local": "47a42dfc"
         }
       ],
-      "outcome": "won",
-      "endTick": 38954
+      "outcome": "lost",
+      "endTick": 72604
     },
     {
       "options": {
@@ -1430,47 +1715,37 @@
         },
         {
           "tick": 31800,
-          "world": "ab1edae5",
-          "local": "90ab068e"
+          "world": "9437996e",
+          "local": "9bb80bff"
         },
         {
           "tick": 32400,
-          "world": "0fe76664",
-          "local": "c30072ee"
+          "world": "b43acecd",
+          "local": "a5a26533"
         },
         {
           "tick": 33000,
-          "world": "82bffc7f",
-          "local": "d6ce396e"
+          "world": "6b7fae82",
+          "local": "f72351d3"
         },
         {
           "tick": 33600,
-          "world": "ea70f4c2",
-          "local": "ff22fb61"
+          "world": "75988294",
+          "local": "fa642133"
         },
         {
           "tick": 34200,
-          "world": "97777289",
-          "local": "22b79e1f"
+          "world": "c395b428",
+          "local": "6191474b"
         },
         {
-          "tick": 34800,
-          "world": "3ac0fcb8",
-          "local": "31f068df"
-        },
-        {
-          "tick": 35400,
-          "world": "54104c3d",
-          "local": "d43a60a9"
-        },
-        {
-          "tick": 35554,
-          "world": "261a8db5",
-          "local": "feedcd41"
+          "tick": 34254,
+          "world": "fed7cf33",
+          "local": "42c1781b"
         }
       ],
       "outcome": "won",
-      "endTick": 35554
+      "endTick": 34254
     },
     {
       "options": {
@@ -2163,62 +2438,32 @@
         },
         {
           "tick": 33000,
-          "world": "8de886ae",
-          "local": "a3c5a243"
+          "world": "6aedef56",
+          "local": "6c9c9fa1"
         },
         {
           "tick": 33600,
-          "world": "83df8968",
-          "local": "f2c435e3"
+          "world": "c2778af5",
+          "local": "28a890fa"
         },
         {
           "tick": 34200,
-          "world": "50c5af44",
-          "local": "a72aac8e"
+          "world": "b215af01",
+          "local": "4cb90752"
         },
         {
           "tick": 34800,
-          "world": "c1d0d6f8",
-          "local": "e2a348fe"
+          "world": "53bccec1",
+          "local": "d570e852"
         },
         {
-          "tick": 35400,
-          "world": "fba87ff2",
-          "local": "34e97ce6"
-        },
-        {
-          "tick": 36000,
-          "world": "67f2daba",
-          "local": "636cfd06"
-        },
-        {
-          "tick": 36600,
-          "world": "21059bbb",
-          "local": "536d278f"
-        },
-        {
-          "tick": 37200,
-          "world": "63e55673",
-          "local": "2b747d3f"
-        },
-        {
-          "tick": 37800,
-          "world": "ea877b3c",
-          "local": "813bcafd"
-        },
-        {
-          "tick": 38400,
-          "world": "e637a145",
-          "local": "8dddf7f9"
-        },
-        {
-          "tick": 38516,
-          "world": "b2ffc813",
-          "local": "82eac981"
+          "tick": 35310,
+          "world": "d76ec2d1",
+          "local": "e1f8bc5a"
         }
       ],
       "outcome": "won",
-      "endTick": 38516
+      "endTick": 35310
     },
     {
       "options": {
@@ -2911,67 +3156,32 @@
         },
         {
           "tick": 33000,
-          "world": "eacaa83e",
-          "local": "9a64988b"
+          "world": "df5c249b",
+          "local": "b55dc0e5"
         },
         {
           "tick": 33600,
-          "world": "4165d132",
-          "local": "ded0535b"
+          "world": "88426b94",
+          "local": "491b1b6d"
         },
         {
           "tick": 34200,
-          "world": "efa28aee",
-          "local": "7ce93d2b"
+          "world": "ab3e31a7",
+          "local": "4bc6953d"
         },
         {
           "tick": 34800,
-          "world": "422aeb6c",
-          "local": "485dc63a"
+          "world": "ad07714b",
+          "local": "464a858d"
         },
         {
-          "tick": 35400,
-          "world": "7ebc9d88",
-          "local": "01b43ffa"
-        },
-        {
-          "tick": 36000,
-          "world": "74954f3f",
-          "local": "b2dc799a"
-        },
-        {
-          "tick": 36600,
-          "world": "41b18df4",
-          "local": "2c31331a"
-        },
-        {
-          "tick": 37200,
-          "world": "3612e166",
-          "local": "2340b583"
-        },
-        {
-          "tick": 37800,
-          "world": "6038a796",
-          "local": "2cab111b"
-        },
-        {
-          "tick": 38400,
-          "world": "de88ba67",
-          "local": "8eaca489"
-        },
-        {
-          "tick": 39000,
-          "world": "e0c8bfca",
-          "local": "6747ee57"
-        },
-        {
-          "tick": 39306,
-          "world": "bf0be5d8",
-          "local": "2ab0c3cf"
+          "tick": 35130,
+          "world": "e5359068",
+          "local": "efc57595"
         }
       ],
       "outcome": "won",
-      "endTick": 39306
+      "endTick": 35130
     },
     {
       "options": {
@@ -3664,47 +3874,32 @@
         },
         {
           "tick": 33000,
-          "world": "39ca83dc",
-          "local": "491e0444"
+          "world": "e2c30bc2",
+          "local": "b71377e8"
         },
         {
           "tick": 33600,
-          "world": "1917eba6",
-          "local": "c48a08c4"
+          "world": "3cf04602",
+          "local": "3c386c18"
         },
         {
           "tick": 34200,
-          "world": "361b2b20",
-          "local": "4d29baac"
+          "world": "18d94c64",
+          "local": "180e8980"
         },
         {
           "tick": 34800,
-          "world": "bd20300f",
-          "local": "36ddab94"
+          "world": "d14950b3",
+          "local": "f08bd63d"
         },
         {
-          "tick": 35400,
-          "world": "8f512f1b",
-          "local": "5f967574"
-        },
-        {
-          "tick": 36000,
-          "world": "510b2746",
-          "local": "168c4fd4"
-        },
-        {
-          "tick": 36600,
-          "world": "334686dc",
-          "local": "22e7f451"
-        },
-        {
-          "tick": 37085,
-          "world": "48aaad5f",
-          "local": "ccf2f767"
+          "tick": 34920,
+          "world": "2b48e337",
+          "local": "a509667d"
         }
       ],
       "outcome": "won",
-      "endTick": 37085
+      "endTick": 34920
     },
     {
       "options": {
@@ -4393,71 +4588,36 @@
         {
           "tick": 32400,
           "world": "942860bf",
-          "local": "144c989a"
+          "local": "925c1637"
         },
         {
           "tick": 33000,
-          "world": "8585d56e",
-          "local": "17f768fa"
+          "world": "05d11378",
+          "local": "ae12a9ce"
         },
         {
           "tick": 33600,
-          "world": "c9708527",
-          "local": "3a4e48ba"
+          "world": "24238b9b",
+          "local": "9cfc2cb5"
         },
         {
           "tick": 34200,
-          "world": "d4fec3bd",
-          "local": "1260e29a"
+          "world": "b8a111b9",
+          "local": "313cfefd"
         },
         {
           "tick": 34800,
-          "world": "159cc2b6",
-          "local": "0b87d9f5"
+          "world": "ca516be4",
+          "local": "dcb3d9c5"
         },
         {
-          "tick": 35400,
-          "world": "0cd52d61",
-          "local": "1e599585"
-        },
-        {
-          "tick": 36000,
-          "world": "425aa5d3",
-          "local": "40d1ba45"
-        },
-        {
-          "tick": 36600,
-          "world": "8af4986c",
-          "local": "4716e9c5"
-        },
-        {
-          "tick": 37200,
-          "world": "36a16937",
-          "local": "3da391b6"
-        },
-        {
-          "tick": 37800,
-          "world": "a05d3453",
-          "local": "146ced56"
-        },
-        {
-          "tick": 38400,
-          "world": "a9907179",
-          "local": "fbac7f56"
-        },
-        {
-          "tick": 39000,
-          "world": "bad232b0",
-          "local": "05d6a3b8"
-        },
-        {
-          "tick": 39594,
-          "world": "d852b46e",
-          "local": "fb832aeb"
+          "tick": 34834,
+          "world": "ab8e244b",
+          "local": "78aac005"
         }
       ],
       "outcome": "won",
-      "endTick": 39594
+      "endTick": 34834
     },
     {
       "options": {
@@ -5145,67 +5305,32 @@
         },
         {
           "tick": 32400,
-          "world": "c6437ccb",
-          "local": "9d577429"
+          "world": "ea36ba82",
+          "local": "945c1295"
         },
         {
           "tick": 33000,
-          "world": "5d65b444",
-          "local": "a67ab409"
+          "world": "7366cf1a",
+          "local": "8250bfe5"
         },
         {
           "tick": 33600,
-          "world": "9ac7f2bd",
-          "local": "5e721586"
+          "world": "fc30e728",
+          "local": "21f507b5"
         },
         {
           "tick": 34200,
-          "world": "886c4b49",
-          "local": "2667af9c"
+          "world": "9c49a263",
+          "local": "a8e1bb35"
         },
         {
-          "tick": 34800,
-          "world": "e7df9aec",
-          "local": "4036165c"
-        },
-        {
-          "tick": 35400,
-          "world": "7ae1bfe4",
-          "local": "049ed85c"
-        },
-        {
-          "tick": 36000,
-          "world": "5fcfe544",
-          "local": "9f04d53c"
-        },
-        {
-          "tick": 36600,
-          "world": "0245d643",
-          "local": "4921a45a"
-        },
-        {
-          "tick": 37200,
-          "world": "e1c1dd5b",
-          "local": "96a3fc9a"
-        },
-        {
-          "tick": 37800,
-          "world": "c9b07703",
-          "local": "18f4b00a"
-        },
-        {
-          "tick": 38400,
-          "world": "f251035e",
-          "local": "425400dc"
-        },
-        {
-          "tick": 38731,
-          "world": "558b390d",
-          "local": "d6c83088"
+          "tick": 34386,
+          "world": "d61acbbc",
+          "local": "af463539"
         }
       ],
       "outcome": "won",
-      "endTick": 38731
+      "endTick": 34386
     },
     {
       "options": {
@@ -5904,61 +6029,36 @@
         {
           "tick": 33600,
           "world": "0585f244",
-          "local": "0190b47e"
+          "local": "04b8fd49"
         },
         {
           "tick": 34200,
-          "world": "09904e0a",
-          "local": "0cc501ee"
+          "world": "cc4d037c",
+          "local": "12530971"
         },
         {
           "tick": 34800,
-          "world": "089e3357",
-          "local": "f6f8c052"
+          "world": "3f439a65",
+          "local": "7edc6fbf"
         },
         {
           "tick": 35400,
-          "world": "afadbdf1",
-          "local": "366fcaba"
+          "world": "499f05d1",
+          "local": "4241779f"
         },
         {
           "tick": 36000,
-          "world": "2cc40a8d",
-          "local": "9fa3e31a"
+          "world": "21f21e70",
+          "local": "0537eaff"
         },
         {
-          "tick": 36600,
-          "world": "0ce81f54",
-          "local": "389293da"
-        },
-        {
-          "tick": 37200,
-          "world": "bb5ca2b3",
-          "local": "003e0350"
-        },
-        {
-          "tick": 37800,
-          "world": "91863745",
-          "local": "a9213050"
-        },
-        {
-          "tick": 38400,
-          "world": "d5488ec4",
-          "local": "b1002a10"
-        },
-        {
-          "tick": 39000,
-          "world": "b67164db",
-          "local": "e968268e"
-        },
-        {
-          "tick": 39313,
-          "world": "a19cb3a3",
-          "local": "c790d732"
+          "tick": 36154,
+          "world": "f07ed8ec",
+          "local": "a29bc337"
         }
       ],
       "outcome": "won",
-      "endTick": 39313
+      "endTick": 36154
     },
     {
       "options": {
@@ -6661,52 +6761,32 @@
         },
         {
           "tick": 34200,
-          "world": "df0753ee",
-          "local": "a8f09ba9"
+          "world": "27e6423e",
+          "local": "01cd8907"
         },
         {
           "tick": 34800,
-          "world": "a07f4b26",
-          "local": "a99a2949"
+          "world": "b36b42b0",
+          "local": "af0cc4d7"
         },
         {
           "tick": 35400,
-          "world": "d15ad611",
-          "local": "42b40436"
+          "world": "760b395e",
+          "local": "2a6b4c27"
         },
         {
           "tick": 36000,
-          "world": "ca4282a7",
-          "local": "e92d6686"
+          "world": "b8ce4040",
+          "local": "b5c2439f"
         },
         {
-          "tick": 36600,
-          "world": "cf17d1ce",
-          "local": "d51bf9fe"
-        },
-        {
-          "tick": 37200,
-          "world": "ea857039",
-          "local": "50b3b9ae"
-        },
-        {
-          "tick": 37800,
-          "world": "aecb5f7c",
-          "local": "0ca1a81e"
-        },
-        {
-          "tick": 38400,
-          "world": "f77dec8e",
-          "local": "5c709e51"
-        },
-        {
-          "tick": 38638,
-          "world": "03d4896e",
-          "local": "7be0c271"
+          "tick": 36372,
+          "world": "a9e0b8c5",
+          "local": "c38b9967"
         }
       ],
       "outcome": "won",
-      "endTick": 38638
+      "endTick": 36372
     },
     {
       "options": {
@@ -7389,97 +7469,37 @@
         },
         {
           "tick": 31800,
-          "world": "f9938caf",
-          "local": "7fadd07f"
+          "world": "2703683f",
+          "local": "6aaa3be3"
         },
         {
           "tick": 32400,
-          "world": "b56d21ec",
-          "local": "51c0bc5f"
+          "world": "1a14bebf",
+          "local": "54ee44aa"
         },
         {
           "tick": 33000,
-          "world": "39abb7a8",
-          "local": "b032e9ff"
+          "world": "c0aba518",
+          "local": "6ca833f2"
         },
         {
           "tick": 33600,
-          "world": "02b0ae2f",
-          "local": "78a9cd71"
+          "world": "4b433cbe",
+          "local": "e95a36aa"
         },
         {
           "tick": 34200,
-          "world": "5f808d2f",
-          "local": "b5975159"
+          "world": "c2547922",
+          "local": "b1e6ec6a"
         },
         {
-          "tick": 34800,
-          "world": "4355ee3e",
-          "local": "274a0b81"
-        },
-        {
-          "tick": 35400,
-          "world": "cbc18d8e",
-          "local": "eaa75951"
-        },
-        {
-          "tick": 36000,
-          "world": "662429ea",
-          "local": "1b093041"
-        },
-        {
-          "tick": 36600,
-          "world": "d0fbfc3b",
-          "local": "91f07c31"
-        },
-        {
-          "tick": 37200,
-          "world": "8fdb8ad6",
-          "local": "9f4669c1"
-        },
-        {
-          "tick": 37800,
-          "world": "c4a92404",
-          "local": "b563d551"
-        },
-        {
-          "tick": 38400,
-          "world": "8aa39e63",
-          "local": "32651781"
-        },
-        {
-          "tick": 39000,
-          "world": "fb00559a",
-          "local": "48392371"
-        },
-        {
-          "tick": 39600,
-          "world": "4cd0c3c1",
-          "local": "c0d1a3cb"
-        },
-        {
-          "tick": 40200,
-          "world": "c22c9faf",
-          "local": "79e7e8ab"
-        },
-        {
-          "tick": 40800,
-          "world": "46b4350d",
-          "local": "8097f909"
-        },
-        {
-          "tick": 41400,
-          "world": "c4a018e6",
-          "local": "d336147f"
-        },
-        {
-          "tick": 41574,
-          "world": "f9434b3f",
-          "local": "1de2cca5"
+          "tick": 34525,
+          "world": "65f53a26",
+          "local": "dfbd7fb4"
         }
       ],
       "outcome": "won",
-      "endTick": 41574
+      "endTick": 34525
     },
     {
       "options": {
@@ -8167,57 +8187,27 @@
         },
         {
           "tick": 32400,
-          "world": "d13977a7",
-          "local": "2eec8398"
+          "world": "db6e654b",
+          "local": "8d64e9b5"
         },
         {
           "tick": 33000,
-          "world": "97aed54a",
-          "local": "13b454d8"
+          "world": "1b128f06",
+          "local": "9d5cdee5"
         },
         {
           "tick": 33600,
-          "world": "c3275e1e",
-          "local": "2dfe091f"
+          "world": "081bf96f",
+          "local": "68f7f5cd"
         },
         {
-          "tick": 34200,
-          "world": "4d13ef57",
-          "local": "122f3642"
-        },
-        {
-          "tick": 34800,
-          "world": "c9ec4da6",
-          "local": "aedaa562"
-        },
-        {
-          "tick": 35400,
-          "world": "a9734e85",
-          "local": "d8be2915"
-        },
-        {
-          "tick": 36000,
-          "world": "d8e42d21",
-          "local": "ac605595"
-        },
-        {
-          "tick": 36600,
-          "world": "b1079b97",
-          "local": "ae392627"
-        },
-        {
-          "tick": 37200,
-          "world": "f0e4f8bb",
-          "local": "2df38850"
-        },
-        {
-          "tick": 37583,
-          "world": "d6ac7840",
-          "local": "b5c61d62"
+          "tick": 34144,
+          "world": "e31de235",
+          "local": "43cc0e75"
         }
       ],
       "outcome": "won",
-      "endTick": 37583
+      "endTick": 34144
     },
     {
       "options": {
@@ -8905,72 +8895,37 @@
         },
         {
           "tick": 32400,
-          "world": "c85f990a",
-          "local": "b4d4bb2c"
+          "world": "6e9f5b95",
+          "local": "ad561895"
         },
         {
           "tick": 33000,
-          "world": "45f94e9c",
-          "local": "a33e28bc"
+          "world": "ae0b9fc6",
+          "local": "220f2461"
         },
         {
           "tick": 33600,
-          "world": "a9b81fc6",
-          "local": "674a9c0c"
+          "world": "b90c93f2",
+          "local": "94057389"
         },
         {
           "tick": 34200,
-          "world": "68672d35",
-          "local": "dd07b7a8"
+          "world": "98d7e552",
+          "local": "f9e10611"
         },
         {
           "tick": 34800,
-          "world": "64aecd11",
-          "local": "ef0c9dd0"
+          "world": "33043a39",
+          "local": "8f730fd1"
         },
         {
-          "tick": 35400,
-          "world": "4be030ba",
-          "local": "2c8a4550"
-        },
-        {
-          "tick": 36000,
-          "world": "16d20f61",
-          "local": "40c58270"
-        },
-        {
-          "tick": 36600,
-          "world": "c7571700",
-          "local": "f9a1b7b0"
-        },
-        {
-          "tick": 37200,
-          "world": "fa39721d",
-          "local": "edca46d0"
-        },
-        {
-          "tick": 37800,
-          "world": "74d83486",
-          "local": "297d4bd0"
-        },
-        {
-          "tick": 38400,
-          "world": "77035352",
-          "local": "487d5f5e"
-        },
-        {
-          "tick": 39000,
-          "world": "b0e56b1f",
-          "local": "9c054506"
-        },
-        {
-          "tick": 39168,
-          "world": "cf1a135b",
-          "local": "dd339bb6"
+          "tick": 35135,
+          "world": "1cae86e1",
+          "local": "a06aa3c3"
         }
       ],
       "outcome": "won",
-      "endTick": 39168
+      "endTick": 35135
     },
     {
       "options": {
@@ -9663,42 +9618,32 @@
         },
         {
           "tick": 33000,
-          "world": "ffb90ade",
-          "local": "5e1f3dc0"
+          "world": "e5e7c613",
+          "local": "0d98b66c"
         },
         {
           "tick": 33600,
-          "world": "adb59682",
-          "local": "9ade8650"
+          "world": "3ee42444",
+          "local": "25bfbaea"
         },
         {
           "tick": 34200,
-          "world": "e619eabd",
-          "local": "bf0129c1"
+          "world": "52d8621f",
+          "local": "94cc3d3a"
         },
         {
           "tick": 34800,
-          "world": "f6312a4b",
-          "local": "4fed0561"
+          "world": "27349161",
+          "local": "8157df8a"
         },
         {
-          "tick": 35400,
-          "world": "46e14cc9",
-          "local": "911c1c91"
-        },
-        {
-          "tick": 36000,
-          "world": "e0683b3d",
-          "local": "2fe7a14f"
-        },
-        {
-          "tick": 36083,
-          "world": "b50bbe21",
-          "local": "f9b120ed"
+          "tick": 35118,
+          "world": "2a8d954f",
+          "local": "23fe50a6"
         }
       ],
       "outcome": "won",
-      "endTick": 36083
+      "endTick": 35118
     },
     {
       "options": {
@@ -10381,97 +10326,37 @@
         },
         {
           "tick": 31800,
-          "world": "8ad388a5",
-          "local": "4aefc1b1"
+          "world": "0975b9f8",
+          "local": "fccd8329"
         },
         {
           "tick": 32400,
-          "world": "672b8a73",
-          "local": "0be2dd01"
+          "world": "694e58fa",
+          "local": "3003761e"
         },
         {
           "tick": 33000,
-          "world": "30c9bd79",
-          "local": "210087d1"
+          "world": "33b08626",
+          "local": "b340e34e"
         },
         {
           "tick": 33600,
-          "world": "e107d5bb",
-          "local": "1b679633"
+          "world": "7f819eff",
+          "local": "4d5e6306"
         },
         {
           "tick": 34200,
-          "world": "1aa4129f",
-          "local": "07e07b64"
+          "world": "cd4a3a33",
+          "local": "ae4cd7f6"
         },
         {
-          "tick": 34800,
-          "world": "5e847699",
-          "local": "2a2451e4"
-        },
-        {
-          "tick": 35400,
-          "world": "a4fee0af",
-          "local": "e259cc04"
-        },
-        {
-          "tick": 36000,
-          "world": "31069f8b",
-          "local": "be35edc4"
-        },
-        {
-          "tick": 36600,
-          "world": "aa3a5026",
-          "local": "35630fe4"
-        },
-        {
-          "tick": 37200,
-          "world": "b97f3e57",
-          "local": "d6645ee4"
-        },
-        {
-          "tick": 37800,
-          "world": "ca6d4e31",
-          "local": "3fd5e7c4"
-        },
-        {
-          "tick": 38400,
-          "world": "55591278",
-          "local": "23bbb184"
-        },
-        {
-          "tick": 39000,
-          "world": "9a139b3f",
-          "local": "c66b9164"
-        },
-        {
-          "tick": 39600,
-          "world": "852d8553",
-          "local": "2b7b19e4"
-        },
-        {
-          "tick": 40200,
-          "world": "113487e4",
-          "local": "1cf4a604"
-        },
-        {
-          "tick": 40800,
-          "world": "37f2ad37",
-          "local": "f6bf4c08"
-        },
-        {
-          "tick": 41400,
-          "world": "0ad037d2",
-          "local": "b97e9758"
-        },
-        {
-          "tick": 41676,
-          "world": "7806be6a",
-          "local": "916f34b8"
+          "tick": 34313,
+          "world": "6e348afc",
+          "local": "56dc6b24"
         }
       ],
       "outcome": "won",
-      "endTick": 41676
+      "endTick": 34313
     },
     {
       "options": {
@@ -11160,156 +11045,31 @@
         {
           "tick": 32400,
           "world": "22dae98a",
-          "local": "e0d6aaf6"
+          "local": "86227c0d"
         },
         {
           "tick": 33000,
-          "world": "9e3c6e4b",
-          "local": "f71c72c6"
+          "world": "b36ae8f8",
+          "local": "eb6c8359"
         },
         {
           "tick": 33600,
-          "world": "7bb3eeaa",
-          "local": "7664135c"
+          "world": "e7b1b4c5",
+          "local": "bf6cdf59"
         },
         {
           "tick": 34200,
-          "world": "40261a30",
-          "local": "9c948255"
+          "world": "a1e3a3ce",
+          "local": "cf2df759"
         },
         {
-          "tick": 34800,
-          "world": "cc1da095",
-          "local": "be8a7315"
-        },
-        {
-          "tick": 35400,
-          "world": "db9b604f",
-          "local": "13b8bab5"
-        },
-        {
-          "tick": 36000,
-          "world": "2b0c715c",
-          "local": "73f94cb5"
-        },
-        {
-          "tick": 36600,
-          "world": "2b6151c1",
-          "local": "5a212655"
-        },
-        {
-          "tick": 37200,
-          "world": "13c75d7c",
-          "local": "c2bb9295"
-        },
-        {
-          "tick": 37800,
-          "world": "ecca94d1",
-          "local": "b6bd1475"
-        },
-        {
-          "tick": 38400,
-          "world": "880f0c8c",
-          "local": "ecc15e75"
-        },
-        {
-          "tick": 39000,
-          "world": "1624d55d",
-          "local": "abd3bbd5"
-        },
-        {
-          "tick": 39600,
-          "world": "567839d0",
-          "local": "da125515"
-        },
-        {
-          "tick": 40200,
-          "world": "378718e3",
-          "local": "84b812b5"
-        },
-        {
-          "tick": 40800,
-          "world": "3ac99d27",
-          "local": "4cfeecb5"
-        },
-        {
-          "tick": 41400,
-          "world": "53e86d61",
-          "local": "1d29a6d5"
-        },
-        {
-          "tick": 42000,
-          "world": "86ca2ed0",
-          "local": "6b446095"
-        },
-        {
-          "tick": 42600,
-          "world": "42617641",
-          "local": "307b77f5"
-        },
-        {
-          "tick": 43200,
-          "world": "b9c0cb66",
-          "local": "03c470f5"
-        },
-        {
-          "tick": 43800,
-          "world": "039c94f1",
-          "local": "3aa5e655"
-        },
-        {
-          "tick": 44400,
-          "world": "764a00c2",
-          "local": "77054615"
-        },
-        {
-          "tick": 45000,
-          "world": "df3929d7",
-          "local": "39a462b5"
-        },
-        {
-          "tick": 45600,
-          "world": "06761ec0",
-          "local": "f19f18b5"
-        },
-        {
-          "tick": 46200,
-          "world": "a834ce13",
-          "local": "6c651c55"
-        },
-        {
-          "tick": 46800,
-          "world": "ad50ba61",
-          "local": "7685f495"
-        },
-        {
-          "tick": 47400,
-          "world": "f3e65c31",
-          "local": "b24e9bfb"
-        },
-        {
-          "tick": 48000,
-          "world": "00ede3a0",
-          "local": "bdcfc3eb"
-        },
-        {
-          "tick": 48600,
-          "world": "827fc85e",
-          "local": "8f0ca049"
-        },
-        {
-          "tick": 49200,
-          "world": "6add0f42",
-          "local": "47cac2ea"
-        },
-        {
-          "tick": 49327,
-          "world": "78474deb",
-          "local": "327ce358"
+          "tick": 34688,
+          "world": "6b24ef3a",
+          "local": "b84bd201"
         }
       ],
       "outcome": "won",
-      "endTick": 49327
+      "endTick": 34688
     },
     {
       "options": {
@@ -11997,47 +11757,27 @@
         },
         {
           "tick": 32400,
-          "world": "0fcdba3c",
-          "local": "3d78dc90"
+          "world": "7415dfac",
+          "local": "8a6a4282"
         },
         {
           "tick": 33000,
-          "world": "68c24c1b",
-          "local": "53e466c0"
+          "world": "8fc5e335",
+          "local": "9f1a4222"
         },
         {
           "tick": 33600,
-          "world": "831dab84",
-          "local": "c57e2310"
+          "world": "9532e14e",
+          "local": "32ebc08a"
         },
         {
-          "tick": 34200,
-          "world": "fea8d18d",
-          "local": "4f0de155"
-        },
-        {
-          "tick": 34800,
-          "world": "f66cdf58",
-          "local": "313206b5"
-        },
-        {
-          "tick": 35400,
-          "world": "193ed1b6",
-          "local": "a7f404f5"
-        },
-        {
-          "tick": 36000,
-          "world": "8cb600b9",
-          "local": "d8cd7a08"
-        },
-        {
-          "tick": 36473,
-          "world": "c3ed24b6",
-          "local": "97ba3165"
+          "tick": 33951,
+          "world": "601721f6",
+          "local": "ede7bf9c"
         }
       ],
       "outcome": "won",
-      "endTick": 36473
+      "endTick": 33951
     },
     {
       "options": {
@@ -12725,52 +12465,32 @@
         },
         {
           "tick": 32400,
-          "world": "7fea7a5e",
-          "local": "201370b4"
+          "world": "7ee605a9",
+          "local": "6f311656"
         },
         {
           "tick": 33000,
-          "world": "04310c3e",
-          "local": "a500d7a4"
+          "world": "a15e1c6e",
+          "local": "97d74a2e"
         },
         {
           "tick": 33600,
-          "world": "23a0229b",
-          "local": "0ba47cc0"
+          "world": "fcc1c1d2",
+          "local": "614c115e"
         },
         {
           "tick": 34200,
-          "world": "39d544ec",
-          "local": "76769dc6"
+          "world": "8dc844d2",
+          "local": "ff62712e"
         },
         {
-          "tick": 34800,
-          "world": "96227e39",
-          "local": "a8ad917d"
-        },
-        {
-          "tick": 35400,
-          "world": "9698326f",
-          "local": "b19afd75"
-        },
-        {
-          "tick": 36000,
-          "world": "8d9b6a54",
-          "local": "ac1f7475"
-        },
-        {
-          "tick": 36600,
-          "world": "3ae07cbb",
-          "local": "297f90c7"
-        },
-        {
-          "tick": 37175,
-          "world": "6880ea8a",
-          "local": "f89fd1d7"
+          "tick": 34535,
+          "world": "d4fd61cc",
+          "local": "58084f14"
         }
       ],
       "outcome": "won",
-      "endTick": 37175
+      "endTick": 34535
     },
     {
       "options": {
@@ -13463,72 +13183,27 @@
         },
         {
           "tick": 33000,
-          "world": "da7cd739",
-          "local": "1710774b"
+          "world": "8fc66d61",
+          "local": "c9353e7e"
         },
         {
           "tick": 33600,
-          "world": "14431745",
-          "local": "9ad1ec5b"
+          "world": "aecc32e9",
+          "local": "59d3821e"
         },
         {
           "tick": 34200,
-          "world": "44d85c10",
-          "local": "b9d03a0b"
+          "world": "230f51da",
+          "local": "4c66293e"
         },
         {
-          "tick": 34800,
-          "world": "cdbe6937",
-          "local": "723a33bb"
-        },
-        {
-          "tick": 35400,
-          "world": "687e16ed",
-          "local": "9fc898cb"
-        },
-        {
-          "tick": 36000,
-          "world": "513f4eb7",
-          "local": "f2f8611b"
-        },
-        {
-          "tick": 36600,
-          "world": "469a1bf5",
-          "local": "1c9fe70b"
-        },
-        {
-          "tick": 37200,
-          "world": "b0301b92",
-          "local": "fe17743b"
-        },
-        {
-          "tick": 37800,
-          "world": "95b2f25c",
-          "local": "85a2040c"
-        },
-        {
-          "tick": 38400,
-          "world": "b5538d60",
-          "local": "6a47d68c"
-        },
-        {
-          "tick": 39000,
-          "world": "dac9fda1",
-          "local": "f308793c"
-        },
-        {
-          "tick": 39600,
-          "world": "cc05bdd5",
-          "local": "099d8da5"
-        },
-        {
-          "tick": 39983,
-          "world": "37e90044",
-          "local": "861c67bc"
+          "tick": 34534,
+          "world": "931c0f9b",
+          "local": "6ca2c25e"
         }
       ],
       "outcome": "won",
-      "endTick": 39983
+      "endTick": 34534
     },
     {
       "options": {
@@ -14216,132 +13891,27 @@
         },
         {
           "tick": 32400,
-          "world": "12730120",
-          "local": "e33deeb9"
+          "world": "4e7a1dfd",
+          "local": "3a9a5bb3"
         },
         {
           "tick": 33000,
-          "world": "5b115991",
-          "local": "e8c6cae9"
+          "world": "1c8e13a2",
+          "local": "7ba10003"
         },
         {
           "tick": 33600,
-          "world": "8874208a",
-          "local": "0b889f0d"
+          "world": "47eb80fc",
+          "local": "cea296d3"
         },
         {
-          "tick": 34200,
-          "world": "11e06847",
-          "local": "9c2e84f5"
-        },
-        {
-          "tick": 34800,
-          "world": "ecaaad46",
-          "local": "48368e25"
-        },
-        {
-          "tick": 35400,
-          "world": "d3bd218b",
-          "local": "e7226d75"
-        },
-        {
-          "tick": 36000,
-          "world": "4dc629b4",
-          "local": "68caad45"
-        },
-        {
-          "tick": 36600,
-          "world": "2e67bad5",
-          "local": "882c7ab5"
-        },
-        {
-          "tick": 37200,
-          "world": "0075a304",
-          "local": "ddee2525"
-        },
-        {
-          "tick": 37800,
-          "world": "80ad6907",
-          "local": "05df0e35"
-        },
-        {
-          "tick": 38400,
-          "world": "413b375b",
-          "local": "88f0c385"
-        },
-        {
-          "tick": 39000,
-          "world": "dba9aee6",
-          "local": "3e7bd7f5"
-        },
-        {
-          "tick": 39600,
-          "world": "64aaa77b",
-          "local": "5ef7eca5"
-        },
-        {
-          "tick": 40200,
-          "world": "30459107",
-          "local": "2a259675"
-        },
-        {
-          "tick": 40800,
-          "world": "91fab065",
-          "local": "9dcdeec5"
-        },
-        {
-          "tick": 41400,
-          "world": "20d6dfd6",
-          "local": "0467fa35"
-        },
-        {
-          "tick": 42000,
-          "world": "4f129705",
-          "local": "280180a5"
-        },
-        {
-          "tick": 42600,
-          "world": "22add5b7",
-          "local": "de6a44b5"
-        },
-        {
-          "tick": 43200,
-          "world": "d6ba0b31",
-          "local": "c0997385"
-        },
-        {
-          "tick": 43800,
-          "world": "d6f9515a",
-          "local": "968697f5"
-        },
-        {
-          "tick": 44400,
-          "world": "a9639ca1",
-          "local": "f7394602"
-        },
-        {
-          "tick": 45000,
-          "world": "0ff723a0",
-          "local": "914c90c2"
-        },
-        {
-          "tick": 45600,
-          "world": "ed32773b",
-          "local": "38e75574"
-        },
-        {
-          "tick": 46200,
-          "world": "cb1ce96f",
-          "local": "8e01578f"
-        },
-        {
-          "tick": 46612,
-          "world": "2e10b2bd",
-          "local": "13f00227"
+          "tick": 33928,
+          "world": "e37333ea",
+          "local": "1a0cd7ab"
         }
       ],
       "outcome": "won",
-      "endTick": 46612
+      "endTick": 33928
     },
     {
       "options": {
@@ -15029,112 +14599,32 @@
         },
         {
           "tick": 32400,
-          "world": "e28ca611",
-          "local": "3ae0676b"
+          "world": "55d912a1",
+          "local": "afab6f16"
         },
         {
           "tick": 33000,
-          "world": "29d1f404",
-          "local": "b7d8559b"
+          "world": "66e03cdd",
+          "local": "e85fbe4f"
         },
         {
           "tick": 33600,
-          "world": "ce746019",
-          "local": "1cd64c10"
+          "world": "9ef193c1",
+          "local": "77b639df"
         },
         {
           "tick": 34200,
-          "world": "56825c23",
-          "local": "c347e230"
+          "world": "5be7a55b",
+          "local": "03f7114f"
         },
         {
-          "tick": 34800,
-          "world": "9ef72d6d",
-          "local": "ede26286"
-        },
-        {
-          "tick": 35400,
-          "world": "1c1ef115",
-          "local": "353f7656"
-        },
-        {
-          "tick": 36000,
-          "world": "8f623904",
-          "local": "754a0966"
-        },
-        {
-          "tick": 36600,
-          "world": "f4f16ee4",
-          "local": "a0789956"
-        },
-        {
-          "tick": 37200,
-          "world": "fb3d250f",
-          "local": "22ad3e86"
-        },
-        {
-          "tick": 37800,
-          "world": "ee261007",
-          "local": "4a46bf96"
-        },
-        {
-          "tick": 38400,
-          "world": "e47301ac",
-          "local": "8ab95726"
-        },
-        {
-          "tick": 39000,
-          "world": "a64a9004",
-          "local": "cfffca96"
-        },
-        {
-          "tick": 39600,
-          "world": "5afd009f",
-          "local": "1c63c886"
-        },
-        {
-          "tick": 40200,
-          "world": "04041d5a",
-          "local": "6c0802d6"
-        },
-        {
-          "tick": 40800,
-          "world": "dfab39ed",
-          "local": "4186bde6"
-        },
-        {
-          "tick": 41400,
-          "world": "e47861d6",
-          "local": "5672f9d6"
-        },
-        {
-          "tick": 42000,
-          "world": "b38371f0",
-          "local": "9abbef86"
-        },
-        {
-          "tick": 42600,
-          "world": "c579a81c",
-          "local": "4f917e96"
-        },
-        {
-          "tick": 43200,
-          "world": "9c605d15",
-          "local": "13ebca26"
-        },
-        {
-          "tick": 43800,
-          "world": "15d92a43",
-          "local": "1b64cda6"
-        },
-        {
-          "tick": 43826,
-          "world": "92bce415",
-          "local": "c3d68e3e"
+          "tick": 34743,
+          "world": "e2eac9af",
+          "local": "2dcdc299"
         }
       ],
       "outcome": "won",
-      "endTick": 43826
+      "endTick": 34743
     },
     {
       "options": {
@@ -15832,402 +15322,37 @@
         },
         {
           "tick": 33600,
-          "world": "5cb33ac1",
-          "local": "81945242"
+          "world": "ec4744fc",
+          "local": "7481cca3"
         },
         {
           "tick": 34200,
-          "world": "65938970",
-          "local": "d85da75b"
+          "world": "83de5bbf",
+          "local": "b3ce0a20"
         },
         {
           "tick": 34800,
-          "world": "60861709",
-          "local": "7063d7bb"
+          "world": "b03e5a60",
+          "local": "8656e14a"
         },
         {
           "tick": 35400,
-          "world": "c49b9515",
-          "local": "0b77c59e"
+          "world": "de415422",
+          "local": "a4ca27e2"
         },
         {
           "tick": 36000,
-          "world": "1ac2ed5a",
-          "local": "85aa4f7b"
+          "world": "7213a93f",
+          "local": "f8d111f2"
         },
         {
-          "tick": 36600,
-          "world": "d4f16077",
-          "local": "c3c5688b"
-        },
-        {
-          "tick": 37200,
-          "world": "5e83dfba",
-          "local": "2a23d33b"
-        },
-        {
-          "tick": 37800,
-          "world": "d86d28a4",
-          "local": "a1bc1eeb"
-        },
-        {
-          "tick": 38400,
-          "world": "6b753f46",
-          "local": "84d88dbb"
-        },
-        {
-          "tick": 39000,
-          "world": "60d34a59",
-          "local": "5942b5cb"
-        },
-        {
-          "tick": 39600,
-          "world": "ea83df98",
-          "local": "cc01797b"
-        },
-        {
-          "tick": 40200,
-          "world": "b7cb91ce",
-          "local": "546b3ceb"
-        },
-        {
-          "tick": 40800,
-          "world": "abc7fa92",
-          "local": "3d974dfb"
-        },
-        {
-          "tick": 41400,
-          "world": "01a3ece8",
-          "local": "c64eed0b"
-        },
-        {
-          "tick": 42000,
-          "world": "59192c36",
-          "local": "6a18a33b"
-        },
-        {
-          "tick": 42600,
-          "world": "7e2a862d",
-          "local": "e1238aeb"
-        },
-        {
-          "tick": 43200,
-          "world": "6fe14e77",
-          "local": "9ade04bb"
-        },
-        {
-          "tick": 43800,
-          "world": "0f784e66",
-          "local": "42cec0cb"
-        },
-        {
-          "tick": 44400,
-          "world": "204883ba",
-          "local": "4933e8fb"
-        },
-        {
-          "tick": 45000,
-          "world": "94a8368f",
-          "local": "3b2907eb"
-        },
-        {
-          "tick": 45600,
-          "world": "95b40d4e",
-          "local": "6b52527b"
-        },
-        {
-          "tick": 46200,
-          "world": "92976a52",
-          "local": "676afa8b"
-        },
-        {
-          "tick": 46800,
-          "world": "97699274",
-          "local": "428c223b"
-        },
-        {
-          "tick": 47400,
-          "world": "2cf1fa8b",
-          "local": "91d7c3eb"
-        },
-        {
-          "tick": 48000,
-          "world": "2e5d4a55",
-          "local": "8f5bbbbb"
-        },
-        {
-          "tick": 48600,
-          "world": "216819b1",
-          "local": "f3162ecb"
-        },
-        {
-          "tick": 49200,
-          "world": "cc4f4122",
-          "local": "bc9a467b"
-        },
-        {
-          "tick": 49800,
-          "world": "62fb94b3",
-          "local": "1aea81eb"
-        },
-        {
-          "tick": 50400,
-          "world": "7a9fe527",
-          "local": "ea723bfb"
-        },
-        {
-          "tick": 51000,
-          "world": "b1302a4d",
-          "local": "a95e500b"
-        },
-        {
-          "tick": 51600,
-          "world": "6967acb6",
-          "local": "b794223b"
-        },
-        {
-          "tick": 52200,
-          "world": "541a6f07",
-          "local": "e2ad79eb"
-        },
-        {
-          "tick": 52800,
-          "world": "69643c1a",
-          "local": "a03a52bb"
-        },
-        {
-          "tick": 53400,
-          "world": "f773cefb",
-          "local": "c9a62dcb"
-        },
-        {
-          "tick": 54000,
-          "world": "f5a9b566",
-          "local": "c2b4f4fb"
-        },
-        {
-          "tick": 54600,
-          "world": "28c341aa",
-          "local": "3872e2eb"
-        },
-        {
-          "tick": 55200,
-          "world": "ac232246",
-          "local": "e262797b"
-        },
-        {
-          "tick": 55800,
-          "world": "363945c4",
-          "local": "b94f968b"
-        },
-        {
-          "tick": 56400,
-          "world": "edfaa003",
-          "local": "39885d3b"
-        },
-        {
-          "tick": 57000,
-          "world": "fdfdb9e8",
-          "local": "466aaceb"
-        },
-        {
-          "tick": 57600,
-          "world": "01264389",
-          "local": "483ea3bb"
-        },
-        {
-          "tick": 58200,
-          "world": "6bf2eb78",
-          "local": "4b80abcb"
-        },
-        {
-          "tick": 58800,
-          "world": "2497600c",
-          "local": "7bb2837b"
-        },
-        {
-          "tick": 59400,
-          "world": "0b75f914",
-          "local": "2beee2eb"
-        },
-        {
-          "tick": 60000,
-          "world": "dc6ce662",
-          "local": "d2c093fb"
-        },
-        {
-          "tick": 60600,
-          "world": "ef45ee0c",
-          "local": "fa66410b"
-        },
-        {
-          "tick": 61200,
-          "world": "463644d5",
-          "local": "dde9553b"
-        },
-        {
-          "tick": 61800,
-          "world": "02a48b70",
-          "local": "092724eb"
-        },
-        {
-          "tick": 62400,
-          "world": "22f778ef",
-          "local": "02ef38bb"
-        },
-        {
-          "tick": 63000,
-          "world": "5909290b",
-          "local": "cb745ccb"
-        },
-        {
-          "tick": 63600,
-          "world": "c13166f8",
-          "local": "773a00fb"
-        },
-        {
-          "tick": 64200,
-          "world": "d2daaa2a",
-          "local": "be11cfeb"
-        },
-        {
-          "tick": 64800,
-          "world": "642aa5fc",
-          "local": "07af3a7b"
-        },
-        {
-          "tick": 65400,
-          "world": "db5e6909",
-          "local": "8342188b"
-        },
-        {
-          "tick": 66000,
-          "world": "8ce4f16e",
-          "local": "7303123b"
-        },
-        {
-          "tick": 66600,
-          "world": "a26d68dd",
-          "local": "332f47eb"
-        },
-        {
-          "tick": 67200,
-          "world": "1e2d810b",
-          "local": "3cef15bb"
-        },
-        {
-          "tick": 67800,
-          "world": "11d0afb3",
-          "local": "5155a2cb"
-        },
-        {
-          "tick": 68400,
-          "world": "131bd82a",
-          "local": "4131867b"
-        },
-        {
-          "tick": 69000,
-          "world": "45b1c733",
-          "local": "6a6b5deb"
-        },
-        {
-          "tick": 69600,
-          "world": "1678e358",
-          "local": "ff8729fb"
-        },
-        {
-          "tick": 70200,
-          "world": "0c1941a2",
-          "local": "464fd20b"
-        },
-        {
-          "tick": 70800,
-          "world": "4a603674",
-          "local": "2e2e363b"
-        },
-        {
-          "tick": 71400,
-          "world": "5c6a4269",
-          "local": "f79a9deb"
-        },
-        {
-          "tick": 72000,
-          "world": "41e1ab8b",
-          "local": "30a55abb"
-        },
-        {
-          "tick": 72600,
-          "world": "7dd2ebf5",
-          "local": "ccdbd7cb"
-        },
-        {
-          "tick": 73200,
-          "world": "acdca493",
-          "local": "69012cfb"
-        },
-        {
-          "tick": 73800,
-          "world": "a9673bb9",
-          "local": "40b0b8eb"
-        },
-        {
-          "tick": 74400,
-          "world": "68d34399",
-          "local": "59253b7b"
-        },
-        {
-          "tick": 75000,
-          "world": "a6c7d3cc",
-          "local": "4fdf108b"
-        },
-        {
-          "tick": 75600,
-          "world": "31721ec2",
-          "local": "80faab3b"
-        },
-        {
-          "tick": 76200,
-          "world": "3f830536",
-          "local": "297746eb"
-        },
-        {
-          "tick": 76800,
-          "world": "8f4aeb95",
-          "local": "95aef9bb"
-        },
-        {
-          "tick": 77400,
-          "world": "d6526ef4",
-          "local": "77743210"
-        },
-        {
-          "tick": 78000,
-          "world": "f2e6bff9",
-          "local": "359c6100"
-        },
-        {
-          "tick": 78600,
-          "world": "c7c9624d",
-          "local": "c55404f0"
-        },
-        {
-          "tick": 79200,
-          "world": "8fc561c2",
-          "local": "cec14fa2"
-        },
-        {
-          "tick": 79800,
-          "world": "c60280bb",
-          "local": "6db28649"
-        },
-        {
-          "tick": 80144,
-          "world": "2ba5d77e",
-          "local": "f7738e59"
+          "tick": 36115,
+          "world": "a5ed3379",
+          "local": "aa29a4e8"
         }
       ],
       "outcome": "won",
-      "endTick": 80144
+      "endTick": 36115
     },
     {
       "options": {
@@ -16900,67 +16025,32 @@
         },
         {
           "tick": 30600,
-          "world": "7d90cce6",
-          "local": "4ae9a8dc"
+          "world": "fc6c920a",
+          "local": "8c023094"
         },
         {
           "tick": 31200,
-          "world": "bf0febaa",
-          "local": "7c02a86c"
+          "world": "b7f403e1",
+          "local": "c95bb472"
         },
         {
           "tick": 31800,
-          "world": "7b2f78c1",
-          "local": "6f925cbf"
+          "world": "188d5df8",
+          "local": "cc91b26a"
         },
         {
           "tick": 32400,
-          "world": "55fc495a",
-          "local": "86f78d0f"
+          "world": "da49bb10",
+          "local": "82b2b6ca"
         },
         {
-          "tick": 33000,
-          "world": "28b4f38c",
-          "local": "3a555def"
-        },
-        {
-          "tick": 33600,
-          "world": "5b1d48d1",
-          "local": "db33866f"
-        },
-        {
-          "tick": 34200,
-          "world": "2b5da380",
-          "local": "011805a5"
-        },
-        {
-          "tick": 34800,
-          "world": "94386a0d",
-          "local": "14d74185"
-        },
-        {
-          "tick": 35400,
-          "world": "92d2d7b5",
-          "local": "850f43bd"
-        },
-        {
-          "tick": 36000,
-          "world": "becb7568",
-          "local": "c1c9fcaf"
-        },
-        {
-          "tick": 36600,
-          "world": "2706d169",
-          "local": "0d8d2fb7"
-        },
-        {
-          "tick": 36644,
-          "world": "e9660086",
-          "local": "91c95687"
+          "tick": 32827,
+          "world": "c92c8dcf",
+          "local": "bf97c0cc"
         }
       ],
       "outcome": "won",
-      "endTick": 36644
+      "endTick": 32827
     },
     {
       "options": {
@@ -17643,82 +16733,27 @@
         },
         {
           "tick": 31800,
-          "world": "de2ea4b8",
-          "local": "82db76bc"
+          "world": "b1f97c86",
+          "local": "59598e5b"
         },
         {
           "tick": 32400,
-          "world": "eb850e0f",
-          "local": "e6a4bbbc"
+          "world": "a678b782",
+          "local": "fc470841"
         },
         {
           "tick": 33000,
-          "world": "45f8d44d",
-          "local": "fcdc263c"
+          "world": "3886e6b9",
+          "local": "5a05bd51"
         },
         {
-          "tick": 33600,
-          "world": "9c74c938",
-          "local": "431d69fb"
-        },
-        {
-          "tick": 34200,
-          "world": "660362cb",
-          "local": "9f307705"
-        },
-        {
-          "tick": 34800,
-          "world": "12308ab1",
-          "local": "54f307b5"
-        },
-        {
-          "tick": 35400,
-          "world": "ee0a0fa1",
-          "local": "32622b05"
-        },
-        {
-          "tick": 36000,
-          "world": "e4be0bd1",
-          "local": "a23af295"
-        },
-        {
-          "tick": 36600,
-          "world": "7c36d29a",
-          "local": "9daa94c5"
-        },
-        {
-          "tick": 37200,
-          "world": "d53ea40e",
-          "local": "c79bcaf5"
-        },
-        {
-          "tick": 37800,
-          "world": "08438fc2",
-          "local": "3f89eac5"
-        },
-        {
-          "tick": 38400,
-          "world": "1b7b2f6f",
-          "local": "913f7e95"
-        },
-        {
-          "tick": 39000,
-          "world": "4bd92025",
-          "local": "48e65c85"
-        },
-        {
-          "tick": 39600,
-          "world": "b6e2c33e",
-          "local": "c542a54c"
-        },
-        {
-          "tick": 39770,
-          "world": "1c048e10",
-          "local": "4a559c74"
+          "tick": 33476,
+          "world": "dba4a0c2",
+          "local": "9eab4ae9"
         }
       ],
       "outcome": "won",
-      "endTick": 39770
+      "endTick": 33476
     }
   ]
 }

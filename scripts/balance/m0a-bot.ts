@@ -2,8 +2,9 @@
 import { registerHooks } from 'node:module';
 import { TRIAL_DECK_WORDS } from '../../src/content/data/trial-set';
 import { THANH_THACH_AI } from '../../src/content/data/stage-m0a';
-import { PRESETS, quantizeOrigin } from '../../src/content/rules';
-import type { LiveWord, SimCommand } from '../../src/content/types';
+import { kiemSkill } from '../../src/content/data/school-kiem';
+import { PRESETS, SIM, quantizeOrigin } from '../../src/content/rules';
+import type { LiveWord, LocalInput, SimCommand } from '../../src/content/types';
 import { BAND_MODES, type BandMode } from '../../src/kit/balance/bands';
 import { BOT_IDS, HumanTypist, botParams, type BotId, type KeyEvent, type Tactics } from '../../src/kit/balance/typist';
 import { createRng } from '../../src/kit/platform/rng';
@@ -52,7 +53,21 @@ export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
   const identity = (w: LiveWord) => `${w.index}:${w.born}:${w.wordId}`;
   while (world.tick < maxTicks && world.phase !== 'victory' && world.phase !== 'defeat') {
     const commands: SimCommand[] = [];
-    const inputs = options.mobile && world.tick % 30 === 0 ? [{ type: 'arrows' as const, mask: mobileArrows(world, local) }] : [];
+    const inputs: LocalInput[] = options.mobile && world.tick % 30 === 0 ? [{ type: 'arrows' as const, mask: mobileArrows(world, local) }] : [];
+    // Recover cast range after a boss retreat, including stragglers after its death.
+    // Use real movement inputs; mobile dodge inputs retain priority.
+    if (options.bot !== 'no-type' && world.phase === 'boss' && world.tick % 30 === 0 && !inputs.some(i => i.type === 'arrows' && i.mask !== 0)) {
+      const target = world.beasts.list.filter(b => b.alive).sort((a, b) =>
+        Math.hypot(a.x - local.x, a.z - local.z) - Math.hypot(b.x - local.x, b.z - local.z) || a.serial - b.serial)[0];
+      const line = kiemSkill(2).effect, volley = kiemSkill(1).effect;
+      if (target && line.kind === 'line' && volley.kind === 'line-volley') {
+        const dx = local.x - target.x, dz = local.z - target.z, distance = Math.hypot(dx, dz);
+        if (distance > line.lengthMm * SIM.uPerMm) {
+          const standOff = volley.rangeMm * SIM.uPerMm;
+          inputs.push({ type: 'move-to', point: { x: Math.round(target.x + dx * standOff / distance), z: Math.round(target.z + dz * standOff / distance) } });
+        }
+      }
+    }
     if (world.phase === 'prep') commands.push({ type: 'start' });
     if (world.phase === 'break') {
       if (breakAt < 0) breakAt = world.tick;

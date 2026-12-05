@@ -35,6 +35,20 @@ describe('M0a measurement tools', () => {
     expect(report([first])).toContain('Timeout: 1');
     expect(report([first])).toContain('92 %');
   });
+  it('finishes Relax seed 1 after the boss retreats beyond the starting cast range', () => {
+    const run = runM0a({ seed: 1, preset: 'relax', bot: 'steady', pacing: true });
+    expect(run.outcome).toBe('won');
+    expect(run.endTick).toBeLessThan(216000);
+    expect(run.endState.phase).toBe('victory');
+    expect(run.endState.beastsLive).toBe(0);
+    expect(run.damage.typed).toBeGreaterThan(30336); // The frozen baseline stopped dealing damage here.
+    expect(run.castMismatchTicks).toBe(0);
+  });
+  it('also reaches surviving ranged beasts after the boss dies (Relax seed 8)', () => {
+    const run = runM0a({ seed: 8, preset: 'relax', bot: 'steady', pacing: true });
+    expect(run.outcome).not.toBe('quit');
+    expect(run.endTick).toBeLessThan(216000);
+  });
   it('verifies without overwriting; detects either local or world drift', async () => {
     const folder = await mkdtemp(join(tmpdir(),'xa92-'));
     try {
