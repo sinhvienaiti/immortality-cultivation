@@ -39,6 +39,9 @@ export interface SwordFxBridgeOptions {
 }
 
 /** World indices are stable beast slots. Reads refresh every frame; all mutations belong to sim/actors. */
+/** Swordfall components (owner-approved images 05/12) under review: on with ?swordComp=1 until two judges pass ≥ 8. */
+const SWORD_COMPONENTS = typeof location !== "undefined" && new URLSearchParams(location.search).has("swordComp");
+
 export class WorldSwordTargets implements TargetField {
   world: World | null = null;
   constructor(private readonly locate?: SwordFxBridgeOptions["locate"]) {}
@@ -202,7 +205,10 @@ export class SwordFxBridge {
       release() {},
       impact: (_wave, x, z, strength) => {
         if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); options.shake(0.1); } else options.shake(0.03);
-      } }, renderer.quality, { inGame: true, weapon });
+      } }, renderer.quality, { inGame: true, weapon, ...(SWORD_COMPONENTS ? { hot: .5, components: {
+        seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
+        streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
+        core: "/art-src/lab/vfx/metal-components/core-burst.v1-try1.alpha.png" } } : {}) });
     mass.ready.then(() => { if (!this.disposed) this.mass = mass; }, error => console.warn("Swordfall mass rain unavailable", error));
     this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL)])
       .then(async ([, , models]) => {
@@ -324,7 +330,7 @@ export class SwordFxBridge {
             // v2 accent: one thick ring ~8.6 m across and the radial crack where the formation lands.
             this.ground.ring(e.toX, e.toZ, Math.max(4.3, (e.radiusM ?? 3) * 1.43), 0.95, 0.55);
             this.ground.crack(e.toX, e.toZ, (e.radiusM ?? 3) * 1.1, 0.5, 3);
-            this.mass?.castAt(e.toX, e.toZ, 0.45, SwordRainMassFx.SKIP_CHARGE);
+            this.mass?.castAt(e.toX, e.toZ, SWORD_COMPONENTS ? 1 : 0.45, SwordRainMassFx.SKIP_CHARGE);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
             this.rain.x = e.toX; this.rain.z = e.toZ; this.rain.r = e.radiusM ?? 6; this.rain.beat = true;
@@ -364,7 +370,7 @@ export class SwordFxBridge {
         this.zoneClocks.set(zone.id, zone.nextBeat);
         if (!this.zoneOpen.has(zone.id)) this.zoneOpen.set(zone.id, time);
         if (beat && !this.zoneBeat) { this.ground.beat(zone.id); this.ground.ring(uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU) * 1.15, 0.3, 0.4); }
-        this.ground.formation(zone.id, uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU), time - this.zoneOpen.get(zone.id)!, hold);
+        this.ground.formation(zone.id, uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU) * (SWORD_COMPONENTS ? 2.2 : 1), time - this.zoneOpen.get(zone.id)!, hold);
         // Refreshing the exact same footprint does not stack five identical transparent columns in stress captures.
         if (world.skills.zones.some(other => other.seat === zone.seat && other.id > zone.id && other.untilTick > world.tick
           && other.at.x === zone.at.x && other.at.z === zone.at.z && other.radiusU === zone.radiusU)) continue;
