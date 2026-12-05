@@ -87,6 +87,8 @@ export class WorldSwordTargets implements TargetField {
 }
 
 export class SwordFxBridge {
+  /** Swordfall: the first big landing of the current cast has shaken the screen. */
+  private massJolted = false;
   readonly group = new THREE.Group();
   readonly targets: WorldSwordTargets;
   readonly host: SwordSkillHost;
@@ -203,7 +205,10 @@ export class SwordFxBridge {
       caster: out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); },
       release() {},
       impact: (_wave, x, z, strength) => {
-        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); options.shake(0.1); } else options.shake(0.03);
+        // Owner 05/12 (r11): whole-screen shake through the shared trauma path (reduced motion takes it off there):
+        // a strong jolt on the first big landing, lighter pulses on the later waves.
+        const big = SWORD_COMPONENTS ? (this.massJolted ? 0.38 : 0.85) : 0.1, small = SWORD_COMPONENTS ? 0.08 : 0.03; // shake = trauma² × 10 px
+        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); options.shake(big); this.massJolted = true; } else options.shake(small);
       } }, renderer.quality, { inGame: true, weapon, ...(SWORD_COMPONENTS ? { hot: .5, components: {
         seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
         streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
@@ -333,6 +338,7 @@ export class SwordFxBridge {
             this.ground.ring(e.toX, e.toZ, Math.max(4.3, (e.radiusM ?? 3) * 1.43), 0.95, 0.55);
             this.ground.crack(e.toX, e.toZ, (e.radiusM ?? 3) * 1.1, 0.5, 3);
             // Components: the rain spans the sim's damage circle (radiusM); the lab layout's swords fill ~0.7 of its 11 m.
+            this.massJolted = false;
             this.mass?.castAt(e.toX, e.toZ, SWORD_COMPONENTS ? (e.radiusM ?? 3) * 1.45 / MASS_RAIN.radius : 0.45, SwordRainMassFx.SKIP_CHARGE);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
