@@ -339,7 +339,8 @@ export class SwordFxBridge {
           }
           const light = fullHits.has(s); fullHits.add(s); hits++;
           this.fx.impactWorld(s, this.point, dx / len, dz / len, light);
-          if (hits === 1) this.screen.localFlash(this.point.x, this.point.y, this.point.z,
+          // v2: Swordfall's accent is the ground ring; no screen burst (judges: blue star, white-out over the target).
+          if (hits === 1 && s !== "k4") this.screen.localFlash(this.point.x, this.point.y, this.point.z,
             s === "auto" || s === "k1" ? "basic" : s === "k5" ? "ultimate" : "skill", 1, dx / len, dz / len);
         }
       }

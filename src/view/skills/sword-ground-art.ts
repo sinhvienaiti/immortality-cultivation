@@ -54,7 +54,12 @@ export class SwordGroundArt {
       m.visible = false; m.renderOrder = 40 + order; m.frustumCulled = false; // above the king's floor decal
       this.group.add(m); return m;
     };
-    for (let i = 0; i < slots; i++) this.formations.push({ core: mat(core, CHAMPAGNE, 3), blades: mat(blades, PLATINUM, 3), arcs: mat(arcs, CHAMPAGNE, 3), used: false, key: -1, level: 0, flare: 0 });
+    for (let i = 0; i < slots; i++) {
+      // The seal reads through the king's body and the crowd (a projected formation, not a floor decal).
+      const blades2 = mat(blades, PLATINUM, 3), arcs2 = mat(arcs, CHAMPAGNE, 3);
+      blades2.material.depthTest = arcs2.material.depthTest = false;
+      this.formations.push({ core: mat(core, CHAMPAGNE, 3), blades: blades2, arcs: arcs2, used: false, key: -1, level: 0, flare: 0 });
+    }
     for (let i = 0; i < 4; i++) this.rings.push({ mesh: mat(ring, PLATINUM, 4), age: 1, life: 0, r0: 0, r1: 0, peak: 0, spin: 0 });
     for (let i = 0; i < 3; i++) this.cracks.push({ mesh: mat(crack, CHAMPAGNE, 2), age: 1, life: 0, r0: 0, r1: 0, peak: 0, spin: 0 });
     this.ready = Promise.all(pending);
@@ -73,8 +78,8 @@ export class SwordGroundArt {
       m.visible = alpha > 0.003; m.position.set(x, y, z); m.scale.setScalar(size); m.rotation.y = rot; m.material.uniforms.opacity!.value = alpha;
     };
     const flare = f.flare;
-    place(f.arcs, r * 3.0, this.time * 0.12, f.level * (0.42 + 0.35 * flare), 0.03);
-    place(f.blades, r * 2.3, -this.time * 0.22, f.level * (0.5 + 0.4 * flare), 0.035);
+    place(f.arcs, r * 3.4, this.time * 0.12, f.level * (0.85 + 0.4 * flare), 0.03);
+    place(f.blades, r * 2.4, -this.time * 0.22, f.level * (0.6 + 0.4 * flare), 0.035);
     place(f.core, r * 1.35, this.time * 0.35, f.level * (0.55 + 0.35 * flare), 0.04);
   }
 

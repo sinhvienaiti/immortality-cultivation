@@ -98,7 +98,7 @@ export function metalSkillGlow(def: WeaponDef, slot: SwordSlot): WeaponGlow {
  * The thin cyan trail behind a flying sword (m wide; it starts at the pommel, never over the sword), and its light:
  * a cyan-tinted white core (HDR, a thin line) in the skill's rim.
  */
-export const METAL_TRAIL: TrailLook = { widthM: 0.14, core: [0.62 * 2.2, 0.88 * 2.2, 2.2], rimK: 0.8, silk: true };
+export const METAL_TRAIL: TrailLook = { widthM: 0.14, core: [2.2, 2.0, 1.55], rimK: 0.8, silk: true };
 
 /** Key 7's light: cyan halos (≤ 0.9) and a white core (HDR in the layers). No jade, no mint, no gold. */
 export const METAL_STREAM: StreamTone = {
@@ -122,9 +122,10 @@ export const METAL_AURA: SwordAuraLook = {
   // The body tuned on frames (03/11): the design's silver-blue [0.30, 0.62, 0.85] read as pale steel round a pale steel
   // blade at the play camera (a fatter sword, not a mantle); a deeper sapphire-blue (hue ~207°) reads as qi apart from
   // the steel, still far from the typing colour (169°) and from violet.
-  ramp: { core: [0.62, 0.88, 1.0], edge: [0.6, 0.78, 0.85], body: [0.14, 0.45, 0.85], soot: [0.02, 0.028, 0.06] },
+  // 05/12 v2: platinum core, champagne body (owner: platinum-white + champagne-gold, no blue).
+  ramp: { core: [1.0, 0.95, 0.84], edge: [0.86, 0.8, 0.66], body: [0.82, 0.6, 0.28], soot: [0.06, 0.045, 0.02] },
   // The plates' bed where no streak lights it: a deep sapphire (hue ~212°), so the bright vanes read on it.
-  deep: [0.025, 0.09, 0.3],
+  deep: [0.22, 0.14, 0.05],
   coreHdr: 3.0,
   ink: { rgb: [0.02, 0.028, 0.06], alpha: 0.35 },
   edge: 0.7,
