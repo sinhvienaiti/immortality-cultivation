@@ -330,16 +330,19 @@ export class SwordRainMassFx {
           const pmrem = new THREE.PMREMGenerator(gl), room = new RoomEnvironment();
           this.plantEnv = pmrem.fromScene(room, .04); room.dispose(); pmrem.dispose();
         }
+        // r15: clean polished metal at play size: no base-colour map (Tripo noise read as sponge), normal map kept
+        // only as a faint hint, no emissive map (uniform soft glow).
         const paint = (albedo: THREE.ColorRepresentation, emissive: readonly [number, number, number], glow: number, rough: number): THREE.MeshStandardMaterial => {
           const mat = m.full.material.clone();
+          mat.map = null; mat.roughnessMap = null; mat.metalnessMap = null; mat.normalScale.set(.15, .15);
           patchSwordMaterial(mat, m.full.look);
           mat.color.set(albedo); mat.metalness = 1; mat.roughness = rough; mat.transparent = false; mat.opacity = 1;
-          mat.emissive.setRGB(emissive[0], emissive[1], emissive[2]); mat.emissiveMap = mat.map; mat.emissiveIntensity = glow;
-          if (this.plantEnv) { mat.envMap = this.plantEnv.texture; mat.envMapIntensity = 1; }
+          mat.emissive.setRGB(emissive[0], emissive[1], emissive[2]); mat.emissiveMap = null; mat.emissiveIntensity = glow;
+          if (this.plantEnv) { mat.envMap = this.plantEnv.texture; mat.envMapIntensity = .4; }
           return mat;
         };
-        const material = paint("#e8b64a", [.9, .62, .2], .8, .32);
-        const white = paint("#ffffff", [.9, .9, .86], .85, .25);
+        const material = paint("#d9a63e", [.9, .6, .18], .06, .22);
+        const white = paint("#e4e6ea", [.9, .9, .87], .18, .22);
         const own = { ...m.full, material };
         // Small planted swords on the decimated copy (same UVs and maps, GPU budget); big ones keep the full mesh.
         const lod = comp.bladeLod ? (await loadSwordModels({ model: comp.bladeLod.replace(/^\/art-src\//, artRoot) })).full : null;
@@ -655,7 +658,7 @@ export class SwordRainMassFx {
     tipY: number, tipX: number, tipZ: number, L: number, seed: number, hit: number, dissolve: number, white = false): void {
     const set = white ? this.plantedWhite! : this.planted!;
     set.setWhole(i, cx, cy, cz, -ax, -ay, -az, L, seed * 6);
-    if (white) set.look(i, .5, hit < FLASH ? .6 : 0, 1, 1, .95, dissolve); else set.look(i, .45, hit < FLASH ? .6 : 0, 1, .72, .28, dissolve);
+    if (white) set.look(i, .25, hit < FLASH ? .6 : 0, 1, 1, .95, dissolve); else set.look(i, .2, hit < FLASH ? .6 : 0, 1, .72, .28, dissolve);
     if (hit > .05 && hit < .5 && dissolve < .5) {
       const k = (hit - .05) / .45, d = L * (.25 + .7 * smooth01(k));
       this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .22, .8, 0, FULL, Math.sin(k * Math.PI) * .9, 2.2, GOLD);
