@@ -262,6 +262,8 @@ interface BeastRec {
   hitTier: FeedbackTier;
   hitDirX: number;
   hitDirZ: number;
+  /** Sword Command / Swordfall blows (05/12, owner): a stronger visible flinch. Frost paths never set it. */
+  swordKick?: number;
   tintR: number;
   tintG: number;
   tintB: number;
@@ -489,10 +491,11 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       instance.lean = rec.deathLean + (DEATH_LEAN * weight - rec.deathLean) * collapse;
     } else {
       const spring = hitEnvelope(age) * weight;
-      const kick = rec.look.sizeM[1] * rec.size * HIT_PUSH_HEIGHT[rec.hitTier] * spring;
+      const sword = rec.swordKick ?? 1;
+      const kick = rec.look.sizeM[1] * rec.size * HIT_PUSH_HEIGHT[rec.hitTier] * spring * sword;
       instance.knockX = rec.hitDirX * kick;
       instance.knockZ = rec.hitDirZ * kick;
-      instance.lean = HIT_LEAN_MAX * ((rec.hitTier + 1) / 6) * spring;
+      instance.lean = HIT_LEAN_MAX * ((rec.hitTier + 1) / 6) * spring * Math.min(1.6, sword);
       instance.squash = 1 - HIT_SQUASH * spring;
     }
   };
@@ -571,6 +574,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             const length = Math.hypot(event.x, event.z) || 1;
             rec.hitDirX = event.x / length;
             rec.hitDirZ = event.z / length;
+            rec.swordKick = event.source === "slot4" && _world?.seats?.[event.seat]?.loadout.slot4 === "lac-kiem-tran" ? 1.8 : 1;
             const tintScale = event.source === "slot1" ? K1_FLASH : 1;
             const rgb = HIT_TINT[event.source] ?? HIT_TINT.auto;
             rec.tintR = rgb[0] * tintScale;

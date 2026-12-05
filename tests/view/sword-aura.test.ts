@@ -45,14 +45,12 @@ describe("sword aura contract (SWORD_AURA §4.8)", () => {
     }
   });
 
-  it("Metal's body is silver-blue (~200°), far from the typing colour #7FF5E0 (169°), never gold", () => {
+  it("Metal's body is champagne gold (owner 05/12: platinum + champagne, no blue/green), far from the typing colour #7FF5E0 (169°)", () => {
     applySwordAuraLook(METAL.swordAura);
     const b = hsl(SWORD_AURA_LOOK.body.value);
-    expect(b.h).toBeGreaterThan(190);
-    expect(b.h).toBeLessThan(215);
-    expect(hueGap(b.h, 169)).toBeGreaterThan(20);
-    const e = hsl(SWORD_AURA_LOOK.edge.value);
-    expect(e.h > 30 && e.h < 70).toBe(false);
+    expect(b.h).toBeGreaterThan(25);
+    expect(b.h).toBeLessThan(55);
+    expect(hueGap(b.h, 169)).toBeGreaterThan(90);
   });
 
   it("Fire's body runs vermilion to orange (15–30°), amber only on the edge role, away from the warning red", () => {

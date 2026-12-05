@@ -20,6 +20,9 @@ const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
 const K_ULT = "/art-src/lab/vfx/metal-ult/";
+/** In-game builds serve the same approved files from public (scripts/copy-sword-fx-assets.mjs keeps the sub-paths). */
+let artRoot = "/art-src/";
+export function setMassRainArtRoot(root: string): void { artRoot = root; }
 /** Formation still. Hook: swap to the TP2 continuous field once it is approved (same C4 grid → set RUNE cells to FULL). */
 export const FIELD_ART = MASS + "C4-alpha.png";
 type Rect = readonly [number, number, number, number];
@@ -131,6 +134,12 @@ class Cards {
 
 interface Sword { x: number; z: number; land: number; length: number; spot: number; seed: number; dx: number; dz: number; sheath: number }
 interface Big { spot: number; land: number; variant: number; height: number }
+export interface MassRainOptions {
+  /** In-game: leave the shared sword model and blade look untouched (the lab warms them gold). */
+  readonly inGame?: boolean;
+  /** In-game: the hero's shipped sword (the lab reads the weapon catalogue's art-src model). */
+  readonly weapon?: Parameters<typeof loadSwordModels>[0];
+}
 export interface MassRainHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
@@ -181,7 +190,7 @@ export class SwordRainMassFx {
   readonly audit = { impacts: 0, landedDrawn: 0 };
   private loaded = false;
   private readonly beats: { at: number; spot: number; strength: number }[] = [];
-  constructor(private readonly host: MassRainHost, readonly quality: string) {
+  constructor(private readonly host: MassRainHost, readonly quality: string, private readonly options: MassRainOptions = {}) {
     const medium = quality === "medium";
     const cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
     // One clear centre lotus, six formations spread over the whole foe area.
@@ -228,7 +237,7 @@ export class SwordRainMassFx {
   private async load(): Promise<void> {
     const loader = new THREE.TextureLoader();
     const tex = async (path: string): Promise<THREE.Texture> => {
-      const t = await loader.loadAsync(path); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
+      const t = await loader.loadAsync(path.replace(/^\/art-src\//, artRoot)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
     };
     const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt, craterArt, crackArt, crackGlowArt, debrisArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
       FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
@@ -262,9 +271,10 @@ export class SwordRainMassFx {
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 2, "release", true, 12, true);
     this.glint = make(star!, 480, "sparkles", true, 13);
-    const models = await loadSwordModels(WEAPONS[0]!);
+    const models = await loadSwordModels(this.options.weapon ?? WEAPONS[0]!);
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
     this.blades.setModel(models.full, models.lod);
+    if (this.options.inGame) return;
     // Lab-only: warm the silver hilt and guard to the skill's gold (the model cache is this page's own).
     for (const m of [models.full.material, models.lod.material].flat()) {
       const c = (m as THREE.Material & { color?: THREE.Color }).color;
@@ -278,6 +288,23 @@ export class SwordRainMassFx {
     if (!this.loaded || this.clock >= 0 && this.clock < MASS_RAIN.duration) return false;
     this.clock = 0; this.sent = 0; this.swordsSent = 0; this.releaseSent = false; this.group.visible = true; this.draw(); return true;
   }
+  /**
+   * In-game (05/12): centre the formations and every sword on (x, z), the spread scaled by `spread` (1 = the lab's
+   * 11 m), and start the clock at `from` s (CHARGE_END + SHIFT skips the hero charge the game already draws).
+   */
+  castAt(x: number, z: number, spread: number, from: number): boolean {
+    if (!this.loaded) return false;
+    const c = this.spots[0]!, cx = c.x, cz = c.z, k = spread / this.spread;
+    for (const p of [...this.spots, ...this.rain]) { p.x = x + (p.x - cx) * k; p.z = z + (p.z - cz) * k; }
+    for (const p of this.spots) p.size *= k;
+    this.spread = spread;
+    this.clock = from; this.sent = 0; this.swordsSent = 0; this.releaseSent = true; this.group.visible = true;
+    while (this.sent < this.beats.length && this.beats[this.sent]!.at < from) this.sent++;
+    while (this.swordsSent < this.rain.length && this.rain[this.swordsSent]!.land < from) this.swordsSent++;
+    this.draw(); return true;
+  }
+  private spread = 1;
+  static readonly SKIP_CHARGE = CHARGE_END + SHIFT;
   clear(): void { this.clock = -1; this.group.visible = false; }
   get time(): number { return this.clock; }
   update(dt: number): void {

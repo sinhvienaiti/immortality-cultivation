@@ -20,6 +20,7 @@ import { METAL } from "./element-metal";
 import { GroundDecalPool } from "./ground-decals";
 import { SwordAura } from "./sword-aura";
 import { SwordGroundArt } from "./sword-ground-art";
+import { SwordRainMassFx, setMassRainArtRoot } from "./sword-rain-mass-fx";
 import { SwordSkillFx, type SwordSkillHost, type SwordSkillTextures, type SwordSlot } from "./sword-skills";
 import type { TargetField } from "./targets";
 import { DEFAULT_WEAPON, weaponById } from "./weapons";
@@ -95,6 +96,7 @@ export class SwordFxBridge {
   private readonly marks: GroundDecalPool;
   private readonly ground = new SwordGroundArt();
   private readonly zoneOpen = new Map<number, number>();
+  private mass: SwordRainMassFx | null = null;
   private readonly screen: ScreenFx;
   private readonly numbers: SkillNumbers;
   private readonly compiler: DamageCompiler;
@@ -193,6 +195,15 @@ export class SwordFxBridge {
     for (const mesh of this.aura.meshes) this.group.add(mesh);
     this.marks = new GroundDecalPool(24, texture("sigils/metal-crack")); this.group.add(this.marks.mesh); this.group.add(this.ground.group);
     const weapon = { ...weaponById(DEFAULT_WEAPON)!, model: HERO_ASSETS.sword, swarm: HERO_ASSETS.sword.replace(".glb", `-fx-${renderer.quality === "medium" || renderer.quality === "low" ? "medium" : "high"}.glb`), impostor: undefined };
+    // Swordfall's travel and aftermath: the owner-approved mass rain (lab v18 parts), centred on the sim's zone.
+    setMassRainArtRoot(BASE + "mass/");
+    const mass = new SwordRainMassFx({ layer: this.group, camera: renderer.camera,
+      caster: out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); },
+      release() {},
+      impact: (_wave, x, z, strength) => {
+        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); options.shake(0.1); } else options.shake(0.03);
+      } }, renderer.quality, { inGame: true, weapon });
+    mass.ready.then(() => { if (!this.disposed) this.mass = mass; }, error => console.warn("Swordfall mass rain unavailable", error));
     this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL)])
       .then(async ([, , models]) => {
         if (this.disposed) return;
@@ -313,6 +324,7 @@ export class SwordFxBridge {
             // v2 accent: one thick ring ~8.6 m across and the radial crack where the formation lands.
             this.ground.ring(e.toX, e.toZ, Math.max(4.3, (e.radiusM ?? 3) * 1.43), 0.95, 0.55);
             this.ground.crack(e.toX, e.toZ, (e.radiusM ?? 3) * 1.1, 0.5, 3);
+            this.mass?.castAt(e.toX, e.toZ, 0.45, SwordRainMassFx.SKIP_CHARGE);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
             this.rain.x = e.toX; this.rain.z = e.toZ; this.rain.r = e.radiusM ?? 6; this.rain.beat = true;
@@ -391,7 +403,7 @@ export class SwordFxBridge {
       field.y[i] = this.renderer.stage.size.height * (0.12 + (field.key[i]! % 2) * 0.09);
     }
     this.yieldBackdrop(world.tick, charging !== null, info.dt);
-    this.ground.update(info.worldDt);
+    this.ground.update(info.worldDt); this.mass?.update(info.worldDt);
     if (this.zoneOpen.size > 8) for (const id of this.zoneOpen.keys()) if (!world.skills.zones.some(z => z.id === id)) this.zoneOpen.delete(id);
     this.aura.end(info.worldDt, this.renderer.camera); this.stage.update(info.worldDt); this.marks.update(info.worldDt);
   }
@@ -453,10 +465,10 @@ export class SwordFxBridge {
     for (const light of this.idleLights) light.visible = true;
     if (this.legacyDisc) { this.legacyDisc.visible = true; this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
     this.pending.length = 0; this.launched.clear(); this.zoneClocks.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
-    this.fx.reset(); this.stage.reset(); this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.zoneOpen.clear(); this.rain.tick = -1000; this.activeSlot = null;
+    this.fx.reset(); this.stage.reset(); this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.mass?.clear(); this.zoneOpen.clear(); this.rain.tick = -1000; this.activeSlot = null;
   }
   dispose(): void {
-    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
+    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.mass?.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
     this.fx.disposeWorld();
     for (const mesh of [...this.aura.meshes, ...(this.mantle.hull ? [this.mantle.hull] : [])]) {
       const m = mesh as THREE.Mesh; m.geometry.dispose();
