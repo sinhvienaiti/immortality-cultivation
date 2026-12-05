@@ -69,6 +69,8 @@ const cellOf = (b: Book, f: number): Rect => {
 };
 const bookLen = (b: Book): number => b.frames / b.fps;
 const GOLD: readonly [number, number, number] = [1, .86, .52];
+/** r17 (owner: "để nó 1 màu vàng kim thôi"): the single gold hue of the planted gold swords and their glow. */
+const GOLD_HUE: readonly [number, number, number] = [.9, .58, .14];
 
 type Facing = "ground" | "camera" | "vertical";
 /** One instanced draw per source image; each instance reads one UV rect of it. */
@@ -346,7 +348,7 @@ export class SwordRainMassFx {
         };
         // r16 (owner: "màu năng lượng vàng kim / vàng óng"): gold energy, not dull metal: warm gold self-light ≤ .9 a
         // channel, half metal so the glow is not swallowed, the fresnel rim (look) carries the thin HDR gold edge.
-        const material = paint("#efc56a", [.9, .78, .5], .14, .24); material.metalness = .85; // owner ref: core-burst palette
+        const material = paint("#d9a032", [.9, .56, .12], .22, .3); material.metalness = 1; if (this.plantEnv) material.envMapIntensity = .5; // r17: one gold hue, no white // owner ref: core-burst palette
         const white = paint("#e4e6ea", [.9, .9, .87], .18, .22);
         const own = { ...m.full, material };
         // Small planted swords on the decimated copy (same UVs and maps, GPU budget); big ones keep the full mesh.
@@ -569,17 +571,17 @@ export class SwordRainMassFx {
       // Landed glint: star_07 flashes once at the guard.
       if (hit >= .03 && hit < .25) {
         const gy = (GUARD_AT * H - sink) * Math.cos(lean), k = Math.sin((hit - .03) / .22 * Math.PI);
-        this.glint.put(cam, "camera", px, gy, pz, .9, .9, s.seed * 6, FULL, k, 2.4, GOLD);
+        this.glint.put(cam, "camera", px, gy, pz, .9, .9, s.seed * 6, FULL, k, 2.4, this.planted && s.glb === undefined ? GOLD_HUE : GOLD);
       }
       // Sword-forest aftermath (components on): a soft guard glow and one rising mote on every second landed sword.
       if (this.core && hit > .3 && dissolve < .9 && s.seed * 997 % 2 < 1) {
         const gy = (GUARD_AT * H - sink) * Math.cos(lean), pulse = .55 + .45 * Math.sin(t * 3 + s.seed * 20), uu = (t * .4 + s.seed * 3) % 1;
-        this.glint.put(cam, "camera", px, gy, pz, 1.5, 1.5, t + s.seed * 6, FULL, pulse * .6 * (1 - dissolve), 1.8, GOLD);
-        this.glint.put(cam, "camera", px + Math.sin(s.seed * 40) * .4, gy + uu * 2.4, pz, .22, .22, t, FULL, Math.sin(uu * Math.PI) * .8 * (1 - dissolve), 2.4, GOLD);
+        this.glint.put(cam, "camera", px, gy, pz, 1.5, 1.5, t + s.seed * 6, FULL, pulse * .6 * (1 - dissolve), 1.8, this.planted && s.glb === undefined ? GOLD_HUE : GOLD);
+        this.glint.put(cam, "camera", px + Math.sin(s.seed * 40) * .4, gy + uu * 2.4, pz, .22, .22, t, FULL, Math.sin(uu * Math.PI) * .8 * (1 - dissolve), 2.4, this.planted && s.glb === undefined ? GOLD_HUE : GOLD);
       }
       // Dissolve into gold sparkles at the end.
       if (dissolve > .02 && dissolve < .99) {
-        this.glint.put(cam, "camera", s.x, s.length * (.3 + dissolve * 1.2), s.z, .5, .5, s.seed * 6, FULL, Math.sin(dissolve * Math.PI), 2.6, GOLD);
+        this.glint.put(cam, "camera", s.x, s.length * (.3 + dissolve * 1.2), s.z, .5, .5, s.seed * 6, FULL, Math.sin(dissolve * Math.PI), 2.6, this.planted && s.glb === undefined ? GOLD_HUE : GOLD);
       }
     }
     for (let k = 0; k < this.spots.length; k++) {
@@ -620,9 +622,9 @@ export class SwordRainMassFx {
         const L = h * BIG_ART.blade, tilt = (3 + 3 * ((gi * .37) % 1)) * Math.PI / 180, yaw = gi * 2.39996;
         const ax = Math.sin(tilt) * Math.cos(yaw), ay = Math.cos(tilt), az = Math.sin(tilt) * Math.sin(yaw);
         this.plantedBig.setWhole(gi, s.x + ax * L / 2, base + ay * L / 2, s.z + az * L / 2, -ax, -ay, -az, L, gi * 1.7);
-        this.plantedBig.look(gi, .75 * (.85 + .15 * Math.sin(t * 2.2 + gi)), flash ? .7 : 0, 1, .86, .56, 1 - alpha * bigCross);
-        this.goldSheath?.put(cam, "vertical", s.x + ax * L * .62, base + ay * L * .62, s.z + az * L * .62, L * 1.15, L * .3, -Math.PI / 2, FULL, alpha * bigCross * .5, .8, [1, .88, .62]);
-        this.goldRays?.put(cam, "camera", s.x, .3, s.z, 2.4, 2.4, t * .3 + gi, FULL, alpha * bigCross * .6, .85);
+        this.plantedBig.look(gi, .6 * (.85 + .15 * Math.sin(t * 2.2 + gi)), 0, 1, .62, .15, 1 - alpha * bigCross);
+        this.goldSheath?.put(cam, "vertical", s.x + ax * L * .62, base + ay * L * .62, s.z + az * L * .62, L * 1.15, L * .3, -Math.PI / 2, FULL, alpha * bigCross * .5, .8, GOLD_HUE);
+        this.goldRays?.put(cam, "camera", s.x, .3, s.z, 2.4, 2.4, t * .3 + gi, FULL, alpha * bigCross * .6, .85, GOLD_HUE);
       }
       if (this.streak && pAge < .05) { const sl = h * 1.4; this.streak.put(cam, "vertical", s.x, base + h * .2 + sl * .5, s.z, sl / 1.5 * .5, sl, 0, FULL, pAge < 0 ? .9 : 1 - pAge / .05, 1.6); }
       if (pAge < .08) {
@@ -669,16 +671,16 @@ export class SwordRainMassFx {
     else {
       // Gold energy: rim glow with a slow shimmer, and the silk sheath along the standing blade (tip down).
       const t = this.clock, shimmer = .85 + .15 * Math.sin(t * 2.2 + seed * 9);
-      set.look(i, .75 * shimmer, hit < FLASH ? .6 : 0, 1, .86, .56, dissolve);
+      set.look(i, .6 * shimmer, 0, 1, .62, .15, dissolve);
       const k = .62 * L, a = (1 - dissolve) * smooth01(hit / .15) * (.45 + .15 * Math.sin(t * 1.7 + seed * 5)), sa = a * .6;
       const screen = Math.atan2(ax, ay); // the blade's lean in the card plane, close enough for a soft halo
-      this.goldSheath?.put(cam, "vertical", tipX + ax * k, tipY + ay * k, tipZ + az * k, L * 1.1, L * .22, -Math.PI / 2 - screen, FULL, sa, .7, [1, .88, .62]);
+      this.goldSheath?.put(cam, "vertical", tipX + ax * k, tipY + ay * k, tipZ + az * k, L * 1.1, L * .22, -Math.PI / 2 - screen, FULL, sa, .7, GOLD_HUE);
       // Core-burst look (owner ref): thin crisp rays where the blade meets the ground, champagne sparkles climbing it.
       const g = L * .25; // ground point along the axis from the tip
-      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, .9 + .2 * shimmer, .9 + .2 * shimmer, t * .3 + seed * 6, FULL, a * .45, .8);
+      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, .9 + .2 * shimmer, .9 + .2 * shimmer, t * .3 + seed * 6, FULL, a * .45, .8, GOLD_HUE);
       for (let j = 0; j < 2; j++) {
         const u = (t * .45 + seed * 3.7 + j * .5) % 1, d = L * (.25 + .8 * u), tw = Math.sin(u * Math.PI) * (.6 + .4 * Math.sin(t * 9 + seed * 13 + j));
-        this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .26, .26, t * 2 + j, FULL, tw * a * 1.6, 2, [1, .9, .66]);
+        this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .26, .26, t * 2 + j, FULL, tw * a * 1.6, 2, GOLD_HUE);
       }
     }
     if (hit > .05 && hit < .5 && dissolve < .5) {
