@@ -10,8 +10,8 @@
  * - Ô 2: a 14 × 1.2 m line towards the soft target or the beast nearest the
  *   heart in 14 m, +12: 2.5 W on the first beast, −15 % each next (floor 40 %), Thế −20.
  * - Ô 3: Hộ thân makes a `ward` (wards.ts); thân pháp is `local`'s (dash.ts).
- * - Ô 4: a zone r 3 m at the cursor (on the field) or the densest cluster in
- *   12 m, opens +12, a 0.15 W beat every 30 ticks for 5 s, slow 20 %, ≤ 4 W a cast.
+ * - Ô 4: a zone r 7 m at the cursor (on the field) or the densest cluster in
+ *   12 m, opens +12, a 0.55 W beat every 30 ticks for 5 s, slow 20 %, ≤ 16 W a cast.
  * - Ô 5: needs a full Chân Nguyên and spends it; 3 volleys +30/+75/+120 in
  *   r 6 m: 10 W shared evenly, ≤ 2.5 W a beast, cluster cap 60 %, Thế −40.
  * - Ấn: its Thế is cast.ts's; Tẩy relights a captured node (formation.ts).
@@ -232,7 +232,7 @@ function resolveZone(world: World, cast: Cast, def: SkillDef): boolean {
   const rangeMm = world.survival ? Math.max(effect.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : effect.rangeMm;
   const point = graded(cast) ? (cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, null, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm))) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm));
   if (point === null) return false;
-  // One beat: W/s × beat length (0.3 W/s × 30 ticks = 0.15 W).
+  // One beat: W/s × beat length (1.1 W/s × 30 ticks / 60 Hz = 0.55 W).
   const beatW100 = mulDiv(effect.w100PerS, effect.beatTicks, SIM.tickHz);
   queueStrike(world, strike({
     ...gradeFields(cast), tick: world.tick + effect.openTick, seat: cast.seat, skill: def.id, source: "slot4", actionId: cast.actionId, ...(cast.card ? { card: cast.card } : {}), target: null, at: { x: cast.origin.x, z: cast.origin.z },

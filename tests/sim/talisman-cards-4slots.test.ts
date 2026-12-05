@@ -78,7 +78,7 @@ describe("606 four-slot card source and geometry", () => {
   });
   it("Heaven Seal adds one meter to the ordinary zone", () => {
     const w = equipped("heaven-seal"); snapshot(w, 4); w.tick += 12; stepSkills(w);
-    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(6000));
+    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(12000));
   });
 });
 

@@ -188,7 +188,7 @@ describe("T4 graded cast and aftermath", () => {
   it("scales Swordfall radius, beat damage and the talisman 20W cap", () => {
     const w = setup(); resolveCast(w, castFor("swordfall-formation")); w.tick = 12; stepSkills(w);
     const zone = w.skills.zones[0]!;
-    expect(zone.radiusU).toBe(mmToU(5850));
+    expect(zone.radiusU).toBe(mmToU(13650));
     expect(zone.cap).toBe(mulDiv(mulDiv(wHpOf(w, 2000), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
     expect(zone.beatHp).toBe(mulDiv(mulDiv(wHpOf(w, 55), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
   });

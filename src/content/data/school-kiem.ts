@@ -85,8 +85,8 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Swordfall Formation",
     cooldownMs: 12_000,
     castStyle: "ground",
-    // r 3 m for 5 s at the cursor or the densest cluster in 12 m: 0.3 W/s a beast (a beat of 0.15 W every 30 ticks), slow 20 %, ≤ 4 W a cast over all beasts; opens +12.
-    effect: { kind: "zone", radiusMm: 3000, durationMs: 5000, w100PerS: 110, slowPct: 20, capW100: 1600, rangeMm: 12_000, openTick: 12, beatTicks: 30 },
+    // r 7 m (owner 05/12/2026) for 5 s, cursor or densest cluster in 12 m: 1.1 W/s per beast, 0.55 W every 30 ticks, slow 20 %, ≤ 16 W per cast; opens +12.
+    effect: { kind: "zone", radiusMm: 7000, durationMs: 5000, w100PerS: 110, slowPct: 20, capW100: 1600, rangeMm: 12_000, openTick: 12, beatTicks: 30 },
   },
   {
     id: "nguyet-nhan-lien-hoan",
