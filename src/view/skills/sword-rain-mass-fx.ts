@@ -15,7 +15,7 @@ import { applyBladeLook } from "./sword-material";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
-export const MASS_RAIN = { revision: "v14-r1", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
+export const MASS_RAIN = { revision: "v15", radius: 11, duration: 8.3, centreX: 3, centreZ: -8 } as const;
 const V2 = "/art-src/concept/sword-rain-v2/";
 const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
@@ -28,11 +28,15 @@ const SHEATH: readonly Rect[] = [box(577, 229, 765, 621), box(502, 215, 916, 649
 /** Screen angle of each sheath's tail → tip diagonal inside its card (v1 points down-right, v3 down-left). */
 const SHEATH_AXIS = [Math.atan2(-621, 765), Math.atan2(-649, -916)];
 const RUNE: readonly Rect[] = [box(169, 316, 528, 421), box(697, 316, 528, 421), box(1225, 316, 529, 421)];
-const PILLAR: readonly Rect[] = [box(572, 116, 358, 826), box(950, 116, 357, 826)];
-/** Hook: big-sword art. Still the C6 board (baked spiral) until the clean big-sword sprite is approved. */
-export const BIG_ART = { path: "/art-src/concept/sword-rain-mass/C6-alpha.png", cells: PILLAR, blade: .65 } as const;
+/** C7 big swords (owner approved Q 05/12): C6 hilts, clear blade, side horns, no spiral. */
+const PILLAR_C7: readonly Rect[] = [box(585, 56, 304, 934), box(1025, 56, 303, 934)];
+/** Hook: big-sword art. */
+export const BIG_ART = { path: "/art-src/concept/sword-rain-v3/big/C7-alpha.png", cells: PILLAR_C7, blade: .67 } as const;
 /** Big swords drive in ~32 % of the blade, with a short slam-down overshoot. */
 const BIG_SINK = .32, BIG_OVERSHOOT = .06, BIG_SETTLE = .14;
+/** C7 blade at the ground line is ~.057 h wide vs C6 ~.099 h; crater and dust occluder keep C6's size ratio to the
+ * blade, so they scale by .76 of the (narrower) C7 card width. */
+const BIG_BASE_FIT = .76;
 /** Small contacts keep out of this radius around a big sword's base, so its own crack reads. */
 const BIG_CLEAR = 2.4;
 /** A square N×N flipbook (row 0 at the top), premultiplied RGBA, played at `fps`. */
@@ -452,6 +456,7 @@ export class SwordRainMassFx {
   }
   /** Hook: the big-sword crack decal at its base (art in progress; nothing drawn until approved). */
   private drawBigCrack(x: number, z: number, age: number, g: Big, alpha: number, w: number): void {
+    w *= BIG_BASE_FIT;
     const cam = this.host.camera, d = w * 2, turn = g.land * 37.1 % (Math.PI * 2);
     const a = smooth01(age / .06) * alpha, tint: readonly [number, number, number] = [1.15, 1, .85];
     this.crater.put(cam, "ground", x, .05, z, d, d, turn, FULL, a, 1, tint);
