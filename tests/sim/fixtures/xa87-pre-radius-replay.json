@@ -1,0 +1,457 @@
+{
+  "header": {
+    "v": 1,
+    "gameId": "immortality-cultivation",
+    "rulesHash": "5a79675d",
+    "seed": 7,
+    "stageId": "m0a-thanh-thach-ai",
+    "preset": "balanced",
+    "pacing": true,
+    "seats": [
+      {
+        "seat": 0,
+        "profile": {
+          "e": 35,
+          "a": 950,
+          "cv": 250
+        },
+        "kPm": 1000
+      }
+    ],
+    "deck": [
+      {
+        "wordId": "apple",
+        "text": "apple",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "arm",
+        "text": "arm",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "ant",
+        "text": "ant",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "bird",
+        "text": "bird",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "book",
+        "text": "book",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "bread",
+        "text": "bread",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "cat",
+        "text": "cat",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "chair",
+        "text": "chair",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "cloud",
+        "text": "cloud",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "door",
+        "text": "door",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "dog",
+        "text": "dog",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "drum",
+        "text": "drum",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "fish",
+        "text": "fish",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "frog",
+        "text": "frog",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "farm",
+        "text": "farm",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "goat",
+        "text": "goat",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "gift",
+        "text": "gift",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "glass",
+        "text": "glass",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "hand",
+        "text": "hand",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "house",
+        "text": "house",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "hill",
+        "text": "hill",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "lamp",
+        "text": "lamp",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "leaf",
+        "text": "leaf",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "lion",
+        "text": "lion",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "milk",
+        "text": "milk",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "map",
+        "text": "map",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "moon",
+        "text": "moon",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "pen",
+        "text": "pen",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "pear",
+        "text": "pear",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "park",
+        "text": "park",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "rock",
+        "text": "rock",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "rain",
+        "text": "rain",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "road",
+        "text": "road",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "sun",
+        "text": "sun",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "star",
+        "text": "star",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "ship",
+        "text": "ship",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "tree",
+        "text": "tree",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "toy",
+        "text": "toy",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "table",
+        "text": "table",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "egg",
+        "text": "egg",
+        "group": "known",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": true
+      },
+      {
+        "wordId": "lantern",
+        "text": "lantern",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "harbor",
+        "text": "harbor",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "meadow",
+        "text": "meadow",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "canyon",
+        "text": "canyon",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "garden",
+        "text": "garden",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "tundra",
+        "text": "tundra",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bridge",
+        "text": "bridge",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "spring",
+        "text": "spring",
+        "group": "new",
+        "mastery": 0,
+        "recalls": 0,
+        "assumed": false
+      }
+    ],
+    "newWordAllowance": 8,
+    "loadout": {
+      "guard": "ward",
+      "tamPhap": "kiem-tam"
+    }
+  },
+  "body": [
+    {
+      "tick": 0,
+      "command": {
+        "type": "loadout",
+        "seat": 0,
+        "guard": "ward",
+        "tamPhap": "tich-kiem"
+      }
+    },
+    {
+      "tick": 0,
+      "command": {
+        "type": "start"
+      }
+    },
+    {
+      "tick": 1128,
+      "command": {
+        "type": "auto",
+        "seat": 0,
+        "beast": {
+          "slot": 2,
+          "serial": 3
+        },
+        "origin": {
+          "x": 0,
+          "z": 180000
+        }
+      }
+    }
+  ],
+  "tail": [
+    {
+      "tick": 600,
+      "world": "d3b7802e",
+      "local": "2d5a4c76"
+    },
+    {
+      "tick": 1200,
+      "world": "9ed49564",
+      "local": "709e4606"
+    }
+  ]
+}

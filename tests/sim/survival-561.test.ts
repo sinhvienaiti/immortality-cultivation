@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { survivalHeader } from "../../scripts/balance/survival-bot";
@@ -136,7 +137,7 @@ describe("561 Crescent Barrage survival", () => {
         i === 0 ? [{ type: "start" }] : i % 6 === 0 && word ? [{ type: "key", seat: 0, letter: word.text.charCodeAt(word.typed) - 97, ms: i * 17, origin: { x: local.x, z: local.z }, aim: null }] : []);
     }
     expect(crescents).toBe(1);
-    expect([hashWorldHex(world), hashLocalHex(local), matchRulesHash(stage)]).toEqual(["c73ed81a", "c9b3348b", "5a79675d"]);
+    expect([hashWorldHex(world), hashLocalHex(local), matchRulesHash(stage)]).toEqual(["c73ed81a", "c9b3348b", "b3cb2ecb"]);
   });
 
   it("keeps the default bot loadout bytes and opts in to Crescent only when requested", () => {

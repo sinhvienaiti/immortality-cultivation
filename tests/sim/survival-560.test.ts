@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { describe, expect, it } from "vitest";
 import { chooseWord, survivalHeader } from "../../scripts/balance/survival-bot";
 import { matchRulesHash } from "../../src/app/app";
@@ -75,8 +76,8 @@ describe("560 survival regressions", () => {
     }
     expect(hashWorldHex(world)).toBe("7b821224");
     expect(hashLocalHex(local)).toBe("c9b3348b");
-    expect(matchRulesHash(stage)).toBe("5a79675d");
-    expect(matchRulesHash(stage, { mode: "heart" })).toBe("5a79675d");
+    expect(matchRulesHash(stage)).toBe("b3cb2ecb");
+    expect(matchRulesHash(stage, { mode: "heart" })).toBe("b3cb2ecb");
   });
 
   it("blocks a stationary survival Vồ Xé completely and spends exactly one ward charge", () => {

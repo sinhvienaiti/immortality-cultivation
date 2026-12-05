@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import baseline from "./fixtures/xa52-still-mind.json";
@@ -174,7 +175,7 @@ describe("612 Still Mind Aegis", () => {
     const { rulesHash, ...legacyHeader } = baseline.header;
     const { rulesHash: currentRulesHash, ...currentHeader } = header;
     expect(currentHeader).toEqual(legacyHeader);
-    expect(currentRulesHash).toBe(rulesHash); // xa52 intentionally changes the survival live cap.
+    expect(currentRulesHash).toBe(rulesHash); // xa85 changes the rules digest; this talisman match stays identical.
     expect(result.checkpoints).toEqual(baseline.result.checkpoints);
     expect(JSON.stringify(result)).toBe(JSON.stringify(baseline.result));
     expect(createHash("sha256").update(JSON.stringify(result)).digest("hex")).toBe(baseline.resultSha256);

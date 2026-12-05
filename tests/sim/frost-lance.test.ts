@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { describe, expect, it } from "vitest";
 import { matchRulesHash } from "../../src/app/app";
 import { BEASTS } from "../../src/content/data/beasts";
@@ -374,13 +375,13 @@ describe("Frost rain authoritative xa2", () => {
     expect(10000 - b.hp).toBe(mulDiv(wHpOf(world, effect.w100), effect.survivalDamagePm, 1000));
   });
 
-  it("pins xa53 survival hashes and never adds frostLances on the default heart path", () => {
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("57bc6025");
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("f1528ec8");
-    expect(matchRulesHash(THANH_THACH_AI)).toBe("5a79675d");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("265ee8d0");
-    expect(matchRulesHash(THANH_THACH_AI, { skillMode: "talisman" })).toBe("5a79675d");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("76361657");
+  it("pins xa85 survival hashes and never adds frostLances on the default heart path", () => {
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("d88355c3");
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("0ed3e9ba");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("b3cb2ecb");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("0c7fcd26");
+    expect(matchRulesHash(THANH_THACH_AI, { skillMode: "talisman" })).toBe("b3cb2ecb");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("208fb8c5");
     const { world } = makeWorld(); advance(world, 600, [stepSkills]);
     expect(hashWorldHex(world)).toBe("da0b894d");
     expect(Object.keys(world.skills)).not.toContain("frostLances");

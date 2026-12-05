@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createReplayHeader, matchRulesHash, type MatchRequest } from "../../src/app/app";
@@ -20,21 +21,21 @@ const header = (loadout: Loadout = REQUEST.loadout) => createReplayHeader({ ...R
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 
 describe("slot 4 world/app wiring", () => {
-  it("keeps the pre-530b header and replay bytes for an omitted slot4", () => {
+  it("pins xa85 header and replay bytes for an omitted slot4", () => {
     const h = header();
     const runner = createMatchRunner(h);
     runner.send({ type: "loadout", seat: 0, guard: "ward", tamPhap: "tich-kiem" });
     runner.send({ type: "start" });
     while (runner.world.tick < 1200) runner.tick();
     runner.stop();
-    // Measured on the current post-531/532 code before editing world.ts/app.ts.
-    expect(sha(JSON.stringify(h))).toBe("cfa16d7d0de7ab36c782e7e07cff7091d39819931a7246bfa8bd5e69f2e030e6");
-    expect(sha(JSON.stringify(runner.replay()))).toBe("ee98eb96e1f816c6dc5909c72a8d9642147406ce6708e08240be9bfcff072eed");
+    // Recomputed for xa85; omitted slot4 and simulation hashes remain unchanged.
+    expect(sha(JSON.stringify(h))).toBe("1714165feab043ac05d28361713575402def46a39334b69f69aab56ec6241fc2");
+    expect(sha(JSON.stringify(runner.replay()))).toBe("cc980c1c8cc5f653a40c710315354e3263df1d10117cad531f2de1fbd951972c");
     expect(runner.hashes()).toEqual({ world: "9ed49564", local: "709e4606" });
     expect(Object.keys(h.loadout)).toEqual(["guard", "tamPhap"]);
     expect(Object.keys(runner.world.seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
     expect(replayCheck(runner).same).toBe(true);
-    expect(h.rulesHash).toBe("5a79675d");
+    expect(h.rulesHash).toBe("b3cb2ecb");
   });
 
   it("passes an explicit Crescent header through to the seat and skill definition", () => {

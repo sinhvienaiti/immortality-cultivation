@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 // S7: real escort mechanisms, formation removal, body collision and replay.
 import { describe, expect, it } from "vitest";
 import { matchRulesHash } from "../../src/app/app";
@@ -354,7 +355,7 @@ describe("survival escort mechanisms (S7)", () => {
     const legacy = [RULES, stage, BEASTS, GENERALS, ELITE_TRAITS, BOSSES, TELEGRAPHS, SCHOOL_KIEM, TAM_PHAP, MECHANISM_DEFS, CONSUMABLE_DEFS, SHOP_ITEMS];
     expect(matchRulesHash(stage)).toBe(contentHash(legacy));
     expect(matchRulesHash(stage, { mode: "heart" })).toBe(contentHash(legacy));
-    expect(contentHash(legacy)).toBe("5a79675d");
+    expect(contentHash(legacy)).toBe("b3cb2ecb");
     expect(SURVIVAL.escort.slots).toBe(3);
   });
 });

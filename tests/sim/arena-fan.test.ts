@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 /** 602: opt-in fan geometry, placement, movement and replay contracts. */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -251,9 +252,9 @@ describe("602 fan arena", () => {
     expect(() => createReplayHeader({ ...request, mode: undefined }, [], 0, 1000, "hash")).toThrow(error);
   });
 
-  // Tickets 612/614/614b/622 change the talisman rules digest; both legacy header pins stay fixed.
-  it("pins xa53 no-flag header JSON and isolates the arena rules table", () => {
-    for (const [skillMode, sha] of [[undefined, "b91b8709a10757568b998d9ab7b4380bace4c21f9e45fe4f901ca07f2ec3c833"], ["slots", "b91b8709a10757568b998d9ab7b4380bace4c21f9e45fe4f901ca07f2ec3c833"], ["talisman", "3b2a7fd46da5006a2dcf317c351ef7a41e1edf8f9b84162688fccf3d0f4fc409"]] as const) {
+  // Tickets 612/614/614b/622 change the talisman rules digest; xa85 also changes the shared skill table and both header pins.
+  it("pins xa85 no-flag header JSON and isolates the arena rules table", () => {
+    for (const [skillMode, sha] of [[undefined, "329cc751e93f9878d03bb224ffd5b5cc6011e949c91e255533e219d21a4b79e7"], ["slots", "329cc751e93f9878d03bb224ffd5b5cc6011e949c91e255533e219d21a4b79e7"], ["talisman", "f1f52ccadd521b7228e43fb8b23547972600d0d668852a11ac8c6982c51a0e28"]] as const) {
       const h = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode });
       expect(createHash("sha256").update(JSON.stringify(h)).digest("hex")).toBe(sha);
       expect(Object.hasOwn(setup(h), "arena")).toBe(false);

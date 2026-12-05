@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { describe, expect, it } from "vitest";
 import { createReplayHeader, loadMatch, matchRulesHash, newWordAllowance, type MatchDeps, type MatchRequest } from "../../src/app/app";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
@@ -93,11 +94,11 @@ describe("match loading and the replay header", () => {
     expect(contentHash([{ a: 1 }])).not.toBe(contentHash([{ a: 2 }]));
   });
 
-  it("keeps pre-C1 heart rule hashes and adds both card tables only to survival", () => {
-    expect(matchRulesHash(STAGE)).toBe("455dccdf");
-    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("455dccdf");
-    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("45bc9b6c");
-    expect(matchRulesHash(THANH_THACH_AI)).toBe("5a79675d");
+  it("pins xa85 heart rule hashes and adds both card tables only to survival", () => {
+    expect(matchRulesHash(STAGE)).toBe("d9459ddd");
+    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("d9459ddd");
+    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("902a90b6");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("b3cb2ecb");
     const survival = matchRulesHash(THANH_THACH_AI, { mode: "survival" });
     expect(survival).not.toBe("bec09b2c"); // Measured immediately before C1.
     expect(survival).not.toBe(matchRulesHash(THANH_THACH_AI, { mode: "heart" }));

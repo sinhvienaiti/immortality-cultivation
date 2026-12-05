@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { describe, expect, it } from "vitest";
 import { matchRulesHash } from "../../src/app/app";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
@@ -27,9 +28,9 @@ describe("641 open talisman HP isolation", () => {
     }
   });
 
-  it("pins the xa53 talisman header and tick-600 world", () => {
+  it("pins the xa85 talisman header and tick-600 world", () => {
     const header = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman" });
-    expect(header.rulesHash).toBe("76361657");
+    expect(header.rulesHash).toBe("208fb8c5");
     const world = createWorld(stage, header.seed, header), local = createLocal(0, stage, world.gPm, "survival");
     for (let tick = 0; tick < 600; tick++) stepMatch(world, local, [], tick === 0 ? [{ type: "start" }] : []);
     expect([hashWorldHex(world), hashLocalHex(local)]).toEqual(["a12c195c", "05039150"]);

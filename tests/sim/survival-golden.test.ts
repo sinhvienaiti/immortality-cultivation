@@ -1,3 +1,4 @@
+// xa87: rebaseline after the approved 6 m -> 11 m radius in 0c5514c; see ../xa87-evidence.md.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GOLDEN_CASES, GOLDEN_PATH } from "../../scripts/balance/survival-golden";
