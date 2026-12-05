@@ -302,13 +302,13 @@ describe("survival skills (S6)", () => {
 
   it("clears near the current hero even when the final ultimate's remote aimed zone is empty", () => {
     const match = setup();
-    const near = beastAt(match, "phong-lang", 3);
+    const near = beastAt(match, "phong-lang", -3);
     const far = beastAt(match, "phong-lang", 14);
     match.world.seats[0]!.chanNguyenPm = CHAN_NGUYEN.full * 1000;
     expect(cast(match, 5, { aim: { x: far.x, z: far.z } })).toBe(true);
     far.alive = false;
     skillsThrough(match, 120);
-    expect(near.x - match.local.x).toBe(mToU(6));
+    expect(near.x - match.local.x).toBe(-mToU(6));
   });
 
   it("clamps integer pushes to the field, skips bosses, and releases distant ring claims", () => {

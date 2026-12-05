@@ -116,8 +116,8 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Celestial Sword Rain",
     cooldownMs: 0,
     castStyle: "ground",
-    // 3 volleys in 2 s, r 6 m at the cursor or the densest cluster in 14 m: 10 W shared evenly, ≤ 2.5 W a beast, cluster cap 60 %, Thế −40.
-    effect: { kind: "ultimate", radiusMm: 6000, rangeMm: 14_000, totalW100: 1000, perBeastCapW100: 250, posture: 40, hitTicks: [30, 75, 120] },
+    // Owner-approved lab radius (04/12/2026): 3 volleys in 2 s, r 11 m at the cursor or the densest cluster in 14 m: 10 W shared evenly, ≤ 2.5 W a beast, cluster cap 60 %, Thế −40.
+    effect: { kind: "ultimate", radiusMm: 11000, rangeMm: 14_000, totalW100: 1000, perBeastCapW100: 250, posture: 40, hitTicks: [30, 75, 120] },
   },
 ];
 

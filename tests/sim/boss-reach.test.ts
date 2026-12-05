@@ -126,7 +126,7 @@ describe("xa50 hero target and footprints", () => {
     for (const slot of [2, 4, 5] as const) {
       const { world, of } = setup(); world.seats[0]!.chanNguyenPm = 100000;
       healthy(addBeast(world, "tuong-lieu", { z: -12 }));
-      const radius = slot === 2 ? 0.9 : slot === 4 ? 4.5 : 9;
+      const radius = slot === 2 ? 0.9 : slot === 4 ? 4.5 : 16.5;
       const inside = healthy(addBeast(world, "nham-vien", { x: radius, z: -12 }));
       const outside = healthy(addBeast(world, "nham-vien", { x: radius + 1 / 60000, z: -12 }));
       expect(resolveCast(world, castOf(world, slot))).toBe(true);
