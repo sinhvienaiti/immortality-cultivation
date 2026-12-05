@@ -204,7 +204,7 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private debris!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
-  private burst!: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
+  private burst!: Cards; private goldSheath?: Cards; private goldRays?: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
@@ -307,13 +307,16 @@ export class SwordRainMassFx {
     this.dustFront = [make(dustB!, 12, "dust-front-b", true, 10, true), make(dustC!, 12, "dust-front-c", true, 10, true)];
     this.burst = make(burst!, 60, "burst", true, 12, true);
     this.release = make(release!, 2, "release", true, 12, true);
-    this.glint = make(star!, 480, "sparkles", true, 13);
+    this.glint = make(star!, this.options.components ? 960 : 480, "sparkles", true, 13);
     const comp = this.options.components;
     if (comp) {
       const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
       this.seal = make(sealArt!, 2, "caster-seal", true, 3, true); this.seal.decal(); this.rune.decal(); this.runeGlow.decal();
       this.streak = make(streakArt!, this.count + 8, "fall-streak", true, 9, true);
       this.core = make(coreArt!, 60, "core-burst", true, 12, true);
+      this.goldRays = make(coreArt!, this.count + this.bigs.length, "gold-rays", true, 12, true);
+      // r16: the approved silk sheath still around each gold planted blade (one instanced additive draw).
+      this.goldSheath = make(await tex("/art-src/lab/vfx/metal-components/sheath.v1-try1.png"), this.count + this.bigs.length, "gold-sheath", true, 10, true);
       if (comp.blade && this.rainBlades) {
         const m = await loadSwordModels({ model: comp.blade.replace(/^\/art-src\//, artRoot) });
         if (!m.full.real) throw new Error("Swordfall components need the platinum sword GLB");
@@ -341,7 +344,9 @@ export class SwordRainMassFx {
           if (this.plantEnv) { mat.envMap = this.plantEnv.texture; mat.envMapIntensity = .4; }
           return mat;
         };
-        const material = paint("#d9a63e", [.9, .6, .18], .06, .22);
+        // r16 (owner: "màu năng lượng vàng kim / vàng óng"): gold energy, not dull metal: warm gold self-light ≤ .9 a
+        // channel, half metal so the glow is not swallowed, the fresnel rim (look) carries the thin HDR gold edge.
+        const material = paint("#efc56a", [.9, .78, .5], .14, .24); material.metalness = .85; // owner ref: core-burst palette
         const white = paint("#e4e6ea", [.9, .9, .87], .18, .22);
         const own = { ...m.full, material };
         // Small planted swords on the decimated copy (same UVs and maps, GPU budget); big ones keep the full mesh.
@@ -615,7 +620,9 @@ export class SwordRainMassFx {
         const L = h * BIG_ART.blade, tilt = (3 + 3 * ((gi * .37) % 1)) * Math.PI / 180, yaw = gi * 2.39996;
         const ax = Math.sin(tilt) * Math.cos(yaw), ay = Math.cos(tilt), az = Math.sin(tilt) * Math.sin(yaw);
         this.plantedBig.setWhole(gi, s.x + ax * L / 2, base + ay * L / 2, s.z + az * L / 2, -ax, -ay, -az, L, gi * 1.7);
-        this.plantedBig.look(gi, .45, flash ? .7 : 0, 1, .72, .28, 1 - alpha * bigCross);
+        this.plantedBig.look(gi, .75 * (.85 + .15 * Math.sin(t * 2.2 + gi)), flash ? .7 : 0, 1, .86, .56, 1 - alpha * bigCross);
+        this.goldSheath?.put(cam, "vertical", s.x + ax * L * .62, base + ay * L * .62, s.z + az * L * .62, L * 1.15, L * .3, -Math.PI / 2, FULL, alpha * bigCross * .5, .8, [1, .88, .62]);
+        this.goldRays?.put(cam, "camera", s.x, .3, s.z, 2.4, 2.4, t * .3 + gi, FULL, alpha * bigCross * .6, .85);
       }
       if (this.streak && pAge < .05) { const sl = h * 1.4; this.streak.put(cam, "vertical", s.x, base + h * .2 + sl * .5, s.z, sl / 1.5 * .5, sl, 0, FULL, pAge < 0 ? .9 : 1 - pAge / .05, 1.6); }
       if (pAge < .08) {
@@ -658,7 +665,22 @@ export class SwordRainMassFx {
     tipY: number, tipX: number, tipZ: number, L: number, seed: number, hit: number, dissolve: number, white = false): void {
     const set = white ? this.plantedWhite! : this.planted!;
     set.setWhole(i, cx, cy, cz, -ax, -ay, -az, L, seed * 6);
-    if (white) set.look(i, .25, hit < FLASH ? .6 : 0, 1, 1, .95, dissolve); else set.look(i, .2, hit < FLASH ? .6 : 0, 1, .72, .28, dissolve);
+    if (white) set.look(i, .25, hit < FLASH ? .6 : 0, 1, 1, .95, dissolve);
+    else {
+      // Gold energy: rim glow with a slow shimmer, and the silk sheath along the standing blade (tip down).
+      const t = this.clock, shimmer = .85 + .15 * Math.sin(t * 2.2 + seed * 9);
+      set.look(i, .75 * shimmer, hit < FLASH ? .6 : 0, 1, .86, .56, dissolve);
+      const k = .62 * L, a = (1 - dissolve) * smooth01(hit / .15) * (.45 + .15 * Math.sin(t * 1.7 + seed * 5)), sa = a * .6;
+      const screen = Math.atan2(ax, ay); // the blade's lean in the card plane, close enough for a soft halo
+      this.goldSheath?.put(cam, "vertical", tipX + ax * k, tipY + ay * k, tipZ + az * k, L * 1.1, L * .22, -Math.PI / 2 - screen, FULL, sa, .7, [1, .88, .62]);
+      // Core-burst look (owner ref): thin crisp rays where the blade meets the ground, champagne sparkles climbing it.
+      const g = L * .25; // ground point along the axis from the tip
+      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, .9 + .2 * shimmer, .9 + .2 * shimmer, t * .3 + seed * 6, FULL, a * .45, .8);
+      for (let j = 0; j < 2; j++) {
+        const u = (t * .45 + seed * 3.7 + j * .5) % 1, d = L * (.25 + .8 * u), tw = Math.sin(u * Math.PI) * (.6 + .4 * Math.sin(t * 9 + seed * 13 + j));
+        this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .26, .26, t * 2 + j, FULL, tw * a * 1.6, 2, [1, .9, .66]);
+      }
+    }
     if (hit > .05 && hit < .5 && dissolve < .5) {
       const k = (hit - .05) / .45, d = L * (.25 + .7 * smooth01(k));
       this.glint.put(cam, "camera", tipX + ax * d, tipY + ay * d, tipZ + az * d, .22, .8, 0, FULL, Math.sin(k * Math.PI) * .9, 2.2, GOLD);
