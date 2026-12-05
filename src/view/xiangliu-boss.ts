@@ -12,6 +12,7 @@
  * View only — nothing here feeds the simulation.
  */
 import * as THREE from "three";
+import { loadPool } from "../app/load-pool";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -361,15 +362,12 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   // Snapshotting a large bitmap for resize also blocks the caller. Transfer it to a worker first.
   const resizeWorker = typeof Worker === "function" && typeof ImageBitmap === "function" ? (() => {
     const url = URL.createObjectURL(new Blob([`
-      let queue = Promise.resolve();
-      onmessage = ({ data: { id, image, w, h } }) => {
-        queue = queue.then(async () => {
-          try {
-            const bitmap = await createImageBitmap(image, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
-            postMessage({ id, bitmap }, [bitmap]);
-          } catch (error) { postMessage({ id, error: String(error) }); }
-          finally { image.close(); }
-        });
+      onmessage = async ({ data: { id, image, w, h } }) => {
+        try {
+          const bitmap = await createImageBitmap(image, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+          postMessage({ id, bitmap }, [bitmap]);
+        } catch (error) { postMessage({ id, error: String(error) }); }
+        finally { image.close(); }
       };
     `], { type: "text/javascript" }));
     const worker = new Worker(url); URL.revokeObjectURL(url); return worker;
@@ -429,11 +427,11 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       tube!.updateWorldMatrix(true, false);
       loaded.set(file, { head: h.scene, tube: tube! });
     };
-    // Bound GLB parsing/snapshot work too; eighteen simultaneous responses otherwise bunch up on the main thread.
-    let nextFile = 0;
-    await Promise.all([0, 1].map(async () => {
-      while (nextFile < files.length) { await loadFile(files[nextFile++]!); if (renderer) await nextFrame(); }
-    }));
+    // Four bounded jobs overlap network, GLB decode and worker resize; each yields before the next model.
+    await loadPool(files, 4, async file => {
+      await loadFile(file);
+      if (renderer) await nextFrame();
+    });
     // Bases: the king tallest in the middle-back; eight necks around the lip, back ones taller.
     // Coordinator 28/11: bases spread evenly round the whole lip (more negative space), heights varied more;
     // the king stays tallest, centre-back, low enough that its crown clears the 55° frame.
