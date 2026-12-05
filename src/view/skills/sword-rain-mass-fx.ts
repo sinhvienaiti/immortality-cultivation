@@ -77,6 +77,7 @@ const GOLD_STAR: readonly [number, number, number] = [1, .82, .45];
 /** r21 (owner: "thiếu sự tương phản… như 1 cái kiếm chết"): a richer mid-gold body under bright champagne edges. */
 const GOLD_BODY: readonly [number, number, number] = [1, .62, .17];
 const GOLD_EDGE: readonly [number, number, number] = [1, .86, .52];
+const GOLD_EDGE_HOT: readonly [number, number, number] = [1.7, 1.25, .5];
 /** r18 (owner: "đã nói là làm hẳn màu vàng kim đi rồi"): every layer on a gold sword stays at or under .85 a channel (no
  * HDR, no bloom), so stacked glow never clips to white: the blade keeps sRGB min/max(RGB) about .5–.65, gold
  * not white (measured, meas-gold.mjs in the capture folder). */
@@ -216,13 +217,13 @@ export class SwordRainMassFx {
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private debris!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
-  private burst!: Cards; private goldSheath?: Cards; private goldRays?: Cards; private goldFlare?: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
+  private burst!: Cards; private goldSheath?: Cards; private goldRays?: Cards; private goldFlare?: Cards; private goldShade?: Cards; private seal?: Cards; private streak?: Cards; private core?: Cards; private glint!: Cards; private release!: Cards; private tremor!: Cards; private shock!: Cards; private dust: Cards[] = []; private swords!: Cards; private landed!: Cards; private contact!: Cards; private tipGlow!: Cards;
   private clock = -1;
   private releaseSent = false;
   private sent = 0;
   private swordsSent = 0;
   /** Per-frame lab audit: small-sword impacts playing vs those whose landed sword is drawn (must match). */
-  readonly audit = { impacts: 0, landedDrawn: 0 };
+  readonly audit = { impacts: 0, landedDrawn: 0, twinkles: 0 };
   private loaded = false;
   private readonly beats: { at: number; spot: number; strength: number; ox?: number; oz?: number }[] = [];
   constructor(private readonly host: MassRainHost, readonly quality: string, private readonly options: MassRainOptions = {}) {
@@ -329,6 +330,8 @@ export class SwordRainMassFx {
       this.goldRays = make(coreArt!, this.count + this.bigs.length, "gold-rays", true, 12, true);
       // r21: the core-burst art as a small flare at each gold sword's top now and then (one instanced draw).
       this.goldFlare = make(coreArt!, this.count, "gold-flare", true, 13, true);
+      // r22: a soft dark occlusion disc under each gold sword (library light_01 alpha, black, ~25 %) so the glow reads.
+      this.goldShade = make(await tex("/art-src/lab/tex/light_01.png"), this.count, "gold-shade", false, 2); this.goldShade.decal();
       // r16: the approved silk sheath still around each gold planted blade (one instanced additive draw).
       this.goldSheath = make(await tex("/art-src/lab/vfx/metal-components/sheath.v1-try1.png"), this.count + this.bigs.length, "gold-sheath", true, 10, true);
       if (comp.blade && this.rainBlades) {
@@ -368,13 +371,14 @@ export class SwordRainMassFx {
         material.onBeforeCompile = (shader, r) => {
           baseCompile.call(material, shader, r);
           // r21: body in a richer mid gold (brightness kept, knee under .75); the silhouette (fresnel) and the cutting
-          // edges (edge field) light up as bright champagne-gold lines, slightly HDR so they glow like the core-burst spokes.
+          // edges (edge field) light up as bright gold lines, ~2x the body's luminance and HDR (blue kept low so the clipped
+          // line stays gold), so bloom gives each blade a soft gold halo like the core-burst spokes.
           const v3 = (c: readonly number[]): string => `vec3(${c.map(v => v.toFixed(3)).join(", ")})`;
           shader.fragmentShader = shader.fragmentShader.replace("#include <tonemapping_fragment>", `{
     float swM = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
     swM = swM < .5 ? swM : .5 + .25 * (1. - exp(-(swM - .5) / .25));
-    float swEdgeK = clamp(smoothstep(.4, .8, swFr) * (.5 + .5 * swOn) + swLine * 1.2, 0., 1.);
-    gl_FragColor.rgb = mix(${v3(GOLD_BODY)} * swM, ${v3(GOLD_EDGE)} * 1.18, swEdgeK);
+    float swEdgeK = clamp(smoothstep(.3, .7, swFr) * (.5 + .5 * swOn) + swLine * 1.2, 0., 1.);
+    gl_FragColor.rgb = mix(${v3(GOLD_BODY)} * swM, ${v3(GOLD_EDGE_HOT)}, swEdgeK);
   }
   #include <tonemapping_fragment>`);
         };
@@ -534,7 +538,7 @@ export class SwordRainMassFx {
     }
     // Formations light up as their swords land; the main lotus is the brightest.
     for (const s of this.spots) s.lit = 0;
-    this.audit.impacts = 0; this.audit.landedDrawn = 0;
+    this.audit.impacts = 0; this.audit.landedDrawn = 0; this.audit.twinkles = 0;
     for (let k = 0; k < this.rain.length; k++) {
       const s = this.rain[k]!;
       const age = t - (s.land - FALL);
@@ -707,11 +711,23 @@ export class SwordRainMassFx {
       this.goldSheath?.put(cam, "vertical", tipX + ax * k, tipY + ay * k, tipZ + az * k, L * 1.1, L * .22, -Math.PI / 2 - screen, FULL, sa, .7, GOLD_HUE);
       // Core-burst look (owner ref): thin crisp rays where the blade meets the ground, champagne sparkles climbing it.
       const g = L * .25; // ground point along the axis from the tip
-      // r21: the core-burst image itself as a starburst at the ground contact: a bright flash on landing that shrinks
-      // to a soft twinkle pulsing on its own beat (bright centre allowed: it is light around the sword).
-      const on = 1 - dissolve, land = 1 - smooth01((hit - .04) / .35), beat = Math.max(0, Math.sin(t * (2.1 + 1.3 * ((seed * 17.3) % 1)) + seed * 40));
-      const fs = (.6 + .25 * beat * beat) + 1.5 * land, fa = on * smooth01(hit / .04) * Math.max(land, .35 + .5 * beat * beat);
-      this.goldRays?.put(cam, "camera", tipX + ax * g, tipY + ay * g + .05, tipZ + az * g, fs, fs, seed * 6 + t * .15, FULL, fa, 1, GOLD_EDGE);
+      // r22 (readable at play scale, ~43 px a metre at 1080p): the core-burst image as a big landing flare (~1.4 m lit,
+      // .15 s flash), shrinking by .45 s to a ~.5 m lit twinkle that pulses on its own .8–1.6 s beat (lit ~35 % of it),
+      // staggered per sword. The art's bright core and spokes fill ~60 % of the card, so the card is ~1.7x the lit size
+      // (1.6 m flash, ~1 m twinkle). Centre raised so the ground does not clip its lower half; bright centre allowed.
+      const on = 1 - dissolve, per = .8 + .8 * ((seed * 17.3) % 1), u = (t / per + seed * 3.3) % 1, tw = u < .35 ? Math.sin(u / .35 * Math.PI) : 0;
+      let fs: number, fa: number, fg: number;
+      if (hit < .15) { const k = smooth01(hit / .04); fs = 1.2 + .4 * smooth01(hit / .15); fa = k; fg = 3.2; }
+      else if (hit < .45) { const k = smooth01((hit - .15) / .3); fs = 1.6 + (.95 - 1.6) * k; fa = 1 - k * (1 - tw); fg = 3.2 - .2 * k; }
+      else { fs = .8 + .3 * tw; fa = tw; fg = 3; }
+      if (fa > .3) this.audit.twinkles++;
+      // Drawn a little toward the camera so the blade base does not hide its core; a crisp star_07 glint rides the
+      // same beat at its centre so the twinkle still reads as a point of light at ~20 px.
+      const gx = tipX + ax * g, gz = tipZ + az * g, cdx = cam.position.x - gx, cdz = cam.position.z - gz, cl = Math.hypot(cdx, cdz) || 1;
+      const fx = gx + cdx / cl * .35, fz = gz + cdz / cl * .35, fy = Math.max(.05, fs * .4);
+      this.goldRays?.put(cam, "camera", fx, fy, fz, fs, fs, seed * 6 + t * .15, FULL, fa * on, fg, GOLD_EDGE);
+      if (fa > .05) this.glint.put(cam, "camera", fx, fy, fz, fs * .6, fs * .6, seed * 3, FULL, fa * on, 2.6, GOLD_STAR);
+      this.goldShade?.put(cam, "ground", tipX + ax * g, .03, tipZ + az * g, 1.3, 1.3, seed * 6, FULL, .25 * on * smooth01(hit / .1), 1, [0, 0, 0]);
       const hh = (q: number, slot: number): number => { const v = Math.sin(slot * 12.9898 + seed * 78.233 + q) * 43758.5453; return v - Math.floor(v); };
       // A smaller flare flashes at the sword's top now and then (every ~2–4 s, ~.3 s).
       { const per = 2 + 2 * ((seed * 23.1) % 1), c = t / per + seed * 3.1, sl = Math.floor(c), u = (c - sl) * per;
