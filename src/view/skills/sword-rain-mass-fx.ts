@@ -83,7 +83,7 @@ class Cards {
   private readonly z = new THREE.Vector3(0, 0, 1);
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private n = 0;
-  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, premul: boolean | "mono" | "cut" = false, clipGround = false) {
+  constructor(texture: THREE.Texture, capacity: number, name: string, additive: boolean, order: number, premul: boolean | "mono" | "cut" = false, clipGround = false, desat = 0) {
     const geometry = new THREE.PlaneGeometry(1, 1);
     this.uv = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -94,7 +94,7 @@ class Cards {
         void main(){vUv=iRect.xy+uv*iRect.zw;vTone=iTone;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vY=w.y;
           gl_Position=projectionMatrix*viewMatrix*w;}`,
       fragmentShader: `uniform sampler2D tArt; varying vec2 vUv; varying vec4 vTone; varying float vY;
-        void main(){${clipGround ? "if(vY<0.)discard;" : ""}vec4 art=texture2D(tArt,vUv);${clipGround ? "art.a*=smoothstep(0.,.3,vY);" : ""}
+        void main(){${clipGround ? "if(vY<0.)discard;" : ""}vec4 art=texture2D(tArt,vUv);${desat > 0 ? `art.rgb=mix(art.rgb,min(vec3(1.6),vec3(dot(art.rgb,vec3(.3,.55,.15)))*vec3(1.5,1.46,1.34)),${desat.toFixed(2)});` : ""}${clipGround ? "art.a*=smoothstep(0.,.3,vY);" : ""}
           gl_FragColor=${premul === "cut" ? "vec4(art.rgb*vTone.rgb,smoothstep(.4,.92,art.a)*vTone.a*.8)" : premul === "mono" ? "vec4(vec3(max(art.r,max(art.g,art.b))*art.a)*vTone.rgb*vTone.a,1.)" : premul ? "vec4(art.rgb*vTone.rgb*vTone.a,1.)" : "vec4(art.rgb*vTone.rgb,art.a*vTone.a)"};
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -139,6 +139,10 @@ export interface MassRainOptions {
   readonly inGame?: boolean;
   /** In-game: the hero's shipped sword (the lab reads the weapon catalogue's art-src model). */
   readonly weapon?: Parameters<typeof loadSwordModels>[0];
+  /** Swordfall (05/12 judges): platinum-white bodies, champagne only at the edges; 0 keeps the lab gold. */
+  readonly desaturate?: number;
+  /** Scales the hot bursts and flashes (Swordfall: white-out ≤ 6 %); 1 keeps the lab. */
+  readonly hot?: number;
 }
 export interface MassRainHost {
   readonly layer: THREE.Group;
@@ -243,7 +247,8 @@ export class SwordRainMassFx {
       FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
       V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png", V3 + "contact-big1.png", K_ULT + "impact-crack-b.png", K_ULT + "impact-crack-b-glow.png", V3 + "big/debris-alpha.png"].map(tex));
     const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul: boolean | "mono" | "cut" = false, clip = false): Cards => {
-      const c = new Cards(texture, n, name, add, order, premul, clip); this.batches.push(c); this.group.add(c.mesh); return c;
+      // Platinum bodies on the solid (normal-blend) cards only; the additive light keeps its warm champagne.
+      const c = new Cards(texture, n, name, add, order, premul, clip, add ? 0 : this.options.desaturate ?? 0); this.batches.push(c); this.group.add(c.mesh); return c;
     };
     this.rune = make(c4!, 10, "runes", false, 1); this.runeGlow = make(c4!, 12, "runes-glow", true, 2);
     // Pooled: ~0.3 s each, so at most a few dozen live at once even with hundreds of landings.
@@ -278,10 +283,11 @@ export class SwordRainMassFx {
     // Lab-only: warm the silver hilt and guard to the skill's gold (the model cache is this page's own).
     for (const m of [models.full.material, models.lod.material].flat()) {
       const c = (m as THREE.Material & { color?: THREE.Color }).color;
-      if (c) c.setRGB(1, .7, .28);
+      if (c) { if (this.options.desaturate) c.setRGB(1, .9, .74); else c.setRGB(1, .7, .28); }
     }
     // The whole blade glows gold (furnace heat band from the spine, no charring), white-gold edge.
-    applyBladeLook({ mode: "furnace", edge: [2.2, 1.15, .18], heat: [.9, .46, .05], char: 1, heatFrom: .05 });
+    if (this.options.desaturate) applyBladeLook({ mode: "furnace", edge: [2.1, 1.95, 1.55], heat: [.62, .55, .38], char: 1, heatFrom: .05 });
+    else applyBladeLook({ mode: "furnace", edge: [2.2, 1.15, .18], heat: [.9, .46, .05], char: 1, heatFrom: .05 });
   }
 
   cast(): boolean {
@@ -304,6 +310,7 @@ export class SwordRainMassFx {
     this.draw(); return true;
   }
   private spread = 1;
+  private get hot(): number { return this.options.hot ?? 1; }
   static readonly SKIP_CHARGE = CHARGE_END + SHIFT;
   clear(): void { this.clock = -1; this.group.visible = false; }
   get time(): number { return this.clock; }
@@ -359,7 +366,7 @@ export class SwordRainMassFx {
     const rAge = t - CHARGE_END;
     if (rAge >= 0 && rAge < bookLen(RELEASE)) {
       const flash = rAge < FLASH ? 2.2 : 1.3;
-      this.release.put(cam, "camera", sx0, sy0, sz0, 16, 16, 0, cellOf(RELEASE, rAge * RELEASE.fps), 1, flash);
+      this.release.put(cam, "camera", sx0, sy0, sz0, 16, 16, 0, cellOf(RELEASE, rAge * RELEASE.fps), this.hot, flash * this.hot);
       this.runeGlow.put(cam, "ground", ox, .07, oz, 14, 14, t * .3, RUNE[1]!, Math.exp(-rAge * 4) * .55, rAge < FLASH ? 3 : 1.6);
     }
     if (t < CHARGE_END + .3) {
@@ -409,7 +416,7 @@ export class SwordRainMassFx {
       if (!drawn && hit >= 0) continue;
       if (hit >= 0 && hit < bookLen(BURST) * .45) {
         const b = 1.8 + s.seed * 1.2;
-        this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85, 1.2);
+        this.burst.put(cam, "camera", px, b * .12, pz, b, b, 0, cellOf(BURST, 3 + hit * BURST.fps * 1.6), .85 * this.hot, 1.2);
       }
       if (fr(2.9) < (this.quality === "medium" ? .3 : .45) && hit >= 0 && hit < bookLen(DUST)) this.drawDust(px, pz, hit, s.seed);
       if (hit >= 0 && !this.nearBig(s.x, s.z)) this.drawContact(s.x, s.z, hit, s.seed, H, 1 - dissolve);
@@ -452,7 +459,7 @@ export class SwordRainMassFx {
       const alpha = smooth01((pAge + .32) / .06) * (1 - gone) * fade;
       this.pillar.put(cam, "vertical", s.x, base + h / 2, s.z, w, h, 0, cell, alpha, 1.3);
       const flash = pAge >= 0 && pAge < FLASH;
-      if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25), flash ? 2.4 : 1.4);
+      if (flash || pAge < 0) this.pillarHot.put(cam, "vertical", s.x, base + h / 2, s.z, w * 1.04, h * 1.02, 0, cell, alpha * (flash ? .8 : .25) * this.hot, flash ? 2.4 : 1.4);
       if (pAge < .08) {
         const a = pAge < 0 ? 1 : 1 - pAge / .08;
         this.sheathe(cam, this.tail.set(s.x, base + h * 1.2, s.z), this.tip.set(s.x, base + .5, s.z), h * .5, g.variant, a * .75, 1.4);
@@ -463,7 +470,7 @@ export class SwordRainMassFx {
         const size = g.spot === 0 ? 15 : 11;
         if (pAge < bookLen(BURST)) {
           // TP1: spiky gold flame burst; the card's base sits ~12 % below its centre.
-          this.burst.put(cam, "camera", s.x, size * .12, s.z, size, size, 0, cellOf(BURST, pAge * BURST.fps), 1, flash ? 1.6 : 1.35);
+          this.burst.put(cam, "camera", s.x, size * .12, s.z, size, size, 0, cellOf(BURST, pAge * BURST.fps), this.hot, (flash ? 1.6 : 1.35) * this.hot);
           // Ground light: the formation under the hit flares white-gold and settles back.
           const gl = flash ? 1 : Math.exp(-pAge * 3);
           this.runeGlow.put(cam, "ground", s.x, .04, s.z, s.size * 1.25, s.size * 1.25, t * .05, RUNE[s.cell]!, gl * .7, flash ? 2.6 : 1.4);
