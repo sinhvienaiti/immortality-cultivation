@@ -36,6 +36,8 @@ export interface SwordFxBridgeOptions {
   readonly locate?: (slot: number, serial: number, anchor: BeastAnchor, out: Point3) => boolean;
   /** Existing view feedback, already coalesced to the strongest blow per frame. */
   readonly shake: (amount: number) => void;
+  /** Optional skill jolt: wider, longer camera shake (fx.ts), for skill landings the owner asked to hit harder. */
+  readonly jolt?: (amount: number) => void;
   readonly hitStop: (milliseconds: number) => void;
 }
 
@@ -207,8 +209,11 @@ export class SwordFxBridge {
       impact: (_wave, x, z, strength) => {
         // Owner 05/12 (r11): whole-screen shake through the shared trauma path (reduced motion takes it off there):
         // a strong jolt on the first big landing, lighter pulses on the later waves.
-        const big = SWORD_COMPONENTS ? (this.massJolted ? 0.38 : 0.85) : 0.1, small = SWORD_COMPONENTS ? 0.08 : 0.03; // shake = trauma² × 10 px
-        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); options.shake(big); this.massJolted = true; } else options.shake(small);
+        // r12 ("rung mạnh hơn"): the jolt path, shake = trauma² × 22 px: first big ~17 px, the mid big swords (strength > 1)
+        // ~13 px, later big waves ~4 px.
+        const shake = SWORD_COMPONENTS && options.jolt ? options.jolt : options.shake;
+        const big = SWORD_COMPONENTS ? (options.jolt ? (strength > 1 ? 0.78 : this.massJolted ? 0.43 : 0.88) : (this.massJolted ? 0.38 : 0.85)) : 0.1, small = SWORD_COMPONENTS ? (options.jolt ? 0.2 : 0.08) : 0.03;
+        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); shake(big); this.massJolted = true; } else shake(small);
       } }, renderer.quality, { inGame: true, weapon, ...(SWORD_COMPONENTS ? { hot: .5, components: {
         seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
         streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",

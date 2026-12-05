@@ -203,6 +203,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const stopFull = new HitStop(profile);
   const stopReduced = new HitStop(reducedProfile(profile));
   const trauma = new Trauma(profile, () => 0.37);
+  /** Skill jolts (owner 05/12, Swordfall r12 "rung mạnh hơn"): the same trauma noise with a wider range (~17 px at
+   * 1080p near full), a slower fall and its roll applied; reduced motion turns it off like the blow shake. */
+  const jolt = new Trauma({ ...profile, trauma: { ...profile.trauma, maxPx: 22, decay: 1.6 } }, () => 0.61);
   const swordStats = { asked: 0, taken: 0 };
   const point: Point3 = { x: 0, y: 0, z: 0 };
   /** The strongest blow of the frame's events (−1 none): one hit stop request and one shake a frame, so a storm of T3 hits never stacks shake. */
@@ -280,7 +283,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     return swordLoading ??= import("./skills/sword-fx-bridge").then(async ({ SwordFxBridge }) => {
       if (disposed) return;
       swordBridge = new SwordFxBridge(renderer, { seat, reduced, locate: options.locate,
-        shake: amount => trauma.add(amount), hitStop: ms => { if (ms > 0) blow(ms >= 80 ? 5 : ms >= 65 ? 3 : 1); } });
+        shake: amount => trauma.add(amount), jolt: amount => jolt.add(amount), hitStop: ms => { if (ms > 0) blow(ms >= 80 ? 5 : ms >= 65 ? 3 : 1); } });
       await swordBridge.ready();
     });
   };
@@ -345,9 +348,12 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     const size = renderer.stage?.size ?? { width: 1, height: 1 };
     trauma.reduced = reduced();
     trauma.update(dt, size.height);
-    const ox = Math.round(trauma.offsetX);
-    const oy = Math.round(trauma.offsetY);
-    const shaking = (options.shake ?? true) && (ox !== 0 || oy !== 0);
+    jolt.reduced = trauma.reduced;
+    jolt.update(dt, size.height);
+    const ox = Math.round(trauma.offsetX + jolt.offsetX);
+    const oy = Math.round(trauma.offsetY + jolt.offsetY);
+    const roll = jolt.roll * 1.5;
+    const shaking = (options.shake ?? true) && (ox !== 0 || oy !== 0 || Math.abs(roll) > 1e-4);
     if (!shaking && !shaken) return;
     if (camera === undefined) return;
     camera.updateProjectionMatrix();
@@ -355,6 +361,14 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       // Whole CSS pixels: shift the projection, never the camera (Rồng camera.ts).
       camera.projectionMatrix.elements[8] = (-2 * ox) / Math.max(1, size.width);
       camera.projectionMatrix.elements[9] = (2 * oy) / Math.max(1, size.height);
+      if (Math.abs(roll) > 1e-4) {
+        // Roll about the view centre in pixel space (aspect-correct): rotate clip rows x and y.
+        const e = camera.projectionMatrix.elements, c = Math.cos(roll), sn = Math.sin(roll), k = Math.max(1, size.width) / Math.max(1, size.height);
+        for (const col of [0, 4, 8, 12]) {
+          const x = e[col]!, y = e[col + 1]!;
+          e[col] = c * x - sn * y / k; e[col + 1] = sn * x * k + c * y;
+        }
+      }
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     }
     shaken = shaking;

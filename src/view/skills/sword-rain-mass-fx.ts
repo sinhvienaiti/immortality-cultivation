@@ -140,7 +140,7 @@ class Cards {
 }
 
 interface Sword { x: number; z: number; land: number; length: number; spot: number; seed: number; dx: number; dz: number; sheath: number; glb?: number }
-interface Big { spot: number; land: number; variant: number; height: number }
+interface Big { spot: number; land: number; variant: number; height: number; ox?: number; oz?: number; mid?: boolean }
 export interface MassRainOptions {
   /** In-game: leave the shared sword model and blade look untouched (the lab warms them gold). */
   readonly inGame?: boolean;
@@ -207,7 +207,7 @@ export class SwordRainMassFx {
   /** Per-frame lab audit: small-sword impacts playing vs those whose landed sword is drawn (must match). */
   readonly audit = { impacts: 0, landedDrawn: 0 };
   private loaded = false;
-  private readonly beats: { at: number; spot: number; strength: number }[] = [];
+  private readonly beats: { at: number; spot: number; strength: number; ox?: number; oz?: number }[] = [];
   constructor(private readonly host: MassRainHost, readonly quality: string, private readonly options: MassRainOptions = {}) {
     const medium = quality === "medium";
     const cx = MASS_RAIN.centreX, cz = MASS_RAIN.centreZ;
@@ -240,6 +240,10 @@ export class SwordRainMassFx {
     for (let k = 0; k < 7; k++) add(k, 2.45 + SHIFT + k * .1, 1.7, Math.round(wave * (k === 0 ? .25 : .125)));
     // 3. The climax: four big swords, outer ones first, the centre last and largest.
     [1, 4, 2, 6, 0].forEach((spot, i) => this.bigs.push({ spot, land: 4.55 + SHIFT + i * .2, variant: i % 2, height: spot === 0 ? 14 : 11 }));
+    // Owner 05/12 (r12): big swords keep coming between the opening one and the finish: three more, evenly spaced in
+    // time, at separate points around the centre (lab metres from the centre lotus, scaled with the zone).
+    if (options.components) [[-5, 3], [5, 2.5], [.5, -5]].forEach(([ox, oz], i) =>
+      this.bigs.push({ spot: 0, ox, oz, land: 2.65 + SHIFT + i * .62, variant: (i + 1) % 2, height: 10, mid: true }));
     this.rain.sort((p, q) => p.land - q.land);
     this.count = this.rain.length;
     this.blades = new BladeSet(this.heroSlots, 1.1, this.heroSlots, { hero: false, mid: false });
@@ -253,7 +257,7 @@ export class SwordRainMassFx {
     host.layer.add(this.group); this.group.add(this.blades.mesh); if (this.rainBlades) this.group.add(this.rainBlades.mesh);
     this.group.visible = false;
     // Small shake per sword wave (each formation's stream), strong on every big sword.
-    this.beats.push({ at: 1.58 + SHIFT, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: 1 })));
+    this.beats.push({ at: 1.58 + SHIFT, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: g.mid ? 1.2 : 1, ...(g.ox !== undefined ? { ox: g.ox, oz: g.oz ?? 0 } : {}) })));
     for (let k = 0; k < 7; k++) this.beats.push({ at: 2.45 + SHIFT + k * .1 + .5, spot: k, strength: .3 });
     this.beats.sort((p, q) => p.at - q.at);
     this.ready = this.load().then(() => { this.loaded = true; });
@@ -364,7 +368,7 @@ export class SwordRainMassFx {
     if (this.clock >= MASS_RAIN.duration) { this.clear(); return; }
     if (!this.releaseSent && this.clock >= CHARGE_END) { this.releaseSent = true; this.host.release(); }
     while (this.sent < this.beats.length && this.clock >= this.beats[this.sent]!.at) {
-      const b = this.beats[this.sent]!, s = this.spots[b.spot]!; this.host.impact(this.sent++, s.x, s.z, b.strength);
+      const b = this.beats[this.sent]!, s = this.spots[b.spot]!; this.host.impact(this.sent++, s.x + (b.ox ?? 0) * this.spread, s.z + (b.oz ?? 0) * this.spread, b.strength);
     }
     while (this.swordsSent < this.rain.length && this.clock >= this.rain[this.swordsSent]!.land) {
       const s = this.rain[this.swordsSent++]!; this.host.swordHit?.(s.x, s.z);
@@ -541,7 +545,8 @@ export class SwordRainMassFx {
     }
     // Big pillar swords: slam, white-gold flash, spiky gold flame burst at the base, dissolve into motes.
     for (const g of this.bigs) {
-      const s = this.spots[g.spot]!, pAge = t - g.land;
+      const sp = this.spots[g.spot]!, pAge = t - g.land;
+      const s = g.ox === undefined ? sp : { ...sp, x: sp.x + g.ox * this.spread, z: sp.z + (g.oz ?? 0) * this.spread };
       if (pAge < -.32) continue;
       const fall = pAge < 0 ? 1 - smooth01((pAge + .32) / .32) : 0;
       const cell = BIG_ART.cells[g.variant]!, h = g.height, w = h * (cell[2] * 16 / 9) / cell[3];
@@ -590,7 +595,7 @@ export class SwordRainMassFx {
     this.blades.sync(); this.rainBlades?.sync(); for (const b of this.batches) b.end();
   }
   private nearBig(x: number, z: number): boolean {
-    return this.bigs.some(g => { const s = this.spots[g.spot]!; return (s.x - x) ** 2 + (s.z - z) ** 2 < BIG_CLEAR * BIG_CLEAR; });
+    return this.bigs.some(g => { const s = this.spots[g.spot]!, bx = s.x + (g.ox ?? 0) * this.spread, bz = s.z + (g.oz ?? 0) * this.spread; return (bx - x) ** 2 + (bz - z) ** 2 < BIG_CLEAR * BIG_CLEAR; });
   }
   /** Hook: the big-sword crack decal at its base (art in progress; nothing drawn until approved). */
   private drawBigCrack(x: number, z: number, age: number, g: Big, alpha: number, w: number): void {
