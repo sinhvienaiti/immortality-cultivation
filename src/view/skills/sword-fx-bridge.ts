@@ -339,13 +339,16 @@ export class SwordFxBridge {
           }
           if (e.skill === "nhat-tuyen-xuyen-van" && e.stage === "line") this.fx.lineWorld(e.toX, e.toZ);
           if (e.skill === "lac-kiem-tran" && e.stage === "zone-open") {
-            this.zoneBeat = true; this.mark(e.toX, e.toZ, e.radiusM ?? 3);
+            // The sim sends radiusM in Survival only (event hashes); elsewhere read the opened zone's own radius.
+            const opened = e.radiusM === undefined ? world.skills.zones.filter(z => z.seat === e.seat).at(-1) : undefined;
+            const radiusM = e.radiusM ?? (opened ? uToM(opened.radiusU) : 3);
+            this.zoneBeat = true; this.mark(e.toX, e.toZ, radiusM);
             // v2 accent: one thick ring ~8.6 m across and the radial crack where the formation lands.
-            this.ground.ring(e.toX, e.toZ, Math.max(4.3, (e.radiusM ?? 3) * 1.43), 0.95, 0.55);
-            this.ground.crack(e.toX, e.toZ, (e.radiusM ?? 3) * 1.1, 0.5, 3);
+            this.ground.ring(e.toX, e.toZ, Math.max(4.3, radiusM * 1.43), 0.95, 0.55);
+            this.ground.crack(e.toX, e.toZ, radiusM * 1.1, 0.5, 3);
             // Components: the rain spans the sim's damage circle (radiusM); the lab layout's swords fill ~0.7 of its 11 m.
             this.massJolted = false;
-            this.mass?.castAt(e.toX, e.toZ, SWORD_COMPONENTS ? (e.radiusM ?? 3) * 1.45 / MASS_RAIN.radius : 0.45, SwordRainMassFx.SKIP_CHARGE);
+            this.mass?.castAt(e.toX, e.toZ, SWORD_COMPONENTS ? radiusM * 1.45 / MASS_RAIN.radius : 0.45, SwordRainMassFx.SKIP_CHARGE);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
             this.rain.x = e.toX; this.rain.z = e.toZ; this.rain.r = e.radiusM ?? 6; this.rain.beat = true;
