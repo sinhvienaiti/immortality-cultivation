@@ -82,6 +82,7 @@ import { createHud, type HudPresenter } from "../ui/hud";
 import { createFoeBadges, FOE_BADGE_PX } from "../ui/foe-badges";
 import { createImeBanner } from "../ui/ime-banner";
 import { createQuickSettings, quickPatch } from "./quick";
+import { createRestReminder } from "./rest-reminder";
 import { createMenu, type MenuSettings } from "../ui/menu";
 import { createResults, type Outcome, type ResultsPresenter } from "../ui/results";
 import { createReviewCard, type ReviewCardPanel } from "../ui/review-card";
@@ -540,6 +541,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   let countdownUntil = 0;
   let qualityHint = "";
   let playMs = 0;
+  const restEveryMs = 30 * 60_000;
+  const restReminder = createRestReminder({ everyMs: restEveryMs });
   let lastFrameAt = 0;
   let frames = 0;
   let keysToSim = 0;
@@ -1146,7 +1149,14 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     quyetHost!.classList.toggle("is-hushed", m.runner.finished || (liveNow() && (quick.blocking || menu.isOpen || paceOpen || veilMode === "focus" || left > 0)));
     if (veilMode === "soft") veil.hidden = activePanel() !== null;
     // canon §20.1: after 10 s of play, only a suggestion.
-    if (!paused && liveNow()) playMs += timing.dt * 1000;
+    if (!paused && liveNow()) {
+      playMs += timing.dt * 1000;
+      restReminder.add(timing.dt * 1000);
+    }
+    if (restReminder.take(m.runner.world.phase)) {
+      const minutes = Math.floor(restReminder.playedMs / restEveryMs) * 30;
+      m.hud.notify(`You have played for ${minutes} minutes. Rest your eyes and hands for a moment.`, "soft");
+    }
     if (qualityHint === "" && quality !== "low" && playMs >= DEFAULT_TIER.suggestAfterMs && overBudget(quality, intervals, cpu)) {
       const lower = quality === "medium" ? "low" : "medium";
       qualityHint = lower;
