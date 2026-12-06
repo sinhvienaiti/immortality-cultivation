@@ -33,7 +33,7 @@ try {
   await send("Page.navigate", { url });
   for (let i = 0; i < 300 && !(await ev("Boolean(window.__dragon?.ready)").catch(() => false)); i++) await sleep(100);
   await ev("window.__dragon.pause(true)");
-  const clips = [["1-dive", 1, "play", 2.2, .55], ["2-coil", 2, "play", 2.9, 1.7], ["3-burst", 3, "play", 2.4, .75], ["4-sea", 4, "play", 3.4, 1.0], ["5-coil-neck", 2, "neck", 2.4, 1.7]];
+  const clips = [["1-dive", 1, "play", Number(process.env.DIVE_S ?? 2.2), Number(process.env.DIVE_STILL ?? .55)], ["2-coil", 2, "play", Number(process.env.COIL_S ?? 2.9), Number(process.env.COIL_STILL ?? 1.7)], ["3-burst", 3, "play", 2.4, .75], ["4-sea", 4, "play", 3.4, 1.0], ["5-coil-neck", 2, "neck", Number(process.env.COIL_S ?? 2.4), Number(process.env.COIL_STILL ?? 1.7)]];
   for (const [name, mode, cam, secs, still] of clips) {
     const dir = join(raw, name); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir);
     await ev(`window.__dragon.cam(${JSON.stringify(cam)}); window.__dragon.mode(${mode}); window.__dragon.step(0)`);
@@ -43,16 +43,16 @@ try {
       const shot = await send("Page.captureScreenshot", { format: "jpeg", quality: 92 });
       writeFileSync(join(dir, String(f).padStart(4, "0") + ".jpg"), Buffer.from(shot.data, "base64"));
     }
-    const clip = join(out, `dragon-${name}.mp4`);
+    const clip = join(out, `dragon-${name}${process.env.SUFFIX ?? ""}.mp4`);
     if (spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "30", "-i", join(dir, "%04d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", clip]).status) throw new Error("ffmpeg " + name);
-    copyFileSync(join(dir, String(Math.round(still * 30)).padStart(4, "0") + ".jpg"), join(out, `dragon-${name}.jpg`));
+    copyFileSync(join(dir, String(Math.round(still * 30)).padStart(4, "0") + ".jpg"), join(out, `dragon-${name}${process.env.SUFFIX ?? ""}.jpg`));
     results[name] = await ev("window.__dragon.state()");
     console.log(name, n, "frames");
   }
   await ev("window.__dragon.cam('play'); window.__dragon.mode(4); window.__dragon.crowd(200); window.__dragon.step(.8)");
   results.bench24x200 = await ev("window.__dragon.bench(120)");
   results.bench24x200.state = await ev("window.__dragon.state()");
-  writeFileSync(join(out, "metrics.json"), JSON.stringify(results, null, 2));
+  writeFileSync(join(out, `metrics${process.env.SUFFIX ?? ""}.json`), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results.bench24x200));
 } finally {
   socket?.close(); browser.kill("SIGTERM"); await sleep(800); rmSync(profile, { recursive: true, force: true });

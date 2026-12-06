@@ -6,6 +6,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createRenderer, placeCamera } from "../view/renderer";
 import type { Quality } from "../app/contracts";
 import { applyLook, buildField } from "./look";
+import { createOpenGround } from "../view/open-ground";
+import { THANH_THACH_AI } from "../content/data/stage-m0a";
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("q") === "medium" ? "medium" : "high";
@@ -14,7 +16,9 @@ if (!host) throw new Error("Lab host missing");
 const view = createRenderer(host, quality);
 view.pinPixelRatio(Number(params.get("dpr") ?? 1));
 const look = applyLook(view, { exposure: .72, bloom: .5 });
-buildField(view, { tint: "#7c848b", repeat: 6 });
+// v2 (06/12 notes): the game's real ground, bigger and thicker dragons, a full coil, a slower dive, a thin rim, tail spring.
+const V2 = params.get("v") !== "1";
+if (V2) view.layers.ground.add(createOpenGround(THANH_THACH_AI)); else buildField(view, { tint: "#7c848b", repeat: 6 });
 
 const MAX = 32, SAMPLES = 64, STEP = 1 / 60, CENTRE = new THREE.Vector3(-2, 0, -5.5);
 const STILLS = "/art-src/lab/firefly-sprint-2026-11-05/stills/skills/";
@@ -46,7 +50,7 @@ const tex = (name: string, wrap: THREE.Wrapping): THREE.Texture => {
   const t = texLoader.load(STILLS + name); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = wrap; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8; return t;
 };
 const uniforms = {
-  uPath: { value: pathTex }, uTime: { value: 0 },
+  uPath: { value: pathTex }, uTime: { value: 0 }, uThick: { value: V2 ? 1.5 : 1 }, uRim: { value: V2 ? 1 : 0 }, uTailFan: { value: 0 },
   uBody: { value: tex("energy-dragon-body.v2-try1.png", THREE.MirroredRepeatWrapping) },
   uHead: { value: tex("energy-dragon-head.v1-try2.png", THREE.ClampToEdgeWrapping) },
   uTail: { value: tex("energy-dragon-tail.v2-try3.png", THREE.ClampToEdgeWrapping) },
@@ -54,7 +58,7 @@ const uniforms = {
 const material = new THREE.ShaderMaterial({
   uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
   vertexShader: /* glsl */`
-    uniform sampler2D uPath; uniform float uTime;
+    uniform sampler2D uPath; uniform float uTime; uniform float uThick; uniform float uTailFan;
     attribute vec4 aParams; attribute vec4 aShape;
     varying float vS; varying float vAng; varying vec3 vN; varying vec3 vW; varying vec4 vP; varying float vGlow;
     vec4 fetchRow(float x, int row) {
@@ -76,7 +80,8 @@ const material = new THREE.ShaderMaterial({
       float r = mix(0.11, 0.42, smoothstep(0.0, 0.075, s));
       r -= 0.07 * exp(-pow((s - 0.145) / 0.035, 2.0));
       r *= mix(1.0, 0.05, smoothstep(0.32, 1.0, s));
-      return r * aShape.x / 7.5;
+      // Tail fan: a damped spring on the turn (uTailFan, rad) flares the last 15 % sideways.
+      return r * min(aShape.x, 8.0) / 7.5 * uThick;
     }
     void main() {
       float s = position.x, ang = position.y;
@@ -86,12 +91,13 @@ const material = new THREE.ShaderMaterial({
       N = normalize(N - T * dot(N, T)); B = cross(T, N);
       float breath = 1.0 + 0.04 * sin(6.2831853 * (0.45 * uTime - 1.5 * s) + aParams.w);
       vec3 dir = N * cos(ang) + B * sin(ang);
-      vec3 w = C + dir * radius(s) * breath;
+      float fan = smoothstep(0.85, 1.0, s);
+      vec3 w = C + dir * radius(s) * breath + B * fan * uTailFan * aShape.x * 0.06 * (s - 0.85) / 0.15;
       vS = s; vAng = ang; vN = dir; vW = w; vP = aParams; vGlow = aShape.w * (1.0 + 0.15 * sin(6.2831853 * (0.45 * uTime - 1.5 * s) + aParams.w));
       gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D uBody; uniform sampler2D uHead; uniform sampler2D uTail; uniform float uTime;
+    uniform sampler2D uBody; uniform sampler2D uHead; uniform sampler2D uTail; uniform float uTime; uniform float uRim;
     varying float vS; varying float vAng; varying vec3 vN; varying vec3 vW; varying vec4 vP; varying float vGlow;
     void main() {
       float s = vS, v = abs(vAng) / 3.14159265;
@@ -105,8 +111,12 @@ const material = new THREE.ShaderMaterial({
       // Only the head goes HDR (> 1) so only the head blooms; the body stays ≤ 0.9.
       col *= mix(0.9, 1.9, wh);
       vec3 view = normalize(cameraPosition - vW);
-      float rim = pow(1.0 - abs(dot(normalize(vN), view)), 2.2);
-      col += vec3(1.0, 0.8, 0.45) * rim * 0.18;
+      float ndv = abs(dot(normalize(vN), view));
+      // v1: broad Fresnel (read as a milky shell). v2: a thin line only on the silhouette edge, masked by the skin.
+      float skin = max(max(col.r, col.g), col.b);
+      if (uRim > 0.5) col = max(col - 0.06, 0.0) * 1.07; // black point: the stills' dark haze no longer paints a shell
+      float rim = uRim > 0.5 ? smoothstep(0.2, 0.0, ndv) * smoothstep(0.12, 0.45, skin) * 0.45 : pow(1.0 - ndv, 2.2) * 0.18;
+      col += vec3(1.0, 0.8, 0.45) * rim;
       float rev = vP.x, ex = vP.y, cut = vP.z;
       float m = 1.0 - smoothstep(rev - 0.05, rev, s);
       m *= 1.0 - smoothstep(1.0 - ex * 1.06 - 0.05, 1.0 - ex * 1.06, s);
@@ -156,17 +166,17 @@ function setMode(n: number): void {
   const rnd = mulberry(7 + n);
   if (n === 1) {
     // Corner to corner in ~0.85 s, 1.5–3 m high, two gentle S bends (turn radius ≥ 0.6 body length).
-    dragons.push(make([v3(-19, 1.6, 6), v3(-11, 2.2, 2.5), v3(-4, 2.8, -2.5), v3(3, 2.2, -6), v3(10, 2.6, -11), v3(17, 3, -16)], { cruise: 40, len: 8, phase: .4 }));
+    dragons.push(make([v3(-19, 1.6, 6), v3(-11, 2.2, 2.5), v3(-4, 2.8, -2.5), v3(3, 2.2, -6), v3(10, 2.6, -11), v3(17, 3, -16)], { cruise: V2 ? 23 : 40, len: V2 ? 11 : 8, phase: .4 }));
   } else if (n === 2) {
     // Approach, then 1.75 turns around the foe (r 1.7 m) climbing 0.8 → 2.8 m in ~1.2 s, stop, squeeze to 0.6 ×.
     const c = FOE.clone(), pts = [v3(-14, 1.2, 2), v3(-8, 1, .5), v3(c.x - 3.2, .9, c.z + 1.2)];
-    const a0 = Math.atan2(1.2, -3.2), turns = 1.75;
+    const a0 = Math.atan2(1.2, -3.2), turns = V2 ? 2 : 1.75;
     for (let i = 0; i <= 28; i++) {
-      const k = i / 28, a = a0 - k * turns * Math.PI * 2, r = 1.7 + (1 - k) * .3 * (i < 3 ? 1 : 0);
+      const k = i / 28, a = a0 - k * turns * Math.PI * 2, r = (V2 ? 1.35 : 1.7) + (1 - k) * .3 * (i < 3 ? 1 : 0);
       pts.push(v3(c.x + Math.cos(a) * r * (i === 0 ? 1.5 : 1), .8 + 2 * k, c.z + Math.sin(a) * r * (i === 0 ? 1.5 : 1)));
     }
-    const dr = make(pts, { cruise: 17, len: 9, amp: .06, phase: 1.1 });
-    dr.stopAt = dr.total; dr.squeeze = { at: 1.75, centre: c }; dr.exitAt = 2.25; dragons.push(dr);
+    const dr = make(pts, { cruise: 17, len: V2 ? 12 : 9, amp: .06, phase: 1.1 });
+    dr.stopAt = dr.total; dr.squeeze = { at: V2 ? 2.15 : 1.75, centre: c }; dr.exitAt = V2 ? 2.75 : 2.25; dragons.push(dr);
   } else if (n === 3) {
     // Six from the centre glow, log spiral 20° off radial, started 55 ms apart, phase and speed ±10 %.
     for (let i = 0; i < 6; i++) {
@@ -175,7 +185,7 @@ function setMode(n: number): void {
         const r = .4 + k * 2.1, th = a + swirl * Math.log(r / .4);
         pts.push(v3(CENTRE.x + Math.cos(th) * r, .6 + 1.8 * Math.min(1, k / 5) + (i % 2) * .4 * k / 8, CENTRE.z + Math.sin(th) * r));
       }
-      dragons.push(make(pts, { delay: i * (.04 + rnd() * .03), cruise: 22 * (.9 + rnd() * .2), len: 6.5, phase: rnd() * 6.28, amp: .07 + rnd() * .02 }));
+      dragons.push(make(pts, { delay: i * (.04 + rnd() * .03), cruise: 22 * (.9 + rnd() * .2), len: V2 ? 10 : 6.5, phase: rnd() * 6.28, amp: .07 + rnd() * .02 }));
     }
   } else {
     // Dragon sea: 24 at heights 0.5 / 2 / 4 m, alternate swirl, converge into the pearl and pour into it.
@@ -186,7 +196,7 @@ function setMode(n: number): void {
         const t = k / 7, r = r0 * (1 - t) + .01, th = a + dir * .9 * Math.sin(t * Math.PI * .5) * (1 - t * .3);
         pts.push(v3(PEARL.x + Math.cos(th) * r, h + (PEARL.y - h) * THREE.MathUtils.smoothstep(t, .35, 1), PEARL.z + Math.sin(th) * r * .8));
       }
-      dragons.push(make(pts, { delay: rnd() * .6, cruise: 16 * (.9 + rnd() * .2), len: 6 + rnd() * 1.5, phase: rnd() * 6.28, amp: .07 + rnd() * .03, glow: .8, sink: true }));
+      dragons.push(make(pts, { delay: rnd() * .6, cruise: 16 * (.9 + rnd() * .2), len: (V2 ? 7 : 6) + rnd() * (V2 ? 1 : 1.5), phase: rnd() * 6.28, amp: .07 + rnd() * .03, glow: .8, sink: true }));
     }
   }
   foeMesh.visible = n === 2 || crowd > 0; pearl.visible = n === 4;
@@ -194,8 +204,12 @@ function setMode(n: number): void {
   writeAll();
 }
 
+const fan = { x: 0, v: 0 };
 function advance(dt: number): void {
   time += dt;
+  // Tail-fan spring (k 60, ~12 % overshoot) chasing the bank at the tail: lags the turn and whips past it.
+  const goal = -bank[SAMPLES - 8]! * .9;
+  fan.v += ((goal - fan.x) * 60 - fan.v * 2 * .55 * Math.sqrt(60)) * dt; fan.x += fan.v * dt;
   for (const dr of dragons) {
     const tau = time - dr.delay;
     if (tau < 0) continue;
@@ -218,7 +232,7 @@ function writeAll(): void {
     const exit = dr.exitAt < Infinity ? THREE.MathUtils.clamp((time - dr.exitAt) / .4, 0, 1) : 0;
     const cut = dr.sink ? Math.max(0, (dr.d - dr.total) / dr.len) : 0;
     aParams.setXYZW(row, tau < 0 ? 0 : rev, exit, cut, dr.phase);
-    aShape.setXYZW(row, dr.len, row, dr.amp, dr.glow);
+    aShape.setXYZW(row, dr.len, row, dr.amp, dr.glow * (V2 ? 1.4 : 1)); // v2: brighter on the light open ground
     for (let i = 0; i < SAMPLES; i++) trail(dr, dr.d - (i / (SAMPLES - 1)) * dr.len, P[i]!);
     for (let i = 0; i < SAMPLES; i++) {
       const s = i / (SAMPLES - 1), x = dr.d - s * dr.len;
@@ -249,6 +263,7 @@ function writeAll(): void {
     }
   });
   pathTex.needsUpdate = true; aParams.needsUpdate = true; aShape.needsUpdate = true;
+  uniforms.uTailFan.value = V2 ? fan.x : 0;
 }
 
 // ---------- Foe sample, pearl marker and the 200-foe perf crowd. ----------
