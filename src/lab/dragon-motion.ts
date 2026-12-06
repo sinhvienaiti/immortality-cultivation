@@ -8,6 +8,9 @@ import type { Quality } from "../app/contracts";
 import { applyLook, buildField } from "./look";
 import { createOpenGround } from "../view/open-ground";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
+import { createFormation } from "../view/fx/formation";
+import type { DragonPath } from "./dragon-paths";
+import { advanceHead, BODY_L, HERO, skillPlan, type SkillPlan } from "./dragon-skills-v3";
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("q") === "medium" ? "medium" : "high";
@@ -17,7 +20,8 @@ const view = createRenderer(host, quality);
 view.pinPixelRatio(Number(params.get("dpr") ?? 1));
 const look = applyLook(view, { exposure: .72, bloom: .5 });
 // v2 (06/12 notes): the game's real ground, bigger and thicker dragons, a full coil, a slower dive, a thin rim, tail spring.
-const V2 = params.get("v") !== "1";
+// v3 (06/12 evening, DRAGON_MOTION_DESIGN): head paths from arcs/spirals per skill, no lateral sine, slow. ?v=1 / ?v=2 keep the old demos.
+const VER = params.get("v") ?? "3", V2 = VER !== "1", V3 = VER === "3";
 if (V2) view.layers.ground.add(createOpenGround(THANH_THACH_AI)); else buildField(view, { tint: "#7c848b", repeat: 6 });
 
 const MAX = 32, SAMPLES = 64, STEP = 1 / 60, CENTRE = new THREE.Vector3(-2, 0, -5.5);
@@ -135,6 +139,7 @@ dragonsMesh.frustumCulled = false; dragonsMesh.name = "energy-dragons"; view.lay
 interface Dragon {
   curve: THREE.CatmullRomCurve3; total: number; len: number; delay: number; cruise: number; stopAt: number;
   d: number; vel: number; phase: number; amp: number; glow: number; exitAt: number; sink: boolean; squeeze?: { at: number; centre: THREE.Vector3 };
+  path?: DragonPath; born?: number; hitAt?: number;
 }
 let dragons: Dragon[] = [], mode = 1, time = 0, paused = false, last = 0, camMode = params.get("cam") ?? "play";
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -149,6 +154,7 @@ function make(points: THREE.Vector3[], o: Partial<Dragon> = {}): Dragon {
 }
 /** Point on the trail at distance x; outside the curve, straight extrapolation along the end tangents. */
 function trail(dr: Dragon, x: number, out: THREE.Vector3): THREE.Vector3 {
+  if (dr.path) { dr.path.point(x, out); return out; }
   if (x <= 0) { dr.curve.getTangentAt(0, tanScratch); return dr.curve.getPointAt(0, out).addScaledVector(tanScratch, x); }
   if (x >= dr.total) { dr.curve.getTangentAt(1, tanScratch); return dr.curve.getPointAt(1, out).addScaledVector(tanScratch, x - dr.total); }
   dr.curve.getPointAt(x / dr.total, out);
@@ -162,6 +168,7 @@ function trail(dr: Dragon, x: number, out: THREE.Vector3): THREE.Vector3 {
 }
 
 function setMode(n: number): void {
+  if (V3) { setModeV3(n); return; }
   mode = n; time = 0; dragons = [];
   const rnd = mulberry(7 + n);
   if (n === 1) {
@@ -199,7 +206,7 @@ function setMode(n: number): void {
       dragons.push(make(pts, { delay: rnd() * .6, cruise: 16 * (.9 + rnd() * .2), len: (V2 ? 7 : 6) + rnd() * (V2 ? 1 : 1.5), phase: rnd() * 6.28, amp: .07 + rnd() * .03, glow: .8, sink: true }));
     }
   }
-  foeMesh.visible = n === 2 || crowd > 0; pearl.visible = n === 4;
+  foeMesh.visible = n === 2 || crowd > 0; pearl.visible = n === 4; v3Props.visible = false;
   for (const dr of dragons) { dr.d = 0; dr.vel = 0; }
   writeAll();
 }
@@ -210,6 +217,7 @@ function advance(dt: number): void {
   // Tail-fan spring (k 60, ~12 % overshoot) chasing the bank at the tail: lags the turn and whips past it.
   const goal = -bank[SAMPLES - 8]! * .9;
   fan.v += ((goal - fan.x) * 60 - fan.v * 2 * .55 * Math.sqrt(60)) * dt; fan.x += fan.v * dt;
+  if (V3) { advanceV3(dt); return; }
   for (const dr of dragons) {
     const tau = time - dr.delay;
     if (tau < 0) continue;
@@ -228,8 +236,8 @@ function writeAll(): void {
   dragonsMesh.geometry.instanceCount = dragons.length;
   dragons.forEach((dr, row) => {
     const tau = time - dr.delay;
-    const rev = THREE.MathUtils.clamp(tau / .4, 0, 1.06);
-    const exit = dr.exitAt < Infinity ? THREE.MathUtils.clamp((time - dr.exitAt) / .4, 0, 1) : 0;
+    const rev = THREE.MathUtils.clamp(tau / (V3 ? REVEAL_S : .4), 0, 1.06);
+    const exit = dr.exitAt < Infinity ? THREE.MathUtils.clamp((time - dr.exitAt) / (V3 ? .7 : .4), 0, 1) : 0;
     const cut = dr.sink ? Math.max(0, (dr.d - dr.total) / dr.len) : 0;
     aParams.setXYZW(row, tau < 0 ? 0 : rev, exit, cut, dr.phase);
     aShape.setXYZW(row, dr.len, row, dr.amp, dr.glow * (V2 ? 1.4 : 1)); // v2: brighter on the light open ground
@@ -243,8 +251,9 @@ function writeAll(): void {
     if (N[0]!.lengthSq() < 1e-4) N[0]!.set(1, 0, 0);
     N[0]!.normalize();
     for (let i = 1; i < SAMPLES; i++) N[i]!.copy(N[i - 1]!).addScaledVector(T[i]!, -N[i - 1]!.dot(T[i]!)).normalize();
+    if (dr.path) v3Body(dr);
     // Bank from lateral curvature over a 1 m window: lean into the turn, ±50° at radius 0.6 body length.
-    for (let i = 0; i < SAMPLES; i++) {
+    if (!dr.path) for (let i = 0; i < SAMPLES; i++) {
       const x = dr.d - (i / (SAMPLES - 1)) * dr.len;
       const t1 = trail(dr, x - .5, tmpA).clone(), t0 = trail(dr, x - .55, tmpB).clone();
       const d1 = t1.sub(t0).normalize();
@@ -290,13 +299,139 @@ function placeFoes(): void {
   const m = new THREE.Matrix4(), w = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   for (const p of crowdParts) {
     let n = 0;
-    if (mode === 2) { w.compose(FOE, q.identity(), sc.setScalar(1.3)); p.mesh.setMatrixAt(n++, m.multiplyMatrices(w, p.transform)); }
+    if (V3) for (const f of plan?.foes ?? []) { w.compose(tmpA.set(f.x, 0, f.z), q.setFromAxisAngle(up, Math.atan2(HERO.x - f.x, HERO.z - f.z)), sc.setScalar(1.1)); p.mesh.setMatrixAt(n++, m.multiplyMatrices(w, p.transform)); }
+    else if (mode === 2) { w.compose(FOE, q.identity(), sc.setScalar(1.3)); p.mesh.setMatrixAt(n++, m.multiplyMatrices(w, p.transform)); }
     for (let i = 0; i < crowd; i++) {
       w.compose(tmpA.set((i % 20 - 9.5) * 1.8, 0, -16 + Math.floor(i / 20) * 2.1), q.identity(), sc.setScalar(1));
       p.mesh.setMatrixAt(n++, m.multiplyMatrices(w, p.transform));
     }
     p.mesh.count = n; p.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+// ---------- v3: skill plans, slow head motion, birth mask, props (temporary stand-ins from the lab and game art). ----------
+const REVEAL_S = 0.9, VFX = "/art-src/lab/vfx/";
+let plan: SkillPlan | undefined;
+const v3Props = new THREE.Group(); v3Props.visible = false; view.layers.fx.add(v3Props);
+const pathLines = new THREE.Group(); pathLines.visible = false; view.layers.fx.add(pathLines);
+interface Flip { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; cols: number; rows: number; frames: number; fps: number; at: number; loop: boolean; peak: number }
+const atlas = (file: string): THREE.Texture => { const t = texLoader.load(VFX + file); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const planeGeo = new THREE.PlaneGeometry(1, 1);
+function flip(file: string, cols: number, rows: number, frames: number, fps: number, size: number, ground: boolean, tint = "#ffffff", loop = false, peak = 1): Flip {
+  const map = atlas(file); map.repeat.set(1 / cols, 1 / rows);
+  const mat = new THREE.MeshBasicMaterial({ map, color: new THREE.Color(tint), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(planeGeo, mat); mesh.scale.setScalar(size); if (ground) mesh.rotation.x = -Math.PI / 2;
+  mesh.visible = false; mesh.renderOrder = 2; v3Props.add(mesh);
+  return { mesh, mat, cols, rows, frames, fps, at: Infinity, loop, peak };
+}
+function showFlip(f: Flip, age: number, fade = 1): void {
+  const n = Math.floor(age * f.fps), alive = age >= 0 && (f.loop || n < f.frames);
+  f.mesh.visible = alive && fade > 0.01; if (!alive) return;
+  const i = f.loop ? n % f.frames : n, c = i % f.cols, r = Math.floor(i / f.cols);
+  f.mat.map!.offset.set(c / f.cols, 1 - (r + 1) / f.rows); f.mat.opacity = fade * f.peak;
+}
+// Seal (tai-chi stand-in: light formation), sky gate (wind formation + cloud puffs), pearl, impact ring, pillars, head glows.
+const seal = createFormation({ element: "light", radiusM: 3.2 }); v3Props.add(seal.group);
+const gate = createFormation({ element: "wind", radiusM: 5 }); v3Props.add(gate.group);
+const clouds: THREE.Sprite[] = [];
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.SpriteMaterial({ map: atlas(`cloud-puffs/cloud0${1 + i % 4}.png`), transparent: true, depthWrite: false, opacity: 0 });
+  const sp = new THREE.Sprite(m); sp.scale.setScalar(6 + (i % 3)); clouds.push(sp); v3Props.add(sp);
+}
+const pearlFlip = flip("dragon/dragon-pearl-loop.atlas.png", 8, 8, 48, 24, 2.6, false, "#ffffff", true, .9);
+const burst = flip("light/light-big-burst.atlas.png", 8, 4, 32, 14, 8.5, false, "#ffe2a0", false, .9);
+const ring = flip("light/light-ground-impact.atlas.png", 8, 4, 32, 14, 8, true, "#ffe7b0", false, .9);
+const pillars = [0, 1, 2].map(() => flip("light/light-column-strike-w2.atlas.png", 8, 4, 32, 12, 1, false, "#fff2c0", false, .95));
+const glows = Array.from({ length: 3 }, () => flip("dragon/dragon-pearl-loop.atlas.png", 8, 8, 48, 24, 3.2, true, "#ffffff", true, .5));
+let hero: THREE.Object3D | undefined;
+async function loadHero(): Promise<void> {
+  const g = await new GLTFLoader().loadAsync("/art-src/lab/models/hero-royal-r1-rig.glb");
+  const box = new THREE.Box3().setFromObject(g.scene), f = 1.85 / (box.max.y - box.min.y);
+  g.scene.scale.setScalar(f); g.scene.position.set(HERO.x, -box.min.y * f, HERO.z); g.scene.rotation.y = Math.PI;
+  hero = g.scene; view.layers.actors.add(hero);
+}
+
+function setModeV3(n: number): void {
+  mode = n; time = 0; plan = skillPlan(n);
+  dragons = plan.dragons.map((sd, i) => {
+    const born = sd.path.marks.get("born")!, total = sd.path.marks.get("hit")!;
+    return { curve: undefined as unknown as THREE.CatmullRomCurve3, total, len: BODY_L, delay: sd.delay, cruise: 0, stopAt: Infinity,
+      d: born, vel: sd.path.speedAt(born), phase: i * 1.7, amp: 0, glow: 1, exitAt: Infinity, sink: true, path: sd.path, born };
+  });
+  pathLines.clear();
+  plan.dragons.forEach(sd => {
+    const born = sd.path.marks.get("born")!, pts: THREE.Vector3[] = [], hidden: THREE.Vector3[] = [];
+    for (let x = 0; x <= sd.path.total; x += .2) { const q = sd.path.point(x, new THREE.Vector3()) as THREE.Vector3; (x <= born ? hidden : pts).push(new THREE.Vector3(q.x, .1, q.z)); }
+    // Top-view path drawing: a flat tube (lines are 1 px on Metal), dashed-dim for the hidden birth stretch.
+    const line = (p: THREE.Vector3[], c: string, o: number) => {
+      if (p.length < 2) return;
+      const l = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), p.length * 2, o < 1 ? .07 : .12, 4), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false }));
+      l.renderOrder = 9; pathLines.add(l);
+    };
+    line(pts, sd.tint, 1); line(hidden, "#ffffff", .35);
+  });
+  foeMesh.visible = true; pearl.visible = false; v3Props.visible = true;
+  seal.group.visible = !!plan.seal; gate.group.visible = !!plan.gate;
+  if (plan.seal) { seal.group.position.set(plan.seal.x, plan.seal.y, plan.seal.z); seal.open(0, .4); }
+  if (plan.gate) { gate.group.position.set(plan.gate.x, plan.gate.y, plan.gate.z); gate.open(0, .5); }
+  for (const f of [burst, ring, ...pillars]) f.at = Infinity;
+  writeAll();
+}
+function advanceV3(dt: number): void {
+  for (const dr of dragons) {
+    if (time - dr.delay < 0) continue;
+    [dr.d, dr.vel] = advanceHead(dr.path!, dr.d, dr.vel, dt);
+    if (dr.hitAt === undefined && dr.d >= dr.total) { dr.hitAt = time; dr.exitAt = time; onHit(dragons.indexOf(dr)); }
+  }
+}
+function onHit(i: number): void {
+  if (!plan) return;
+  if (plan.pearl && burst.at === Infinity) { burst.at = time; burst.mesh.position.set(plan.pearl.x, plan.pearl.y, plan.pearl.z); }
+  if (plan.ring && ring.at === Infinity) { ring.at = time; ring.mesh.position.set(plan.ring.x, .06, plan.ring.z); }
+  const p = plan.pillars?.[i], f = pillars[i];
+  if (p && f) { f.at = time; f.mesh.scale.set(6, 10.7, 1); f.mesh.position.set(p.x, 5.2, p.z); }
+}
+/** Body: breathing ripple ≤ 0.2 m (sideways, grows toward the tail) and a 0.4 m vertical swell at 0.25 Hz; fixed bank. */
+function v3Body(dr: Dragon): void {
+  const w = 2 * Math.PI * .25 * time;
+  for (let i = 0; i < SAMPLES; i++) {
+    const s = i / (SAMPLES - 1), x = dr.d - s * dr.len, side = tmpA.crossVectors(T[i]!, up);
+    if (side.lengthSq() > 1e-4) P[i]!.addScaledVector(side.normalize(), .15 * s * Math.sin(w + Math.PI * s + dr.phase));
+    P[i]!.y += .2 * Math.sin(w - Math.PI * s + dr.phase);
+    bank[i] = dr.path!.bankAt(x);
+  }
+}
+function updateV3Props(): void {
+  if (!plan) return;
+  const lastHit = Math.max(...dragons.map(d => d.hitAt ?? -1)), allHit = dragons.every(d => d.hitAt !== undefined);
+  if (plan.seal) { if (allHit && time - lastHit > .3) seal.close(lastHit + .3, .9); seal.sample(time); }
+  if (plan.gate) {
+    gate.sample(time);
+    clouds.forEach((c, i) => {
+      const a = i / clouds.length * Math.PI * 2 + time * .08, r = 5.2 + (i % 2) * 1.2;
+      c.position.set(plan!.gate!.x + Math.cos(a) * r, plan!.gate!.y + .4 * Math.sin(i), plan!.gate!.z + Math.sin(a) * r * .9);
+      c.material.opacity = .55 * THREE.MathUtils.smoothstep(time, 0, .6) * (allHit ? 1 - THREE.MathUtils.smoothstep(time - lastHit, 0, 1) : 1);
+    });
+    if (allHit && time - lastHit > .2) gate.close(lastHit + .2, 1);
+  }
+  clouds.forEach(c => { c.visible = false; }); // cloud01-04 sprites render as grey tiles here; gate = wind formation only
+  if (!plan.gate) gate.group.visible = false;
+  if (!plan.seal) seal.group.visible = false;
+  if (plan.pearl) {
+    const rise = THREE.MathUtils.smoothstep(time, 0, .6), popped = burst.at < Infinity && time - burst.at > .08;
+    pearlFlip.mesh.position.set(plan.pearl.x, .4 + (plan.pearl.y - .4) * rise, plan.pearl.z); pearlFlip.mesh.quaternion.copy(view.camera.quaternion);
+    showFlip(pearlFlip, time, popped ? 0 : rise);
+  } else pearlFlip.mesh.visible = false;
+  burst.mesh.quaternion.copy(view.camera.quaternion); showFlip(burst, time - burst.at);
+  showFlip(ring, time - ring.at);
+  for (const f of pillars) { f.mesh.quaternion.copy(view.camera.quaternion); showFlip(f, time - f.at); }
+  // Ground light under each head: stronger when the head is low, shown once the head is revealed.
+  glows.forEach((g, i) => {
+    const dr = dragons[i];
+    if (!dr || time < dr.delay || dr.hitAt !== undefined) { g.mesh.visible = false; return; }
+    const h = trail(dr, dr.d, tmpB), k = (1 - THREE.MathUtils.smoothstep(h.y, 1, 8)) * THREE.MathUtils.smoothstep(time - dr.delay, 0, REVEAL_S);
+    g.mesh.position.set(h.x, .07, h.z); g.mat.color.set(plan!.dragons[i]!.tint); showFlip(g, time + i * .3, .25 + .75 * k);
+  });
 }
 
 function mulberry(seed: number): () => number {
@@ -310,13 +445,16 @@ function camera(): void {
     const out = neck.clone().sub(mode === 2 ? FOE : CENTRE).setY(0).normalize();
     view.camera.position.copy(neck).addScaledVector(out, 6.5).add(tmpA.set(0, 3.2, 0));
     view.camera.lookAt(neck); view.camera.updateMatrixWorld(true);
+  } else if (camMode === "top") {
+    view.camera.position.set(-2, 64, -5.5 + 1e-3); view.camera.up.set(0, 0, -1); view.camera.lookAt(-2, 0, -5.5); view.camera.updateMatrixWorld(true);
   } else placeCamera(view.camera, 55, 51, -2, -4.5);
 }
 function frame(dt: number): void {
   // Fixed-step clock: the same inputs always give the same frames.
   let left = dt;
   while (left > 1e-6) { const h = Math.min(STEP, left); advance(h); left -= h; }
-  writeAll(); placeFoes(); camera();
+  writeAll(); placeFoes(); camera(); if (V3) updateV3Props();
+  pathLines.visible = camMode === "top";
   pearl.scale.setScalar(1 + .08 * Math.sin(time * 5));
   view.render(dt);
 }
@@ -333,7 +471,8 @@ const api = {
   pause: (v: boolean) => { paused = v; },
   step: (dt: number) => { if (!paused) throw new Error("Pause before stepping"); frame(dt); },
   state: () => ({ mode, time, dragons: dragons.length, draws: view.stage.renderer.info.render.calls, tris: view.stage.renderer.info.render.triangles,
-    heads: dragons.map(d => +d.d.toFixed(2)) }),
+    heads: dragons.map(d => +d.d.toFixed(2)), cam: camMode,
+    v3: V3 ? dragons.map(d => ({ born: d.born, total: d.total, hitAt: d.hitAt, vel: +d.vel.toFixed(2), minR: +d.path!.minRadius((d.born ?? 0) + .6).toFixed(2) })) : undefined }),
   /** Mean and p95 CPU+GPU ms per frame (gl.finish) over n fixed steps. */
   bench: (n = 120) => {
     const gl = view.stage.renderer.getContext(), times: number[] = [];
@@ -344,19 +483,21 @@ const api = {
 };
 declare global { interface Window { __dragon?: typeof api } }
 window.__dragon = api;
-await Promise.all([look.ready, loadFoe()]);
+await Promise.all([look.ready, loadFoe(), V3 ? loadHero() : Promise.resolve()]);
 setMode(Number(params.get("mode") ?? 1)); placeFoes();
 api.ready = true; frame(0); requestAnimationFrame(loop);
-const NAMES = ["", "Dive", "Coil", "Burst ×6", "Dragon sea ×24"];
+const NAMES = V3 ? ["", "Twin Dragons", "Returning Dragons", "Patrol of Dragons"] : ["", "Dive", "Coil", "Burst ×6", "Dragon sea ×24"];
 window.addEventListener("keydown", e => {
   const n = Number(e.key);
-  if (n >= 1 && n <= 4) setMode(n), placeFoes();
+  if (n >= 1 && n <= (V3 ? 3 : 4)) setMode(n), placeFoes();
+  if (e.key === "t" || e.key === "T") camMode = camMode === "top" ? "play" : "top";
   if (e.code === "Space") { e.preventDefault(); setMode(mode); placeFoes(); }
   if (e.key === "c") camMode = camMode === "play" ? "neck" : "play";
 });
 if (params.get("ui") !== "0") {
   const panel = document.createElement("aside"); panel.textContent = "ENERGY DRAGON · motion demo";
-  for (let n = 1; n <= 4; n++) { const b = document.createElement("button"); b.textContent = `${NAMES[n]} · ${n}`; b.onclick = () => { setMode(n); placeFoes(); }; panel.append(b); }
+  for (let n = 1; n <= NAMES.length - 1; n++) { const b = document.createElement("button"); b.textContent = `${NAMES[n]} · ${n}`; b.onclick = () => { setMode(n); placeFoes(); }; panel.append(b); }
+  if (V3) { const t = document.createElement("button"); t.textContent = "Top view · T"; t.onclick = () => { camMode = camMode === "top" ? "play" : "top"; }; panel.append(t); }
   const c = document.createElement("button"); c.textContent = "Neck cam · C"; c.onclick = () => { camMode = camMode === "play" ? "neck" : "play"; }; panel.append(c);
   document.body.append(panel);
 }
