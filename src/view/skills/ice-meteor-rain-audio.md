@@ -41,3 +41,17 @@ Hai vòng trộn đã hết; giữ vòng 2. Bản nghe, số đo từng pha, ngu
 Phiếu xa72 giữ vòng trộn đầu: pha phóng từ 1,17 % lên 47,05 % năng lượng dưới 150 Hz (FFT trên PCM giải mã bằng ffmpeg), −13,0 LUFS-M và −1,7 dBTP. Kiểm lọc trầm riêng bằng ffmpeg cho 0,85 % → 36,07 %; khác FFT vì dải chuyển tiếp của bộ lọc. Pha trúng riêng vẫn −11,3 LUFS-M/−1,7 dBTP, 76,66 % dưới 150 Hz; công thức trúng không đổi. Biến thể ngẫu nhiên khác khi thêm hai vai trò, nên số trúng trước/sau không phải cùng một take. **NOT LISTENED**; chủ dự án nghe clip hậu tố `-xa72` trước khi chốt chất tiếng. Lệnh `scripts/capture/ice-meteor-rain-xa72.mjs` tái lập đo/quay bằng một Chrome headless riêng.
 
 Đây là hai lần cast đơn lẻ trong 20 s, chưa phải mix toàn trận 2–5 phút. Chưa kiểm che tiếng phím, lời đọc, warning hoặc mỏi tai 20–30 phút; không suy diễn nghiệm thu âm thanh từ số đo. Tính thẩm mỹ hình xa70 vẫn chưa đạt 8 và không thuộc phiếu này.
+
+## xb01 — lực trầm, 07/12/2026 (thay thông số xa71/xa72 phía trên)
+
+Giữ vòng trộn 2, **NOT LISTENED**, chỉ trong lab. HEAD 35 ms; BODY bão hòa 220 ms; SUB 200 ms, trễ 6 ms, lọc thấp 85 Hz; đuôi bake 2,4 s. Mỗi nhóm dùng ba nguồn xa72 không đổi, tránh lặp liền, ±1,5 bán cung và offset nguồn 0–15 ms. Thời gian envelope cố định, không kéo dài do đổi pitch. Thêm gió nền từ gather lặp, gió bay từ body lọc thấp, swell đảo đuôi và lọc thấp; cắt 60 ms trước phóng. Chất gió lặp/swell chưa được nghe duyệt.
+
+Gộp cú trúng trong 38 ms; cú cuối P0 thay nhóm thường đang dồn. Hơn sáu trong 100 ms dùng một nhóm mass mạnh hơn và hủy nhóm cũ. Ba nhóm trúng, hai đuôi; khi lấy voice cũ chỉ hủy lớp còn sống. P0 duck routine riêng của chiêu về 0,6 trong 10 ms, giữ 200 ms, hồi 300 ms. Gió và đuôi nhường mọi va chạm. Không nối vào mixer chung hoặc thay mức xa78; duck combat của game thật còn chờ tích hợp, không tuyên bố đã hoàn thành phần đó.
+
+Đo va chạm: −9,3 LUFS-M / −1,8 dBTP, RMS 30–80 Hz từ −23,89 lên −21,29 dBFS trên cùng 20 s: **+2,60 dB, thiếu 3,40 dB**. Phóng +8,27 dB không thay cho cổng va chạm. Vòng 1 quá to (−6,1 LUFS-M), loại; không trộn vòng ba. Bài cộng PCM xa78 + sáu cast trong 180 s đạt −17,5 LUFS-I nhưng +0,3 dBTP, chưa đạt; không sửa mixer chung để che lỗi.
+
+Nguyên liệu cần Claude tạo: sub mạnh hơn (`Massive ice meteor impact, deep pressure wave, powerful, isolated`); nếu cần thân riêng (`Massive glacier explosion, dense crushing ice, powerful, dry, isolated`). Không sinh oscillator hoặc nguồn mới trong phiếu.
+
+Bằng chứng: `/Volumes/SS990TPRO/htdocs/typing-game-review/owner-review/2026-12-07/tu-tien/ice-meteor-rain-weight/ABOUT.md`. Video 0–20 s xa72, 20–40 s xb01, hình lặp nguyên vẹn. Do lab thiếu mistDepth từ hợp đồng hình đang sửa, dùng lại nhịp event xa72 và Web Audio offline trong Chrome; chưa kiểm live sau khi lab được sửa. Mốc trúng khớp 0 ms; phóng/dư âm lệch tối đa một frame 16,7 ms.
+
+Tái dựng bằng `scripts/capture/ice-meteor-rain-xb01.mjs` và `ice-meteor-rain-xb01-audio.mjs`; baseline lấy code b1ebd0f. Đo bằng `scripts/audio/measure-ice-meteor-xb01.py`. API đã đối chiếu: [offset nguồn](https://developer.mozilla.org/en-US/docs/Web/API/AudioBufferSourceNode/start), [giữ gain khi hủy automation](https://developer.mozilla.org/en-US/docs/Web/API/AudioParam/cancelAndHoldAtTime). Chỉ kiểm Chromium, chưa khẳng định tương thích mọi trình duyệt.
