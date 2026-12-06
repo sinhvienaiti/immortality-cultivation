@@ -33,7 +33,7 @@ describe('M0a measurement tools', () => {
     expect(first.checkpoints.every(c=>/^[a-f0-9]{8}$/.test(c.world)&&/^[a-f0-9]{8}$/.test(c.local))).toBe(true);
     expect(first.outcome).toBe('quit');
     expect(report([first])).toContain('Timeout: 1');
-    expect(report([first])).toContain('92 %');
+    expect(report([first])).toContain('92%');
   });
   it('finishes Relax seed 1 after the boss retreats beyond the starting cast range', () => {
     const run = runM0a({ seed: 1, preset: 'relax', bot: 'steady', pacing: true });

@@ -395,7 +395,7 @@ export class DrawnNumberField extends NumberField {
    * number on another.
    */
   override settle(): void {
-    for (let pass = 0; pass < 4; pass += 1) if (!this.settlePass()) return;
+    for (let pass = 0; pass < 4; pass += 1) if (!this.settleLabelPass()) return;
   }
 
   /**
@@ -446,7 +446,7 @@ export class DrawnNumberField extends NumberField {
   }
 
   /** One pass; true when two boxes touched (and were merged or moved). */
-  private settlePass(): boolean {
+  private settleLabelPass(): boolean {
     const alive = this.alive;
     const n = alive.length;
     for (let i = 0; i < n; i += 1) if (alive[i] === 1) this.cache(i);

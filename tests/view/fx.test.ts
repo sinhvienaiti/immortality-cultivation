@@ -78,10 +78,10 @@ const hit = (over: Partial<Extract<SimEvent, { type: "hit" }>> = {}): SimEvent =
 const skill = (stage: Extract<SimEvent, { type: "skill-fx" }>["stage"], seat = 0, count = 1): Extract<SimEvent, { type: "skill-fx" }> => ({ tick: 100, type: "skill-fx", seat, skill: "kiem", stage, x: 0, z: 2, toX: 4, toZ: -8, count });
 
 describe("the feedback profile (canon §21.1, D44: local, numbers and timing only)", () => {
-  it("overrides the combat label in the game profile for both motion settings without mutating the kit", () => {
+  it("keeps the Dragon PERFECT label for both motion settings with separate game number settings", () => {
     expect(feedbackFor(false).numbers.label).toBe("PERFECT");
     expect(feedbackFor(true).numbers.label).toBe("PERFECT");
-    expect(DRAGON.numbers.label).not.toBe("PERFECT");
+    expect(DRAGON.numbers.label).toBe("PERFECT");
     expect(IC_FEEDBACK_PROFILE.numbers).not.toBe(DRAGON.numbers);
   });
 
