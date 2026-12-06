@@ -10,7 +10,7 @@ import { kiemSkill } from "../content/data/school-kiem";
 import { TWIN_PEARL, TWIN_PEARL_END_TICK, type SwordKey2 } from "../content/data/twin-pearl";
 import type { BeastState, Cast, Grade, PointU, StageDef, World } from "../content/types";
 import { areaClusterLeft, beastByRef, createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
-import { heartPoint } from "./targeting";
+import { heartPoint, speciesDef } from "./targeting";
 import { clamp, dist2, isqrt, mmToU, mulDiv, mulDivSym, unitPm, within } from "./fixed";
 import { damageImmune, postureHit } from "./posture";
 
@@ -354,7 +354,7 @@ export const inDisc = (disc: TwinDisc, x: number, z: number): boolean => disc.on
 export function liveSamples(dragon: TwinDragon, t: number, out: { first: number; last: number }): void {
   out.first = 0;
   out.last = -1;
-  if (t < TWIN_PEARL.heads.fromTick) return;
+  if (t < TWIN_PEARL.heads.fromTick || t >= TWIN_PEARL.lotus.fromTick) return;
   const pass = dragon.pass;
   let first = 0;
   while (first < pass.length && pass[first]! + TWIN_PEARL.trailTicks < t) first += 1;
@@ -366,7 +366,10 @@ export function liveSamples(dragon: TwinDragon, t: number, out: { first: number;
 
 export function inSpan(dragon: TwinDragon, first: number, last: number, x: number, z: number, r: number): boolean {
   const r2 = r * r;
-  for (let i = first; i <= last; i += 1) if (dist2(x, z, dragon.sx[i]!, dragon.sz[i]!) <= r2) return true;
+  for (let i = first; i <= last; i += 1) {
+    if (dist2(x, z, dragon.sx[i]!, dragon.sz[i]!) <= r2) return true;
+    if (i < last && distSegment2(x, z, dragon.sx[i]!, dragon.sz[i]!, dragon.sx[i + 1]!, dragon.sz[i + 1]!) <= r2) return true;
+  }
   return false;
 }
 
@@ -388,9 +391,9 @@ export function distSegment2(x: number, z: number, ax: number, az: number, bx: n
 }
 
 const span = { first: 0, last: -1 };
-export function inBody(dragon: TwinDragon, x: number, z: number, t: number): boolean {
+export function inBody(dragon: TwinDragon, x: number, z: number, t: number, hurtboxU = 0): boolean {
   liveSamples(dragon, t, span);
-  return inSpan(dragon, span.first, span.last, x, z, BODY_R);
+  return inSpan(dragon, span.first, span.last, x, z, BODY_R + hurtboxU);
 }
 
 export function inSkyReach(cast: CastGeometry, x: number, z: number, t: number): boolean {
@@ -416,14 +419,14 @@ export function lotusRegion(cast: CastGeometry, x: number, z: number): 0 | 1 | 2
 }
 
 /** 1 F0 disc, 2 F1 disc, 4 body, 8 sky, 16 full lotus, 32 half lotus. */
-export function volumesAt(cast: CastGeometry, x: number, y: number, z: number, t: number): number {
+export function volumesAt(cast: CastGeometry, x: number, y: number, z: number, t: number, hurtboxU = 0): number {
   let bits = 0;
   const ground = inGroundBand(y), sky = inSkyBand(y);
   if (ground && t === TWIN_PEARL.hold.tick && inHoldDisc(cast, x, z)) bits |= 1;
   if (t >= TWIN_PEARL.touch.fromTick && t <= TWIN_PEARL.touch.toTick) {
     for (const d of cast.disc) if ((d.sky === 0 ? ground : sky) && inDisc(d, x, z)) bits |= 2;
   }
-  if (ground && (inBody(cast.dragons[0], x, z, t) || inBody(cast.dragons[1], x, z, t))) bits |= 4;
+  if (ground && (inBody(cast.dragons[0], x, z, t, hurtboxU) || inBody(cast.dragons[1], x, z, t, hurtboxU))) bits |= 4;
   if (sky && inSkyReach(cast, x, z, t)) bits |= 8;
   if (ground && t >= TWIN_PEARL.lotus.fromTick && t <= TWIN_PEARL.lotus.toTick) {
     const region = lotusRegion(cast, x, z);
@@ -434,10 +437,10 @@ export function volumesAt(cast: CastGeometry, x: number, y: number, z: number, t
 }
 
 /** F0 points reached by any correctly banded volume over the whole cast, without damage limits. */
-export function staticCoverage(cast: CastGeometry, points: readonly { x: number; z: number; y: number }[]): number {
+export function staticCoverage(cast: CastGeometry, points: readonly { x: number; z: number; y: number; hurtboxU?: number }[]): number {
   let count = 0;
   for (const p of points) for (let t = TWIN_PEARL.hold.tick; t <= TWIN_PEARL_END_TICK; t += 1) {
-    if (volumesAt(cast, p.x, p.y, p.z, t) !== 0) { count += 1; break; }
+    if (volumesAt(cast, p.x, p.y, p.z, t, p.hurtboxU) !== 0) { count += 1; break; }
   }
   return count;
 }
@@ -627,6 +630,7 @@ function stepCast(world: World, cast: TwinPearlCast, t: number): void {
     const x = beast.x;
     const z = beast.z;
     const ground = inGroundBand(beast.y);
+    const bodyRadius = BODY_R + U(Math.round(speciesDef(beast.species).placeholder.widthMm / 2));
     let kind: TwinKind | null = null;
     let part = 0;
     let half = false;
@@ -636,7 +640,7 @@ function stepCast(world: World, cast: TwinPearlCast, t: number): void {
     } else if (inSkyBand(beast.y) && touch && mayHit(cast, beast, "corridor", t) && discHolds(true, x, z)) {
       kind = "corridor";
       part = POOL_SKY;
-    } else if (ground && body && mayHit(cast, beast, "corridor", t) && (inSpan(a, spanA.first, spanA.last, x, z, BODY_R) || inSpan(b, spanB.first, spanB.last, x, z, BODY_R))) {
+    } else if (ground && body && mayHit(cast, beast, "corridor", t) && (inSpan(a, spanA.first, spanA.last, x, z, bodyRadius) || inSpan(b, spanB.first, spanB.last, x, z, bodyRadius))) {
       kind = "corridor";
       part = POOL_CORRIDOR;
     } else if (inSkyBand(beast.y) && sky && mayHit(cast, beast, "corridor", t) && inSkyReach(cast, x, z, t)) {
@@ -666,7 +670,7 @@ function stepCast(world: World, cast: TwinPearlCast, t: number): void {
   candidates.length = 0;
 }
 
-/** Steps every live cast (stepSkills, after the strikes and zones); a cast is dropped after its last hitting tick. */
+/** Steps every live cast (stepSkills, after the strikes and zones); a cast is dropped after its harmless impact tail. */
 export function stepTwinPearl(world: World): void {
   const state = world.skills.twinPearl;
   if (state === undefined) return;

@@ -12,6 +12,8 @@ import { dist2, isqrt, mToU, mmToU, mulDiv, mulDivSym, uToM } from "../../src/si
 import { HASH_SKIP, hashWorldHex, hashedFloats } from "../../src/sim/hash";
 import { createSkillsState, resolveCast, stepSkills } from "../../src/sim/skills";
 import { POOL_CORRIDOR, POOL_LOTUS, POOL_PARTS, POOL_SKY, POOL_TOUCH, buildCastGeometry, distSegment2, headIndex, inBody, inDisc, inHoldDisc, inSkyReach, liveSamples, lotusRegion, sampleRoute, sideFor, splitLong, staticCoverage, twinPearlPool, volumesAt, type TwinDragon, type TwinPearlCast } from "../../src/sim/twin-pearl";
+import { SIM } from "../../src/content/rules";
+import { speciesDef } from "../../src/sim/targeting";
 import { spawnBeast } from "../../src/sim/spawn";
 import { createWorld, step } from "../../src/sim/world";
 import { addBeast, addCluster, advance, at, castOf, makeWorld, setTamNhan, testHeader, THANH_THACH_AI } from "./combat-fixture";
@@ -180,7 +182,7 @@ describe("F0 geometry from the lateral axis and snapshot (§9.3–9.4)", () => {
     expect(wing.dragons[1].nodes).toEqual([0, mToU(3), mToU(9), 0, wing.px, wing.pz]);
   });
 
-  it("bounds samples, monotone F3–F48 passes and adaptive sample count, including long and degenerate paths", () => {
+  it("bounds samples, monotone F60–F240 passes and adaptive sample count, including long and degenerate paths", () => {
     for (const layout of LAYOUTS) {
       const { world } = twinWorld({ stage: layout === "arena" ? ARENA : THANH_THACH_AI });
       populate(world, layout);
@@ -194,9 +196,9 @@ describe("F0 geometry from the lateral axis and snapshot (§9.3–9.4)", () => {
           if (k > 0) expect(d.pass[k]).toBeGreaterThanOrEqual(d.pass[k - 1]!);
         }
         const segments = splitLong(d.nodes, mmToU(TWIN_PEARL.heads.maxSegmentMm)).length / 2 - 1;
-        expect(d.sx.length).toBeLessThanOrEqual(257 + segments);
-        expect(d.pass[0]).toBe(3);
-        expect(d.pass.at(-1)).toBe(48);
+        expect(d.sx.length).toBeLessThanOrEqual(513 + segments);
+        expect(d.pass[0]).toBe(60);
+        expect(d.pass.at(-1)).toBe(240);
       }
     }
     const split = splitLong([mToU(-20), 0, mToU(20), 0], mmToU(TWIN_PEARL.heads.maxSegmentMm));
@@ -205,9 +207,9 @@ describe("F0 geometry from the lateral axis and snapshot (§9.3–9.4)", () => {
     const bounds = { minXMm: -30_000, maxXMm: 30_000, minZMm: -30_000, maxZMm: 30_000 };
     const nodes = [-25, -25, 25, -25, 25, 25, -25, 25, -25, -25, 25, 25].map(mToU);
     const sampled = sampleRoute(nodes, 1, bounds);
-    expect(sampled.step).toBeGreaterThan(mToU(0.5));
-    expect(sampled.sx.length).toBeLessThanOrEqual(257 + splitLong(nodes, mmToU(TWIN_PEARL.heads.maxSegmentMm)).length / 2 - 1);
-    expect(sampleRoute([0, 0], 1, bounds)).toMatchObject({ sx: [0], sz: [0], arc: [0], pass: [3] });
+    expect(sampled.step).toBeGreaterThan(mToU(0.25));
+    expect(sampled.sx.length).toBeLessThanOrEqual(513 + splitLong(nodes, mmToU(TWIN_PEARL.heads.maxSegmentMm)).length / 2 - 1);
+    expect(sampleRoute([0, 0], 1, bounds)).toMatchObject({ sx: [0], sz: [0], arc: [0], pass: [60] });
     expect(distSegment2(3, 4, 0, 0, 0, 0)).toBe(25);
   });
 });
@@ -298,26 +300,26 @@ describe("F0/F1 discs select damageable snapshot targets", () => {
 });
 
 describe("timed bodies, sky capsules and lotus", () => {
-  it("keeps each sample's exact 1.4 m radius and inclusive 54-tick trail; sky also reaches live samples without anchors", () => {
+  it("keeps the exact 0.85 m body radius and inclusive 36-tick trail; sky also reaches live samples without anchors", () => {
     const { world } = twinWorld();
     const b = addBeast(world, "phong-lang", { x: 0, z: -12 });
     const cast = castNow(world);
-    const d: TwinDragon = { nodes: [0, 0], sx: [0], sz: [0], arc: [0], pass: [3], petalFrom: 0, sky: [] };
-    expect(inBody(d, mToU(1.4), 0, 2)).toBe(false);
-    expect(inBody(d, mToU(1.4), 0, 3)).toBe(true);
-    expect(inBody(d, mToU(1.4) + 1, 0, 3)).toBe(false);
-    expect(inBody(d, 0, 0, 57)).toBe(true);
-    expect(inBody(d, 0, 0, 58)).toBe(false);
-    const dragon = cast.dragons[0], i = headIndex(dragon, 30);
+    const d: TwinDragon = { nodes: [0, 0], sx: [0], sz: [0], arc: [0], pass: [60], petalFrom: 0, sky: [] };
+    expect(inBody(d, mToU(.85), 0, 59)).toBe(false);
+    expect(inBody(d, mToU(.85), 0, 60)).toBe(true);
+    expect(inBody(d, mToU(.85) + 1, 0, 60)).toBe(false);
+    expect(inBody(d, 0, 0, 96)).toBe(true);
+    expect(inBody(d, 0, 0, 97)).toBe(false);
+    const dragon = cast.dragons[0], i = headIndex(dragon, 222);
     expect(dragon.sky).toEqual([]);
-    expect(volumesAt(cast, dragon.sx[i]!, mToU(4), dragon.sz[i]!, 30) & 8).toBe(8);
+    expect(volumesAt(cast, dragon.sx[i]!, mToU(4), dragon.sz[i]!, 222) & 8).toBe(8);
     expect(distSegment2(5, 3, 0, 0, 10, 0)).toBe(9);
     expect(distSegment2(-2, 0, 0, 0, 10, 0)).toBe(4);
     expect(distSegment2(12, 0, 0, 0, 10, 0)).toBe(4);
     expect(cast.snapshot).toEqual([b.slot, b.serial]);
   });
 
-  it("body samples hit when passed and for 54 more ticks, never outside the ground band or after F102", () => {
+  it("body samples hit when passed and for up to 36 more ticks, never outside the ground band or at impact", () => {
     const { world, of } = twinWorld();
     const b = addBeast(world, "thiet-giap-tru", { x: -2.4, z: -10.1 }); durable([b]);
     const cast = castNow(world); cast.pool.fill(10 ** 9);
@@ -328,32 +330,32 @@ describe("timed bodies, sky capsules and lotus", () => {
     expect(volumesAt(cast, d.sx[i]!, mToU(2), d.sz[i]!, t) & 4).toBe(0);
     const range = { first: 0, last: 0 }; liveSamples(d, 2, range); expect(range.last).toBe(-1);
     expect(headIndex(d, 2)).toBe(-1);
-    expect(headIndex(d, 100)).toBe(d.sx.length - 1);
-    expect(volumesAt(cast, cast.px, 0, cast.pz, 102) & 4).toBe(4);
-    expect(volumesAt(cast, cast.px, 0, cast.pz, 103)).toBe(0);
-    advance(world, 120, [stepSkills]);
-    expect(slot2Hits(of, b).map((h) => h.tick - cast.startTick)).toEqual([1, 34, 57]);
+    expect(headIndex(d, 240)).toBe(d.sx.length - 1);
+    expect(volumesAt(cast, cast.px, 0, cast.pz, 239) & 4).toBe(4);
+    expect(volumesAt(cast, cast.px, 0, cast.pz, 241)).toBe(0);
+    advance(world, 284, [stepSkills]);
+    expect(slot2Hits(of, b).map((h) => h.tick - cast.startTick)).toEqual([1, 186, 240]);
     expect(world.skills.twinPearl!.casts).toHaveLength(0);
-    expect(TWIN_PEARL_END_TICK).toBe(102);
+    expect(TWIN_PEARL_END_TICK).toBe(276);
   });
 
-  it("crows bypassed at F1 take their own sky-anchor capsule at F30; sky never hits beasts below it", () => {
+  it("crows bypassed at F1 take their own sky-anchor capsule at F222; sky never hits beasts below it", () => {
     const { world, of } = twinWorld();
     const beasts = populate(world, "two"); durable(beasts);
     const cast = castNow(world); cast.pool.fill(10 ** 9);
     const crow = beasts.find((b) => b.y > 0)!;
-    expect(inSkyReach(cast, crow.x, crow.z, 29)).toBe(false);
-    expect(inSkyReach(cast, crow.x, crow.z, 30)).toBe(true);
-    expect(inSkyReach(cast, crow.x, crow.z, 56)).toBe(true);
-    expect(inSkyReach(cast, crow.x, crow.z, 57)).toBe(false);
-    expect(volumesAt(cast, crow.x, 0, crow.z, 30) & 8).toBe(0);
-    expect(volumesAt(cast, crow.x, mToU(6.5), crow.z, 30) & 8).toBe(0);
-    advance(world, 103, [stepSkills]);
-    expect(slot2Hits(of, crow).map((h) => h.tick - cast.startTick)).toEqual([30]);
+    expect(inSkyReach(cast, crow.x, crow.z, 221)).toBe(false);
+    expect(inSkyReach(cast, crow.x, crow.z, 222)).toBe(true);
+    expect(inSkyReach(cast, crow.x, crow.z, 239)).toBe(true);
+    expect(inSkyReach(cast, crow.x, crow.z, 240)).toBe(false);
+    expect(volumesAt(cast, crow.x, 0, crow.z, 222) & 8).toBe(0);
+    expect(volumesAt(cast, crow.x, mToU(6.5), crow.z, 222) & 8).toBe(0);
+    advance(world, 277, [stepSkills]);
+    expect(slot2Hits(of, crow).map((h) => h.tick - cast.startTick)).toEqual([222]);
     expect(cast.book.find((v) => v.serial === crow.serial)?.kinds).toBe(2);
   });
 
-  it("lotus is full in its 4 m core, H disc and sampled petals, half elsewhere in 9 m, F57–F77 only", () => {
+  it("lotus is full in its 4 m core, H disc and sampled petals, half elsewhere in 9 m, F240 only", () => {
     const { world, of } = twinWorld(); populate(world, "two");
     const cast = castNow(world);
     expect(lotusRegion(cast, cast.px, cast.pz)).toBe(2);
@@ -369,14 +371,14 @@ describe("timed bodies, sky capsules and lotus", () => {
     }
     expect([...regions.keys()].sort()).toEqual([0, 1, 2]);
     for (const [region, p] of regions) {
-      expect(volumesAt(cast, p.x, 0, p.z, 57) & 48).toBe(region === 2 ? 16 : region === 1 ? 32 : 0);
-      expect(volumesAt(cast, p.x, 0, p.z, 77) & 48).toBe(region === 2 ? 16 : region === 1 ? 32 : 0);
-      expect(volumesAt(cast, p.x, 0, p.z, 56) & 48).toBe(0);
-      expect(volumesAt(cast, p.x, 0, p.z, 78) & 48).toBe(0);
+      expect(volumesAt(cast, p.x, 0, p.z, 240) & 48).toBe(region === 2 ? 16 : region === 1 ? 32 : 0);
+      expect(volumesAt(cast, p.x, 0, p.z, 240) & 48).toBe(region === 2 ? 16 : region === 1 ? 32 : 0);
+      expect(volumesAt(cast, p.x, 0, p.z, 239) & 48).toBe(0);
+      expect(volumesAt(cast, p.x, 0, p.z, 241) & 48).toBe(0);
     }
     // A late target in the half region checks the actual half-strength hit, with no previous kind or falloff.
     for (const b of world.beasts.list) b.alive = false;
-    world.tick = cast.startTick + 57;
+    world.tick = cast.startTick + 240;
     const p = regions.get(1)!;
     const target = spawnBeast(world, "thiet-giap-tru", "A", { wave: 0, x: p.x, z: p.z });
     durable([target]);
@@ -393,12 +395,12 @@ describe("seven layouts plus an empty field (§9.8)", () => {
   for (const layout of LAYOUTS) it(layout + ": immediate first positive hit, static coverage and non-negative budgets", () => {
     const { world, of } = twinWorld({ stage: layout === "arena" ? ARENA : THANH_THACH_AI });
     const beasts = populate(world, layout);
-    const points = beasts.map((b) => ({ x: b.x, z: b.z, y: b.y }));
+    const points = beasts.map((b) => ({ x: b.x, z: b.z, y: b.y, hurtboxU: mmToU(Math.round(speciesDef(b.species).placeholder.widthMm / 2)) }));
     if (layout === "empty") {
       const g = buildCastGeometry(world, request(world));
       expect(staticCoverage(g, points)).toBe(0);
       expect(resolveCast(world, request(world))).toBe(false);
-      advance(world, 103, [stepSkills]);
+      advance(world, 277, [stepSkills]);
       expect(of("hit")).toHaveLength(0);
       return;
     }
@@ -408,7 +410,7 @@ describe("seven layouts plus an empty field (§9.8)", () => {
     const coverage = staticCoverage(cast, points) / points.length;
     const min = layout === "two" || layout === "three" ? 0.95 : layout === "one" || layout === "behind" ? 0.85 : layout === "arena" ? 0.75 : 1;
     expect(coverage).toBeGreaterThanOrEqual(min);
-    advance(world, 110, [stepSkills]);
+    advance(world, 284, [stepSkills]);
     const hit = new Set(of("hit").filter((h) => h.source === "slot2" && h.amount > 0).map((h) => h.beast.serial));
     expect(hit.size).toBeLessThanOrEqual(beasts.length);
     for (const left of cast.pool) expect(left).toBeGreaterThanOrEqual(0);
@@ -426,7 +428,7 @@ function fight(layout: Layout, transform = (p: Position): Position => p, origin 
   const hits: number[][] = [];
   let seen = 0;
   const masks = new Map<number, number>();
-  for (let t = 0; t <= 110; t += 1) {
+  for (let t = 0; t <= 284; t += 1) {
     advance(world, 1, [stepSkills]);
     const events = of("hit").filter((h) => h.source === "slot2");
     for (const h of events.slice(seen)) {
@@ -474,12 +476,12 @@ describe("unchanged damage rules", () => {
     const { world, of } = twinWorld(); setTamNhan(world, false);
     const beast = addBeast(world, "lang-dau-dan", { x: -2.4, z: -10.1 }); durable([beast]);
     const cast = castNow(world, { quality: "good" }); cast.pool.fill(10 ** 9);
-    advance(world, 110, [stepSkills]);
+    advance(world, 284, [stepSkills]);
     const p = wHpOf(world, 800);
-    expect(slot2Hits(of, beast).map((h) => [h.tick - cast.startTick, h.amount])).toEqual([[1, mulDiv(p, 15, 100)], [34, mulDiv(p, 45, 100)], [57, mulDiv(p, 40, 100)]]);
+    expect(slot2Hits(of, beast).map((h) => [h.tick - cast.startTick, h.amount])).toEqual([[1, mulDiv(p, 15, 100)], [186, mulDiv(p, 45, 100)], [240, mulDiv(p, 40, 100)]]);
     const after = (t: number) => of("posture").filter((e) => e.tick === cast.startTick + t && e.beast.slot === beast.slot).at(-1)?.value;
     // 8 W key 2 (owner 23/11): the shared 1 Thế per whole W of typed damage grows with it.
-    expect([after(1), after(34), after(57)]).toEqual([56, 44, 32]);
+    expect([after(1), after(186), after(240)]).toEqual([56, 44, 32]);
     expect(cast.book[0]).toMatchObject({ hits: 3, kinds: 7 });
   });
 
@@ -487,7 +489,7 @@ describe("unchanged damage rules", () => {
     const { world, of } = twinWorld();
     const beasts = populate(world, "two"); durable(beasts);
     const cast = castNow(world); cast.pool.fill(10 ** 9);
-    advance(world, 110, [stepSkills]);
+    advance(world, 284, [stepSkills]);
     let three = 0;
     for (const b of beasts) {
       const hits = slot2Hits(of, b);
@@ -518,7 +520,7 @@ describe("unchanged damage rules", () => {
     const cast = castNow(world);
     const spent = new Array<number>(8).fill(0), masks = new Map<number, number>();
     let seen = 0;
-    for (let t = 0; t <= 110; t += 1) {
+    for (let t = 0; t <= 284; t += 1) {
       advance(world, 1, [stepSkills]);
       const events = of("hit").filter((h) => h.source === "slot2");
       for (const h of events.slice(seen)) {
@@ -540,7 +542,7 @@ describe("unchanged damage rules", () => {
     const rats = addCluster(world, 6, -0.75, -3);
     const hp = rats.reduce((sum, b) => sum + b.hp, 0);
     const cast = castNow(world, { quality: "flash" }); cast.pool.fill(10 ** 9);
-    advance(world, 110, [stepSkills]);
+    advance(world, 284, [stepSkills]);
     expect(hp - rats.reduce((sum, b) => sum + (b.alive ? b.hp : 0), 0)).toBe(Math.floor(hp * 60 / 100));
     expect(cast.area.clusters).toHaveLength(1);
     expect(cast.area.left).toEqual([0]);
@@ -554,12 +556,12 @@ describe("unchanged damage rules", () => {
     const rat = addBeast(world, "thach-thu", { x: 2, z: -3 });
     const immune = castNow(world);
     expect(immune.snapshot).toEqual([rat.slot, rat.serial]);
-    advance(world, 110, [stepSkills]);
+    advance(world, 284, [stepSkills]);
     expect(slot2Hits(of, boss)).toHaveLength(0);
     boss.mode = "walk"; boss.modeUntil = -1;
     for (let k = 0; k < 2; k += 1) {
       const cast = castNow(world, { quality: "flash" }); cast.pool.fill(10 ** 9);
-      advance(world, 110, [stepSkills]);
+      advance(world, 284, [stepSkills]);
       expect(cast.bossDealt).toBe(wHpOf(world, 150));
     }
     expect(slot2Hits(of, boss).reduce((sum, h) => sum + h.amount, 0)).toBe(wHpOf(world, 300));
@@ -571,7 +573,7 @@ describe("determinism with movement and overlapping casts; integer hashed state"
     const made = twinWorld({ seed }); const { world } = made;
     populate(world, "two");
     const hashes: string[] = [], floats: string[] = [], hits: string[] = [];
-    for (let tick = 0; tick < 150; tick += 1) {
+    for (let tick = 0; tick < 320; tick += 1) {
       if (tick === 0 || tick === 25) emitCast(world, request(world, { actionId: tick + 1, quality: "good" }));
       step(world, []);
       for (const e of world.events.drain()) if (e.type === "hit" && e.source === "slot2") hits.push(e.tick + ":" + e.beast.serial + ":" + e.amount);
@@ -603,8 +605,8 @@ describe("performance smoke: 60 beasts, two overlapping casts, three warmups", (
       const a = castNow(world), b = castNow(world);
       a.pool.fill(10 ** 9); b.pool.fill(10 ** 9);
       const t0 = performance.now();
-      advance(world, 102, [stepSkills]);
-      const perCast = (performance.now() - t0) * 1000 / (102 * 2);
+      advance(world, 276, [stepSkills]);
+      const perCast = (performance.now() - t0) * 1000 / (276 * 2);
       if (run >= 3) { builds.push(build); ticks.push(perCast); }
     }
     const median = (a: number[]): number => a.sort((a, b) => a - b)[Math.floor(a.length / 2)]!;
@@ -676,5 +678,67 @@ describe("the flag off: world hashes deliberately rebased for 387a geometry and 
     expect(scripted(9)).toEqual(["3c094749@14", "92cf2c78@15", "8db4d0e3@23", "873010a0@8"]);
     // The script does reach key 2: with the flag on, the same fight differs.
     expect(scripted(5, true)).not.toEqual(scripted(5));
+  });
+});
+
+
+describe("xa104: approved xm47 phase contract", () => {
+  it("converts the 1000/3000/600 ms phases at SIM.tickHz with no tick drift", () => {
+    const expected = [1000, 4000, 4600].map(ms => Math.round(ms * SIM.tickHz / 1000));
+    expect([TWIN_PEARL.heads.fromTick, TWIN_PEARL.heads.toTick, TWIN_PEARL_END_TICK]).toEqual(expected);
+    expect(TWIN_PEARL.lotus.fromTick).toBe(expected[1]);
+    expect(TWIN_PEARL.lotus.toTick).toBe(expected[1]);
+    expect(TWIN_PEARL.pearl.arriveTick).toBe(expected[1]);
+    expect(TWIN_PEARL.lotus.radiusMm).toBe(9000);
+  });
+
+  it("hits six scattered wounded foes within 8 m only at impact with the original budgets", () => {
+    const { world, of } = twinWorld({ stage: ARENA, seed: 104 });
+    // Symmetric layout fixes P at the heart. These are wounded foes, not enlarged damage pools.
+    const foes = [[-8, 0], [8, 0], [-4, -6], [4, -6], [-4, 6], [4, 6]]
+      .map(([x, z]) => addBeast(world, "phong-lang", { x, z }));
+    durable(foes);
+    const cast = castNow(world);
+    expect([cast.px, cast.pz]).toEqual([0, 0]);
+    for (let t = 0; t < 240; t++) {
+      advance(world, 1, [stepSkills]);
+      expect(cast.book.every(v => (v.kinds & 4) === 0)).toBe(true);
+    }
+    for (const foe of foes) {
+      expect(dist2(foe.x, foe.z, cast.px, cast.pz)).toBeLessThanOrEqual(mToU(8) ** 2);
+      foe.hp = 20;
+    }
+    const before = of("hit").length;
+    advance(world, 1, [stepSkills]);
+    const burst = of("hit").slice(before).filter(h => h.source === "slot2");
+    expect(new Set(burst.map(h => h.beast.serial)).size).toBeGreaterThanOrEqual(5);
+    expect(burst.every(h => h.tick - cast.startTick === 240 && h.amount > 0)).toBe(true);
+    expect(cast.pool.every((v, i) => v >= 0 && v <= cast.poolStart[i]!)).toBe(true);
+    const after = of("hit").length;
+    const late = spawnBeast(world, "phong-lang", "A", { wave: 0, x: cast.px, z: cast.pz });
+    advance(world, 40, [stepSkills]);
+    expect(of("hit")).toHaveLength(after);
+    expect(slot2Hits(of, late)).toEqual([]);
+  });
+
+  it("sweeps segments plus hurtboxes, never the empty gaps between samples", () => {
+    const d: TwinDragon = { nodes: [0, 0, mToU(2), 0], sx: [0, mToU(2)], sz: [0, 0], arc: [0, mToU(2)], pass: [60, 61], petalFrom: 0, sky: [] };
+    const r = mToU(.85), hurt = mToU(.35);
+    expect(inBody(d, mToU(1), r + hurt, 61, hurt)).toBe(true);
+    expect(inBody(d, mToU(1), r + hurt + 1, 61, hurt)).toBe(false);
+    expect(inBody(d, mToU(1), r + hurt, 60, hurt)).toBe(false);
+    expect(inBody(d, 0, 0, 240, hurt)).toBe(false);
+  });
+
+  it("keeps each head's tick displacement below its body radius on every canonical layout", () => {
+    for (const layout of LAYOUTS) {
+      const { world } = twinWorld({ stage: layout === "arena" ? ARENA : THANH_THACH_AI });
+      populate(world, layout);
+      const cast = buildCastGeometry(world, request(world));
+      for (const d of cast.dragons) for (let t = 61; t <= 240; t++) {
+        const a = headIndex(d, t - 1), b = headIndex(d, t);
+        expect(dist2(d.sx[a]!, d.sz[a]!, d.sx[b]!, d.sz[b]!), `${layout} F${t}`).toBeLessThan(mmToU(850) ** 2);
+      }
+    }
   });
 });

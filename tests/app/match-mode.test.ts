@@ -115,16 +115,16 @@ describe("survival mode metadata (SURVIVAL_PIVOT §8)", () => {
 });
 
 describe("talisman mode metadata (NGO_DAO_CANH T1)", () => {
-  it("pins xa90 heart and survival rule hashes", () => {
-    // xa90 changes the shared skill table, so both heart and survival digests change.
+  it("pins xa104 Twin Pearl and xa90 heart and survival rule hashes", () => {
+    // xa104 retimes Twin Pearl only; xa90 hashes without the variant stay unchanged.
     expect(matchRulesHash(stage)).toBe("d262bbcf");
     expect(matchRulesHash(stage, { mode: "heart", skillMode: "slots" })).toBe("d262bbcf");
     for (const skillMode of [undefined, "slots"] as const) {
       expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe("423060c2");
       expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe(contentHash([...legacy, SURVIVAL, CARDS, CARDS_RULES]));
-      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("7a5c6cb3");
+      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("526fdae1");
     }
-    expect(matchRulesHash(stage, { swordKey2: "twin-pearl" })).toBe("20bbe0fc");
+    expect(matchRulesHash(stage, { swordKey2: "twin-pearl" })).toBe("1de42322");
   });
 
   it("hashes all four talisman tables only for survival+talisman, after the legacy parts", () => {
