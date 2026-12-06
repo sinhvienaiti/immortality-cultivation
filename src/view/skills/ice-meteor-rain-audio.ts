@@ -14,7 +14,7 @@ export const ICE_AUDIO_LAYERS = {
   travel: { duration: .78, gain: 1, send: .10, offset: .008, cap: 3 },
   head: { duration: .035, gain: 1, send: .12, offset: 0, cap: 3 },
   body: { duration: .22, gain: .75, send: .35, offset: .003, cap: 3 },
-  low: { duration: .20, gain: 1.9, send: 0, offset: .006, cap: 3 },
+  low: { duration: .22, gain: 5.2, send: 0, offset: .006, cap: 3 },
   tail: { duration: 2.4, gain: 1.2, send: .12, offset: .055, cap: 2 },
   sweetener: { duration: 1.6, gain: .8, send: .14, offset: .010, cap: 3 },
 } as const;
@@ -26,11 +26,11 @@ export interface IceAudioTake {
   role: Role; url: string; at: number; rate: number; rateEnd: number; pan: number;
   gain: number; send: number; duration: number; cast: number; sourceOffset?: number; event?: number; priority?: "P0" | "routine"; stopAt?: number;
 }
-interface Graph { input: GainNode; routine: GainNode; ambience: GainNode; wet: GainNode; tail: GainNode; output: GainNode; nodes: AudioNode[] }
+interface Graph { launchLow: GainNode; input: GainNode; routine: GainNode; ambience: GainNode; wet: GainNode; tail: GainNode; output: GainNode; nodes: AudioNode[] }
 
 /** Identical live/offline graph: unity dry path, one shared room send, tail duck, safety ceiling. */
 function graph(context: BaseAudioContext, ir: AudioBuffer): Graph {
-  const routine = context.createGain(), ambience = context.createGain();
+  const routine = context.createGain(), ambience = context.createGain(), launchLow = context.createGain();
   const input = context.createGain(), tail = context.createGain(), wet = context.createGain();
   const delay = context.createDelay(); delay.delayTime.value = .025;
   const hp = context.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 200; hp.Q.value = -3.0103;
@@ -38,18 +38,19 @@ function graph(context: BaseAudioContext, ir: AudioBuffer): Graph {
   const lp = context.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 6500; lp.Q.value = -3.0103;
   const room = context.createGain(); room.gain.value = .45;
   const guard = context.createWaveShaper(), limiter = context.createWaveShaper(), output = context.createGain();
-  limiter.curve = Float32Array.from({ length: 8193 }, (_, i) => Math.max(-.88, Math.min(.88, i / 4096 - 1)));
+  // Ice-only peak reserve for the unchanged xa78 bus; unity below the knee.
+  limiter.curve = Float32Array.from({ length: 8193 }, (_, i) => Math.max(-.70, Math.min(.70, i / 4096 - 1)));
   limiter.oversample = "4x";
   output.gain.value = .92;
   guard.curve = Float32Array.from({ length: 8193 }, (_, i) => {
     const x = i / 4096 - 1, a = Math.abs(x);
-    return Math.sign(x) * (a <= .78 ? a : .78 + .10 * Math.tanh((a - .78) / .10));
+    return Math.sign(x) * (a <= .60 ? a : .60 + .10 * Math.tanh((a - .60) / .10));
   });
   guard.oversample = "4x";
-  input.connect(guard); tail.connect(input); routine.connect(input); ambience.connect(routine);
+  input.connect(guard); launchLow.connect(routine); tail.connect(input); routine.connect(input); ambience.connect(routine);
   wet.connect(delay).connect(hp).connect(verb).connect(lp).connect(room).connect(tail);
   guard.connect(limiter).connect(output).connect(context.destination);
-  return { input, routine, ambience, wet, tail, output, nodes: [routine, ambience, input, tail, wet, delay, hp, verb, lp, room, guard, limiter, output] };
+  return { input, routine, ambience, wet, tail, output, launchLow, nodes: [launchLow, routine, ambience, input, tail, wet, delay, hp, verb, lp, room, guard, limiter, output] };
 }
 function start(context: BaseAudioContext, g: Graph, buffer: AudioBuffer, t: IceAudioTake, at: number): () => void {
   const s = context.createBufferSource(), gain = context.createGain(), pan = context.createStereoPanner(), send = context.createGain();
@@ -71,7 +72,7 @@ function start(context: BaseAudioContext, g: Graph, buffer: AudioBuffer, t: IceA
     shape.curve = Float32Array.from({ length: 4097 }, (_, i) => Math.tanh((i / 2048 - 1) * 1.8) / 1.2);
     shape.oversample = "4x";
   }
-  const bus = t.role === "wind" ? g.ambience : t.role === "tail" || t.role === "sweetener" ? g.tail :
+  const bus = t.role === "releaseLow" ? g.launchLow : t.role === "wind" ? g.ambience : t.role === "tail" || t.role === "sweetener" ? g.tail :
     t.priority === "P0" || ["head", "body", "low"].includes(t.role) ? g.input : g.routine;
   s.connect(filter).connect(shape).connect(gain).connect(pan).connect(bus);
   pan.connect(send).connect(g.wet);
@@ -81,6 +82,14 @@ function start(context: BaseAudioContext, g: Graph, buffer: AudioBuffer, t: IceA
   return () => { const now = context.currentTime; gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(gain.gain.value, now); gain.gain.linearRampToValueAtTime(0, now + .01); s.stop(now + .011); };
 }
 function duck(g: Graph, at: number, priority = false): void {
+  // Launch and contact reuse the same low recordings. Give the contact the
+  // low-frequency slot instead of summing phase-correlated launch rumble.
+  g.launchLow.gain.cancelAndHoldAtTime(at);
+  // Explicit start time also works on a fresh offline AudioParam: a first
+  // linearRamp can otherwise start at context time zero before the contact.
+  g.launchLow.gain.setTargetAtTime(.12, at, .002);
+  g.launchLow.gain.setValueAtTime(.12, at + .23);
+  g.launchLow.gain.linearRampToValueAtTime(1, at + .30);
   for (const bus of [g.tail, g.ambience, ...(priority ? [g.routine] : [])]) {
     bus.gain.cancelAndHoldAtTime(at);
     bus.gain.linearRampToValueAtTime(.6, at + .01);
@@ -238,8 +247,8 @@ export class IceMeteorRainAudio {
       if (charge) chargeDip(g, charge.at);
       const cut = this.cuts.get(id);
       if (cut !== undefined) { g.output.gain.setValueAtTime(.92, cut); g.output.gain.linearRampToValueAtTime(0, cut + .015); }
+      for (const t of this.log.filter(p => p.cast === id && p.role === "head")) duck(g, t.at, t.priority === "P0");
       for (const t of selected.filter(p => p.cast === id)) {
-        if (t.role === "head") duck(g, t.at, t.priority === "P0");
         start(context, g, decoded.get(t.url)!, t, t.at);
       }
     }
