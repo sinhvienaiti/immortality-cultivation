@@ -1,0 +1,1 @@
+Commit sửa: `916d4b1`. Test: 3.067 đạt, 3 bỏ qua. Check/build chỉ lỗi đã biết `src/lab/ice-meteor-rain.ts:40` thiếu `mistDepth`; giữ nguyên tệp khóa. Replay đạt; golden khớp 23 ca, không đổi. Ngưỡng vẫn 92%; kit đổi định dạng. Không đổi hình/VFX; không push.
