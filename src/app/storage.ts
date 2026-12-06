@@ -55,6 +55,14 @@ export interface SettingsV1 {
   readonly letterEffect: LetterEffectSetting;
   readonly letterTattoo: LetterTattooSetting;
   readonly keySounds: boolean;
+  readonly learnMeaning: boolean;
+  readonly master: number;
+  readonly muted: boolean;
+  readonly music: number;
+  readonly effects: number;
+  readonly keyboardVolume: number;
+  readonly voice: number;
+  readonly ui: number;
   readonly keymap: Readonly<Record<string, string>>;
   readonly pacing: boolean;
   readonly quality: Exclude<Quality, "ultra"> | null;
@@ -82,7 +90,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
     save: { v: 1, realm: 0, tuVi: 0, congPhap: [], daoQua: [], phapBao: null, mechLevels: {}, thuLau: 0, vanKhi: 0, thuHach: 0, stars: {}, wavesPaid: {} },
     skill: parseSkill(null),
     newwords: { v: 1, entries: [] },
-    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: {}, pacing: true, quality: null },
+    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, learnMeaning: false, master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100, keymap: {}, pacing: true, quality: null },
   };
   return values[name];
 }
@@ -156,7 +164,11 @@ function migrateSettings(raw: unknown): SettingsV1 | null {
   const keymap = isRecord(raw.keymap)
     ? Object.fromEntries(Object.entries(raw.keymap).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""))
     : base.keymap;
-  return { v: 1, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
+  const volume = (id: "master" | "music" | "effects" | "keyboardVolume" | "voice" | "ui"): number =>
+    typeof raw[id] === "number" && Number.isFinite(raw[id]) ? Math.max(0, Math.min(100, raw[id])) : base[id];
+  return { master: volume("master"), music: volume("music"), effects: volume("effects"), keyboardVolume: volume("keyboardVolume"), voice: volume("voice"), ui: volume("ui"),
+    muted: typeof raw.muted === "boolean" ? raw.muted : false, learnMeaning: typeof raw.learnMeaning === "boolean" ? raw.learnMeaning : false,
+    v: 1, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
 }
 
 /**

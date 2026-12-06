@@ -37,8 +37,8 @@ describe("593 typing settings", () => {
 
   it("defaults old v1 saves without losing motion, scale, keymap or pacing, and rejects malformed new values", () => {
     const old = { v: 1, motion: "full", textScale: 150, keymap: { shop: "Backslash" }, pacing: false, quality: "high" };
-    expect(migrate("settings", JSON.stringify(old))).toEqual({ ...old, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true });
-    expect(migrate("settings", JSON.stringify({ ...old, typingFx: "invalid", keySounds: "false" }))).toEqual({ ...old, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true });
+    expect(migrate("settings", JSON.stringify(old))).toEqual({ ...defaultValue("settings"), ...old, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true });
+    expect(migrate("settings", JSON.stringify({ ...old, typingFx: "invalid", keySounds: "false" }))).toEqual({ ...defaultValue("settings"), ...old, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true });
   });
 
   it.each(["full", "soft", "off"] as const)("saves and reloads %s and explicit false without losing old choices", typingFx => {

@@ -2,6 +2,7 @@
 export {
   MODEL_CONTRACTS,
   MODEL_KINDS,
+  MODEL_TIERS,
   isModelKind,
   missingClips,
   missingSockets,
@@ -11,15 +12,19 @@ export {
   type ModelManifest,
   type ModelManifestEntry,
   type ModelTier,
+  type PackagedTier,
 } from "./model-contracts";
 export {
   ModelLibrary,
   SPACE_MODEL_MANIFEST_URL,
+  enableKtx2,
+  ktx2Enabled,
   loadModel,
   parseModelManifest,
   pickModelTier,
   resolveModelUrl,
   type ManifestFetch,
+  type Ktx2Renderer,
   type ModelLibraryOptions,
   type VisualQuality,
 } from "./model-loader";

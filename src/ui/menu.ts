@@ -42,15 +42,18 @@ export interface MenuCallbacks {
   settings?(): MenuSettings;
   /** A changed setting (the app saves `.settings` and applies it). */
   onSettings?(patch: Partial<MenuSettings>): void;
+  onQuick?(panel: "settings" | "sound"): void;
   onContinue?(): void;
   onPace?(): void;
   onRetreat?(): void;
 }
 
-export type MenuItemId = "continue" | "pace" | "motion" | "text" | "typingFx" | "wordStyle" | "letterTattoo" | "letterEffect" | "keySounds" | "keys" | "retreat";
+export type MenuItemId = "settings" | "sound" | "continue" | "pace" | "motion" | "text" | "typingFx" | "wordStyle" | "letterTattoo" | "letterEffect" | "keySounds" | "keys" | "retreat";
 
 export const MENU_ITEMS: readonly { readonly id: MenuItemId; readonly label: string }[] = [
   { id: "continue", label: "Resume" },
+  { id: "settings", label: "Settings" },
+  { id: "sound", label: "Sound" },
   { id: "pace", label: "Typing speed" },
   { id: "motion", label: "Reduce motion" },
   { id: "text", label: "Text size" },
@@ -242,6 +245,11 @@ export class MenuModel {
   private activate(now: number): void {
     const id = MENU_ITEMS[this.cursor]!.id;
     switch (id) {
+      case "settings":
+      case "sound":
+        this.close();
+        this.callbacks.onQuick?.(id);
+        return;
       case "continue":
         this.close();
         this.callbacks.onContinue?.();

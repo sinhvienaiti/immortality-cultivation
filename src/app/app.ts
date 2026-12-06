@@ -68,7 +68,7 @@ import type { BossId,
   WordRecord,
 } from "../content/types";
 import { createRng } from "../kit/platform/rng";
-import { setSpeechNotice, speakEnglish } from "../kit/speech/speech";
+import { setSpeechNotice, speakEnglish, stopSpeech } from "../kit/speech/speech";
 import { playerPos } from "../local/index";
 import { uToM } from "../sim/fixed";
 import { hashLocal, hashWorld, hex32 } from "../sim/hash";
@@ -81,6 +81,7 @@ import { measureUiCoverage, protectedFieldRects } from "../ui/coverage";
 import { createHud, type HudPresenter } from "../ui/hud";
 import { createFoeBadges, FOE_BADGE_PX } from "../ui/foe-badges";
 import { createImeBanner } from "../ui/ime-banner";
+import { createQuickSettings, quickPatch } from "./quick";
 import { createMenu, type MenuSettings } from "../ui/menu";
 import { createResults, type Outcome, type ResultsPresenter } from "../ui/results";
 import { createReviewCard, type ReviewCardPanel } from "../ui/review-card";
@@ -503,7 +504,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
 
   const asked = options.quality ?? settings.quality ?? null;
   const renderer: Renderer3D = createRenderer(canvasHost, asked ?? "low");
-  const quality: Quality = asked ?? tierForGpu(renderer.info().gpu);
+  let quality: Quality = asked ?? tierForGpu(renderer.info().gpu);
   if (quality !== renderer.quality) renderer.setQuality(quality);
   const applyInsets = (): void => renderer.setViewInsets(viewInsets(view.innerWidth, view.innerHeight, settings.textScale));
   applyInsets();
@@ -520,7 +521,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const ime = createImeBanner(overlay);
 
   // Pronunciation (Học trước, Thẻ Ôn "nghe rồi gõ", listen buttons): the browser's English voice, never a game sound.
-  const speak = (text: string): void => speakEnglish(text, { enabled: options.speech !== false, rate: 0.9, volume: 1 });
+  const speak = (text: string): void => speakEnglish(text, { enabled: options.speech !== false, rate: 0.9, volume: settings.muted ? 0 : settings.master * settings.voice / 10000 });
   setSpeechNotice((text) => match?.hud.notify(text, "soft"));
 
   // ── State ──
@@ -648,6 +649,38 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     onContinue: () => startCountdownIfLive(),
     onPace: () => paceFromMenu(),
     onRetreat: () => retreat(),
+    onQuick: panel => quick.open(panel),
+  });
+
+  // Install before the game router: panel controls own their keys, including Tab.
+  const quick = createQuickSettings({
+    host: overlay,
+    getValues: () => ({ master: settings.master, muted: settings.muted, music: settings.music, effects: settings.effects,
+      keyboardVolume: settings.keyboardVolume, voice: settings.voice, ui: settings.ui,
+      keyboard: settings.keySounds ? "cultivation" : "off", quality, reducedMotion: reduced(), learnMeaning: settings.learnMeaning }),
+    onChange: (id, value) => changeSettings(quickPatch(id, value)),
+    onPreview: group => { if (group === "voice") speak("Cultivation"); else match?.sound.preview(group); },
+    context: () => match ? "play" : "title",
+    onPause: () => {
+      menu.close();
+      router.releaseArrows();
+      countdownUntil = 0;
+      loop.setPaused(true);
+    },
+    onResume: () => loop.setPaused(pausedNow(view.performance.now())),
+    onQuit: () => {
+      loop.setPaused(true);
+      match?.learning.flush();
+      disposeMatch();
+      countdownUntil = 0;
+      veilMode = "none";
+      veil.hidden = true;
+      paceOpen = true;
+      void showPaceCard(overlay, { skill: loadSkill(AUDIENCE, preset), lastPick: readPaceMemory().lastPick }).then(choice => {
+        paceOpen = false;
+        if (!disposed) newMatch(choice);
+      });
+    },
   });
 
   const activePanel = (): KeyPanel | null => {
@@ -672,20 +705,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
 
   const intercept = (event: KeyboardEvent): boolean => {
     // The speed card listens on its own (pace-card.ts); nothing types or acts under it.
-    if (paceOpen) return true;
+    if (quick.blocking || paceOpen) return true;
     if (menu.isOpen && menu.model.remapping) {
       menu.bindKey(event.code);
       return true;
     }
     if (veilMode !== "none" && liftVeil()) return true;
-    // Settings must open without Esc first clearing a partially typed word (IN_GAME_SETTINGS §1).
-    if (event.code === "F1" && match && !finished() && !world()?.talismans?.realm && (menu.isOpen || activePanel() === null)) {
-      if (!event.repeat) {
-        if (menu.isOpen) { menu.close(); startCountdownIfLive(); }
-        else menu.open();
-      }
-      return true;
-    }
     return countdownUntil > view.performance.now();
   };
 
@@ -697,6 +722,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
         seat: SEAT,
         keymap: settings.keymap,
         intercept,
+        ownsKey: event => !quick.blocking || !(event.target instanceof view.Node && quick.root.contains(event.target)),
         realm: () => {
           // The triggering letter may open the realm between animation frames.
           const active = world()?.talismans?.realm;
@@ -741,9 +767,18 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   let router = makeRouter();
 
   // ── Settings (menu → `.settings`) ──
-  function changeSettings(patch: Partial<MenuSettings>): void {
+  function changeSettings(patch: Partial<SettingsV1>): void {
     settings = { ...settings, ...patch };
     saveSettings(settings);
+    match?.sound.setLevels(settings);
+    if (patch.master !== undefined || patch.voice !== undefined || patch.muted !== undefined) stopSpeech();
+    if (patch.quality) {
+      quality = patch.quality;
+      renderer.setQuality(quality);
+      qualityHint = "";
+      const url = new URL(view!.location.href);
+      if (url.searchParams.has("q")) { url.searchParams.set("q", quality); view!.history.replaceState(null, "", url); }
+    }
     if (patch.textScale !== undefined) {
       applySkin(doc, settings.textScale);
       applyInsets();
@@ -763,7 +798,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const pausedNow = (now: number): boolean => {
     const m = match;
     if (!m) return true;
-    return !assetsReady || menu.isOpen || paceOpen || veilMode === "focus" || countdownUntil > now || m.review.isOpen || m.results.isOpen;
+    return !assetsReady || quick.blocking || menu.isOpen || paceOpen || veilMode === "focus" || countdownUntil > now || m.review.isOpen || m.results.isOpen;
   };
   const onBlur = (): void => {
     if (!match || finished()) return;
@@ -829,8 +864,9 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const bossReady = warm ? scene.actors.preloadBoss?.(runner.world).catch((error: unknown) => console.warn("Boss preload failed", error)) : undefined;
     const fxReady = warm ? scene.fx.preload?.(runner.world) : undefined;
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
-    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, reduced });
+    const sound = createSoundHooks({ seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, levels: settings, reduced });
     const banQuyet = createBanQuyet(quyetHost!, SEAT, { gloss,
+      learnMeaning: () => settings.learnMeaning,
       typingFx: () => settings.typingFx,
       wordStyle: () => settings.wordStyle,
       letterEffect: () => settings.letterEffect,
@@ -1003,7 +1039,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   /** Thẻ Ôn (canon §17): up to 3 questions from the wave just held, in its break; the break clock stops while it is open. */
   function openReview(m: Match, now: number): void {
     // Shop mode keeps the keys until it closes (the card then opens if the break still runs).
-    if (m.runner.world.talismans?.realm || m.reviewAt < 0 || now < m.reviewAt || menu.isOpen || paceOpen || veilMode === "focus" || m.shopMode.isOpen || m.runner.world.cardOffer) return;
+    if (m.runner.world.talismans?.realm || m.reviewAt < 0 || now < m.reviewAt || quick.blocking || menu.isOpen || paceOpen || veilMode === "focus" || m.shopMode.isOpen || m.runner.world.cardOffer) return;
     m.reviewAt = -1;
     const w = m.runner.world;
     if (w.phase !== "break" || m.review.isOpen || m.outcome !== null) return;
@@ -1107,7 +1143,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     countdownNode.hidden = left <= 0;
     if (left > 0) countdownNode.textContent = String(Math.ceil(left / 1000));
     // Words stay hidden while the game stands still in a live phase (no reading ahead in the pause), and once the match is over.
-    quyetHost!.classList.toggle("is-hushed", m.runner.finished || (liveNow() && (menu.isOpen || paceOpen || veilMode === "focus" || left > 0)));
+    quyetHost!.classList.toggle("is-hushed", m.runner.finished || (liveNow() && (quick.blocking || menu.isOpen || paceOpen || veilMode === "focus" || left > 0)));
     if (veilMode === "soft") veil.hidden = activePanel() !== null;
     // canon §20.1: after 10 s of play, only a suggestion.
     if (!paused && liveNow()) playMs += timing.dt * 1000;
@@ -1235,7 +1271,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
         menu: menu.isOpen,
         veil: veilMode,
         countdown: countdownUntil > now,
-        panel: menu.isOpen ? "menu" : m.review.isOpen ? "review" : m.results.isOpen ? "results" : m.shopMode.isOpen ? "shop" : null,
+        panel: quick.panel ?? (menu.isOpen ? "menu" : m.review.isOpen ? "review" : m.results.isOpen ? "results" : m.shopMode.isOpen ? "shop" : null),
         shop: m.shopMode.isOpen,
         imeBanner: ime.shown,
         outcome: m.outcome,
@@ -1393,6 +1429,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       router.dispose();
       disposeMatch();
       realmView?.dispose();
+      quick.destroy();
       menu.dispose();
       ime.dispose();
       motion.dispose();

@@ -55,6 +55,8 @@ export interface RouterOptions {
   /** Action → event.code overrides from settings (canon §5.1 "đổi phím"); letters cannot be bound. */
   readonly keymap?: Readonly<Record<string, string>>;
   /** First look at every press (pause menu, focus overlay, 3-2-1); true swallows it. */
+  /** Let focused overlay controls retain native key behavior. */
+  ownsKey?(event: KeyboardEvent): boolean;
   intercept?(event: KeyboardEvent, action: KeyAction | null, letter: string | null): boolean;
   /** A realm owns every trial key before cards, shop or gameplay. */
   realm?(): RealmKeyPanel | null;
@@ -222,6 +224,7 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (options.ownsKey?.(event) === false) return;
     if (event.ctrlKey || event.metaKey) return; // browser and OS shortcuts
     if (isComposingKey(event)) {
       options.onImeSign?.();
@@ -275,6 +278,7 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const onKeyUp = (event: KeyboardEvent): void => {
+    if (options.ownsKey?.(event) === false) return;
     const action = bindings.get(event.code);
     const bit = action === undefined ? undefined : ARROWS[action];
     if (bit !== undefined && (arrows & bit) !== 0) setArrows(arrows & ~bit);

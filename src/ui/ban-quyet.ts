@@ -97,7 +97,7 @@ function cooldownTicks(world: World, seat: number, slot: SlotId): number {
   return Math.max(1, ticksOf(ms));
 }
 
-function cellOf(world: World, seat: number, entry: LiveWord | null, key: string, label: string, live: boolean, gloss?: GlossOf): WordCellView {
+function cellOf(world: World, seat: number, entry: LiveWord | null, key: string, label: string, live: boolean, gloss?: GlossOf, learnMeaning = false): WordCellView {
   if (entry === null) return { key, label, text: "", typed: 0, errors: 0, state: "empty", preview: false, cool: 0, fresh: false, note: "" };
   const isLive = entry.kitSlot >= 0;
   const word = shownWord(world, entry);
@@ -109,7 +109,7 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
   else if (entry.kind === "slot" && entry.state === "cooldown" && entry.until > world.tick) cool = clamp01((entry.until - world.tick) / cooldownTicks(world, seat, entry.slot!));
   const prepared = ultimate && !!world.casts.prepared?.[seat];
   const state: CellState = prepared ? "ultimate-ready" : !live ? (entry.state === "held" ? "held" : "dim") : entry.state;
-  const meaning = entry.state === "typing" && entry.hint ? gloss?.(entry.wordId)?.vi ?? "" : "";
+  const meaning = (learnMeaning || (entry.state === "typing" && entry.hint)) ? gloss?.(entry.wordId)?.vi ?? "" : "";
   const note = prepared ? "Ultimate ready · Space" : state === "held" ? "Waiting for target" : state === "waiting" ? "Waiting for slot" : meaning || (ultimate && !isLive ? "Energy " + Math.floor(chanPm / 1000) + "/100" : "");
   return {
     key,
@@ -126,16 +126,16 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
 }
 
 /** What the bar shows for `seat` now (pure: reads the world, writes nothing). */
-export function banQuyetView(world: World, seat: number, gloss?: GlossOf): BanQuyetView {
+export function banQuyetView(world: World, seat: number, gloss?: GlossOf, learnMeaning = false): BanQuyetView {
   const live = isBanQuyetLive(world, seat) && world.words.awake?.[seat] !== false;
   const slots = ([1, 2, 3, 4, 5] as const).map((slot) => ({
-    ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss),
+    ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss, learnMeaning),
     effect: kiemSkill(slot, world.seats[seat]?.loadout.guard, world.seats[seat]?.loadout.slot4).effect.kind,
   }));
   const words = world.words.seats[seat];
   const extras: WordCellView[] = [];
-  (words?.seals ?? []).forEach((index, k) => extras.push(cellOf(world, seat, world.words.live[index] ?? null, "seal-" + k, "Seal", live, gloss)));
-  if (words !== undefined && words.cleanse >= 0) extras.push(cellOf(world, seat, world.words.live[words.cleanse] ?? null, "cleanse", "Cleanse", live, gloss));
+  (words?.seals ?? []).forEach((index, k) => extras.push(cellOf(world, seat, world.words.live[index] ?? null, "seal-" + k, "Seal", live, gloss, learnMeaning)));
+  if (words !== undefined && words.cleanse >= 0) extras.push(cellOf(world, seat, world.words.live[words.cleanse] ?? null, "cleanse", "Cleanse", live, gloss, learnMeaning));
   const store = world.consumables?.seats?.[seat];
   const coolTicks = ticksOf(CONSUMABLES.cooldownMs);
   const coolLeft = store !== undefined && store.cooldownUntil > world.tick ? clamp01((store.cooldownUntil - world.tick) / coolTicks) : 0;
@@ -447,7 +447,7 @@ export interface BanQuyetPresenter extends Presenter {
 }
 
 /** The bar for this machine's `seat` in `host` (#ic-quyet). */
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
@@ -497,7 +497,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
     },
     frame(world: World, info: FrameInfo): void {
       const talismanMode = world.header.skillMode === "talisman" && !!world.talismans;
-      const baseView = banQuyetView(world, seat, options.gloss);
+      const baseView = banQuyetView(world, seat, options.gloss, options.learnMeaning?.());
       const view = talismanMode ? { ...baseView, slots: baseView.slots.map((cell, i) =>
         world.talismans?.slotState[seat]?.[i + 1]?.unlocked ? cell : { ...cell, text: "", typed: 0, note: "" }) } : baseView;
       if (talismanMode && !wings) {
@@ -560,7 +560,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
           const item = items[i];
           cell.generation = item?.uid ?? -1;
           const model = cellOf(world, seat, item ? world.words.live[item.wordIndex] ?? null : null,
-            item ? "pouch-" + item.uid : "pouch-empty-" + i, item ? TALISMANS[item.talisman].name : "", view.live, options.gloss);
+            item ? "pouch-" + item.uid : "pouch-empty-" + i, item ? TALISMANS[item.talisman].name : "", view.live, options.gloss, options.learnMeaning?.());
           const previousKey = cell.root.dataset.wordKey;
           if (previousKey && previousKey !== model.key && pending.some(signal => signal.key === previousKey)) {
             drawCell(doc, cell, {key:previousKey,label:"",text:"",typed:0,errors:0,state:"empty",preview:false,cool:0,fresh:false,note:""}, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);

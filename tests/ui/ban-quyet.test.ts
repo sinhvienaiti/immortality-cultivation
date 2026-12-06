@@ -40,6 +40,17 @@ describe("the Bàn Quyết view", () => {
     expect(banQuyetView(world, 0, gloss).slots[3]?.note).toBe("");
   });
 
+  it("shows meaning immediately without changing the simulation when Learning is enabled", () => {
+    const { world } = makeWorld({ phase: "wave" });
+    stepWords(world);
+    const entry = slotEntry(world, 0, 1)!;
+    entry.hint = false;
+    const before = JSON.stringify(world);
+    expect(banQuyetView(world, 0, () => ({ vi: "nghĩa của từ", ipa: "" }), true).slots[0]?.note).toBe("nghĩa của từ");
+    expect(JSON.stringify(world)).toBe(before);
+    expect(banQuyetView(world, 0, () => ({ vi: "nghĩa của từ", ipa: "" }), false).slots[0]?.note).not.toBe("nghĩa của từ");
+  });
+
   it("is dim with no live word outside the wave warning, waves and the boss phase", () => {
     const fx = makeWorld({ phase: "break", wave: 1 });
     stepWords(fx.world);

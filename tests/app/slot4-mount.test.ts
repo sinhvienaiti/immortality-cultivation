@@ -39,6 +39,7 @@ vi.mock("../../src/app/input-router", () => ({
   createInputRouter: () => ({ stats: {}, dispose() {} }),
 }));
 vi.mock("../../src/ui/ime-banner", () => ({ createImeBanner: () => ({ dispose() {} }) }));
+vi.mock("../../src/app/quick", () => ({ createQuickSettings: () => ({ blocking: false, panel: null, destroy() {} }) }));
 vi.mock("../../src/ui/menu", () => ({ createMenu: () => harness.ui() }));
 vi.mock("../../src/ui/ban-quyet", () => ({ createBanQuyet: () => harness.ui() }));
 vi.mock("../../src/ui/hud", () => ({ createHud: () => harness.ui() }));

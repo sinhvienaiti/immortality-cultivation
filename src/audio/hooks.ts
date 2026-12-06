@@ -9,7 +9,7 @@
  * no oscillator or synthesized fallback (tests/audio/** scans this folder).
  * Owner: Lane 6.
  */
-import type { LetterEffectSetting } from "../app/storage";
+import type { SettingsV1, LetterEffectSetting } from "../app/storage";
 import { LETTER_AUDIO, LETTER_SOUNDS, letterSoundCard } from "./letter-effects";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { AUDIO, TALISMAN_RULES } from "../content/rules";
@@ -259,10 +259,19 @@ export interface AudioPlayOptions {
   readonly send?: number;
   readonly major?: boolean;
 }
+export type SoundLevels = Pick<SettingsV1, "master" | "muted" | "music" | "effects" | "keyboardVolume" | "voice" | "ui">;
+export const DEFAULT_SOUND_LEVELS: SoundLevels = { master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100 };
+export function busLevel(levels: SoundLevels, bus: AudioBus): number {
+  const group = bus === "music" ? levels.music : bus === "typing" ? levels.keyboardVolume
+    : bus === "pronunciation" ? levels.voice : bus === "ui" ? levels.ui : levels.effects;
+  return levels.muted ? 0 : levels.master * group / 10000;
+}
+
 export interface CardAudio {
   preload(): void;
   play(card: SoundCard, options?: AudioPlayOptions): AudioPlayback | undefined;
   setRealmOpen?(open: boolean): void;
+  setLevels?(levels: SoundLevels): void;
   setBusMuted?(id: "typing", muted: boolean): void;
   dispose(): void;
 }
@@ -287,6 +296,8 @@ export class RecordedCardAudio implements CardAudio {
   private majorUntil = 0;
   private realmOpen = false;
   private typingMuted = false;
+  private levels = DEFAULT_SOUND_LEVELS;
+  private masterGate: GainNode | null = null;
   private letterBus: GainNode | null = null;
   private output: AudioNode | null = null;
   private wet: AudioNode | null = null;
@@ -310,11 +321,15 @@ export class RecordedCardAudio implements CardAudio {
     this.loading = true;
     this.output = context.destination;
     if (typeof context.createWaveShaper === "function") {
+      this.masterGate = context.createGain();
+      this.masterGate.gain.value = this.levels.muted || this.levels.master === 0 ? 0 : 1;
+      this.masterGate.connect(context.destination);
+      this.graph.push(this.masterGate);
       const guard = context.createWaveShaper(), ceiling = context.createGain();
       const curve = new Float32Array(65537);
       for (let i = 0; i < curve.length; i++) { const x = i / (curve.length - 1) * 2 - 1; curve[i] = Math.max(-.82, Math.min(.82, x)); }
       guard.curve = curve; guard.oversample = "4x"; ceiling.gain.value = .94;
-      guard.connect(ceiling); ceiling.connect(context.destination); this.output = guard; this.graph.push(guard, ceiling);
+      guard.connect(ceiling); ceiling.connect(this.masterGate); this.output = guard; this.graph.push(guard, ceiling);
       const pre = context.createDelay(), hp = context.createBiquadFilter(), lp = context.createBiquadFilter();
       const convolver = context.createConvolver(), level = context.createGain();
       pre.delayTime.value = .025; hp.type = "highpass"; hp.frequency.value = 200;
@@ -347,29 +362,44 @@ export class RecordedCardAudio implements CardAudio {
     let bus = this.buses.get(id);
     if (!bus) {
       bus = this.context!.createGain();
-      bus.gain.value = id === "typing" && this.typingMuted ? 0 : this.realmOpen && DUCKED_BUSES.includes(id) ? .5 : 1;
+      bus.gain.value = this.levelFor(id);
       bus.connect(this.output ?? this.context!.destination);
       this.buses.set(id, bus);
     }
     return bus;
   }
+  private levelFor(id: AudioBus): number {
+    return busLevel(this.levels, id) * (id === "typing" && this.typingMuted ? 0 : 1)
+      * (this.realmOpen && DUCKED_BUSES.includes(id) ? .5 : 1);
+  }
+  setLevels(levels: SoundLevels): void {
+    this.levels = { ...levels };
+    this.updateLevels();
+  }
+  private updateLevels(): void {
+    if (!this.context || this.disposed) return;
+    if (this.masterGate) this.masterGate.gain.value = this.levels.muted || this.levels.master === 0 ? 0 : 1;
+    for (const buses of [this.buses, this.wetBuses]) for (const [id, node] of buses) {
+      node.gain.cancelScheduledValues(this.context.currentTime);
+      node.gain.value = this.levelFor(id);
+    }
+  }
   setBusMuted(id: "typing", muted: boolean): void {
     this.typingMuted = muted;
-    const bus = this.buses.get(id);
-    if (!bus || !this.context || this.disposed) return;
-    bus.gain.cancelScheduledValues(this.context.currentTime);
-    bus.gain.setTargetAtTime(muted ? 0 : 1, this.context.currentTime, .01);
+    const node = this.buses.get(id);
+    if (node && this.context) {
+      node.gain.cancelScheduledValues(this.context.currentTime);
+      node.gain.setTargetAtTime(this.levelFor(id), this.context.currentTime, .01);
+    }
   }
   setRealmOpen(open: boolean): void {
     this.realmOpen = open;
     if (!this.context || this.disposed) return;
     for (const id of DUCKED_BUSES) {
-      const gain = this.bus(id).gain;
-      gain.cancelScheduledValues(this.context.currentTime);
-      gain.setTargetAtTime(open ? .5 : 1, this.context.currentTime, .08);
-      const wetGain = this.wetBuses.get(id)?.gain;
-      wetGain?.cancelScheduledValues(this.context.currentTime);
-      wetGain?.setTargetAtTime(open ? .5 : 1, this.context.currentTime, .08);
+      for (const node of [this.bus(id), this.wetBuses.get(id)]) if (node) {
+        node.gain.cancelScheduledValues(this.context.currentTime);
+        node.gain.setTargetAtTime(this.levelFor(id), this.context.currentTime, .08);
+      }
     }
   }
   play(card: SoundCard, options: AudioPlayOptions = {}): AudioPlayback | undefined {
@@ -433,7 +463,7 @@ export class RecordedCardAudio implements CardAudio {
     const send = this.wet && (options.send ?? 0) > 0 ? context.createGain() : undefined;
     if (send) {
       let wetBus = this.wetBuses.get(busId);
-      if (!wetBus) { wetBus = context.createGain(); wetBus.gain.value = this.realmOpen && DUCKED_BUSES.includes(busId) ? .5 : 1; wetBus.connect(this.wet!); this.wetBuses.set(busId, wetBus); }
+      if (!wetBus) { wetBus = context.createGain(); wetBus.gain.value = this.levelFor(busId); wetBus.connect(this.wet!); this.wetBuses.set(busId, wetBus); }
       send.gain.value = options.send!; gain.connect(send); send.connect(wetBus);
     }
     let ended = false;
@@ -578,6 +608,8 @@ export class SilentMixer {
 
 export interface SoundHooks extends Presenter {
   readonly mixer: SilentMixer;
+  setLevels(levels: SoundLevels): void;
+  preview(group: string): void;
   setBusMuted(id: "typing", muted: boolean): void;
   /** View-owned card letters use the existing typing ids, without a sim key event. */
   typedCardLetter(wrong?: boolean): void;
@@ -599,6 +631,7 @@ export interface SoundHooksOptions {
   readonly voices?: number;
   /** A recorded-file sink; false keeps headless measurements silent. */
   readonly audio?: CardAudio | false;
+  readonly levels?: SoundLevels;
   readonly keySounds?: boolean;
   readonly reduced?: () => boolean;
 }
@@ -608,11 +641,13 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   const seat = options.seat ?? 0;
   let audio: CardAudio | undefined;
   let typingMuted = options.keySounds === false;
+  let levels = options.levels ?? DEFAULT_SOUND_LEVELS;
   const sink: CardAudio = {
     preload() {
       if (!audio && options.audio !== false) {
         audio = options.audio ?? new RecordedCardAudio();
         audio.setBusMuted?.("typing", typingMuted);
+        audio.setLevels?.(levels);
       }
       audio?.preload();
     },
@@ -621,6 +656,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
       return audio?.play(card, cue);
     },
     setRealmOpen(open) { audio?.setRealmOpen?.(open); },
+    setLevels(next) { levels = next; audio?.setLevels?.(next); },
     setBusMuted(id, muted) { typingMuted = muted; audio?.setBusMuted?.(id, muted); },
     dispose() { audio?.dispose(); },
   };
@@ -689,6 +725,12 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   const finishRealm = () => { cancelScribe(); sink.setRealmOpen?.(false); };
   return {
     mixer,
+    setLevels(next): void { sink.setLevels?.(next); },
+    preview(group): void {
+      sink.preload();
+      if (group === "music") return; // No music recording is currently staged.
+      mixer.play(group === "keyboard" ? "key-letter" : group === "voice" ? "scribe-voice" : group === "effects" ? "kiem-auto" : "ui-confirm", globalThis.performance.now());
+    },
     setBusMuted(id, muted): void { sink.setBusMuted?.(id, muted); },
     typedCardLetter(wrong = false): void { pending.push({ id: wrong ? "key-wrong" : "key-letter" }); },
     playTrialKey(): void { pending.push({ id: "trial-key" }); },
