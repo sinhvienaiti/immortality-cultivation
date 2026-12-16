@@ -199,14 +199,14 @@ describe("T4 graded cast and aftermath", () => {
     w.tick = 30; stepSkills(w); expect(beast.hp).toBeLessThan(10000);
     expect(w.casts.held).toEqual([]); expect(w.seats[0]!.chanNguyenPm).toBe(0);
   });
-  it("scales Crescent range, width, damage and both caps, bypassing slot4 cooldown/loadout", () => {
+  it("scales Crescent's whole size by one factor, its damage and both caps, bypassing slot4 cooldown/loadout", () => {
     const w = setup(); w.skills.seats[0]!.cooldownUntil[4] = 9999;
     expect(resolveCast(w, castFor("crescent-barrage"))).toBe(true);
     const crescent = w.skills.crescents![0]!; const blade = crescent.blades.find(b => b.angleMdeg === 0)!;
-    expect(blade.to.x - blade.at.x).toBe(mmToU(23400)); expect(blade.widthMm).toBe(4290);
+    expect(crescent.sizePm).toBe(1300); expect(blade.widthMm).toBe(54_080);
     expect(crescent).toMatchObject({ gradeDamagePm: 1500, gradeSizePm: 1300 });
     const beast = spawnBeast(w, "lang-dau-dan", "A", { wave: 1, x: mmToU(7000), z: 0 }); beast.hp = beast.hpMax = 10000;
-    for (w.tick = 0; w.tick < 125; w.tick += 1) stepSkills(w);
+    for (w.tick = 0; w.tick < 400; w.tick += 1) stepSkills(w);
     expect(10000 - beast.hp).toBeLessThanOrEqual(mulDiv(mulDiv(wHpOf(w, 120), SURVIVAL.skillDamagePm.crescent, 1000), 1500, 1000));
     expect(10000 - beast.hp).toBeGreaterThan(0);
   });

@@ -254,7 +254,7 @@ describe("602 fan arena", () => {
 
   // Tickets 612/614/614b/622 change the talisman rules digest; xa90 also changes the shared skill table and both header pins.
   it("pins xa90 no-flag header JSON and isolates the arena rules table", () => {
-    for (const [skillMode, sha] of [[undefined, "4e51b6fe0bc5e42791c9599cfc1cf2ea02fe8dbe5df53694fdd2a5cfa4fd6f5c"], ["slots", "4e51b6fe0bc5e42791c9599cfc1cf2ea02fe8dbe5df53694fdd2a5cfa4fd6f5c"], ["talisman", "306c70e1df8d672fb65ec02b98640d9f7545170db0bf5ccb1c95425a36993d7e"]] as const) {
+    for (const [skillMode, sha] of [[undefined, "814bb624996f314945a0b3c431fdb5d50c293148339d6062a5aa3d5d0ba164f6"], ["slots", "814bb624996f314945a0b3c431fdb5d50c293148339d6062a5aa3d5d0ba164f6"], ["talisman", "6d668b190046818b2d478560bd7e60097a77b40726ee0af55124b34028cbeccd"]] as const) {
       const h = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode });
       expect(createHash("sha256").update(JSON.stringify(h)).digest("hex")).toBe(sha);
       expect(Object.hasOwn(setup(h), "arena")).toBe(false);

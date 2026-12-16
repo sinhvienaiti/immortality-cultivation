@@ -1,6 +1,6 @@
 {
   "complete": true,
-  "headerSignature": "ebe35d6af17df704b755463861dcc3525a1521bde740dbe7e57055e6e722d302",
+  "headerSignature": "aecba0e1086406374a7fbdd80f0d4882674893809378441220401b5cc9d88222",
   "runs": [
     {
       "seed": 1,
@@ -27,7 +27,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 1,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -971,7 +971,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 2,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -2061,7 +2061,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 1,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -3456,7 +3456,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 2,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -4860,7 +4860,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 1,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -6248,7 +6248,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 2,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -7646,7 +7646,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 1,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -9140,7 +9140,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 2,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -10608,7 +10608,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 1,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",
@@ -11961,7 +11961,7 @@
       "header": {
         "v": 1,
         "gameId": "immortality-cultivation",
-        "rulesHash": "423060c2",
+        "rulesHash": "5be486a2",
         "seed": 2,
         "stageId": "m0a-thanh-thach-ai",
         "preset": "balanced",

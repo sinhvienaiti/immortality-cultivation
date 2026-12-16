@@ -95,18 +95,18 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Crescent Barrage",
     cooldownMs: 11_000,
     castStyle: "ground",
-    // Approved lab v13, owner 23/11/2026. Per-blade launch offsets round once at 60 Hz.
+    // Approved lab w1, owner 16/12/2026 ("Đưa vào game"): six wide sweeps, the sixth a giant. Plan: docs/work/tasks/crescent-w1-ingame.md.
     effect: {
-      kind: "crescent-barrage", chargeTicks: 15, flightTicks: 45,
-      waves: [
-        { tick: 0, gapMs: 45, launchTicks: [15, 18, 20, 23], anglesMdeg: [-71000, -38000, -9000, 24000], cross: false, heavy: false },
-        { tick: 18, gapMs: 40, launchTicks: [33, 35, 38, 40, 43], anglesMdeg: [75000, 47000, 18000, -15000, -52000], cross: false, heavy: false },
-        { tick: 34, gapMs: 35, launchTicks: [49, 51, 53, 55], anglesMdeg: [-62000, 70000, -27000, 33000], cross: true, heavy: false },
-        { tick: 49, gapMs: 38, launchTicks: [64, 66, 69, 71, 73, 76, 78], anglesMdeg: [0, -22000, 22000, -44000, 44000, -66000, 66000], cross: false, heavy: true },
-      ],
-      rangeMm: 18_000, widthMm: 2000, heavyWidthMm: 2200,
-      pierce: 4, falloffPct: 20, floorPct: 40, w100: 22, heavyW100: 32,
-      castCapW100: 360, beastCapW100: 120,
+      kind: "crescent-barrage",
+      launchTicks: [51, 102, 153, 204, 255, 306],
+      anglesMdeg: [-8000, 6000, -4000, 8000, -6000, 0],
+      budgetPm: [125, 250, 375, 500, 625, 1000],
+      flightTicks: 71, heavyFlightTicks: 85,
+      widthMm: 25_000, heavyWidthMm: 41_600, apexMm: 500,
+      aimRadiusMm: 2000, aimRangeMm: 18_000,
+      w100: 15, heavyW100: 45, bossW100: 10, bossHeavyW100: 30,
+      castCapW100: 360, beastCapW100: 120, bossCapW100: 80,
+      pushMm: 3000,
     },
   },
   {

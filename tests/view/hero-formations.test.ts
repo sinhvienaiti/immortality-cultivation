@@ -30,8 +30,8 @@ describe("hero skill → formation (pure inventory)", () => {
     const timeline = (id: string) => formationTimeline(SCHOOL_KIEM.find(s => s.id === id)!);
     expect(timeline("ngu-kiem-quyet").last).toBe(19 / 60);
     expect(timeline("lac-kiem-tran").last).toBe(4.7);
-    expect(timeline("nguyet-nhan-lien-hoan").last).toBe(123 / 60);
-    expect(timeline("nguyet-nhan-lien-hoan").beats[0]).toBe(0.25);
+    expect(timeline("nguyet-nhan-lien-hoan").last).toBe((306 + 85) / 60);
+    expect(timeline("nguyet-nhan-lien-hoan").beats).toEqual([51, 102, 153, 204, 255, 306].map(t => t / 60));
     expect(timeline("thien-ha-kiem-vu")).toEqual({ last: 2, beats: [0, 0.5, 1.25, 2] });
   });
 });

@@ -19,6 +19,7 @@ import { HEART_LOW_PCT } from "../ui/styles/palette";
 import { SOUNDS, soundCard, BACKLOG_WIRING, BACKLOG_SOUNDS, backlogCard, backlogMajor, type AudioBus, type SoundCard } from "./catalog";
 import { mmToU } from "../sim/fixed";
 import { COMPONENT_SOUNDS, componentCard, componentId, formationSoundElement, IR_FILE } from "./skill-library";
+import { CRESCENT_SOUNDS, crescentCard, CrescentCues, type CrescentCue } from "./crescent-w1";
 import { subscribeViewSound, type ViewSoundCue } from "./skill-cues";
 
 export type UiSound = "ui-cursor-move" | "ui-panel-open" | "ui-panel-close" | "ui-back" | "ui-confirm" | "ui-notify" | "ui-skill-ready";
@@ -73,9 +74,10 @@ const SKILL_SOUNDS: Readonly<Record<string, string | null>> = {
   "frost-launch": "kiem-line",
   "frost-fall": "kiem-line",
   "frost-impact": "kiem-volley",
-  "crescent-charge": "kiem-zone",
-  "crescent-launch": "kiem-line",
-  "crescent-hit": "kiem-volley",
+  // Crescent Barrage plays its own takes on its own marks (crescent-w1.ts).
+  "crescent-charge": null,
+  "crescent-launch": null,
+  "crescent-hit": null,
 };
 
 const speciesVoice = (id: string): string => id.includes("lang") ? "wolf" : id.includes("vien") ? "ape"
@@ -339,7 +341,7 @@ export class RecordedCardAudio implements CardAudio {
       void fetch(IR_FILE, { signal: this.abort.signal }).then(r => r.arrayBuffer()).then(b => context.decodeAudioData(b)).then(b => { if (!this.disposed) convolver.buffer = b; }).catch(() => {});
     }
     const letterFiles = new Set(LETTER_SOUNDS.flatMap(card => card.files ?? []));
-    const files = new Set([...SOUNDS, ...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS].flatMap(card => [...card.files ?? [], ...card.shortFiles ?? []]));
+    const files = new Set([...SOUNDS, ...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].flatMap(card => [...card.files ?? [], ...card.shortFiles ?? []]));
     for (const file of files) {
       void fetch(file, { signal: this.abort.signal }).then(async response => {
         if (!response.ok) throw new Error(file);
@@ -526,7 +528,7 @@ export class SilentMixer {
   play(id: string, nowMs: number, options: AudioPlayOptions = {}): boolean {
     this.lastPlayback = undefined;
     const legacy = soundCard(id), recorded = backlogCard(LEGACY_RECORDINGS[id] ?? id);
-    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id) ?? letterSoundCard(id);
+    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id) ?? letterSoundCard(id) ?? crescentCard(id);
     const card = original ? { ...original, bus: options.bus ?? original.bus, priority: options.major ? 2 as const : options.bus === "formation" ? 6 as const : original.priority } : undefined;
     this.stats.requested += 1;
     if (card === undefined) {
@@ -698,6 +700,18 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   };
   const unsubscribeView = subscribeViewSound(viewSound);
   const frostCounts = new Map<string, number>();
+  const crescent = new CrescentCues();
+  let crescentVoices: AudioPlayback[] = [];
+  const playCrescent = (cues: readonly CrescentCue[]): void => {
+    const reduced = options.reduced?.() ?? false;
+    for (const cue of cues) pending.push({ ...cue, gainDb: cue.gainDb - (reduced ? 5 : 0), send: reduced ? .04 : cue.send });
+  };
+  /** The Realm opening or the match's end cuts what still sounds; queued cues go too. */
+  const stopCrescent = (): void => {
+    for (let i = pending.length - 1; i >= 0; i--) if (crescentCard(pending[i]!.id)) pending.splice(i, 1);
+    for (const stop of crescentVoices) stop();
+    crescentVoices = [];
+  };
   const backlogTimes = new Map<string, number>();
   const wordTicks: number[] = [];
   const completedWords = new Set<number>();
@@ -706,7 +720,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   let typingWorld: World | undefined;
   const resetTyping = (world: World) => {
     if (typingWorld === world) return;
-      typingWorld = world; wordTicks.length = 0; wordTick = -1; completedWords.clear(); voicedWords.clear(); backlogTimes.clear(); bossPhase = 0; gaugeFull = false; countdown = 0; coolingSlots.clear();
+      typingWorld = world; wordTicks.length = 0; wordTick = -1; completedWords.clear(); voicedWords.clear(); backlogTimes.clear(); bossPhase = 0; gaugeFull = false; countdown = 0; coolingSlots.clear(); crescent.clear(); stopCrescent();
   };
   const pickups = new Set<string>();
   const magnets = new Map<number, number>();
@@ -774,6 +788,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
           } else if (event.stage === "frost-end") frostCounts.delete(key);
           continue;
         }
+        if (event.type === "skill-fx" && event.seat === seat && event.crescent) { playCrescent(crescent.onEvent(event)); continue; }
         if ((event.type === "word-complete" || event.type === "word-progress") && event.seat === seat) {
           if (event.tick !== wordTick) {
             if (event.tick < wordTick) wordTicks.length = 0;
@@ -785,7 +800,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
             if (wordTicks.length > 5) wordTicks.shift();
           }
         }
-        if (event.type === "realm-open") sink.setRealmOpen?.(true);
+        if (event.type === "realm-open") { sink.setRealmOpen?.(true); stopCrescent(); }
         if (event.type === "realm-close") finishRealm();
         if (event.type === "talisman-magnet") {
           if (event.seat === seat && !magnets.has(event.uid)) pending.push({ id: "talisman-pickup", gainDb: -5, duration: .2 });
@@ -833,13 +848,14 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
         if (event.type === "victory" && event.stars > 0) pending.push({ id: "reward-star-award", gainDb: options.reduced?.() ? -6 : 0 });
         if (event.type === "realm-open") pending.push({ id: "scribe-voice", delaySeconds: .4, tag: "scribe" });
         if (event.type === "realm-close") pending.push({ id: "realm-close", afterPrevious: true });
-        if (event.type === "phase" && (event.phase === "victory" || event.phase === "defeat")) finishRealm();
+        if (event.type === "phase" && (event.phase === "victory" || event.phase === "defeat")) { finishRealm(); crescent.clear(); stopCrescent(); }
       }
     },
     frame(world: World, info: FrameInfo): void {
       resetTyping(world);
       sink.preload();
       if (world.phase === "victory" || world.phase === "defeat") finishRealm();
+      else playCrescent(crescent.advance(world.tick + info.alpha));
       let ready = false;
       for (const [slot, index] of (world.words?.seats[seat]?.slots ?? []).entries()) {
         if (slot === 0 || slot === 5) continue; // The ultimate already has its gauge-full cue.
@@ -866,8 +882,10 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
       for (const cue of pending) {
         mixer.play(cue.id, info.now, { ...cue, after: cue.afterPrevious ? previous : undefined });
         previous = mixer.lastPlayback;
+        if (previous && crescentCard(cue.id)) crescentVoices.push(previous);
       }
       pending.length = 0;
+      if (crescentVoices.length > 0) crescentVoices = crescentVoices.filter(voice => voice.isActive?.() ?? false);
       for (const uid of magnets.keys()) if (world.talismans?.ground.find(item => item.uid === uid)?.magnetSeat === undefined) magnets.delete(uid);
     },
     dispose(): void {

@@ -1,5 +1,6 @@
 import { BACKLOG_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
+import { CRESCENT_SOUNDS } from "../../src/audio/crescent-w1";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -132,7 +133,7 @@ describe("586 recorded key playback", () => {
     const ctx = new Context(); let random = 0;
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) })));
     const player = new RecordedCardAudio(() => ctx as unknown as AudioContext, undefined, () => random);
-    player.preload(); await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    player.preload(); await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     const word = soundCard("key-word")!;
     player.play(word); random = 1 - Number.EPSILON; player.play(word);
     player.play(word, { shortTail: true }); random = 0; player.play(word, { shortTail: true });

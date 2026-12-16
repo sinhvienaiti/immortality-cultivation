@@ -541,26 +541,29 @@ export type SkillEffect =
     }
   | {
       readonly kind: "crescent-barrage";
-      readonly chargeTicks: number;
+      /** Six wide sweeps (lab w1, owner 16/12/2026). One entry per sweep; the last is the giant. */
+      readonly launchTicks: readonly number[];
+      readonly anglesMdeg: readonly number[];
+      /** Cumulative share of the cast cap available to each sweep, per mille. */
+      readonly budgetPm: readonly number[];
       readonly flightTicks: number;
-      readonly waves: readonly {
-        readonly tick: number;
-        readonly gapMs: number;
-        readonly launchTicks: readonly number[];
-        readonly anglesMdeg: readonly number[];
-        readonly cross: boolean;
-        readonly heavy: boolean;
-      }[];
-      readonly rangeMm: number;
+      readonly heavyFlightTicks: number;
+      /** Full drawn and hit widths at sizePm 1000. */
       readonly widthMm: number;
       readonly heavyWidthMm: number;
-      readonly pierce: number;
-      readonly falloffPct: number;
-      readonly floorPct: number;
+      /** The edge's apex starts this far ahead of the launch point. */
+      readonly apexMm: number;
+      /** Aim and cluster search only, never the sweep's size. */
+      readonly aimRadiusMm: number;
+      readonly aimRangeMm: number;
       readonly w100: number;
       readonly heavyW100: number;
+      readonly bossW100: number;
+      readonly bossHeavyW100: number;
       readonly castCapW100: number;
       readonly beastCapW100: number;
+      readonly bossCapW100: number;
+      readonly pushMm: number;
     }
   | {
       readonly kind: "line";
@@ -966,9 +969,18 @@ export type SimEvent = { readonly tick: number } & (
         readonly wave: number;
         readonly angleMdeg: number;
         readonly launchTick: number;
+        /** Full width of this sweep, sizePm already applied. */
         readonly widthMm: number;
+        /** One uniform scale for the whole picture: width, run and apex. 1000 = the approved lab size. */
+        readonly sizePm: number;
+        /** Unit × 1e6. The cast's axis on -charge; this sweep's own heading (angle added) on -launch, -hit and -end. */
+        readonly dirX1e6: number;
+        readonly dirZ1e6: number;
         readonly beast?: BeastRef;
         readonly pierce?: number;
+        readonly killed?: true;
+        /** On -end, emitted at once for each sweep that will never launch (seat down, match over). */
+        readonly cancelled?: true;
       };
       readonly x: number;
       readonly z: number;

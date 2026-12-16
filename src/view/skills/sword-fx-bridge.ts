@@ -253,8 +253,10 @@ export class SwordFxBridge {
     for (const e of events) if (("seat" in e && e.seat === this.options.seat) || e.type === "death") {
       if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
         const id = ++this.attackSerial; this.attackOf.set(`slot${e.slot}`, id);
-        if (this.slot(world, e.slot) || (e.slot === 4 && world.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan"))
-          this.dimUntil = Math.max(this.dimUntil, e.tick + (e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
+        const crescent = e.slot === 4 && world.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
+        // Crescent Barrage burns on the ground until 8.5 s (lab w1): hold the dim until its fire is out.
+        if (this.slot(world, e.slot) || crescent)
+          this.dimUntil = Math.max(this.dimUntil, e.tick + (crescent ? 510 : e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
         if (e.slot === 2 || e.slot === 4 || e.slot === 5) this.compiler.headline(id);
       } else if (e.type === "skill-fx" && e.stage === "auto") {
         this.attackOf.set("auto", ++this.attackSerial); this.dimUntil = Math.max(this.dimUntil, e.tick + 45);

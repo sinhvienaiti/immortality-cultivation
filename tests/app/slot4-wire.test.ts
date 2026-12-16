@@ -29,13 +29,13 @@ describe("slot 4 world/app wiring", () => {
     while (runner.world.tick < 1200) runner.tick();
     runner.stop();
     // Recomputed for xa90; omitted slot4 and simulation hashes remain unchanged.
-    expect(sha(JSON.stringify(h))).toBe("2216d8b3608f657a6c18cb19455ae8412dc80b681a44634ca395da6c9cfcf630");
-    expect(sha(JSON.stringify(runner.replay()))).toBe("1690b22825fdaa57ab3c5c654f9910b7a460404f2e944aa6eb3028b7ee05da8d");
+    expect(sha(JSON.stringify(h))).toBe("23aa12343b961ff6d8eb365cf38b4a626cb1c693731d60458fc47c8924a4a815");
+    expect(sha(JSON.stringify(runner.replay()))).toBe("5e5203cf4e7e7f0119de1bbb468fd1d39ea0befac7e426236c2c8b4707c335f6");
     expect(runner.hashes()).toEqual({ world: "9ed49564", local: "709e4606" });
     expect(Object.keys(h.loadout)).toEqual(["guard", "tamPhap"]);
     expect(Object.keys(runner.world.seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
     expect(replayCheck(runner).same).toBe(true);
-    expect(h.rulesHash).toBe("d262bbcf");
+    expect(h.rulesHash).toBe("c62a636f");
   });
 
   it("passes an explicit Crescent header through to the seat and skill definition", () => {
@@ -124,7 +124,7 @@ describe("slot 4 world/app wiring", () => {
     expect(world.stats.castsResolved).toBe(1);
     const crescents = (batch: readonly SimEvent[]) => batch.filter(e => e.type === "skill-fx" && e.skill === CRESCENT);
     const original = crescents(events);
-    expect(original.filter(e => e.type === "skill-fx" && e.stage === "crescent-launch")).toHaveLength(20);
+    expect(original.filter(e => e.type === "skill-fx" && e.stage === "crescent-launch")).toHaveLength(6);
     const copy = rebuild(replay.header, replay.body, world.tick, false);
     expect(copy.hashes()).toEqual(runner.hashes());
     expect(crescents(copy.drain())).toEqual(original);

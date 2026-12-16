@@ -17,10 +17,8 @@ export function formationTimeline(def: SkillDef): { last: number; beats: readonl
       return { last: beats[beats.length - 1] ?? e.openTick / 60, beats: [0, ...beats] };
     }
     case "ultimate": return { last: Math.max(...e.hitTicks) / 60, beats: [0, ...e.hitTicks.map(t => t / 60)] };
-    case "crescent-barrage": {
-      const launches = e.waves.flatMap(w => [...w.launchTicks]);
-      return { last: (Math.max(...launches) + e.flightTicks) / 60, beats: launches.map(t => t / 60) };
-    }
+    case "crescent-barrage":
+      return { last: (Math.max(...e.launchTicks) + e.heavyFlightTicks) / 60, beats: e.launchTicks.map(t => t / 60) };
     case "dash": return { last: e.unpushableMs / 1000, beats: [0] };
     default: return { last: 0.1, beats: [0] };
   }

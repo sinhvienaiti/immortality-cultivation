@@ -1,5 +1,6 @@
 import { BACKLOG_WIRING, BACKLOG_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
+import { CRESCENT_SOUNDS } from "../../src/audio/crescent-w1";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -168,7 +169,7 @@ async function setup(random = () => .5) {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })));
   const audio = new RecordedCardAudio(() => ctx as unknown as AudioContext, new EventTarget(), random);
   audio.preload();
-  await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+  await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
   return { ctx, audio, hooks: createSoundHooks({ audio }), w: world() };
 }
 describe("582 audio clock, bus and disposal", () => {

@@ -376,12 +376,12 @@ describe("Frost rain authoritative xa2", () => {
   });
 
   it("pins xa90 survival hashes and never adds frostLances on the default heart path", () => {
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("cea92f8f");
-    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("bfe982d6");
-    expect(matchRulesHash(THANH_THACH_AI)).toBe("d262bbcf");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("423060c2");
-    expect(matchRulesHash(THANH_THACH_AI, { skillMode: "talisman" })).toBe("d262bbcf");
-    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("700c8139");
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival" })).toBe("f6a832af");
+    expect(matchRulesHash(THANH_THACH_AI, { arena: "open", mode: "survival", skillMode: "talisman" })).toBe("73604c76");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("c62a636f");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival" })).toBe("5be486a2");
+    expect(matchRulesHash(THANH_THACH_AI, { skillMode: "talisman" })).toBe("c62a636f");
+    expect(matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: "talisman" })).toBe("72eb0d99");
     const { world } = makeWorld(); advance(world, 600, [stepSkills]);
     expect(hashWorldHex(world)).toBe("da0b894d");
     expect(Object.keys(world.skills)).not.toContain("frostLances");

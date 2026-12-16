@@ -179,7 +179,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "423060c2",
+          "rulesHash": "5be486a2",
           "seed": 1,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",
@@ -1633,7 +1633,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "423060c2",
+          "rulesHash": "5be486a2",
           "seed": 2,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",
@@ -2944,7 +2944,7 @@
         "header": {
           "v": 1,
           "gameId": "immortality-cultivation",
-          "rulesHash": "423060c2",
+          "rulesHash": "5be486a2",
           "seed": 3,
           "stageId": "m0a-thanh-thach-ai",
           "preset": "balanced",

@@ -239,7 +239,7 @@ function open(world: World, request: PendingRealmOpen & Extract<SimCommand, { ty
   let aim = request.aim;
   if (effect.kind === "zone" || effect.kind === "ultimate" || effect.kind === "crescent-barrage") {
     const range = effect.kind === "ultimate" ? SURVIVAL.pushes.ultimate.clusterRangeMm : SURVIVAL.pushes.slot4.clusterRangeMm;
-    aim = groundPoint(world, aim, origin, mmToU(range), mmToU(effect.kind === "crescent-barrage" ? effect.widthMm : effect.radiusMm));
+    aim = groundPoint(world, aim, origin, mmToU(range), mmToU(effect.kind === "crescent-barrage" ? effect.aimRadiusMm : effect.radiusMm));
   }
   if (effect.kind === "line" && aim === null) {
     const target = skillTarget(world, request.seat, origin, mmToU(effect.lengthMm));

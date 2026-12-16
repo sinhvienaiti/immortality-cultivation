@@ -118,8 +118,9 @@ describe("599 slot upgrade arithmetic", () => {
     unlockSlot(w, 0, 4); upgradeSlot(w, 0, 4, "heaven-sent"); resolveCast(w, cast(w, 4));
     const c = w.skills.crescents![0]!; const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
     if (effect.kind !== "crescent-barrage") throw new Error("crescent");
-    expect(c.blades[0]!.widthMm).toBe(mulDiv(mulDiv(effect.widthMm, 1150, 1000), 1500, 1000));
-    for (let tick = 0; tick < 250; tick++) { w.tick = tick; stepSkills(w); }
+    expect(c.sizePm).toBe(1150);
+    expect(c.blades[0]!.widthMm).toBe(mulDiv(effect.widthMm, 1150, 1000));
+    for (let tick = 0; tick < 400; tick++) { w.tick = tick; stepSkills(w); }
     expect(c.dealt).toBeGreaterThan(0);
     expect(c.dealt).toBeLessThanOrEqual(mulDiv(mulDiv(wHpOf(w, effect.castCapW100), SURVIVAL.skillDamagePm.crescent, 1000), 1250, 1000));
   });
@@ -162,11 +163,8 @@ it.each([1, 6])("599 crescent enforces scaled beast and cast caps with %i target
   unlockSlot(w, 0, 4); upgradeSlot(w, 0, 4, "heaven-sent"); resolveCast(w, cast(w, 4));
   const c = w.skills.crescents![0]!, effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
   if (effect.kind !== "crescent-barrage") throw new Error("crescent");
-  for (const blade of c.blades) Object.assign(blade, { w100: 100000 });
-  for (w.tick = 0; w.tick < 250; w.tick++) stepCrescents(w, (_world, a, b) => {
-    for (const beast of beasts) { beast.x = a.x + Math.trunc((b.x - a.x) / 1000); beast.z = a.z + Math.trunc((b.z - a.z) / 1000); }
-    return beasts;
-  });
+  for (const beast of beasts) beast.hp = beast.hpMax = 1e8;
+  for (w.tick = 0; w.tick < 400; w.tick++) stepCrescents(w);
   const cap = (w100: number) => mulDiv(mulDiv(wHpOf(w, w100), SURVIVAL.skillDamagePm.crescent, 1000), 1250, 1000);
   expect(c.dealt).toBe(Math.min(cap(effect.castCapW100), count * cap(effect.beastCapW100)));
   for (const hp of c.beastHp) expect(hp).toBeLessThanOrEqual(cap(effect.beastCapW100));

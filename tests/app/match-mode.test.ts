@@ -117,22 +117,22 @@ describe("survival mode metadata (SURVIVAL_PIVOT §8)", () => {
 describe("talisman mode metadata (NGO_DAO_CANH T1)", () => {
   it("pins xa104 Twin Pearl and xa90 heart and survival rule hashes", () => {
     // xa104 retimes Twin Pearl only; xa90 hashes without the variant stay unchanged.
-    expect(matchRulesHash(stage)).toBe("d262bbcf");
-    expect(matchRulesHash(stage, { mode: "heart", skillMode: "slots" })).toBe("d262bbcf");
+    expect(matchRulesHash(stage)).toBe("c62a636f");
+    expect(matchRulesHash(stage, { mode: "heart", skillMode: "slots" })).toBe("c62a636f");
     for (const skillMode of [undefined, "slots"] as const) {
-      expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe("423060c2");
+      expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe("5be486a2");
       expect(matchRulesHash(stage, { mode: "survival", skillMode })).toBe(contentHash([...legacy, SURVIVAL, CARDS, CARDS_RULES]));
-      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("526fdae1");
+      expect(matchRulesHash(stage, { mode: "survival", skillMode, swordKey2: "twin-pearl" })).toBe("49d45781");
     }
-    expect(matchRulesHash(stage, { swordKey2: "twin-pearl" })).toBe("1de42322");
+    expect(matchRulesHash(stage, { swordKey2: "twin-pearl" })).toBe("cb8e0f02");
   });
 
   it("hashes all four talisman tables only for survival+talisman, after the legacy parts", () => {
     expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).toBe(contentHash([...legacy, SURVIVAL, CARDS, CARDS_RULES, TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS]));
-    expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).not.toBe("423060c2");
+    expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman" })).not.toBe("5be486a2");
     expect(matchRulesHash(stage, { mode: "survival", skillMode: "talisman", swordKey2: "twin-pearl" })).toBe(contentHash([...legacy, TWIN_PEARL, SURVIVAL, CARDS, CARDS_RULES, TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS]));
-    expect(matchRulesHash(stage, { skillMode: "talisman" })).toBe("d262bbcf");
-    expect(matchRulesHash(stage, { mode: "heart", skillMode: "talisman" })).toBe("d262bbcf");
+    expect(matchRulesHash(stage, { skillMode: "talisman" })).toBe("c62a636f");
+    expect(matchRulesHash(stage, { mode: "heart", skillMode: "talisman" })).toBe("c62a636f");
   });
 
   it.each([undefined, "heart", "survival"] as const)("keeps header bytes for %s mode when slots is explicit", mode => {

@@ -82,10 +82,11 @@ describe("583d NĐ6 strike snapshots", () => {
     const w = setup(); w.seats[0]!.loadout = { ...w.seats[0]!.loadout, slot4: "nguyet-nhan-lien-hoan" };
     unlockSlot(w, 0, 4); upgradeSlot(w, 0, 4, "mastery");
     expect(resolveCast(w, castOf(w, 4, { aim: { x: 0, z: mToU(-12) } }))).toBe(true);
-    const state = w.skills.crescents![0]!, blade = state.blades[0]!;
+    const state = w.skills.crescents![0]!, blade = state.blades[0]!, hero = w.heroes![0]!;
     state.blades.splice(1);
     const beasts = pack(w);
-    beasts.forEach((b, i) => { b.x = blade.at.x + Math.round((blade.to.x - blade.at.x) * (i + 1) / 1000); b.z = blade.at.z + Math.round((blade.to.z - blade.at.z) * (i + 1) / 1000); });
+    // All within the first tick of the edge.
+    beasts.forEach((b, i) => { b.x = hero.x; b.z = hero.z - mToU(0.1 + i * 0.05); });
     w.tick = blade.launchTick; stepSkills(w);
     const killed = beasts.filter(b => !b.alive);
     expect(killed.length).toBeGreaterThanOrEqual(3);

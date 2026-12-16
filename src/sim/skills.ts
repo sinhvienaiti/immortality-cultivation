@@ -314,9 +314,9 @@ export function resolveCast(world: World, cast: Cast): boolean {
     case 4:
       if (def.effect.kind === "frost-lance") done = resolveFrostLance(world, cast, def);
       else if (def.effect.kind === "crescent-barrage") {
-        const rangeMm = world.survival ? Math.max(def.effect.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : def.effect.rangeMm;
-        const aim = graded(cast) && cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(def.effect.widthMm));
-        done = aim !== null && resolveCrescent(world, cast, aim, def.effect, cast.aim === null || !onField(world, cast.aim));
+        const rangeMm = world.survival ? Math.max(def.effect.aimRangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : def.effect.aimRangeMm;
+        const aim = graded(cast) && cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(def.effect.aimRadiusMm));
+        done = aim !== null && resolveCrescent(world, cast, aim, def.effect);
       } else done = resolveZone(world, cast, def);
       break;
     case 5:
@@ -570,7 +570,7 @@ export function stepSkills(world: World): void {
     else landVolley(world, item);
   }
   strikes.length = keep;
-  stepCrescents(world, lineVictims);
+  stepCrescents(world);
   stepFrostLances(world);
   stepZones(world);
   stepTwinPearl(world);

@@ -76,8 +76,8 @@ describe("560 survival regressions", () => {
     }
     expect(hashWorldHex(world)).toBe("7b821224");
     expect(hashLocalHex(local)).toBe("c9b3348b");
-    expect(matchRulesHash(stage)).toBe("d262bbcf");
-    expect(matchRulesHash(stage, { mode: "heart" })).toBe("d262bbcf");
+    expect(matchRulesHash(stage)).toBe("c62a636f");
+    expect(matchRulesHash(stage, { mode: "heart" })).toBe("c62a636f");
   });
 
   it("blocks a stationary survival Vồ Xé completely and spends exactly one ward charge", () => {

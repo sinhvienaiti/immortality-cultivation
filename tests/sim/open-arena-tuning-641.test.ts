@@ -30,7 +30,7 @@ describe("641 open talisman HP isolation", () => {
 
   it("pins the xa90 talisman header and tick-600 world", () => {
     const header = survivalHeader({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman" });
-    expect(header.rulesHash).toBe("700c8139");
+    expect(header.rulesHash).toBe("72eb0d99");
     const world = createWorld(stage, header.seed, header), local = createLocal(0, stage, world.gPm, "survival");
     for (let tick = 0; tick < 600; tick++) stepMatch(world, local, [], tick === 0 ? [{ type: "start" }] : []);
     expect([hashWorldHex(world), hashLocalHex(local)]).toEqual(["a12c195c", "05039150"]);

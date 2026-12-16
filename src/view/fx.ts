@@ -41,9 +41,8 @@ import { FROST_IMPACT_SHAKE_M, worldShakeTrauma, IC_FEEDBACK_PROFILE, reducedPro
 import type { SwordFxBridge } from "./skills/sword-fx-bridge";
 import type { FrostLance } from "./skills/frost-lance";
 import type { HeroFormationView } from "./skills/hero-formation-view";
-import { CrescentBarrage, type CrescentHost } from "./skills/crescent-barrage";
-import { FlipbookPlayer } from "./skills/flipbook";
-import { Rand } from "./skills/fxkit";
+import type { CrescentBarrageW1, CrescentW1Host } from "./skills/crescent-barrage-w1";
+import { warmTextures } from "./warm-textures";
 import { createLineVolleyFx } from "./line-volley-fx";
 import { createDamageNumbers, createHitFx, createInkSmoke, type DamageNumbers, type HitFx, type InkSmoke } from "./hitfx";
 import type { Renderer3D } from "./renderer";
@@ -158,7 +157,7 @@ export interface FxView extends Presenter {
   worldDt(dt: number, nowMs: number): number;
   /** Swords asked for and taken from the pool so far (tests, scenarios). */
   readonly swordStats: { asked: number; taken: number };
-  readonly crescent: CrescentBarrage | null;
+  readonly crescent: CrescentBarrageW1 | null;
 }
 
 export interface FxOptions {
@@ -188,6 +187,8 @@ const ZONE_POOL = 4;
 const STREAK_POOL = 4;
 const STREAK_S = 0.35;
 const OURS = "#e6eef8";
+/** Crescent Barrage's travelling light (the lab's). */
+const CRESCENT_LIGHT = "#cfe6ff";
 
 export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView {
   const deps: FxDeps = { ...LANE1_FX, ...options.deps };
@@ -211,6 +212,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   /** The strongest blow of the frame's events (−1 none): one hit stop request and one shake a frame, so a storm of T3 hits never stacks shake. */
   let pendingTier = -1;
   let pendingFrostShake = 0;
+  /** A crescent sweep's hit stop tier this frame (−1 none): the stop alone, its shake goes through the jolt. */
+  let pendingStop = -1;
   const blow = (tier: number): void => {
     if (tier > pendingTier) pendingTier = tier;
   };
@@ -288,21 +291,54 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     });
   };
   const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, { camera: renderer.camera, gl: renderer.stage.renderer, onSword: (...pose) => swordBridge?.lineSword(...pose) });
-  const flipbooks = typeof document === "undefined" ? null : new FlipbookPlayer("/assets/immortality-cultivation/fx/");
-  const crescentHost: CrescentHost | null = flipbooks === null ? null : { flipbooks, layer: group, camera: renderer.camera, rand: new Rand(530), time: 0,
-    // Upload each crescent atlas and compile its material in prep, so the first cast does not stall (217 ms before).
-    warm: (object, texture) => {
+  // Crescent Barrage (lab w1, owner 16/12): six sweeps on the sim's clock; the view never looks for foes.
+  let crescent: CrescentBarrageW1 | null = null;
+  let crescentHost: CrescentW1Host | null = null;
+  let crescentLoading: Promise<void> | null = null;
+  let handBone: THREE.Object3D | undefined;
+  const heroOf = (s: number, out: THREE.Vector3): THREE.Object3D | undefined => {
+    const own = s === seat ? renderer.layers.actors?.getObjectByName("player") : undefined;
+    if (own !== undefined) own.getWorldPosition(out);
+    else { const h = lastWorld?.heroes?.[s]; out.set(h ? uToM(h.x) : 0, 0, h ? uToM(h.z) : 0); }
+    return own;
+  };
+  const makeCrescentHost = (): CrescentW1Host => ({
+    layer: group, camera: renderer.camera, time: 0, reduced,
+    feet: (s, out) => { heroOf(s, out); },
+    hand: (s, out) => {
+      const hero = heroOf(s, out);
+      handBone ??= hero?.getObjectByName("hand_r") ?? hero?.getObjectByName("RightHand");
+      if (hero !== undefined && handBone !== undefined) handBone.getWorldPosition(out); else out.y = 1.2;
+    },
+    locate: (ref, out) => {
+      if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
+      out.set(point.x, point.y, point.z); return true;
+    },
+    light: (at, gain) => renderer.stage.flash(at, CRESCENT_LIGHT, gain),
+    slam: (s, ms, px) => {
+      if (s !== seat || reduced()) return;
+      if (ms > 0) pendingStop = Math.max(pendingStop, ms >= 70 ? 5 : 4);
+      // trauma² × the jolt's range = the lab's px; a running shake is topped up, never summed into a bigger one.
+      jolt.add(Math.max(0, Math.sqrt(Math.min(1, px / jolt.profile.trauma.maxPx)) - jolt.trauma));
+    },
+    // Decode, upload and link in prep, so the first cast does not stall.
+    warm: async (object, textures) => {
       const gl = renderer.stage.renderer;
-      if (texture !== undefined) gl.initTexture(texture);
-      const camera = renderer.camera;
-      if (camera === undefined || camera === null) return;
-      const shown = object.visible;
-      object.visible = true;
-      gl.compile(object, camera, renderer.stage.scene);
-      object.visible = shown;
-    } };
-  if (flipbooks !== null) group.add(flipbooks.group);
-  let crescent: CrescentBarrage | null = null;
+      if (!gl?.compileAsync) return;
+      await warmTextures(gl, textures);
+      await gl.compileAsync(object, renderer.camera, renderer.stage.scene);
+    },
+  });
+  const prepareCrescents = (world: World): Promise<void> | undefined => {
+    if (crescentLoading !== null) return crescentLoading;
+    if (typeof document === "undefined" || disposed || !world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) return;
+    return crescentLoading = import("./skills/crescent-barrage-w1").then(async ({ CrescentBarrageW1 }) => {
+      if (disposed) return;
+      crescentHost = makeCrescentHost();
+      crescent = new CrescentBarrageW1(crescentHost);
+      await crescent.ready;
+    }).catch(error => { crescent?.dispose(); crescent = null; crescentHost = null; crescentLoading = null; throw error; });
+  };
   let frost: FrostLance | null = null;
   let frostLoading: Promise<void> | null = null;
   const prepareFrost = (world: World): Promise<void> | undefined => {
@@ -320,12 +356,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       await frost.ready();
     }).catch(error => { frostLoading = null; throw error; });
   };
-  const prepareCrescents = (world: World): void => {
-    if (crescent === null && crescentHost !== null && world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) crescent = new CrescentBarrage(crescentHost);
-  };
   let lastWorld: World | null = null;
   let lastTick = -1;
-  const clearCrescents = (): void => { swordBridge?.clear(); crescent?.clear(); flipbooks?.clear(); crescentHitSerials.fill(-1); };
+  const clearCrescents = (): void => { swordBridge?.clear(); crescent?.clear(); pendingStop = -1; crescentHitSerials.fill(-1); };
   const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number, fxKind = 0): void => {
     if (count <= 0) return;
     swordStats.asked += count;
@@ -376,10 +409,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
 
   return {
     async preload(world): Promise<void> {
-      prepareCrescents(world);
       await Promise.all([
         prepareSwordFx(), swords.ready,
-        crescent?.ready, Promise.resolve(prepareFrost(world)).then(() => frost?.ready()), prepareFormations(),
+        prepareCrescents(world), Promise.resolve(prepareFrost(world)).then(() => frost?.ready()), prepareFormations(),
       ]);
     },
     get hitStop() {
@@ -398,7 +430,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") { clearCrescents(); frost?.clear(); heroFormations?.clear(); }
       lastWorld = world;
       lastTick = world.tick;
-      prepareCrescents(world);
+      void prepareCrescents(world)?.catch(error => console.warn("Crescent preload failed", error));
       void prepareFrost(world)?.catch(error => console.warn("Frost preload failed", error));
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
       swordBridge?.onEvents(events, world);
@@ -556,6 +588,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         pendingFrostShake = 0;
         pendingTier = -1;
       }
+      if (pendingStop >= 0) stop.request(pendingStop, info.now);
+      pendingStop = -1;
       if (pendingKills > 0) stop.kill(pendingKills, info.now);
       pendingKills = 0;
       // Our zones from the world's list (place, radius; gone when it ends).
@@ -591,8 +625,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       if (world.phase !== "victory" && world.phase !== "defeat") swordBridge?.frame(world, info, swords);
       if (crescentHost !== null && world.phase !== "victory" && world.phase !== "defeat") {
         crescentHost.time = (world.tick + info.alpha) / 60;
-        crescent?.update(info.worldDt);
-        flipbooks?.update(info.worldDt);
+        crescent?.update();
       }
       frost?.update(world, info.alpha, info.now);
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.frame(world, info, reduced());
@@ -609,11 +642,6 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       disposed = true;
       frost?.dispose();
       heroFormations?.dispose();
-      if (flipbooks !== null) {
-        const metal = crescent === null ? null : flipbooks.library("metal");
-        flipbooks.dispose();
-        if (metal !== null) void metal.load().then(() => metal.reset());
-      }
       group.removeFromParent();
       zoneGeometry.dispose();
       streakGeometry.dispose();

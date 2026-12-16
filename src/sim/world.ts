@@ -51,6 +51,7 @@ import { buy, createShopState, place, sell, upgrade } from "./shop";
 import { createSkillsState, stepSkills } from "./skills";
 import { createSpawnState, stepSpawn } from "./spawn";
 import { createTelegraphsState } from "./telegraph";
+import { cancelCrescents } from "./crescent-barrage";
 import { createTalismansState, onTalismanKill, stepTalismans } from "./talismans";
 import { acceptTrialResult, closeRealm, copyTrialResult, isClosingTick, openPendingRealms } from "./realm";
 import { createWardsState, stepWards, useWard } from "./wards";
@@ -193,6 +194,7 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
     const endedBefore = world.waves.endedThrough;
     stepTalismans(world);
     cleanup(world);
+    if (finished(world.phase)) cancelCrescents(world);
     if (world.talismans) world.talismans.strikeSnapshot = {};
     if (world.waves.endedThrough !== endedBefore || finished(world.phase)) {
       for (let seat = 0; seat < world.seats.length; seat += 1) clearUltimate(world, seat);

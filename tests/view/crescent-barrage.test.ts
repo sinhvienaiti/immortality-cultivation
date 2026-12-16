@@ -2,12 +2,10 @@ import * as THREE from "three";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SimEvent } from "../../src/content/types";
-import { resolveCast, stepSkills } from "../../src/sim/skills";
 import { barrageFade, CRESCENT_POOL, CrescentBarrage, type CrescentHost } from "../../src/view/skills/crescent-barrage";
 import { heldCrescent, layFlat } from "../../src/view/skills/crescent-parts";
 import { FlipbookPlayer, parseFlipbookManifest } from "../../src/view/skills/flipbook";
 import { Rand } from "../../src/view/skills/fxkit";
-import { at, advance, castOf, makeWorld } from "../sim/combat-fixture";
 
 function makeView() {
   const player = new FlipbookPlayer("/assets/immortality-cultivation/fx/");
@@ -20,15 +18,27 @@ function makeView() {
   return { view, host, player };
 }
 
+/** v13 left the game on 16/12/2026 (w1 replaced it) and stays in the library: its own event stream, as the sim sent it. */
 function events(): Extract<SimEvent, { type: "skill-fx" }>[] {
-  const { world, of } = makeWorld();
-  world.seats[0]!.loadout = { ...world.seats[0]!.loadout, slot4: "nguyet-nhan-lien-hoan" };
-  expect(resolveCast(world, castOf(world, 4, { aim: at(0, -18), actionId: 530 }))).toBe(true);
-  advance(world, 125, [stepSkills]);
-  return of("skill-fx");
+  const waves = [
+    { launchTicks: [15, 18, 20, 23], angles: [-71, -38, -9, 24] }, { launchTicks: [33, 35, 38, 40, 43], angles: [75, 47, 18, -15, -52] },
+    { launchTicks: [49, 51, 53, 55], angles: [-62, 70, -27, 33] }, { launchTicks: [64, 66, 69, 71, 73, 76, 78], angles: [0, -22, 22, -44, 44, -66, 66] },
+  ];
+  const make = (stage: "crescent-charge" | "crescent-launch" | "crescent-end", tick: number, shot: number, wave: number, angle: number, launchTick: number): Extract<SimEvent, { type: "skill-fx" }> => {
+    const r = angle * Math.PI / 180;
+    return { type: "skill-fx", tick, seat: 0, skill: "nguyet-nhan-lien-hoan", stage, x: 0, z: 0, toX: 18 * Math.sin(r), toZ: -18 * Math.cos(r), count: shot < 0 ? 20 : 1,
+      crescent: { castId: 1, castTick: 0, shot, wave, angleMdeg: angle * 1000, launchTick, widthMm: wave === 3 ? 2200 : 2000, sizePm: 1000, dirX1e6: 0, dirZ1e6: -1_000_000 } };
+  };
+  const out = [make("crescent-charge", 0, -1, -1, 0, 15)];
+  let shot = 0;
+  waves.forEach((w, wave) => w.launchTicks.forEach((tick, k) => {
+    out.push(make("crescent-launch", tick, shot, wave, w.angles[k]!, tick), make("crescent-end", tick + 45, shot, wave, w.angles[k]!, tick));
+    shot += 1;
+  }));
+  return out.sort((x, y) => x.tick - y.tick);
 }
 
-describe("Crescent Barrage game view", () => {
+describe("Crescent Barrage v13 (library)", () => {
   it("has exactly nine PNG dependencies, no missing atlas, and no sweep-card alpha flag", () => {
     const { view, player } = makeView();
     expect(player.loaded("metal")).toHaveLength(9);
