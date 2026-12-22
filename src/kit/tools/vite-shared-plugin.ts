@@ -30,6 +30,7 @@ export const DEFAULT_SHARED_ROUTES: Readonly<Record<string, string>> = {
 };
 
 export const SHARED_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  ".js": "text/javascript", ".wasm": "application/wasm",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "application/octet-stream", ".ktx2": "image/ktx2",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
   ".json": "application/json", ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",

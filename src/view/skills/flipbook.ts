@@ -1489,6 +1489,8 @@ export class FlipbookPlayer {
   }
 
   /** Live sprites (stats). */
+  debugPoolCounts() { return { live: this.live, capacity: [...this.pools.values()].reduce((n, p) => n + p.capacity, 0), kind: "pool" as const }; }
+
   get live(): number {
     let n = 0;
     for (const pool of this.pools.values()) n += pool.live;

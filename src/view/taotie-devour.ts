@@ -133,6 +133,7 @@ export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
       swallowRays.mesh.scale.setScalar(14 + Math.min(1, hitAge) * 8); swallowRays.mat.uniforms.frame!.value = hitAge * 44; swallowRays.mat.uniforms.alpha!.value = 1 - smooth01((hitAge - .4) / .3); if (!t) mouth.mat.uniforms.alpha!.value = flash * (soften ? .4 : 1) + aftermath;
       motes.update(dt);
     },
+    clear(): void { motes.clear(); group.visible = false; },
     dispose(): void { group.removeFromParent(); motes.clear(); motes.mesh.geometry.dispose(); (motes.mesh.material as THREE.Material).dispose(); streams.forEach(s => s.strip.dispose()); geo.dispose(); materials.forEach(m => m.dispose()); },
   };
 }

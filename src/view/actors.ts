@@ -26,16 +26,17 @@ import type { FrameInfo, Presenter } from "../app/contracts";
 import { BOSS_MODEL_FOR, type BossPresentationId } from "../content/boss-assets";
 import { BOSSES } from "../content/data/boss";
 import { BEASTS, GENERALS } from "../content/data/beasts";
-import { FROST_LANCE } from "../content/data/frost-lance";
 import { CROWD_MODE, ELITES, FIELD, GENERAL, SIM } from "../content/rules";
 import type { BeastId, BeastMode, BeastState, BossId, FeedbackTier, HitSource, SimEvent, SpeciesId, World } from "../content/types";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { Reactions } from "../kit/feedback/reaction";
 import { uToM } from "../sim/fixed";
+import { FROST_FINISH_K } from "../sim/frost-lance";
 import { CLIP, CROWD_LOOKS, TINT, TINT_HEX, createCrowd, type Crowd, type CrowdDrawMode, type CrowdInstance, type CrowdLook, type CrowdRing } from "./crowd";
 import { createBeastMotes } from "./beast-motes";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
-import { bossAttackFor, loadBossModel, type BossModel } from "./boss-model";
+import { bossAttackFor } from "./boss-attack";
+import type { BossModel, loadBossModel } from "./boss-model";
 import type { TaotieModel } from "./taotie-boss";
 import type { XiangliuModel } from "./xiangliu-boss";
 import { createHealthBars } from "./health-bars";
@@ -182,29 +183,42 @@ const DEATH_SQUASH = 0.32;
 const DEATH_LEAN = Math.PI * 0.38;
 // xa7 v4 (judges: knock-back could not be seen): a higher toss with a short hang, and the sim's 1.5 m push drawn as an
 // outward flight along it instead of a one-tick snap.
-const FROST_LIFT_S = 0.42;
-const FROST_RISE_S = 0.12;
-const FROST_LIFT_M = 0.8;
-const FROST_PUSH_M = FROST_LANCE.effect.kind === "frost-lance" ? FROST_LANCE.effect.pushMm / 1000 : 0;
+const FROST_LIFT_S = 0.55;
+const FROST_RISE_S = 0.16;
+const FROST_LIFT_M = 1.4; // claude r2 (judges: no visible juggle)
 
-/** Frost's view-only toss: an eased rise and return, including bodies killed by the same hit. */
+/** The view-only toss of Cloudpiercer, Swordfall and Sword Ward (first made for the five-fall Frost rain): an eased rise and return. */
 function frostLift(age: number): number {
   if (age < 0 || age >= FROST_LIFT_S) return 0;
   if (age < FROST_RISE_S) return FROST_LIFT_M * (1 - (1 - age / FROST_RISE_S) ** 3);
   const u = (age - FROST_RISE_S) / (FROST_LIFT_S - FROST_RISE_S);
   return FROST_LIFT_M * (1 - u * u * (3 - 2 * u));
 }
-/** Share of the frost push still to fly (1 at the hit, 0 on landing): the body eases out along the push. */
+/** Share of that push still to fly (1 at the hit, 0 on landing): the body eases out along the push. */
 function frostKnock(age: number): number {
   if (age < 0 || age >= FROST_LIFT_S) return 0;
   return (1 - age / FROST_LIFT_S) ** 2.2;
 }
+
+/**
+ * Ice Meteor Rain v13, ported from the lab's foes (lab/ice-meteor-rain.ts `recoilAt` and its instance loop), seconds of
+ * world time: the push eases out over 0.12 s, what was left of an older blow fades over 0.16 s, one hop, a stagger, and an
+ * ice glaze that fades from 1.4 to 2.1 s. The sim's push is final (the lab slid its foes home after 1.6 s).
+ */
+const ICE_HOLD_S = 0.032, ICE_PUSH_S = 0.12, ICE_BLEND_S = 0.16, ICE_HOP_S = 0.48, ICE_FLASH_S = 3 / 60;
+export const ICE_HOP_M = { rain: 0.84, finish: 0.55 } as const;
+/** The lab's flashes (1.08, 1.52, 1.84 and 1.4, 2.0, 2.6 on the albedo) at the same hue under the 0.9 ceiling: here they are emission. */
+export const ICE_HIT_TINT = { rain: [0.53, 0.74, 0.9], finish: [0.48, 0.69, 0.9] } as const satisfies Record<string, readonly [number, number, number]>;
+/** Mix of the frost tint that gives the lab's glazed body (red × 0.75). */
+const ICE_GLAZE = 0.62;
+const smooth01 = (t: number): number => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
 
 /** Linear RGB, below the owner's 0.9 ceiling; keyed by source, never damageType. */
 export const HIT_TINT: Record<HitSource, readonly [number, number, number]> = {
   auto: [0.9, 0.871875, 0.7875],
   slot1: [0.72, 0.84, 0.9],
   slot2: [0.9, 0.51, 0.26],
+  slot3: [0.9, 0.88, 0.84],
   slot4: [0.64, 0.52, 0.9],
   slot5: [0.9, 0.76, 0.34],
   seal: [0.36, 0.78, 0.9],
@@ -259,6 +273,17 @@ interface BeastRec {
   /** xa7 v4: the sim's frost push (m, world x/z) still drawn back from the pushed position. */
   frostDX: number;
   frostDZ: number;
+  /** Ice Meteor Rain: the last blow, seconds of world time (NaN: struck since the last frame, its first frame is age 0). */
+  iceAt: number;
+  iceFinish: boolean;
+  /** Offset still shown when that blow landed, its push (m), and the offset drawn now. */
+  iceFrom: { x: number; y: number; z: number };
+  icePush: { x: number; z: number };
+  iceNow: { x: number; y: number; z: number };
+  /** The last blow of any kind was the ice rain's: its death keeps the ice colour. */
+  iceLast: boolean;
+  /** Sword Ward r16: a blast at this frostAt throws the foe out without the toss (lab: only foes within 4.5 m fly). */
+  aegisFlat?: number;
   hitTier: FeedbackTier;
   hitDirX: number;
   hitDirZ: number;
@@ -290,6 +315,10 @@ interface ClusterAcc {
 }
 
 export interface ActorsView extends Presenter {
+  clearFx(): void;
+  debugPoolCounts(): Record<"beastMotes" | "taotieFx" | "xiangliuFx" | "healthBars", { live: number; capacity: number; kind: string }>;
+
+  clear(): void;
   readonly crowd: Crowd;
   /** Beasts drawn now (alive and dissolving). */
   readonly drawn: number;
@@ -371,7 +400,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     // The prep gate awaits both the module and its existing model/GPU warmup.
     return id === "taotie" ? import("./taotie-boss").then(m => m.loadTaotieModel(renderer, reduced))
       : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer, reduced))
-      : (options.loadBoss ?? loadBossModel)(presentation, BOSSES[id].placeholder.heightMm);
+      : options.loadBoss ? options.loadBoss(presentation, BOSSES[id].placeholder.heightMm)
+      : import("./boss-model").then(m => m.loadBossModel(presentation, BOSSES[id].placeholder.heightMm));
   };
   /** The same records as an array (indexed loops: no iterator per frame). */
   const live: BeastRec[] = [];
@@ -386,6 +416,10 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   const generalAura = (GENERALS["lang-dau-dan"]?.aura.radiusMm ?? 6000) / 1000;
   let stamp = 0;
   let nowS = 0;
+  /** World seconds (hit stops slow it): the ice rain's reactions run on it, as in the lab. */
+  let worldS = 0;
+  /** Where each blow of a live ice rain lands ("castId:k" → mm), for the way its victims fall. */
+  const iceCentres = new Map<string, { readonly x: number; readonly z: number }>();
   let ringsUsed = 0;
   /** The field's edges this frame, metres. */
   let minX = FIELD.minXMm / 1000;
@@ -419,6 +453,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     rec.colourAt = rec.hitAt = -1e9;
     rec.frostAt = -1e9; rec.taotieLift = 0; rec.taotieScale = 1; rec.taotieConsumed = false;
     rec.frostDX = rec.frostDZ = 0;
+    rec.iceAt = -1e9; rec.iceFinish = rec.iceLast = false;
+    rec.iceFrom = { x: 0, y: 0, z: 0 }; rec.icePush = { x: 0, z: 0 }; rec.iceNow = { x: 0, y: 0, z: 0 };
     rec.hitTier = 0;
     const length = Math.hypot(x, z) || 1;
     rec.hitDirX = x / length;
@@ -500,28 +536,63 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     }
   };
 
+  /** The ice rain's blow on a body the sim has just moved: the drawn pose never jumps, whatever is still under way. */
+  const iceStrike = (rec: BeastRec, k: number, pushX: number, pushZ: number): void => {
+    const { iceFrom, iceNow } = rec;
+    iceFrom.x = iceNow.x; iceFrom.y = iceNow.y; iceFrom.z = iceNow.z;
+    rec.icePush.x = pushX; rec.icePush.z = pushZ;
+    iceNow.x -= pushX; iceNow.z -= pushZ;
+    rec.iceAt = NaN; rec.iceFinish = k === FROST_FINISH_K;
+    const rgb = rec.iceFinish ? ICE_HIT_TINT.finish : ICE_HIT_TINT.rain;
+    rec.tintR = rgb[0]; rec.tintG = rgb[1]; rec.tintB = rgb[2];
+  };
+  /** After writeInstance: the flash, hop, push and stagger of the last ice blow. Returns the glaze (0–1). */
+  const iceReaction = (rec: BeastRec): number => {
+    if (rec.iceAt === -1e9) return 0;
+    if (Number.isNaN(rec.iceAt)) rec.iceAt = worldS;
+    const age = worldS - rec.iceAt;
+    if (age < 0 || age >= 2.1) { rec.iceAt = -1e9; rec.iceNow.x = rec.iceNow.y = rec.iceNow.z = 0; return 0; }
+    // Reduced motion: the lab's flash one frame shorter, no hop and no stagger.
+    if (age < ICE_FLASH_S - (reduced() ? 1 / 60 : 0) - 1e-6) instance.flash = 1;
+    if (reduced()) { rec.iceNow.x = rec.iceNow.y = rec.iceNow.z = 0; return 1 - smooth01((age - 1.4) / 0.7); }
+    const t = rec.iceFinish ? age : Math.max(0, age - ICE_HOLD_S);
+    const old = 1 - smooth01(t / ICE_BLEND_S), left = 1 - smooth01(t / ICE_PUSH_S);
+    const hop = t < ICE_HOP_S ? (rec.iceFinish ? ICE_HOP_M.finish : ICE_HOP_M.rain) * Math.sin(Math.PI * t / ICE_HOP_S) : 0;
+    rec.iceNow.x = rec.iceFrom.x * old - rec.icePush.x * left;
+    rec.iceNow.y = rec.iceFrom.y * old + hop;
+    rec.iceNow.z = rec.iceFrom.z * old - rec.icePush.z * left;
+    instance.knockX = (instance.knockX ?? 0) + rec.iceNow.x;
+    instance.knockZ = (instance.knockZ ?? 0) + rec.iceNow.z;
+    instance.lean = (instance.lean ?? 0) + Math.sin(age * 11) * Math.exp(-age * 9) * 0.2
+      + (!rec.iceFinish && age < 0.48 ? 0.3 * Math.exp(-Math.max(0, age - 0.04) * 9) * Math.cos(Math.max(0, age - 0.04) * 17) : 0);
+    return 1 - smooth01((age - 1.4) / 0.7);
+  };
+
   const view: ActorsView = {
     crowd,
     setBossModel(model): void { bossOverride = model; },
     async preloadBoss(world): Promise<void> {
       const id = world.stage.boss;
       if (!id || options.loadBoss || typeof document === "undefined") return;
-      // Survival can summon Taotie too. Prepare its 4K rig during the same loading gate.
+      // Survival can summon Taotie too. Start both loads together, but attach them in stage order.
       const ids: BossId[] = world.header?.mode === "survival" && id !== "taotie" ? [id, "taotie"] : [id];
       const keys = ids.map(bossKey);
       for (const [other, pending] of bossPreloads) if (!keys.includes(other)) {
         bossPreloads.delete(other);
         void pending.then(model => model.dispose(), () => {});
       }
-      for (const candidate of ids) {
+      const jobs = ids.map(candidate => {
         const key = bossKey(candidate);
         let loading = bossPreloads.get(key);
         if (!loading) {
           loading = loadBoss(candidate);
           bossPreloads.set(key, loading);
         }
-        const model = await loading;
-        if (disposed || bossPreloads.get(key) !== loading) return;
+        return loading;
+      });
+      const models = await Promise.all(jobs);
+      for (const [index, model] of models.entries()) {
+        if (disposed || bossPreloads.get(keys[index]!) !== jobs[index]) continue;
         model.root.visible = false;
         renderer.layers.actors.add(model.root);
       }
@@ -559,6 +630,23 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           // Ô 1 sends five swords a word and hits every beast on its line: ivory flashes stacked under bloom blew the pack
           // out to white (23/11), so its blows react at most every K1_FLASH_GAP_S and flash at K1_FLASH (local, no bloom change).
           const rec = recs.get(event.beast.serial);
+          const ice = event.source === "slot4" && _world?.seats?.[event.seat]?.loadout.slot4 === "frost-lance";
+          if (rec) rec.iceLast = ice;
+          // Ice Meteor Rain: the frost-hit after this one owns an ordinary body's whole reaction (the lab's hop and push).
+          if (ice && hitReactions && rec && !rec.boss && !rec.general) {
+            rec.tintR = ICE_HIT_TINT.rain[0]; rec.tintG = ICE_HIT_TINT.rain[1]; rec.tintB = ICE_HIT_TINT.rain[2];
+            continue;
+          }
+          if (event.cleave && hitReactions && rec && rec.slot === event.beast.slot && !rec.boss && !rec.general) {
+            // The hit records the pre-push centre. Ease from there to the actual, field-clamped sim position.
+            const b = _world.beasts.list[event.beast.slot];
+            const pushed = _world.survival && b?.serial === event.beast.serial && b.alive;
+            rec.frostAt = nowS;
+            rec.frostDX = pushed ? event.x - uToM(b.x) : 0;
+            rec.frostDZ = pushed ? event.z - uToM(b.z) : 0;
+            // frostKnock supplies the entire interpolation, including the first frame.
+            if (pushed && !reduced()) { rec.cx = uToM(b.x); rec.cz = uToM(b.z); }
+          }
           if (event.source === "slot1") {
             if (rec !== undefined) {
               if (rec.k1At >= 0 && nowS - rec.k1At < K1_FLASH_GAP_S) continue;
@@ -576,25 +664,58 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
             rec.hitDirZ = event.z / length;
             rec.swordKick = event.source === "slot4" && _world?.seats?.[event.seat]?.loadout.slot4 === "lac-kiem-tran" ? 1.8 : 1;
             const tintScale = event.source === "slot1" ? K1_FLASH : 1;
-            const rgb = HIT_TINT[event.source] ?? HIT_TINT.auto;
+            const rgb = ice ? ICE_HIT_TINT.rain : HIT_TINT[event.source] ?? HIT_TINT.auto;
             rec.tintR = rgb[0] * tintScale;
             rec.tintG = rgb[1] * tintScale;
             rec.tintB = rgb[2] * tintScale;
           }
           reactions.hit(event.beast.slot % REACTION_SLOTS, event.beast.serial, event.tier, event.x, event.z, nowS);
-        } else if (event.type === "skill-fx" && event.stage === "frost-hit" && event.frost?.beast !== undefined) {
-          const victim = event.frost.beast;
-          const rec = recs.get(victim.serial);
-          if (hitReactions && rec !== undefined && rec.slot === victim.slot) {
+        } else if (event.type === "skill-fx" && event.stage === "zone-hit" && event.array?.beast) {
+          const { slot, serial } = event.array.beast;
+          const rec = recs.get(serial);
+          if (!hitReactions || !rec || rec.slot !== slot) continue;
+          const dx = event.x - event.toX, dz = event.z - event.toZ, d = Math.hypot(dx, dz) || 1;
+          const sign = event.array.kind === "pulse" ? -1 : 1;
+          rec.hitDirX = sign * dx / d;
+          rec.hitDirZ = sign * dz / d;
+          if (event.array.kind === "fall" && !rec.boss && !rec.general) {
             rec.frostAt = nowS;
-            // The sim pushed a live, non-boss foe 1.5 m away from the block centre (toX, toZ) on this tick.
-            const b = _world.beasts.list[victim.slot];
-            rec.frostDX = rec.frostDZ = 0;
-            if (b && b.serial === victim.serial && b.alive && !b.boss && b.tier !== "general") {
-              const dx = uToM(b.x) - event.toX, dz = uToM(b.z) - event.toZ, d = Math.hypot(dx, dz);
-              if (d > 1e-3) { rec.frostDX = -dx / d * FROST_PUSH_M; rec.frostDZ = -dz / d * FROST_PUSH_M; }
-            }
+            const push = (event.array.pushMm ?? 0) / 1000;
+            rec.frostDX = -rec.hitDirX * push;
+            rec.frostDZ = -rec.hitDirZ * push;
           }
+        } else if (event.type === "skill-fx" && event.stage === "aegis-hit" && event.aegis?.beast) {
+          // Sword Ward r16: the sim threw the foe out from the blast (toX, toZ); ease from where it stood (x, z) to there.
+          const { slot, serial } = event.aegis.beast;
+          const rec = recs.get(serial);
+          if (!hitReactions || !rec || rec.slot !== slot || rec.boss || rec.general) continue;
+          const dx = event.x - event.toX, dz = event.z - event.toZ, d = Math.hypot(dx, dz) || 1;
+          rec.hitDirX = dx / d;
+          rec.hitDirZ = dz / d;
+          const b = _world.beasts.list[slot];
+          const pushed = (event.aegis.pushMm ?? 0) > 0 && b?.serial === serial && b.alive;
+          if (!pushed && !event.aegis.lift) continue;
+          rec.frostAt = nowS;
+          rec.aegisFlat = event.aegis.lift ? -1 : nowS;
+          rec.frostDX = pushed ? event.x - uToM(b.x) : 0;
+          rec.frostDZ = pushed ? event.z - uToM(b.z) : 0;
+          if (pushed && !reduced()) { rec.cx = uToM(b.x); rec.cz = uToM(b.z); }
+        } else if (event.type === "skill-fx" && event.frost?.stage === "frost-charge") {
+          for (const s of event.frost.strikes) iceCentres.set(event.frost.castId + ":" + s.k, s);
+        } else if (event.type === "skill-fx" && event.frost?.stage === "frost-end") {
+          for (const key of iceCentres.keys()) if (key.startsWith(event.frost.castId + ":")) iceCentres.delete(key);
+        } else if (event.type === "skill-fx" && event.frost?.stage === "frost-hit") {
+          // Ice Meteor Rain: the sim threw the foe out along the wave, from x, z to toX, toZ (mm). Kings and generals only flash.
+          const { beast: victim, k, x, z, toX, toZ, pushMm } = event.frost;
+          const rec = recs.get(victim.serial);
+          if (!hitReactions || !rec || rec.slot !== victim.slot || rec.boss || rec.general) continue;
+          const centre = iceCentres.get(event.frost.castId + ":" + k);
+          const dx = x - (centre?.x ?? 0), dz = z - (centre?.z ?? 0), d = Math.hypot(dx, dz);
+          if (d > 1) { rec.hitDirX = dx / d; rec.hitDirZ = dz / d; }
+          iceStrike(rec, k, pushMm > 0 ? (toX - x) / 1000 : 0, pushMm > 0 ? (toZ - z) / 1000 : 0);
+          // iceReaction supplies the whole flight, its first frame included (as for Sword Ward).
+          const b = _world.beasts.list[victim.slot];
+          if (pushMm > 0 && b?.serial === victim.serial && b.alive && !reduced()) { rec.cx = uToM(b.x); rec.cz = uToM(b.z); }
         } else if (event.type === "death") {
           const rec = recs.get(event.beast.serial);
           if (rec !== undefined && rec.dying < 0) {
@@ -606,7 +727,8 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
               rec.deathSquash = 1 - HIT_SQUASH * spring;
             }
             if (motes !== null) {
-              const rgb = Object.hasOwn(HIT_TINT, event.by) ? HIT_TINT[event.by] : null;
+              // An ice rain kill keeps the ice colour its last blow set.
+              const rgb = event.by === "slot4" && rec.iceLast ? null : Object.hasOwn(HIT_TINT, event.by) ? HIT_TINT[event.by] : null;
               if (rgb !== null) {
                 rec.tintR = rgb[0]; rec.tintG = rgb[1]; rec.tintB = rgb[2];
               }
@@ -625,6 +747,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     frame(world: World, info: FrameInfo): void {
       stamp += 1;
       nowS = info.now / 1000;
+      worldS += info.worldDt;
       motes?.update(nowS);
       const field = world.stage?.field ?? FIELD;
       minX = field.minXMm / 1000;
@@ -707,9 +830,11 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         const tint = tintOf(beast, tick);
         instance.tint = tint;
         instance.tintMix = tintMixOf(tint);
+        const glaze = iceReaction(rec) * ICE_GLAZE;
+        if (glaze > 0 && (tint === TINT.none || tint === TINT.slow)) { instance.tint = TINT.frost; instance.tintMix = glaze; }
         instance.size = rec.size;
         instance.stride = strideOf(beast.mode);
-        instance.lift = rec.lift + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
+        instance.lift = rec.lift + (reduced() || rec.aegisFlat === rec.frostAt ? 0 : frostLift(nowS - rec.frostAt)) + rec.iceNow.y;
         if (!reduced()) { const fk = frostKnock(nowS - rec.frostAt); instance.knockX = (instance.knockX ?? 0) + rec.frostDX * fk; instance.knockZ = (instance.knockZ ?? 0) + rec.frostDZ * fk; }
         let taotiePull = false;
         for (const t of world.telegraphs?.active ?? []) {
@@ -829,6 +954,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           continue;
         }
         writeInstance(rec, true);
+        iceReaction(rec);
         instance.x = rec.x;
         instance.y = 0;
         instance.z = rec.z;
@@ -844,7 +970,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         instance.size = rec.size * rec.taotieScale;
         instance.stride = 0;
         // Flyers sink as they go.
-        instance.lift = (rec.lift + rec.taotieLift) * (1 - instance.dissolve) + (reduced() ? 0 : frostLift(nowS - rec.frostAt));
+        instance.lift = (rec.lift + rec.taotieLift) * (1 - instance.dissolve) + (reduced() || rec.aegisFlat === rec.frostAt ? 0 : frostLift(nowS - rec.frostAt)) + rec.iceNow.y;
         instance.outline = 0.75;
         instance.bodyHidden = rec.taotieConsumed;
         if (rec.bossModel !== null) {
@@ -859,6 +985,28 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       healthBars.update(world, view.locate);
     },
 
+    debugPoolCounts() {
+      const counts = { healthBars: healthBars.debugCounts(), beastMotes: motes?.debugPoolCounts() ?? { live: 0, capacity: 0, kind: "absent" },
+        taotieFx: { live: 0, capacity: 0, kind: "absent" }, xiangliuFx: { live: 0, capacity: 0, kind: "absent" } };
+      for (const rec of live) {
+        const model = rec.bossModel as (BossModel & { debugPoolCounts?: () => { live: number; capacity: number; kind: string } }) | null;
+        if (!model?.debugPoolCounts) continue;
+        const key = model.root.name.includes("xiangliu") ? "xiangliuFx" : "taotieFx";
+        const c = model.debugPoolCounts(); counts[key].live += c.live; counts[key].capacity += c.capacity; counts[key].kind = c.kind;
+      }
+      return counts;
+    },
+    clearFx(): void {
+      motes?.clear();
+      for (const rec of live) (rec.bossModel as (BossModel & { clearFx?: () => void }) | null)?.clearFx?.();
+    },
+    clear(): void {
+      disposed = true; // Pending model loads must not reattach effects after results.
+      healthBars.clear();
+      attacks.clear(); iceCentres.clear();
+      for (const rec of live) rec.bossModel?.clear?.();
+      motes?.clear();
+    },
     dispose(): void {
       disposed = true;
       for (const loading of bossPreloads.values()) void loading.then(model => model.dispose(), () => {});

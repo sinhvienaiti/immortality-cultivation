@@ -138,32 +138,33 @@ describe("survival skills (S6)", () => {
     expect(match.world.survival!.slot1Pushes).toEqual([[wolf.serial, firstTick + 30]]);
   });
 
-  it("pushes only the first surviving ô 2 victim 3 m along the line at hitTick", () => {
+  it("cleaves across the locked axis at +72, including both ties, with the damage floor", () => {
     const match = setup();
-    const first = beastAt(match, "lang-dau-dan", 3, 0.2);
-    const second = beastAt(match, "lang-dau-dan", 6, 0.2);
-    first.hp = first.hpMax = 10_000;
-    second.hp = second.hpMax = 10_000;
-    const origin = { x: match.local.x, z: first.z };
-    expect(cast(match, 2, { origin })).toBe(true);
-    const tick = match.world.skills.strikes[0]!.tick;
-    skillsThrough(match, tick - 1);
-    expect(first.x - match.local.x).toBe(mToU(3));
-    skillsThrough(match, tick);
-    expect(first.x - match.local.x).toBe(mToU(6));
-    expect(first.z).toBe(origin.z);
-    expect(second.x - match.local.x).toBe(mToU(6));
+    const foes = [0.2, -0.2, 0, 0, 0.3, -0.3].map((z, i) => beastAt(match, "lang-dau-dan", 2 + i, z));
+    for (const b of foes) b.hp = b.hpMax = 10_000;
+    const before = foes.map(({x,z}) => ({x,z}));
+    expect(cast(match, 2, { aim: { x: match.local.x + mToU(10), z: match.local.z } })).toBe(true);
+    skillsThrough(match, 71);
+    expect(foes.map(({x,z}) => ({x,z}))).toEqual(before);
+    skillsThrough(match, 72);
+    for (const [i,b] of foes.entries()) {
+      const p = before[i]!, dx = b.x - p.x, dz = b.z - p.z;
+      expect(Math.sign(dz)).toBe(Math.sign(p.z - match.local.z) || (b.serial % 2 ? -1 : 1));
+      expect(dx / Math.abs(dz)).toBeCloseTo(24 / 97, 3);
+      expect(Math.hypot(dx, dz) / mToU(1)).toBeCloseTo(6.2 * Math.max(.4, 1 - .15 * i), 4);
+    }
   });
 
-  it("does not replace a killed first ô 2 victim with the next survivor", () => {
+  it("counts a killed first ô 2 victim when pushing the next survivor", () => {
     const match = setup();
     const first = beastAt(match, "phong-lang", 3);
     const second = beastAt(match, "lang-dau-dan", 6);
+    const { x, z } = second;
     second.hp = second.hpMax = 10_000;
     expect(cast(match, 2)).toBe(true);
     skillsThrough(match, match.world.skills.strikes[0]!.tick);
     expect(first.alive).toBe(false);
-    expect(second.x - match.local.x).toBe(mToU(6));
+    expect(dist(x, z, second.x, second.z)).toBeCloseTo(mToU(5.27), -1);
   });
 
   it("creates a 2.5 m ward for 5 seconds, pushes beasts to the ring, follows 3 m of walking, cooldown 8 s", () => {
@@ -261,7 +262,7 @@ describe("survival skills (S6)", () => {
   });
 
   it.each([4, 5] as const)("limits ô %s automatic cluster range and preserves explicit ground aim", (slot) => {
-    const limit = slot === 4 ? 12000 : SURVIVAL.pushes.ultimate.clusterRangeMm;
+    const limit = slot === 4 ? 14000 : SURVIVAL.pushes.ultimate.clusterRangeMm;
     for (const explicit of [false, true]) {
       const match = setup();
       beastAt(match, "phong-lang", limit / 1000 + 1);
@@ -383,7 +384,7 @@ describe("survival skills (S6)", () => {
     }
     expect(grades).toBe(10);
     expect(match.world.casts.resolved).toBe(1);
-    expect(hashWorldHex(match.world)).toBe("5af23894");
+    expect(hashWorldHex(match.world)).toBe("8ce8fe61");
     expect(hashLocalHex(match.local)).toBe("2d5a4c76");
     expect("survival" in match.world).toBe(false);
     const ward = createWard(match.world, 0, { x: 0, z: 0 });

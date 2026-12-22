@@ -1,23 +1,14 @@
+import { prepareModelMaps } from "./model-maps";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BOSS_ASSETS, type BossAssetDef, type BossModelId } from "../content/boss-assets";
-import { BOSSES } from "../content/data/boss";
-import { SIM } from "../content/rules";
-import type { BeastState, BossId, SimEvent } from "../content/types";
 import { loadBeastGltf } from "./beast-models";
 import type { CrowdInstance } from "./crowd";
 import { deformSerpent, SerpentSpine } from "./serpent-spine";
 
 export type BossClipState = "idle" | "walk" | "attack";
 export const bossLocomotion = (speed: number): "idle" | "walk" => speed > 0.025 ? "walk" : "idle";
-
-/** The existing bossAct telegraphs are the attack events; a reused slot never animates another serial. */
-export function bossAttackFor(event: SimEvent, beast: BeastState): number | null {
-  if (!beast.boss || !beast.alive || event.type !== "telegraph" || event.stage !== "start" || event.source?.serial !== beast.serial || event.source.slot !== beast.slot) return null;
-  const act = BOSSES[beast.species as BossId]?.bossAct;
-  if (!act || ![act.voXe, act.charge, act.summonCall, act.spit?.telegraph].includes(event.def)) return null;
-  return Math.max(0, (event.strikeTick - event.tick) / SIM.tickHz);
-}
+export { bossAttackFor } from "./boss-attack";
 
 /** CPU-sampled source poses: head forward peak / hands' low point (120 samples per clip).
  * The GLBs have no event markers. These view markers never trigger damage. */
@@ -244,6 +235,7 @@ export class BossAnimator {
 }
 
 export interface BossModel {
+  clear?(): void;
   readonly root: THREE.Group;
   readonly animator: BossAnimator;
   readonly heightM: number;
@@ -322,6 +314,8 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
   if (failed?.status === "rejected") { release(loaded.map((g) => g.scene)); throw failed.reason; }
   const gltf = loaded[0]!;
   const source = gltf.scene;
+  // The cauldron clones this material with its own shader, which reads standard glTF channels.
+  if (id === "taotie" && load === loadBeastGltf) await prepareModelMaps(source, def.url, "taotie");
   const retained: THREE.Material[] = [];
   for (const g of loaded) g.scene.traverse((o) => {
     const mesh = o as THREE.Mesh;

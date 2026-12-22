@@ -39,3 +39,23 @@ it("retries failed uploads and lets the renderer handle version changes and disp
   await warmTextures(next, [texture]);
   expect(next.initTexture).toHaveBeenCalledOnce();
 });
+
+it("allocates one bitmap and copies contiguous rows before resolving, with mipmaps last", async () => {
+  class Bitmap { width = 4096; height = 2305; }
+  vi.stubGlobal("ImageBitmap", Bitmap);
+  const texture = new THREE.Texture(new Bitmap() as ImageBitmap);
+  const rows: number[][] = [];
+  const initTexture = vi.fn(() => expect(texture.source.dataReady).toBe(false));
+  const gl = {
+    initTexture, properties: { has: () => false }, capabilities: { maxTextureSize: 8192 },
+    copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture, region: THREE.Box2, pos: THREE.Vector2) {
+      expect(src).toBe(texture); expect(dst).toBe(texture);
+      rows.push([region.min.y, region.max.y, pos.y, Number(dst.generateMipmaps)]);
+    },
+  } as unknown as THREE.WebGLRenderer;
+  await warmTextures(gl, [texture, texture]);
+  expect(initTexture).toHaveBeenCalledOnce();
+  expect(rows).toEqual([[0,1024,0,0],[1024,2048,1024,0],[2048,2305,2048,1]]);
+  expect(texture.source.dataReady).toBe(true);
+  expect(texture.generateMipmaps).toBe(true);
+});

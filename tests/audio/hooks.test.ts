@@ -84,9 +84,8 @@ describe("event → sound id", () => {
       { tick, type: "word-progress", seat: 0, word: 1, typed: 2, result: "advance", letter: 1 },
       { tick, type: "word-progress", seat: 0, word: 1, typed: 3, result: "done", letter: 2 },
       { tick, type: "word-progress", seat: 0, word: 1, typed: 3, result: "wrong", letter: 2 },
-      ...(["auto", "volley", "line", "zone-open", "ultimate"] as const).map((stage): SimEvent => ({ tick, type: "skill-fx", seat: 0, skill: "k", stage, x: 0, z: 0, toX: 0, toZ: 0, count: 1 })),
+      ...(["auto", "volley", "line", "frost-charge", "ultimate"] as const).map((stage): SimEvent => ({ tick, type: "skill-fx", seat: 0, skill: "k", stage, x: 0, z: 0, toX: 0, toZ: 0, count: 1 })),
       { tick, type: "cast", state: "resolved", seat: 0, slot: 3, actionId: 1, wordId: "w", origin: { x: 0, z: 0 } },
-      { tick, type: "ward", stage: "start", wardId: 1, seat: 0, origin: { x: 0, z: 0 }, charges: 3 },
       { tick, type: "ward", stage: "block", wardId: 1, seat: 0, origin: { x: 0, z: 0 }, charges: 2 },
       { tick, type: "hit", beast: { slot: 0, serial: 1 }, amount: 1, damageType: "typed", bucket: "typed", source: "slot1", seat: 0, grade: "ok", tier: 1, x: 0, z: 0, hpLeft: 1 },
       { tick, type: "hit", beast: { slot: 1, serial: 2 }, amount: 1, damageType: "typed", bucket: "typed", source: "slot1", seat: 0, grade: "ok", tier: 1, x: 0, z: 0, hpLeft: 1 },
@@ -114,6 +113,8 @@ describe("event → sound id", () => {
     }
     expect(ids.slice(0, 4)).toEqual(["key-lock", "key-letter", "key-word", "key-wrong"]);
     expect(soundFor(events[8]!, 0, world)).toBe("kiem-ultimate");
+    // Sword Ward r16 (20/12): the ward's start is voiced by the lab's takes on the aegis marks (sword-guard-r16.ts).
+    expect(soundFor({ tick, type: "ward", stage: "start", wardId: 1, seat: 0, origin: { x: 0, z: 0 }, charges: 3 }, 0, world)).toBeNull();
     expect(soundFor(events[9]!, 0, world)).toBe("kiem-dash");
   });
 

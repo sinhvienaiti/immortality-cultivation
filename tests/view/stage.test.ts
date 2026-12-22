@@ -188,3 +188,35 @@ describe("the whole grey-box view (integration wiring)", () => {
     expect(renderer.layers.fx.children).toHaveLength(0);
   });
 });
+
+
+describe("xa127 results retain FX pools until teardown", () => {
+  it("clears twice without disposing and can cast again in the same pool", () => {
+    const renderer = fakeRenderer();
+    Object.assign(renderer, { addOverlay: () => () => {}, camera: new THREE.PerspectiveCamera(), stage: { size: { width: 1280, height: 720 } } });
+    const view = createGreyBoxView(renderer);
+    const pool = view.fx.swords;
+    const capacity = pool.capacity;
+    let fxDisposals = 0, poolDisposals = 0;
+    const disposeFx = view.fx.dispose.bind(view.fx);
+    const disposePool = pool.dispose.bind(pool);
+    view.fx.dispose = () => { fxDisposals++; disposeFx(); };
+    pool.dispose = () => { poolDisposals++; disposePool(); };
+    for (let replay = 0; replay < 3; replay++) {
+      pool.cast(0, 0, 2, -8); pool.update(.01);
+      expect(pool.live).toBeGreaterThan(0);
+      view.clear(); view.clear();
+      expect(pool.live).toBe(0);
+      expect(view.fx.swords).toBe(pool);
+      expect(pool.capacity).toBe(capacity);
+      expect(fxDisposals).toBe(0);
+      expect(poolDisposals).toBe(0);
+    }
+    view.dispose();
+    expect(fxDisposals).toBe(1);
+    expect(poolDisposals).toBe(1);
+    disposeFx();
+    expect(poolDisposals).toBe(1);
+    expect(renderer.layers.fx.children).toHaveLength(0);
+  });
+});

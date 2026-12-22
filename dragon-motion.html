@@ -10,6 +10,15 @@
   <body>
     <!-- Dedicated dev-only entry; excluded from Vite build inputs. -->
     <div id="ic-lab"></div>
-    <script type="module" src="/src/lab/dragon-motion.ts"></script>
+    <script type="module">
+      const version = new URLSearchParams(location.search).get("v");
+      if (version === "xa151" || version === "xa151b" || version === "xa151c") {
+        await import("/src/lab/dragon-xa151.ts");
+      } else if (version === "kunpeng") {
+        await import("/src/lab/kunpeng-main.ts");
+      } else {
+        await import("/src/lab/dragon-motion.ts");
+      }
+    </script>
   </body>
 </html>

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { uploadLivePrefix } from "./buffer-upload";
 import type { Presenter, Projector } from "../app/contracts";
 import type { BeastState } from "../content/types";
 import type { ActorsView, Point3 } from "./actors";
@@ -112,7 +113,7 @@ export function createFoeBadges(host: THREE.Group, options: {
       }
       mesh.count = count;
       mesh.visible = count > 0;
-      if (count) { mesh.instanceMatrix.needsUpdate = true; roles.needsUpdate = true; }
+      if (count) { uploadLivePrefix(mesh.instanceMatrix, count); uploadLivePrefix(roles, count); }
     },
     dispose() {
       disposed = true;

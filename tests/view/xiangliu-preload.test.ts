@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fitSize, uploadSpread } from "../../src/view/xiangliu-fx/preload";
 
 describe("Xiangliu texture preload", () => {
@@ -61,4 +61,37 @@ describe("Xiangliu texture preload", () => {
       return { name: `atlas-${ms}`, w: ms * 64, h: ms * 32, ms };
     }));
   });
+});
+
+
+it("xa141 closes every unique bitmap outside dispose, one per idle task", async () => {
+  const { closeXiangliuImages } = await import("../../src/view/xiangliu-boss");
+  const tasks: (() => void)[] = [];
+  vi.stubGlobal("requestIdleCallback", (task: () => void, options: IdleRequestOptions) => {
+    expect(options.timeout).toBe(100); tasks.push(task); return tasks.length;
+  });
+  try {
+    const images = Array.from({ length: 12 }, () => ({ close: vi.fn() }));
+    closeXiangliuImages([...images, images[0]!, {}]);
+    closeXiangliuImages(images);
+    expect(images.every(image => image.close.mock.calls.length === 0)).toBe(true);
+    for (let i = 0; i < images.length; i++) {
+      expect(tasks).toHaveLength(1); tasks.shift()!();
+      expect(images.filter(image => image.close.mock.calls.length === 1)).toHaveLength(i + 1);
+    }
+    expect(tasks).toHaveLength(0);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("xa141 drains bitmap releases with timers when idle callbacks are unavailable", async () => {
+  const { closeXiangliuImages } = await import("../../src/view/xiangliu-boss");
+  vi.useFakeTimers(); vi.stubGlobal("requestIdleCallback", undefined);
+  try {
+    const images = [{ close: vi.fn() }, { close: vi.fn() }];
+    closeXiangliuImages(images);
+    expect(images[0]!.close).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    for (const image of images) expect(image.close).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
 });

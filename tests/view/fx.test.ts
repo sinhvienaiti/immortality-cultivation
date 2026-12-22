@@ -291,3 +291,28 @@ describe("Crescent Barrage feedback", () => {
     expect(sample("lac-kiem-tran")).toBeLessThan(0.016);
   });
 });
+
+it("switches both damage number paths live without muting impacts", () => {
+  const log = newLog();
+  let enabled = false, calls = 0, owned = true;
+  const fx = createFx(fakeRenderer(), {
+    deps:{ ...fakeDeps(log), swordNumbers:{ number() { calls++; return owned; } } },
+    damageNumbers: () => enabled,
+  });
+  fx.onEvents([hit()],world());
+  expect(calls).toBe(0);
+  expect(log.numbers).toHaveLength(0);
+  enabled = true;
+  fx.onEvents([hit()],world());
+  expect(calls).toBe(1);
+  expect(log.numbers).toHaveLength(0);
+  owned = false;
+  fx.onEvents([hit()],world());
+  expect(log.numbers).toHaveLength(1);
+  enabled = false;
+  fx.onEvents([hit()],world());
+  expect(calls).toBe(2);
+  expect(log.numbers).toHaveLength(1);
+  expect(log.sparks).toHaveLength(4);
+  fx.dispose();
+});

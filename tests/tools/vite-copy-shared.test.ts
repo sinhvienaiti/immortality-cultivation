@@ -17,7 +17,7 @@ async function files(folder: string, prefix = ""): Promise<string[]> {
 describe("557b: shared folders in production", () => {
   it("wires the serve and build counterparts with their respective apply modes", () => {
     const plugins = config.plugins as ReturnType<typeof copySharedFolders>[];
-    expect(plugins.map(p => [p.name, p.apply])).toEqual([["game-kit-shared-folders", "serve"], ["ic-copy-shared-folders", "build"]]);
+    expect(plugins.map(p => [p.name, p.apply])).toEqual([["game-kit-shared-folders", "serve"], ["ic-copy-shared-folders", "build"], ["battle-preload", "build"]]);
   });
 
   it("lists exactly every file mounted by dev at the same URL, including the loaded index", async () => {

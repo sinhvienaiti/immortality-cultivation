@@ -1,3 +1,4 @@
+import { prepareModelMaps } from "./model-maps";
 /** A3's authored materials, +z front and clips, on the game's walker. */
 import * as THREE from "three";
 import { HERO_ASSETS } from "../content/hero-assets";
@@ -45,6 +46,7 @@ export function disposeHeroA3(walker: Walker): void {
 
 export async function loadHeroA3(heightM: number): Promise<Walker> {
   const gltf = await loadModel(HERO_ASSETS.model);
+  await prepareModelMaps(gltf.scene, HERO_ASSETS.model, "hero");
   // Measure the bind pose, before the mixer samples Idle or a replacement sword is attached.
   gltf.scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(gltf.scene);
@@ -67,6 +69,7 @@ export async function loadHeroA3(heightM: number): Promise<Walker> {
 
   try {
     const sword = await loadModel(HERO_ASSETS.sword);
+    await prepareModelMaps(sword.scene, HERO_ASSETS.sword, "hero");
     const socket = walker.socket("sword_float");
     if (socket === null) {
       const unused = createWalker(sword.scene, []);

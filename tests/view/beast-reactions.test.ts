@@ -2,9 +2,9 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import type { BeastState, FeedbackTier, HitSource, LocalState, SimEvent, World } from "../../src/content/types";
-import { createActors, DEATH_S, drawSize, HIT_ATTACK_S, HIT_FLASH_MAX, HIT_FLASH_S, HIT_LEAN_MAX, HIT_TINT } from "../../src/view/actors";
+import { ICE_HIT_TINT, ICE_HOP_M, createActors, DEATH_S, drawSize, HIT_ATTACK_S, HIT_FLASH_MAX, HIT_FLASH_S, HIT_LEAN_MAX, HIT_TINT } from "../../src/view/actors";
 import { BEAST_MOTE_CAPACITY, BEAST_MOTE_MIN_M, createBeastMotes } from "../../src/view/beast-motes";
-import { CROWD_LOOKS } from "../../src/view/crowd";
+import { CROWD_LOOKS, TINT } from "../../src/view/crowd";
 import { placeCamera, VIEW, type Renderer3D } from "../../src/view/renderer";
 
 function renderer(): Renderer3D {
@@ -16,7 +16,7 @@ function beast(slot = 0, over: Partial<BeastState> = {}): BeastState {
     posture: null, hardUntil: -1, slows: [], ...over } as BeastState;
 }
 function hit(b: BeastState, source: HitSource = "auto", tier: FeedbackTier = 5): SimEvent {
-  return { tick: 1, type: "hit", beast: { slot: b.slot, serial: b.serial }, source, tier, x: 0, z: -10, amount: 1, damageType: "physical" } as SimEvent;
+  return { tick: 1, type: "hit", seat: 0, beast: { slot: b.slot, serial: b.serial }, source, tier, x: 0, z: -10, amount: 1, damageType: "physical" } as SimEvent;
 }
 function death(b: BeastState, by: HitSource = "slot2", tier: FeedbackTier = 3): SimEvent {
   return { tick: 1, type: "death", beast: { slot: b.slot, serial: b.serial }, species: b.species,
@@ -27,12 +27,12 @@ function fixture(reduced = false, enabled = true, over: Partial<BeastState> = {}
   const texture = new THREE.Texture();
   const actors = createActors(r, { capacity: 100, reduced: () => reduced, hitReactions: enabled, moteTexture: texture, loadBoss: () => new Promise(() => {}) });
   const b = beast(0, over);
-  const w = { tick: 1, beasts: { list: [b] } } as unknown as World;
+  const w = { tick: 1, beasts: { list: [b] }, seats: [{ loadout: {} }] } as unknown as World & { tick: number; seats: { loadout: { slot4?: string } }[] };
   const info = { dt: 0, worldDt: 0, alpha: 1, now: 0, local: {} as LocalState } satisfies FrameInfo;
-  const record = { flash: 0, knockX: 0, knockZ: 0, squash: 1, dissolve: 0, lift: 0 };
+  const record = { tint: 0, tintMix: 0, flash: 0, knockX: 0, knockZ: 0, squash: 1, dissolve: 0, lift: 0 };
   const write = actors.crowd.set.bind(actors.crowd);
   vi.spyOn(actors.crowd, "set").mockImplementation((id, s) => {
-    record.flash = s.flash; record.knockX = s.knockX ?? 0; record.knockZ = s.knockZ ?? 0;
+    record.tint = s.tint; record.tintMix = s.tintMix ?? 0; record.flash = s.flash; record.knockX = s.knockX ?? 0; record.knockZ = s.knockZ ?? 0;
     record.squash = s.squash; record.dissolve = s.dissolve; record.lift = s.lift ?? 0;
     write(id, s);
   });
@@ -47,33 +47,83 @@ function fixture(reduced = false, enabled = true, over: Partial<BeastState> = {}
   frame(0);
   return { r, texture, actors, b, w, record, probe, frame,
     send(source: HitSource = "auto", tier: FeedbackTier = 5) { actors.onEvents([hit(b, source, tier)], w); },
-    frost() { actors.onEvents([{ tick: 1, type: "skill-fx", seat: 0, skill: "frost-lance", stage: "frost-hit", x: 0, z: 0,
-      toX: 0, toZ: -10, count: 1, frost: { castId: 1, castTick: 0, launchTick: 0, impactTick: 1, radiusMm: 5000,
-        beast: { slot: b.slot, serial: b.serial }, holdTicks: 20 } }], w); },
+    /** Ice Meteor Rain's frost-hit: strike `k`; the sim has already moved the body by `pushM` along +x. */
+    frost(k = 6, pushM = 0) {
+      const x = b.x / 60, z = b.z / 60; // u → mm
+      (b as { x: number }).x += pushM * 60_000;
+      actors.onEvents([{ tick: 1, type: "skill-fx", seat: 0, skill: "frost-lance", stage: "frost-hit", x: 0, z: 0, toX: 0, toZ: -10, count: 0,
+        frost: { stage: "frost-hit", castId: 1, castTick: 0, k, beast: { slot: b.slot, serial: b.serial }, x, z, toX: x + pushM * 1000, toZ: z, pushMm: pushM * 1000, holdTicks: 0 } }], w);
+      w.tick += 1;
+    },
     kill(by: HitSource = "slot2", tier: FeedbackTier = 3) { b.alive = false; actors.onEvents([death(b, by, tier)], w); },
     dispose() { actors.dispose(); texture.dispose(); },
   };
 }
 
 describe("beast hit reactions (view only)", () => {
-  it("xa7 v4: tosses Frost victims 0.8 m and lands within 0.42 s, including same-hit deaths, without moving the sim", () => {
-    for (const killed of [false, true]) {
-      const f = fixture();
+  it("ice meteor rain v13: the lab's one hop (0.84 m under a meteor after a 32 ms hold, 0.55 m under the finish), same-hit deaths included, without moving the sim", () => {
+    for (const killed of [false, true]) for (const k of [6, 5]) {
+      const f = fixture(), hop = k === 5 ? ICE_HOP_M.finish : ICE_HOP_M.rain, hold = k === 5 ? 0 : 0.032;
+      f.w.seats[0]!.loadout.slot4 = "frost-lance";
       const sim = { x: f.b.x, y: f.b.y, z: f.b.z };
       f.send("slot4");
       if (killed) f.kill("slot4");
-      f.frost(); f.frame(0);
+      f.frost(k); f.frame(0);
       expect(f.record.lift).toBe(0);
-      f.frame(0.045); expect(f.record.lift).toBeGreaterThan(0.5);
-      f.frame(0.12); expect(f.record.lift).toBeCloseTo(0.8, 9);
-      f.frame(0.27); expect(f.record.lift).toBeCloseTo(0.4, 9);
-      f.frame(0.42); expect(f.record.lift).toBe(0);
+      expect(Math.abs(f.record.knockX) + Math.abs(f.record.knockZ)).toBeCloseTo(0, 9); // No spring kick under the hop.
+      if (k === 6) { f.frame(0.03); expect(f.record.lift).toBe(0); }
+      f.frame(hold + 0.24); expect(f.record.lift).toBeCloseTo(hop, 9);
+      f.frame(hold + 0.48); expect(f.record.lift).toBeCloseTo(0, 9);
       expect({ x: f.b.x, y: f.b.y, z: f.b.z }).toEqual(sim);
       f.dispose();
     }
   });
 
-  it("keeps Frost lift disabled under reduced motion and the previous-reaction control", () => {
+  it("ice meteor rain v13: flashes three frames under the 0.9 ceiling, then wears an ice glaze that is gone by 2.1 s", () => {
+    for (const [k, rgb] of [[6, ICE_HIT_TINT.rain], [5, ICE_HIT_TINT.finish]] as const) {
+      expect(Math.max(...rgb)).toBeLessThanOrEqual(0.9);
+      const f = fixture(); f.w.seats[0]!.loadout.slot4 = "frost-lance";
+      f.send("slot4"); f.frost(k);
+      const flash = [];
+      for (let i = 0; i < 6; i += 1) { f.frame(i / 60); flash.push(f.record.flash); }
+      expect(flash).toEqual([1, 1, 1, 0, 0, 0]);
+      expect(Array.from(f.probe.slice(0, 3))).toEqual(rgb.map(Math.fround));
+      f.frame(1.3); expect(f.record.tint).toBe(TINT.frost); expect(f.record.tintMix).toBeCloseTo(0.62, 9);
+      f.frame(1.75); expect(f.record.tintMix).toBeCloseTo(0.31, 9);
+      f.frame(2.11); expect(f.record.tint).toBe(TINT.none);
+      f.dispose();
+    }
+  });
+
+  it("ice meteor rain v13: pushes ease out, and a second blow 8 ticks later never makes the body jump", () => {
+    const f = fixture(); f.w.seats[0]!.loadout.slot4 = "frost-lance";
+    const drawn = () => { const p = { x: 0, y: 0, z: 0 }; f.actors.locate(f.b.slot, f.b.serial, "base", p); return p.x + f.record.knockX; };
+    let x = drawn(), y = f.record.lift, stepX = 0, stepY = 0;
+    const run = (from: number, to: number) => { for (let i = from; i < to; i += 1) { f.frame(i / 60); stepX = Math.max(stepX, Math.abs(drawn() - x)); stepY = Math.max(stepY, Math.abs(f.record.lift - y)); x = drawn(); y = f.record.lift; } };
+    f.frost(0, 1.035); f.frame(0); expect(drawn()).toBeCloseTo(0, 6); // Moved by the sim, still drawn where it stood.
+    run(1, 60); const alone = { x: stepX, y: stepY };
+    expect(x).toBeCloseTo(1.035, 6); expect(y).toBeCloseTo(0, 9);
+    f.dispose();
+    const g = fixture(); g.w.seats[0]!.loadout.slot4 = "frost-lance";
+    const at = () => { const p = { x: 0, y: 0, z: 0 }; g.actors.locate(g.b.slot, g.b.serial, "base", p); return p.x + g.record.knockX; };
+    g.frost(0, 1.035); g.frame(0); let gx = at(), gy = g.record.lift, mx = 0, my = 0;
+    for (let i = 1; i < 90; i += 1) {
+      if (i === 8) g.frost(6, 0.915);
+      g.frame(i / 60); mx = Math.max(mx, Math.abs(at() - gx)); my = Math.max(my, Math.abs(g.record.lift - gy)); gx = at(); gy = g.record.lift;
+    }
+    expect(gx).toBeCloseTo(1.95, 6); expect(gy).toBeCloseTo(0, 9);
+    expect(mx).toBeLessThanOrEqual(alone.x * 1.25); expect(my).toBeLessThanOrEqual(alone.y * 1.6);
+    g.dispose();
+  });
+
+  it("ice meteor rain v13: a king never hops or slides, and keeps its own spring in the ice colour", () => {
+    const f = fixture(false, true, { boss: true, species: "thiet-boi-lang-vuong", tier: "boss" }); f.w.seats[0]!.loadout.slot4 = "frost-lance";
+    f.send("slot4"); f.frost(5); f.frame(0); f.frame(0.24);
+    expect(f.record.lift).toBe(0); expect(Array.from(f.probe.slice(0, 3))).toEqual(ICE_HIT_TINT.rain.map(Math.fround));
+    f.dispose();
+  });
+
+  it("keeps the ice hop disabled under reduced motion and the previous-reaction control", () => {
     for (const [reduced, enabled] of [[true, true], [false, false]] as const) {
       const f = fixture(reduced, enabled); f.frost(); f.frame(0.09);
       expect(f.record.lift).toBe(0);
@@ -82,8 +132,8 @@ describe("beast hit reactions (view only)", () => {
     }
   });
 
-  it("has all ten HitSource colours with linear RGB channels <= 0.9", () => {
-    expect(Object.keys(HIT_TINT).sort()).toEqual(["auto", "slot1", "slot2", "slot4", "slot5", "seal", "cleanse", "mechanism", "consumable", "formation"].sort());
+  it("has all eleven HitSource colours with linear RGB channels <= 0.9", () => {
+    expect(Object.keys(HIT_TINT).sort()).toEqual(["auto", "slot1", "slot2", "slot3", "slot4", "slot5", "seal", "cleanse", "mechanism", "consumable", "formation"].sort());
     for (const rgb of Object.values(HIT_TINT)) for (const channel of rgb) {
       expect(channel).toBeGreaterThanOrEqual(0); expect(channel).toBeLessThanOrEqual(0.9);
     }

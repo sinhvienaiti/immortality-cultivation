@@ -1,3 +1,5 @@
+import { BossArt } from "./boss-art";
+import { debugVisibleCounts } from "./skills/fxkit";
 /** Approved Taotie A rig, Xiangliu pit art and painted library components.
  * VFX_STANDARD / SKILL_VFX_RECIPE §§6,9: charge, caster release, inward travel, contact, aftermath.
  * Geometry only places art. Remote vortex, three lobbed bronze blocks and a 3.5 m golden beam; sim owns every contact.
@@ -24,8 +26,17 @@ import { uploadSpread } from "./xiangliu-fx/preload";
 
 const FX = "/assets/immortality-cultivation/fx/xiangliu/";
 const BRONZE = new THREE.Color("#ffad52");
-export interface TaotieModel extends BossModel { observe(world: World): void }
+export interface TaotieModel extends BossModel {
+  debugPoolCounts(): { live: number; capacity: number; kind: "visible" };
+  clearFx(): void;
+ observe(world: World): void }
 export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boolean = () => false): Promise<TaotieModel> {
+  const art = new BossArt();
+  try { return await buildTaotieModel(art, renderer, reduced); }
+  catch (error) { art.dispose(); throw error; }
+}
+
+async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () => boolean): Promise<TaotieModel> {
   let observed: World | null = null;
   const body = await loadBossModel("taotie", TAOTIE.heightMm);
   body.root.name = "boss-taotie-approved-31-bones";
@@ -62,8 +73,6 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       mat.needsUpdate = true;
     }
   });
-  const loader = new THREE.TextureLoader();
-  const loadedTextures: THREE.Texture[] = []; let loadFailed = false;
   const textures = await Promise.all([
     FORMATION_ROOT + "sigils/earth/earth-hex.png", FORMATION_ROOT + "sigils/earth/earth-crack.png",
     FORMATION_ROOT + "ice-ult/glint.png", FORMATION_ROOT + "ice-ult/dust.png",
@@ -75,10 +84,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     FX + "fire/fire-spark-spray.atlas.png", FX + "metal-ult/impact-crack-b.png",
     // v9: bronze mass and aftermath (library): ink smoke ring, molten ground mark, a faceted shard for thrown fragments.
     FX + "boss/boss-death-ink-smoke-ring.atlas.png", FX + "fire/fire-ground-mark.atlas.png", "/assets/immortality-cultivation/fx/frost-lance/ice-ult/shard-2.png",
-  ].map(async file => { const t = await loader.loadAsync(file); t.name = file; t.colorSpace = THREE.SRGBColorSpace;
-    if (loadFailed) t.dispose(); else loadedTextures.push(t);
-    return t;
-  })).catch(error => { loadFailed = true; loadedTextures.forEach(t => t.dispose()); body.dispose(); throw error; });
+  ].map(file => art.acquire(file))).catch(error => { body.dispose(); throw error; });
   const [hex, crack, glint, dust, band, blast, groundCrack, pitArt, debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook, sprayBook, crackLines, smokeRing, groundMark, shard] = textures as THREE.Texture[];
   // Every entry is loaded by the fixed list above.
   if (!hex || !crack || !glint || !dust || !band || !blast || !groundCrack || !columnBook || !flowBook || !pitArt || !debris || !orbArt || !impactArt || !ashBook || !waveBook || !releaseBook || !fireBook || !sprayBook || !crackLines || !smokeRing || !groundMark || !shard) throw new Error("Incomplete Taotie art");
@@ -124,7 +130,7 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
   const anchor = (socket: THREE.Object3D, out: THREE.Vector3): void => { socket.getWorldPosition(out); body.root.worldToLocal(out); };
   // v7 (Claude, owner 01/12): the approved Xiangliu kit carries charge, release, travel, impact and bite (taotie-skill-fx.ts);
   // this file keeps Taotie's own pieces: earth formations, lit ornament, the suction vortex, cauldron shells; taotie-strike-fx.ts the per-hit waves, columns and aftermath.
-  const skill = await createTaotieSkillFx(renderer).catch(error => { formations.forEach(f => f.dispose()); textures.forEach(t => t.dispose()); body.dispose(); throw error; });
+  const skill = await createTaotieSkillFx(renderer).catch(error => { formations.forEach(f => f.dispose()); body.dispose(); throw error; });
   const kit = skill.kit;
   // v8 (Claude, round 8 judges on v7): Taotie's own per-attack columns, waves, aftermath, beam, charges and hit shoves.
   const strike = createTaotieStrikeFx(renderer.scene, renderer.camera, { flow: flowBook, column: columnBook, band, glint, dust, ringBurst: waveBook, crackGlow: groundCrack, crackLines, hex, crack, spray: sprayBook, release: releaseBook, smokeRing, debrisRing: debris, groundMark, shard }, kit, reduced);
@@ -270,6 +276,11 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
     return Math.atan2(ndcB.y - ndcA.y, (ndcB.x - ndcA.x) * renderer.camera.aspect);
   };
   return {
+    debugPoolCounts() {
+      const counts = [debugVisibleCounts(group), skill.kit.debugPoolCounts(), strike.debugPoolCounts()];
+      return { live: counts.reduce((n, c) => n + c.live, 0), capacity: counts.reduce((n, c) => n + c.capacity, 0), kind: "visible" };
+    },
+    clearFx() { (this as TaotieModel).clear?.(); },
     observe(world): void {
       observed = world;
       const meal = world.boss.taotie?.empoweredAt ?? -1;
@@ -518,13 +529,20 @@ export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boole
       if (reduced()) shake = 0;
       devour.sample((instance.dissolve ?? 0) > 0 ? null : observed, dt);
     },
+    clear(): void {
+      active = false; shake = flash = dim = 0;
+      strike.clear(); strike.restoreBodies(); kit.clear(); devour.clear();
+      group.visible = false;
+      for (const f of formations) f.group.visible = false;
+      sparks.clear(); dusts.clear();
+    },
     dispose(): void {
       active = false; shake = flash = dim = 0; body.root.visible = false; devour.dispose(); strike.restoreBodies(); strike.dispose(); skill.dispose();
       if (scene.onBeforeRender === ownBefore) scene.onBeforeRender = before;
       if (scene.onAfterRender === ownAfter) scene.onAfterRender = afterRender;
       restores.forEach(restore => restore()); observed = null; group.removeFromParent(); formations.forEach(f => f.dispose()); streams.forEach(s => s.strip.dispose());
       sparks.clear(); dusts.clear(); sparks.mesh.geometry.dispose(); (sparks.mesh.material as THREE.Material).dispose(); dusts.mesh.geometry.dispose(); (dusts.mesh.material as THREE.Material).dispose();
-      geo.dispose(); cauldronGeometry.dispose(); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose()); body.dispose();
+      geo.dispose(); cauldronGeometry.dispose(); materials.forEach(m => m.dispose()); art.dispose(); body.dispose();
     },
   };
 }

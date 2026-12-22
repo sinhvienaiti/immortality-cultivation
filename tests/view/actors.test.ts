@@ -91,6 +91,31 @@ describe("beast look rules", () => {
 });
 
 describe("the actors view", () => {
+  it("starts a surviving Cloudpiercer victim at contact, then lifts and lands at the pushed position", () => {
+    const actors = createActors(fakeRenderer(), { capacity: 8 });
+    const wolf = beast(0), w = world(72, [wolf]);
+    Object.assign(w, { survival: {} });
+    let x = 0, lift = 0;
+    const set = actors.crowd.set.bind(actors.crowd);
+    actors.crowd.set = (id, state) => { x = state.x + (state.knockX ?? 0); lift = state.lift ?? 0; set(id, state); };
+    actors.frame(w, info(1 / 60));
+    wolf.x = 6 * M;
+    w.tick++;
+    actors.onEvents([{ type: "hit", tick: 72, seat: 0, amount: 720, damageType: "typed", bucket: "typed",
+      source: "slot2", tier: 3, grade: "good", x: 0, z: -10, hpLeft: 100, beast: { slot: 0, serial: wolf.serial },
+      cleave: { launchTick: 0, powerPm: 1000 } }], w);
+    actors.frame(w, info(1 / 60, 0, 0));
+    expect(Math.abs(x)).toBeLessThan(.5);
+    actors.frame(w, info(1 / 60, .5, 160));
+    expect(lift).toBeGreaterThan(1);
+    expect(x).toBeGreaterThan(0);
+    expect(x).toBeLessThan(6);
+    actors.frame(w, info(1 / 60, 0, 600));
+    expect(lift).toBe(0);
+    expect(x).toBeCloseTo(6);
+    actors.dispose();
+  });
+
   it("adds every live beast to the crowd, interpolates between ticks and locates it", () => {
     const renderer = fakeRenderer();
     const actors = createActors(renderer, { capacity: 64 });

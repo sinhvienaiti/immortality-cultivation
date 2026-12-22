@@ -186,11 +186,11 @@ describe("T4 graded cast and aftermath", () => {
     w.tick = strike.tick; stepSkills(w); expect(beast.hp).toBeLessThan(10000);
   });
   it("scales Swordfall radius, beat damage and the talisman 20W cap", () => {
-    const w = setup(); resolveCast(w, castFor("swordfall-formation")); w.tick = 12; stepSkills(w);
+    const w = setup(); resolveCast(w, castFor("swordfall-formation")); w.tick = 0; stepSkills(w);
     const zone = w.skills.zones[0]!;
-    expect(zone.radiusU).toBe(mmToU(13650));
+    expect(zone.radiusU).toBe(mmToU(9100));
     expect(zone.cap).toBe(mulDiv(mulDiv(wHpOf(w, 2000), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
-    expect(zone.beatHp).toBe(mulDiv(mulDiv(wHpOf(w, 55), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
+    expect(zone.beatHp).toBe(mulDiv(mulDiv(wHpOf(w, 60), SURVIVAL.skillDamagePm.slot4, 1000), 1500, 1000));
   });
   it("uses Celestial 14W total, scales every per-beast cap and radius, no energy or held cast", () => {
     const w = setup(); expect(resolveCast(w, castFor("celestial-sword-rain"))).toBe(true);

@@ -28,11 +28,12 @@ it("counts the final key once, wrong letters too, and only resolved typed casts 
   expect(slotTypingShares([1, 2, 3, 4])).toEqual([10, 20, 30, 40]);
   expect(slotTypingShares([1, 2, 3, 4]).reduce((a, b) => a + b, 0)).toBe(100);
 });
-it("slot 3 has real words, keys and successful uses despite zero HP (seed 1)", () => {
+it("slot 3 has real words, keys and successful uses, and its r16 stabs deal HP (seed 1)", () => {
   const r = runSurvival({ seed: 1, preset: "balanced", bot: "standard", policy: "stand", skillMode: "talisman" });
   expect(r.slotTyping!.keys[3]).toBeGreaterThan(0);
   expect(r.slotTyping!.uses[3]).toBeGreaterThan(0);
-  expect(r.damage.typedBySlot[3]).toBe(0);
+  // Sword Ward r16 (20/12/2026): the ward still deals nothing, its three sword stabs do.
+  expect(r.damage.typedBySlot[3]).toBeGreaterThan(0);
   expect(slotTypingShares(r.slotTyping!.keys.slice(1,5)).reduce((a,b)=>a+b,0)).toBeCloseTo(100,10);
 }, 20000);
 it("separates error failures from timeout and overlap without relabelling low accuracy", () => {

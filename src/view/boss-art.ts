@@ -1,0 +1,50 @@
+import * as THREE from "three";
+
+import { loadArt, hasSidecar } from "./ktx2-assets";
+
+interface Entry { ready: Promise<THREE.Texture>; refs: number; close?: (image: ImageBitmap) => void }
+const sources = new Map<string, Entry>();
+const wood = "/assets/immortality-cultivation/fx/xiangliu/wood-ult/";
+
+/** Keep samplers local. Three shares a GL allocation only for identical Source + sampler. */
+export class BossArt {
+  private readonly held = new Map<string, { entry: Entry; ready: Promise<THREE.Texture> }>();
+  private readonly loader = new THREE.TextureLoader();
+
+  constructor(private readonly load: (url: string) => Promise<THREE.Texture> = url => this.loader.loadAsync(url),
+    private readonly close?: (image: ImageBitmap) => void) {}
+
+  acquire(path: string): Promise<THREE.Texture> {
+    const url = path === wood + "sprout-leaf.png" ? wood + "leaf.png" : path;
+    const own = this.held.get(url);
+    if (own) return own.ready;
+    let entry = sources.get(url);
+    if (!entry) {
+      const ready = hasSidecar(url) ? loadArt(url, this.load, !this.close) : this.load(url);
+      entry = { ready, refs: 0, close: this.close };
+      sources.set(url, entry);
+      void ready.catch(() => { if (sources.get(url) === entry) sources.delete(url); });
+    }
+    entry.refs++;
+    const ready = entry.ready.then(source => {
+      const t = source.clone();
+      t.name = url.slice(url.lastIndexOf("/") + 1);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    });
+    this.held.set(url, { entry, ready });
+    return ready;
+  }
+
+  dispose(): void {
+    for (const [url, { entry, ready }] of this.held) {
+      const last = --entry.refs === 0;
+      if (last && sources.get(url) === entry) sources.delete(url);
+      void ready.then(t => {
+        t.dispose();
+        if (last && t.image?.close) entry.close?.(t.image);
+      }, () => {});
+    }
+    this.held.clear();
+  }
+}

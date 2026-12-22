@@ -49,9 +49,10 @@ const VERTEX = `varying vec2 vUv;
   void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 /** Atlas cell with a cross-fade to the next frame. `keyed` turns a black-background clip into normal-blended art (alpha from
  * its brightness) so the burst's dark rocks stay dark instead of vanishing under additive blending; `core` lifts the
- * brightest pixels toward white (the bolt's hot core, the art's own shape). */
+ * brightest pixels toward white (the bolt's hot core, the art's own shape); `desat` greys the art before the tint (round 2: the
+ * earth burst's orange core becomes earth and dust, so dust and lightning stay the accent). */
 const FRAGMENT = `uniform sampler2D atlas; uniform vec2 grid; uniform float frames; uniform float frame; uniform float alpha;
-  uniform vec3 tint; uniform float keyed; uniform float core; varying vec2 vUv;
+  uniform vec3 tint; uniform float keyed; uniform float core; uniform float desat; varying vec2 vUv;
   vec4 cell(float index) {
     vec2 c = vec2(mod(index, grid.x), grid.y - 1.0 - floor(index / grid.x));
     return texture2D(atlas, (c + mix(vec2(.004), vec2(.996), vUv)) / grid);
@@ -62,7 +63,8 @@ const FRAGMENT = `uniform sampler2D atlas; uniform vec2 grid; uniform float fram
     float edge = smoothstep(0.0, .07, min(min(vUv.x, vUv.y), min(1.0 - vUv.x, 1.0 - vUv.y)));
     float m = max(ink.r, max(ink.g, ink.b));
     float a = mix(ink.a, smoothstep(.035, .24, m), keyed);
-    vec3 rgb = ink.rgb * tint + core * pow(m, 3.0);
+    vec3 src = mix(ink.rgb, vec3(dot(ink.rgb, vec3(.3, .59, .11))), desat);
+    vec3 rgb = src * tint + core * pow(m, 3.0);
     gl_FragColor = vec4(rgb, a * alpha * edge);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -95,25 +97,35 @@ function strobe(age: number, t: number, d: number): number {
   return (1 - x) ** 1.4 * (x < .3 ? 1 : .5 + .5 * Math.cos((x - .3) * 26));
 }
 
-/** Flash schedule (rise clock): t, duration, strength, whether a bolt breaks out of the cloud. The first three crackle in
- * the cracks during the charge; the rest light the dust column from within while the heads come up through it. */
+/** Flash schedule (rise clock): t, duration, strength, whether a bolt escapes the cloud to the ground. The first three
+ * crackle in the cracks during the charge. Round 2 (blind judges: "the whole cloud washes lavender in step"): irregular,
+ * denser, with double strikes, each lighting one spot of the dust from inside. */
 const FLASHES: readonly { t: number; d: number; k: number; out: boolean; ground: boolean }[] = [
   { t: .22, d: .07, k: .35, out: false, ground: true }, { t: .47, d: .06, k: .45, out: false, ground: true },
   { t: .66, d: .08, k: .6, out: false, ground: true },
-  { t: 1.22, d: .16, k: 1, out: true, ground: false }, { t: 1.46, d: .09, k: .55, out: false, ground: false },
-  { t: 1.72, d: .15, k: .95, out: false, ground: false }, { t: 1.98, d: .14, k: .9, out: true, ground: false },
-  { t: 2.26, d: .09, k: .6, out: false, ground: false }, { t: 2.55, d: .14, k: .85, out: true, ground: false },
-  { t: 2.92, d: .1, k: .55, out: false, ground: false }, { t: 3.4, d: .08, k: .4, out: false, ground: false },
-  { t: 3.95, d: .07, k: .28, out: false, ground: false },
+  { t: 1.08, d: .1, k: .7, out: false, ground: false }, { t: 1.24, d: .14, k: 1, out: true, ground: false },
+  { t: 1.31, d: .08, k: .7, out: false, ground: false }, { t: 1.52, d: .09, k: .6, out: false, ground: false },
+  { t: 1.66, d: .12, k: .9, out: false, ground: false }, { t: 1.74, d: .07, k: .6, out: false, ground: false },
+  { t: 1.93, d: .13, k: 1, out: true, ground: false }, { t: 2.12, d: .08, k: .55, out: false, ground: false },
+  { t: 2.27, d: .11, k: .85, out: false, ground: false }, { t: 2.34, d: .07, k: .6, out: false, ground: false },
+  { t: 2.52, d: .13, k: .95, out: true, ground: false }, { t: 2.76, d: .09, k: .6, out: false, ground: false },
+  { t: 2.98, d: .12, k: .8, out: true, ground: false }, { t: 3.05, d: .07, k: .5, out: false, ground: false },
+  { t: 3.34, d: .09, k: .5, out: false, ground: false }, { t: 3.7, d: .08, k: .4, out: false, ground: false },
+  { t: 4.05, d: .07, k: .28, out: false, ground: false },
 ];
+const FIRST_SKY = 3;
 
-const N_COLUMN = 18, N_ROLL = 18, N_CREEP = 6, N_INNER = 3, N_OUT = 3, N_GLOW = 2, N_ARCS = 3, N_RIM_ARCS = 2, N_MOTES = 6;
-/** Dust tints (linear multipliers on the grey Unity Labs puff): volcanic ash, the lava's under-glow, the flash's violet. */
-const DUST = new THREE.Color(1.22, 1.02, .82), DUST_ROLL = new THREE.Color(1.3, 1.12, .9);
-const LAVA_GLOW = new THREE.Color(.55, .2, .06), FLASH_LIT = new THREE.Color(1.05, .85, 1.5);
-const BOLT_TINT = new THREE.Color(1.35, 1.12, 1.5), ARC_TINT = new THREE.Color(1.1, .9, 1.6);
-/** A dust puff drawn additively in the flash colour: the cloud's own shape glowing from inside at each strike. */
-const GLOW_TINT = new THREE.Color(.68, .5, 1.2);
+const N_COLUMN = 18, N_ROLL = 18, N_CREEP = 6, N_BURST = 3, N_INNER = 2, N_OUT = 2, N_GLOW = 4, N_ZAP = 3, N_ARCS = 3,
+  N_GLITTER = 3, N_RIM_ARCS = 2, N_MOTES = 9;
+/** Dust tints (linear multipliers on the grey Unity Labs puff): ash dark at the foot, top-lit near the crown, the lava's
+ * under-glow, and the flash's violet where a strike lights the dust from inside. */
+const DUST_FOOT = new THREE.Color(.82, .68, .54), DUST_TOP = new THREE.Color(1.22, 1.04, .86), DUST_ROLL = new THREE.Color(1.25, 1.07, .86);
+const LAVA_GLOW = new THREE.Color(.5, .18, .05), FLASH_LIT = new THREE.Color(1.05, .85, 1.55);
+const BOLT_TINT = new THREE.Color(1.4, 1.15, 1.6), ARC_TINT = new THREE.Color(1.1, .9, 1.6);
+/** A small dust puff drawn additively in the flash colour: one patch of the cloud glowing from inside, dark at its edge. */
+const GLOW_TINT = new THREE.Color(.85, .62, 1.45);
+/** The earth burst, greyed and tinted earth-brown: rock and dust, not a fire core. */
+const EARTH_TINT = new THREE.Color(.44, .36, .28);
 
 export async function createXiangliuEmergeFx(base: string, load: LoadTexture): Promise<XiangliuEmergeFx> {
   const group = new THREE.Group();
@@ -132,7 +144,7 @@ export async function createXiangliuEmergeFx(base: string, load: LoadTexture): P
       uniforms: {
         atlas: { value: maps.get(id)! }, grid: { value: new THREE.Vector2(b.cols, b.rows) }, frames: { value: b.frames },
         frame: { value: 0 }, alpha: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) },
-        keyed: { value: blend === "keyed" ? 1 : 0 }, core: { value: 0 },
+        keyed: { value: blend === "keyed" ? 1 : 0 }, core: { value: 0 }, desat: { value: 0 },
       },
     });
     const mesh = new THREE.Mesh(plane, material);
@@ -145,31 +157,38 @@ export async function createXiangliuEmergeFx(base: string, load: LoadTexture): P
     return mesh;
   }
   const many = (n: number, make: (i: number) => Card): Card[] => Array.from({ length: n }, (_, i) => make(i));
+  const tintOf = (m: Card): THREE.Color => m.material.uniforms.tint!.value as THREE.Color;
   // Ground layers draw before the dust (renderOrder 1); the dust, bolts and burst sort by depth among themselves (2), so a
   // bolt placed inside the column is veiled by the puffs nearer the camera: the lightning stays hidden inside the cloud.
   const crack = card("crack", "normal", "crack", true, 1);
   const crackGlow = card("crackGlow", "add", "crack-glow", true, 1);
   const zap = card("zap", "add", "zap-crack", true, 1);
   const rocks = card("rocks", "add", "rock-ring", true, 1);
-  const burst = card("burst", "keyed", "earth-burst");
+  const bursts = many(N_BURST, (i) => card("burst", "keyed", `earth-burst-${i}`));
   const column = many(N_COLUMN, (i) => card("cloud", "normal", `dust-column-${i}`));
   const roll = many(N_ROLL, (i) => card("cloud", "normal", `dust-roll-${i}`));
   const creep = many(N_CREEP, (i) => card("cloud", "normal", `dust-creep-${i}`));
   const inner = many(N_INNER, (i) => card("bolt", "add", `bolt-inside-${i}`));
   const out = many(N_OUT, (i) => card("bolt", "add", `bolt-out-${i}`));
   const glow = many(N_GLOW, (i) => card("cloud", "add", `dust-glow-${i}`));
+  const zaps = many(N_ZAP, (i) => card("zap", "add", `zap-inside-${i}`));
   const arcs = many(N_ARCS, (i) => card("arcs", "add", `arcs-inside-${i}`));
+  const glitter = many(N_GLITTER, (i) => card("motes", "add", `glitter-${i}`));
   const rimArcs = many(N_RIM_ARCS, (i) => card("arcs", "add", `arcs-rim-${i}`));
   const motes = many(N_MOTES, (i) => card("motes", "add", `sparks-${i}`));
-  for (const b of [...inner, ...out]) { b.material.uniforms.core!.value = .9; (b.material.uniforms.tint!.value as THREE.Color).copy(BOLT_TINT); }
-  for (const a of [...arcs, ...rimArcs]) (a.material.uniforms.tint!.value as THREE.Color).copy(ARC_TINT);
-  for (const m of motes) (m.material.uniforms.tint!.value as THREE.Color).setRGB(1.5, 1.15, 1.9);
-  (crackGlow.material.uniforms.tint!.value as THREE.Color).setRGB(1.5, .62, .24);
-  (zap.material.uniforms.tint!.value as THREE.Color).setRGB(1.15, .85, 1.25);
-  (rocks.material.uniforms.tint!.value as THREE.Color).setRGB(1.25, .78, .48);
+  for (const b of [...inner, ...out]) { b.material.uniforms.core!.value = .9; tintOf(b).copy(BOLT_TINT); }
+  for (const z of zaps) { z.material.uniforms.core!.value = .5; tintOf(z).setRGB(1.3, 1.05, 1.5); }
+  for (const a of [...arcs, ...rimArcs]) tintOf(a).copy(ARC_TINT);
+  for (const g of glow) tintOf(g).copy(GLOW_TINT);
+  for (const m of motes) tintOf(m).setRGB(1.35, 1.1, 1.75);
+  for (const m of glitter) { m.material.uniforms.desat!.value = 1; tintOf(m).setRGB(.75, .62, 1.2); }
+  for (const b of bursts) { b.material.uniforms.desat!.value = .85; tintOf(b).copy(EARTH_TINT); }
+  tintOf(crackGlow).setRGB(.9, .38, .14);
+  tintOf(zap).setRGB(1.15, .85, 1.25);
+  rocks.material.uniforms.desat!.value = .7; tintOf(rocks).setRGB(.85, .72, .6);
 
   const light = { pos: new THREE.Vector3(), colour: new THREE.Color(), intensity: 0, distance: 24 };
-  const camQ = new THREE.Quaternion(), right = new THREE.Vector3(), up = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const camQ = new THREE.Quaternion(), right = new THREE.Vector3(), up = new THREE.Vector3(), tmp = new THREE.Vector3(), colTmp = new THREE.Color();
   const flashPos = FLASHES.map(() => new THREE.Vector3());
   const flashNow = new Float32Array(FLASHES.length);
   let prevAge = -1e-6;
@@ -194,146 +213,156 @@ export async function createXiangliuEmergeFx(base: string, load: LoadTexture): P
       };
       const keep = (i: number, n: number): boolean => !soft || i < Math.ceil(n / 2);
 
-      // Flash schedule and where each flash sits (inside the column: low and central for the charge's crack sparks).
+      // Flash schedule; each sky flash sits at one spot inside the dust (low and on the crack ring for the charge's sparks).
       let strongest = -1, strongestK = 0;
       for (let i = 0; i < FLASHES.length; i++) {
-        const f = FLASHES[i]!, a = rnd(i, seed) * Math.PI * 2, rr = R * (f.ground ? .55 : .1 + .32 * rnd(i + 40, seed));
-        flashPos[i]!.set(cx + Math.cos(a) * rr, f.ground ? .3 : 2.4 + 3.6 * rnd(i + 80, seed), cz + Math.sin(a) * rr);
+        const f = FLASHES[i]!, a = rnd(i, seed) * Math.PI * 2, rr = R * (f.ground ? .55 : .15 + .55 * rnd(i + 40, seed));
+        flashPos[i]!.set(cx + Math.cos(a) * rr, f.ground ? .3 : 1.6 + 4.2 * rnd(i + 80, seed), cz + Math.sin(a) * rr);
         const k = strobe(age, f.t, f.d) * f.k;
         flashNow[i] = k;
         if (k > strongestK) { strongestK = k; strongest = i; }
       }
-      if (strongest >= 0) {
-        light.pos.copy(flashPos[strongest]!); light.colour.setRGB(.85, .72, 1); light.intensity = 2.8 * strongestK; light.distance = 26;
+      if (strongest >= FIRST_SKY) {
+        // The strike lights the heads and the ground around it (the boss's one shared point light, raised above the spot).
+        light.pos.copy(flashPos[strongest]!).setY(flashPos[strongest]!.y + 2.5); light.colour.setRGB(.8, .68, 1);
+        light.intensity = 6 * strongestK; light.distance = 30;
         if (FLASHES[strongest]!.out) shake = Math.max(shake, .22 * strongestK);
       }
 
-      // 1. Charge: the lava crack spreads out of the pit, electric scorch cracks crackle in it, a low rumble.
+      // 1. Charge: a pale lava crack spreads out of the pit, electric scorch cracks crackle in it (the accent), a rumble.
       const spread = 1 - (1 - smooth(age / .85)) ** 2;
+      const releaseAge = age - P.release;
       const crackFade = 1 - smooth((age - 4.4) / 1.4);
       crack.position.set(cx, .035, cz); crack.scale.setScalar(R * 3.3 * (.38 + .62 * spread));
-      set(crack, .92 * smooth(age / .12) * crackFade, 0);
-      const releaseAge = age - P.release;
-      const glowPulse = age < P.release ? .45 + .25 * Math.sin(age * 11) : .9 * Math.max(0, 1 - releaseAge / 2.6);
+      set(crack, .5 * smooth(age / .12) * crackFade, 0);
+      const glowPulse = age < P.release ? .28 + .1 * Math.sin(age * 11) : .38 * Math.max(0, 1 - releaseAge / 1.2);
       crackGlow.position.set(cx, .045, cz); crackGlow.scale.copy(crack.scale);
       set(crackGlow, glowPulse * smooth(age / .2) * crackFade, 0);
       let groundZap = 0;
-      for (let i = 0; i < 3; i++) groundZap = Math.max(groundZap, flashNow[i]!);
+      for (let i = 0; i < FIRST_SKY; i++) groundZap = Math.max(groundZap, flashNow[i]!);
       const zapLife = (age - .1) / 1.7;
       zap.position.set(cx, .055, cz); zap.scale.setScalar(R * 2.7); zap.rotation.z = seed * 1.7;
-      set(zap, zapLife > 0 && zapLife < 1 ? (.18 + 1.1 * groundZap + .7 * Math.max(0, 1 - Math.abs(releaseAge) / .25)) * (1 - smooth((zapLife - .6) / .4)) : 0,
+      set(zap, zapLife > 0 && zapLife < 1 ? (.22 + 1.2 * groundZap + .7 * Math.max(0, 1 - Math.abs(releaseAge) / .25)) * (1 - smooth((zapLife - .6) / .4)) : 0,
         Math.min(1, Math.max(0, zapLife)) * 30);
       if (age < P.release) shake = Math.max(shake, (.1 + .22 * smooth(age / P.release)) * (.65 + .35 * Math.sin(age * 23)));
       for (let i = 0; i < N_CREEP; i++) {
         const m = creep[i]!, t = age - (.05 + i * .1), a = i / N_CREEP * Math.PI * 2 + seed + .4;
         if (!keep(i, N_CREEP) || t < 0 || t > 1.5) { m.visible = false; continue; }
-        const r = R * (.9 + .12 * rnd(i, seed)), s = 1.5 + 1.8 * t;
-        billboard(m, cx + Math.cos(a) * r, .35 + s * .3 + t * .5, cz + Math.sin(a) * r, s, rnd(i + 9, seed) * 6 + t * .6);
-        (m.material.uniforms.tint!.value as THREE.Color).copy(DUST).lerp(LAVA_GLOW, .25);
-        set(m, .55 * smooth(t / .2) * (1 - smooth((t - .6) / .9)), 4 + rnd(i + 3, seed) * 20 + t * 9);
+        const r = R * (.9 + .12 * rnd(i, seed)), s = 1.8 + 2.2 * t;
+        billboard(m, cx + Math.cos(a) * r, .35 + s * .3 + t * .7, cz + Math.sin(a) * r, s, rnd(i + 9, seed) * 6 + t * .6);
+        tintOf(m).copy(DUST_FOOT).lerp(LAVA_GLOW, .2);
+        set(m, .7 * smooth(t / .2) * (1 - smooth((t - .6) / .9)), 4 + rnd(i + 3, seed) * 20 + t * 9);
       }
 
-      // 2. Release: the ground breaks, the earth burst erupts from the pit, a rock ring blasts outward, the camera kicks.
-      if (releaseAge >= 0 && releaseAge < 1.4) {
-        const s = R * 2.5, frame = 5 + releaseAge * 26;
-        billboard(burst, cx, s * .26, cz, s, seed * .7);
-        set(burst, smooth(releaseAge / .05) * (1 - smooth((frame - 17) / 9)), frame);
+      // 2. Release: the ground breaks open; earth bursts (greyed rock and dust, staggered, tall) erupt from the pit, a rock
+      // ring blasts outward, a short dust-coloured light kick, the strongest camera shake.
+      for (let i = 0; i < N_BURST; i++) {
+        const m = bursts[i]!, ra = releaseAge - i * .08;
+        if (ra < 0 || ra > 1.2) { m.visible = false; continue; }
+        const s = R * (i === 0 ? 2.4 : 1.7), a = seed * 2 + i * 2.4, off = i === 0 ? 0 : R * .38, frame = 5 + ra * 27;
+        billboard(m, cx + Math.cos(a) * off, s * .34 + ra * 1.2, cz + Math.sin(a) * off, s, seed * .7 + i * .9, .82);
+        set(m, (i === 0 ? 1 : .85) * smooth(ra / .05) * (1 - smooth((frame - 18) / 10)), frame);
+      }
+      if (releaseAge >= 0 && releaseAge < 1.2) {
         const g = 1 - (1 - Math.min(1, releaseAge / .9)) ** 3;
-        rocks.position.set(cx, .07, cz); rocks.scale.setScalar(R * (1.2 + 2.3 * g));
-        set(rocks, .7 * (1 - smooth((releaseAge - .4) / .6)), Math.min(31, releaseAge / .95 * 31));
+        rocks.position.set(cx, .07, cz); rocks.scale.setScalar(R * (1.2 + 2.4 * g));
+        set(rocks, .5 * (1 - smooth((releaseAge - .4) / .6)), Math.min(31, releaseAge / .95 * 31));
         if (releaseAge < .55) shake = Math.max(shake, .85 * (1 - releaseAge / .55) ** 2);
-        if (releaseAge < .35 && 3 * (1 - releaseAge / .35) > light.intensity) {
-          light.pos.set(cx, 1.5, cz); light.colour.setRGB(1, .55, .25); light.intensity = 3 * (1 - releaseAge / .35); light.distance = 22;
-        }
-      } else { burst.visible = false; rocks.visible = false; }
+        if (releaseAge < .09 && 1.6 > light.intensity) { light.pos.set(cx, 2, cz); light.colour.setRGB(1, .82, .62); light.intensity = 1.6; light.distance = 22; }
+      } else rocks.visible = false;
 
-      // 3. Travel: the churning dust column rises from the pit (its puffs lit from within by the flashes).
+      // 3. Travel: a churning dust column climbs out of the pit (dark foot, top-lit crown) while a ground cloud rolls outward.
       const settle = smooth((age - P.aftermath) / 2.5);
-      const lit = (m: Card, base: THREE.Color, low: number): void => {
-        const c = m.material.uniforms.tint!.value as THREE.Color;
-        c.copy(base).lerp(LAVA_GLOW, .35 * low);
+      const lit = (m: Card, base: THREE.Color): void => {
+        const c = tintOf(m);
+        c.copy(base);
         let k = 0;
-        for (let i = 3; i < FLASHES.length; i++) {
+        for (let i = FIRST_SKY; i < FLASHES.length; i++) {
           if (flashNow[i]! <= 0) continue;
-          k += flashNow[i]! / (1 + m.position.distanceToSquared(flashPos[i]!) / 36);
+          k += flashNow[i]! / (1 + m.position.distanceToSquared(flashPos[i]!) / 5);
         }
-        if (k > 0) c.r += FLASH_LIT.r * k * 2.4, c.g += FLASH_LIT.g * k * 2.4, c.b += FLASH_LIT.b * k * 2.4;
+        if (k > 0) c.r += FLASH_LIT.r * k * 3, c.g += FLASH_LIT.g * k * 3, c.b += FLASH_LIT.b * k * 3;
       };
-      const thin = 1 - .7 * smooth((age - 2.4) / 1.2);
+      const thin = 1 - .7 * smooth((age - 2.5) / 1.2);
       for (let i = 0; i < N_COLUMN; i++) {
-        const m = column[i]!, t = age - (P.travel - .03 + i * .05 + .04 * rnd(i, seed)), L = 3.6 + .8 * rnd(i + 1, seed);
+        const m = column[i]!, t = age - (P.release + .02 + i * .05 + .04 * rnd(i, seed)), L = 3.6 + .8 * rnd(i + 1, seed);
         if (!keep(i, N_COLUMN) || t < 0 || t > L) { m.visible = false; continue; }
-        const h = 2 + 6 * (i / (N_COLUMN - 1)) ** .8 * (.8 + .4 * rnd(i + 2, seed));
-        const a = i * 2.39996 + seed + .25 * t, r = R * (.05 + .25 * rnd(i + 3, seed)) + R * .4 * (1 - Math.exp(-t * .8));
-        const y = .6 + h * (1 - Math.exp(-t * 1.6)) - .7 * settle;
-        const s = (4.6 + 3 * rnd(i + 4, seed)) * (.6 + .7 * (1 - Math.exp(-t * 1.2))) * (1 + .25 * settle);
-        billboard(m, cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, s, rnd(i + 5, seed) * 6.3 + (rnd(i + 6, seed) - .5) * 1.3 * t);
-        lit(m, DUST, 1 - Math.min(1, y / 4));
-        set(m, .86 * smooth(t / .18) * thin * (1 - smooth((t / L - .5) / .5)), rnd(i + 7, seed) * 24 + t * 8);
+        const h = 2.5 + 7.5 * (i / (N_COLUMN - 1)) ** .8 * (.8 + .4 * rnd(i + 2, seed));
+        const a = i * 2.39996 + seed + .35 * t, r = R * (.05 + .2 * rnd(i + 3, seed)) + R * (.3 + .25 * settle) * (1 - Math.exp(-t * .8));
+        const y = .6 + h * (1 - Math.exp(-t * 2.2)) - 1.2 * settle;
+        const s = (4 + 3.4 * rnd(i + 4, seed)) * (.55 + .75 * (1 - Math.exp(-t * 1.3))) * (1 + .3 * settle);
+        billboard(m, cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, s, rnd(i + 5, seed) * 6.3 + (rnd(i + 6, seed) - .5) * 1.6 * t);
+        lit(m, colTmp.copy(DUST_FOOT).lerp(DUST_TOP, Math.min(1, Math.max(0, (y - .8) / 6))).lerp(LAVA_GLOW, .3 * Math.max(0, 1 - y / 2.5)));
+        set(m, .88 * smooth(t / .15) * thin * (1 - smooth((t / L - .5) / .5)), rnd(i + 7, seed) * 30 + t * 9);
       }
-      // ...while a ground cloud rolls outward around the pit (each puff turns the way it rolls).
       for (let i = 0; i < N_ROLL; i++) {
         const m = roll[i]!, t = age - (P.travel - .07 + .16 * rnd(i, seed)), L = 4.2 + rnd(i + 1, seed);
         if (!keep(i, N_ROLL) || t < 0 || t > L) { m.visible = false; continue; }
-        // Two loose bands at random radii (no even ring of balls), still drifting slowly once the roll has spent itself.
-        const a = i / N_ROLL * Math.PI * 2 + seed + .5 * (rnd(i + 2, seed) - .5);
-        const r = R * .6 + R * (.55 + .7 * rnd(i + 6, seed)) * (1 - Math.exp(-t * 1.5)) + .3 * t;
-        const s = (3.6 + 2.6 * rnd(i + 3, seed)) * (.75 + .6 * (1 - Math.exp(-t * 1.1)));
+        // Loose bands at random radii and sizes (no even ring of balls), spreading on as the dust settles.
+        const a = i / N_ROLL * Math.PI * 2 + seed + .6 * (rnd(i + 2, seed) - .5);
+        const r = R * .6 + R * (.5 + .8 * rnd(i + 6, seed)) * (1 - Math.exp(-t * 1.5)) + .45 * t + 1.2 * settle;
+        const s = (3 + 4 * rnd(i + 3, seed)) * (.75 + .6 * (1 - Math.exp(-t * 1.1)));
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
         const side = Math.sign(tmp.set(Math.cos(a), 0, Math.sin(a)).dot(right)) || 1;
-        billboard(m, x, .45 + s * .24 - .25 * settle, z, s, rnd(i + 4, seed) * 6.3 - side * 1.5 * (1 - Math.exp(-t * .9)));
-        lit(m, DUST_ROLL, .5);
-        set(m, .62 * smooth(t / .2) * (1 - smooth((t / L - .35) / .65)), rnd(i + 5, seed) * 24 + t * 7);
+        billboard(m, x, .45 + s * .22 - .25 * settle, z, s, rnd(i + 4, seed) * 6.3 - side * 1.7 * (1 - Math.exp(-t * .9)));
+        lit(m, DUST_ROLL);
+        set(m, .6 * smooth(t / .2) * (1 - smooth((t / L - .35) / .65)), rnd(i + 5, seed) * 34 + t * 8);
       }
 
-      // 4. Impact: bolts inside the column, veiled by the dust in front; crawling arcs; three bolts break out of the edge.
-      let innerSlot = 0, outSlot = 0;
-      for (const m of inner) m.visible = false;
-      for (const m of out) m.visible = false;
-      for (const m of glow) m.visible = false;
-      for (let i = 3; i < FLASHES.length; i++) {
+      // 4. Impact: each strike lights one patch of the dust from inside (an additive puff, a branching discharge behind
+      // the nearer puffs); a tall bolt flickers deep in the column; the strongest strikes escape short and thick from the
+      // cloud's edge down to the ground; arcs crawl and violet glitter hangs in the dust.
+      let innerSlot = 0, outSlot = 0, glowSlot = 0, zapSlot = 0;
+      for (const m of [...inner, ...out, ...glow, ...zaps]) m.visible = false;
+      for (let i = FIRST_SKY; i < FLASHES.length; i++) {
         const k = flashNow[i]!;
         if (k <= 0) continue;
         const f = FLASHES[i]!, p = flashPos[i]!, x = (age - f.t) / f.d, frame = 8 + 14 * rnd(i, seed) + x * 4;
-        if (innerSlot < N_INNER) {
-          const m = inner[innerSlot++]!, H = 9 + 2.5 * rnd(i + 20, seed);
-          // The bolt's ground fork sits at the pit floor; the column hides most of it.
-          billboard(m, p.x, H * .5 - .5, p.z, H, (rnd(i + 21, seed) - .5) * .5, BOLT_ASPECT);
-          set(m, Math.min(1, 1.05 * k), frame);
-          if (innerSlot <= N_GLOW) {
-            const gm = glow[innerSlot - 1]!;
-            billboard(gm, p.x, p.y, p.z, 6 + 2 * rnd(i + 24, seed), rnd(i + 25, seed) * 6.3);
-            (gm.material.uniforms.tint!.value as THREE.Color).copy(GLOW_TINT);
-            set(gm, Math.min(1, .95 * k), 10 + rnd(i + 26, seed) * 30);
-          }
+        if (glowSlot < N_GLOW) {
+          const m = glow[glowSlot++]!;
+          billboard(m, p.x, p.y, p.z, 2.6 + 1.2 * rnd(i + 24, seed), rnd(i + 25, seed) * 6.3);
+          set(m, Math.min(1, 1.1 * k), 10 + rnd(i + 26, seed) * 40);
+        }
+        if (zapSlot < N_ZAP) {
+          const m = zaps[zapSlot++]!;
+          billboard(m, p.x, p.y, p.z, 4.2 + 1.8 * rnd(i + 27, seed), rnd(i + 28, seed) * 6.3);
+          set(m, Math.min(1, 1.1 * k), 6 + 14 * rnd(i + 29, seed) + x * 3);
+        }
+        if (k > .45 && innerSlot < N_INNER) {
+          const m = inner[innerSlot++]!, H = 5.5 + 1.5 * rnd(i + 20, seed);
+          billboard(m, p.x, Math.max(H * .5 - .3, p.y), p.z, H, (rnd(i + 21, seed) - .5) * .6, BOLT_ASPECT * 1.2);
+          set(m, Math.min(1, .8 * k), frame);
         }
         if (f.out && outSlot < N_OUT) {
-          const m = out[outSlot++]!, H = 9 + 2 * rnd(i + 22, seed), sideSign = outSlot % 2 === 0 ? -1 : 1;
-          // Root inside the cloud, the branching tip breaking out sideways and up past the column's edge.
-          const th = -sideSign * (.95 + .35 * rnd(i + 23, seed));
-          const root = tmp.copy(p).addScaledVector(right, sideSign * R * .55);
-          const tipX = -Math.sin(th), tipY = Math.cos(th);
-          root.addScaledVector(right, tipX * H * .38).addScaledVector(up, tipY * H * .38);
-          billboard(m, root.x, root.y, root.z, H, th, BOLT_ASPECT);
-          set(m, Math.min(1, 1.8 * k), frame + 2);
+          // Root in the cloud's edge, the bolt runs down to the ground just outside it (its fork splashes on the stone).
+          const m = out[outSlot++]!, H = 7 + 1.5 * rnd(i + 22, seed), a = rnd(i + 23, seed) * Math.PI * 2, rr = R * (1 + .25 * rnd(i + 30, seed));
+          billboard(m, cx + Math.cos(a) * rr, H * .5 - .6, cz + Math.sin(a) * rr, H, (rnd(i + 31, seed) - .5) * .35, BOLT_ASPECT * 1.5);
+          set(m, Math.min(1, 1.6 * k), frame + 2);
         }
       }
       for (let i = 0; i < N_ARCS; i++) {
-        const m = arcs[i]!, w = smooth((age - 1.1) / .25) * (1 - smooth((age - 3.1) / .6));
+        const m = arcs[i]!, w = smooth((age - 1.05) / .25) * (1 - smooth((age - 3.3) / .6));
         if (!keep(i, N_ARCS) || w <= 0) { m.visible = false; continue; }
-        const a = i * 2.1 + seed * 1.3 + age * .4, r = R * .3;
-        billboard(m, cx + Math.cos(a) * r, 3 + 1.4 * i + .4 * Math.sin(age * 2 + i), cz + Math.sin(a) * r, 4, (i - 1) * .6, STRIP_ASPECT);
+        const a = i * 2.1 + seed * 1.3 + age * .4, r = R * .35;
+        billboard(m, cx + Math.cos(a) * r, 2.4 + 1.4 * i + .4 * Math.sin(age * 2 + i), cz + Math.sin(a) * r, 3.4, (i - 1) * .6, STRIP_ASPECT);
         const flick = Math.max(0, Math.sin(age * 31 + i * 2.3) * Math.sin(age * 17.3 + i));
-        set(m, .5 * w * (.25 + flick + strongestK), (age * 24 + i * 16) % 47);
+        set(m, .55 * w * (.2 + flick + strongestK), (age * 24 + i * 16) % 47);
+      }
+      for (let i = 0; i < N_GLITTER; i++) {
+        const m = glitter[i]!, w = smooth((age - .95) / .3) * (1 - smooth((age - 3.6) / .8));
+        if (!keep(i, N_GLITTER) || w <= 0) { m.visible = false; continue; }
+        const a = i * 2.3 + seed + age * .3, r = R * (.25 + .2 * i);
+        billboard(m, cx + Math.cos(a) * r, 1.8 + 1.6 * i + age * .4, cz + Math.sin(a) * r, 4.5, Math.PI / 2 + i * .7, STRIP_ASPECT);
+        set(m, .55 * w * (.6 + .4 * Math.sin(age * 9 + i)), (age * 20 + i * 15) % 47);
       }
 
-      // 5. Aftermath: fading sparks drift up out of the settling dust, a few dying arcs flicker at the rim.
+      // 5. Aftermath: the dust sinks and spreads; sparks drift up out of it and fade; a few dying arcs flicker at the rim.
       for (let i = 0; i < N_MOTES; i++) {
-        const m = motes[i]!, t = age - (2.4 + i * .22);
-        if (!keep(i, N_MOTES) || t < 0 || t > 2.8) { m.visible = false; continue; }
-        const a = i * 1.9 + seed, r = R * (.4 + .5 * rnd(i, seed));
-        billboard(m, cx + Math.cos(a) * r, 1.2 + t * 1.3, cz + Math.sin(a) * r, 4.2 + 1.6 * rnd(i + 1, seed), Math.PI / 2 + .3 * (rnd(i + 2, seed) - .5), STRIP_ASPECT);
-        set(m, .85 * smooth(t / .3) * (1 - smooth((t - 1.2) / 1.6)), (age * 18 + i * 9) % 47);
+        const m = motes[i]!, t = age - (2.3 + i * .16);
+        if (!keep(i, N_MOTES) || t < 0 || t > 2.6) { m.visible = false; continue; }
+        const a = i * 1.9 + seed, r = R * (.3 + .7 * rnd(i, seed));
+        billboard(m, cx + Math.cos(a) * r, 1 + t * 1.4, cz + Math.sin(a) * r, 4 + 1.8 * rnd(i + 1, seed), Math.PI / 2 + .3 * (rnd(i + 2, seed) - .5), STRIP_ASPECT);
+        set(m, .9 * smooth(t / .3) * (1 - smooth((t - 1.1) / 1.5)), (age * 18 + i * 9) % 47);
       }
       for (let i = 0; i < N_RIM_ARCS; i++) {
         const m = rimArcs[i]!, t = age - (2.9 + i * .35);

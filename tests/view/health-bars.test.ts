@@ -22,6 +22,8 @@ describe("shared damaged-beast health bars", () => {
     bars.update(world, locate);
     expect(located).toEqual([1, 3]);
     expect(bars.mesh.count).toBe(2);
+    expect(bars.mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 32 }]);
+    expect((bars.mesh.geometry.getAttribute("health") as THREE.BufferAttribute).updateRanges).toEqual([{ start: 0, count: 2 }]);
     const health = bars.mesh.geometry.getAttribute("health");
     expect([health.getX(0), health.getX(1)]).toEqual([.75, .25]);
     const matrix = new THREE.Matrix4();

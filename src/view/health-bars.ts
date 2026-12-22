@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { uploadLivePrefix } from "./buffer-upload";
 import type { BeastState, World } from "../content/types";
 import type { ActorsView, Point3 } from "./actors";
 
@@ -63,9 +64,16 @@ export function createHealthBars(host: THREE.Group, capacity = 2048) {
       mesh.count = count;
       mesh.visible = count > 0;
       if (count > 0) {
-        mesh.instanceMatrix.needsUpdate = true;
-        fractions.needsUpdate = true;
+        uploadLivePrefix(mesh.instanceMatrix, count);
+        uploadLivePrefix(fractions, count);
       }
+    },
+    clear(): void {
+      mesh.count = 0;
+      mesh.visible = false;
+    },
+    debugCounts(): { live: number; capacity: number; kind: "pool" } {
+      return { live: mesh.visible ? mesh.count : 0, capacity, kind: "pool" };
     },
     dispose(): void {
       mesh.removeFromParent();

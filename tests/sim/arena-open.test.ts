@@ -191,8 +191,8 @@ describe("602b open arena", () => {
   });
   it.each([undefined,"talisman"] as const)("replays a full open match with generals/boss/formation for %s", skillMode => {
     let general=false,boss=false,formation=false,pearl=false;
-    // 647p's longer approach changes loot timing; seed 2 still exercises Formation in talisman mode.
-    const run=runSurvival({seed:skillMode === "talisman" ? 2 : 10,preset:"balanced",bot:"fast",policy:"stand",arena:"open",skillMode,recordLog:true,...(skillMode === undefined ? {swordKey2:"twin-pearl" as const} : {})},w=> {
+    // xa166 changes loot timing; seed 1 exercises Formation in talisman mode.
+    const run=runSurvival({seed:skillMode === "talisman" ? 1 : 10,preset:"balanced",bot:"fast",policy:"stand",arena:"open",skillMode,recordLog:true,...(skillMode === undefined ? {swordKey2:"twin-pearl" as const} : {})},w=> {
       general ||= w.beasts.list.some(b=>b.general); boss ||= w.beasts.list.some(b=>b.boss);
       formation ||= w.skills.zones.length>0; pearl ||= (w.skills.twinPearl?.casts.length??0)>0;
       return false;
@@ -233,10 +233,10 @@ describe("602b open arena", () => {
     expect(createReplayHeader(request,[],0,1000,"hash").arena).toBe("open");
     expect(matchRulesHash(stage,{mode:"survival",arena:"open"})).not.toBe(matchRulesHash(stage,{mode:"survival"}));
   });
-  it("pins xa90 headers while preserving blocked cells and flow hashes", () => {
+  it("pins xa166 headers while preserving blocked cells and flow hashes", () => {
     const pins=[
-      [undefined,"814bb624996f314945a0b3c431fdb5d50c293148339d6062a5aa3d5d0ba164f6","ddf50ac0e0613e541ab3e963d613842fe735a1c242e95e7ea6d5a577df7b89dc","5285d5ce68ef5b93fb29044b88dae365146edb3ba82e404366d344eb3372f9df"],
-      ["fan","52c6852a7dd35660a97173837b2a995b0f795d2e618a07875fb0371e24685bb4","55c16c893b3a2543443b0d1d040c198858e75df9da5c0892df548e1a781c3cb0","81bcea113da5af122423aea39106396eebe6f2a9f6a26c4b7b942ea50fcc1bde"],
+      [undefined,"6891ba09a1acb05a2caf1b5507660022ba5ca83d4820192184a969561967a59b","ddf50ac0e0613e541ab3e963d613842fe735a1c242e95e7ea6d5a577df7b89dc","5285d5ce68ef5b93fb29044b88dae365146edb3ba82e404366d344eb3372f9df"],
+      ["fan","c273efcbce451647eca0a6bad0212a6e3d6f94d3f6474c6e470308d6c184c8ed","55c16c893b3a2543443b0d1d040c198858e75df9da5c0892df548e1a781c3cb0","81bcea113da5af122423aea39106396eebe6f2a9f6a26c4b7b942ea50fcc1bde"],
     ] as const;
     for(const [arena,hpin,bpin,fpin] of pins) {const h=survivalHeader({seed:1,preset:"balanced",bot:"standard",policy:"stand",arena}),f=createField(stageOf(h));expect(sha(JSON.stringify(h))).toBe(hpin);expect(sha(f.blocked)).toBe(bpin);expect(sha(JSON.stringify(f.flows))).toBe(fpin);}
   });

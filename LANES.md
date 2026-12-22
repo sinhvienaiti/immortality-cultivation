@@ -206,6 +206,7 @@ to the world): `move-to{point}`, `arrows{mask}` (up 1, down 2, left 4, right 8).
 | `hit` (amount, type, bucket, source, grade, tier T0–T5) | combat | fx, damage numbers, sound hooks |
 | `cast` (`held`, `resolved`, `fizzled`; slot, `actionId`, `wordId`, `origin`) | cast | Bàn Quyết, fx, `local` (dash) |
 | `skill-fx` (volley, line, zone open/close, ultimate, auto) | skills | sword view, fx |
+| `skill-fx` aegis-open / -plan / -charge / -aim / -strike / -hit / -cancel (Hồi Kiếm Hộ Thân r16, `aegis` payload) | sword-aegis | sword-guard-r16 view, actors, audio |
 | `telegraph` (`start`, `strike`, `cancel`; shape, answers, ticks) | telegraph | telegraph view, `local` (strikes), HUD |
 | `posture` (`change`, `break`, `recover`) | posture | Thế bar, fx |
 | `formation` (Trận Lực, node off/on, Linh Dịch) · `pillar` (`hit`, `crack`) | formation | HUD, view |

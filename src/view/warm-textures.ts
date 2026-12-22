@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import { uploadSpread } from "./xiangliu-fx/preload";
 
 const queues = new WeakMap<THREE.WebGLRenderer, Promise<unknown>>();
@@ -10,8 +10,21 @@ export function queueGpuWarmup<T>(gl: THREE.WebGLRenderer, task: () => Promise<T
   return loading;
 }
 
+// Start decode while previous uploads and shader work are in flight.
+const decoded = new WeakMap<HTMLImageElement, Promise<void>>();
+function decode(image: HTMLImageElement): Promise<void> {
+  const existing = decoded.get(image);
+  if (existing) return existing;
+  const job = image.decode().catch(() => { decoded.delete(image); });
+  decoded.set(image, job);
+  return job;
+}
+
 export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>): Promise<void> {
   const batch = [...textures];
+  for (const { image } of batch) {
+    if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) void decode(image);
+  }
   const frame = (): Promise<void> => new Promise(resolve => {
     if (typeof requestAnimationFrame === "undefined") setTimeout(resolve, 0);
     else requestAnimationFrame(() => resolve());
@@ -21,9 +34,33 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
       if (!texture.image) return;
       const image: unknown = texture.image;
       if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) {
-        await image.decode().catch(() => undefined);
+        await decode(image);
       }
-      gl.initTexture(texture);
+      // Decode can resume in the same task as other loader completions. Give
+      // large, indivisible WebGL uploads a fresh task and the entire slice.
+      const size = image as { width?: number; height?: number };
+      if ((size.width ?? 0) * (size.height ?? 0) >= 2048 * 2048) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      if (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap &&
+          image.width * image.height >= 4096 * 2048 && texture.source.dataReady &&
+          Math.max(image.width, image.height) <= gl.capabilities.maxTextureSize &&
+          !texture.mipmaps?.length && !gl.properties.has(texture)) {
+        // Allocate Three's normal immutable storage first. ImageBitmap already
+        // owns orientation/premultiplication, so rows map directly to GPU rows.
+        texture.source.dataReady = false;
+        try { gl.initTexture(texture); } finally { texture.source.dataReady = true; }
+        const region = new THREE.Box2(), dest = new THREE.Vector2();
+        const mipmaps = texture.generateMipmaps;
+        for (let y = 0; y < image.height; y += 1024) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          const end = Math.min(image.height, y + 1024);
+          region.min.set(0, y); region.max.set(image.width, end);
+          texture.generateMipmaps = mipmaps && end === image.height;
+          try { gl.copyTextureToTexture(texture, texture, region, dest.set(0, y)); }
+          finally { texture.generateMipmaps = mipmaps; }
+        }
+      } else gl.initTexture(texture);
     }, frame);
   });
 }

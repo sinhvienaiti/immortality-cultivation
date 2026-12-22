@@ -37,11 +37,16 @@ describe("xa59 letter departure audio", () => {
     for (let n = 0; n < 64; n++) {
       now = n * 125;
       expect(mixer.play("key-letter", now)).toBe(true);
-      for (const layer of LETTER_AUDIO.butterflies) mixer.play("letter:" + layer.component, now, { tag: "letter" });
+      for (const layer of LETTER_AUDIO.petals) mixer.play("letter:" + layer.component, now, { tag: "letter" });
       expect([...voices.values()].filter(v => v.letter && v.end > now).length).toBeLessThanOrEqual(3);
     }
     expect(peak).toBe(3);
     mixer.dispose(); expect(voices.size).toBe(0);
+  });
+
+  it("drops the butterfly wing layer per owner 07/12 and keeps a -25 dB light glint", () => {
+    expect(LETTER_AUDIO.butterflies.some(l => l.component === "cast-wind")).toBe(false);
+    expect(LETTER_AUDIO.butterflies).toEqual([{ component: "world-close-light", offset: .08, duration: .14, gainDb: -25 }]);
   });
 
   it("honours Key sounds before preload and after live toggles, uses source jitter and reduces motion audio", () => {

@@ -3,17 +3,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import type { Element, LocalState, SimEvent, World } from "../../src/content/types";
 import { mToU } from "../../src/sim/fixed";
-import { disposeHeroA3, loadHeroA3 } from "../../src/view/hero-a3";
+import { HeroA3Animator } from "../../src/view/anim/hero-a3-animator";
 import { createPlayerView, type PlayerView, type PlayerViewOptions } from "../../src/view/player-view";
 import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "../../src/view/presence-kit";
 import type { Renderer3D } from "../../src/view/renderer";
-import type { Walker } from "../../src/view/walker-rig";
 
-vi.mock("../../src/view/hero-a3", async (original) => ({
-  ...await original<typeof import("../../src/view/hero-a3")>(),
-  loadHeroA3: vi.fn(),
-  disposeHeroA3: vi.fn((walker: Walker) => walker.root.removeFromParent()),
-}));
+vi.mock("../../src/view/anim/hero-a3-animator", () => ({ HeroA3Animator: { load: vi.fn() } }));
+/** A stand-in for the Animator-driven A3 (src/view/anim/hero-a3-animator.ts): the presence wiring only needs its root. */
+function fakeHero(): { hero: HeroA3Animator; dispose: ReturnType<typeof vi.fn> } {
+  const root = new THREE.Group();
+  root.name = "hero-a3";
+  const model = new THREE.Group();
+  root.add(model);
+  const dispose = vi.fn(() => root.removeFromParent());
+  const hero = { root, model, floorY: 0, gaits: false, busy: false, move: "", yaw: 0,
+    place() {}, follow() {}, face() {}, charge() {}, release() {}, cancelCharge() {}, update() {}, dispose } as unknown as HeroA3Animator;
+  return { hero, dispose };
+}
+let heroDispose: ReturnType<typeof vi.fn> | null = null;
 
 const STEP = 1 / 60;
 const IDLE: PresenceState = { typing01: 0, release: false, element: null };
@@ -27,8 +34,8 @@ afterEach(() => {
   for (const view of views.splice(0)) view.dispose();
   for (const kit of kits.splice(0)) kit.dispose();
   vi.restoreAllMocks();
-  vi.mocked(loadHeroA3).mockReset();
-  vi.mocked(disposeHeroA3).mockClear();
+  vi.mocked(HeroA3Animator.load).mockReset();
+  heroDispose = null;
 });
 
 function makeKit(): PresenceKit {
@@ -189,11 +196,13 @@ function frame(): FrameInfo {
     x: 0, z: 0, facingX: 0, facingZ: 1000, down: false, shield: 0, moveTarget: null,
   } as LocalState };
 }
+let actors: THREE.Group | null = null;
 async function player(options: PlayerViewOptions = {}): Promise<PlayerView> {
-  const root = new THREE.Group();
-  root.name = "hero-a3";
-  vi.mocked(loadHeroA3).mockResolvedValueOnce({ root, setLocomotion() {}, update() {}, play: () => 1 } as unknown as Walker);
-  const renderer = { layers: { actors: new THREE.Group() } } as unknown as Renderer3D;
+  const fake = fakeHero();
+  heroDispose = fake.dispose;
+  vi.mocked(HeroA3Animator.load).mockResolvedValueOnce(fake.hero);
+  actors = new THREE.Group();
+  const renderer = { layers: { actors } } as unknown as Renderer3D;
   const view = createPlayerView(renderer, options);
   views.push(view);
   await Promise.resolve();
@@ -228,7 +237,8 @@ describe("A3 game presence wiring", () => {
 
   it("replaces only the player ground ring when A3 loads, and frees the kit with the hero", async () => {
     const view = await player();
-    expect(view.root.getObjectByName("hero-a3")).toBeDefined();
+    // The Animator-driven body lives in the actors layer beside the player group (its root takes world position).
+    expect(actors!.getObjectByName("hero-a3")).toBeDefined();
     expect(view.root.getObjectByName("player-ground-ring")!.visible).toBe(false);
     const mesh = sigil(view.root);
     expect(mesh).toBeDefined();
@@ -239,7 +249,7 @@ describe("A3 game presence wiring", () => {
     views.pop();
     expect(texture).toHaveBeenCalledTimes(1);
     expect(material).toHaveBeenCalledTimes(1);
-    expect(disposeHeroA3).toHaveBeenCalledTimes(1);
+    expect(heroDispose).toHaveBeenCalledTimes(1);
     expect(kit.parent).toBeNull();
   });
 
@@ -286,5 +296,46 @@ describe("A3 game presence wiring", () => {
     view.onEvents([{ ...auto, seat: 0 }], world());
     view.frame(world(), frame());
     expect(sigil(view.root).material.uniforms.uFlare!.value).toBeGreaterThan(0);
+  });
+});
+
+describe("xa145 immediate presence settlement", () => {
+  it.each([false, true])("settles heart/arena=%s, preserving fade, tint and resources", arena => {
+    const kit = makeKit();
+    const mesh = sigil(kit.group);
+    const backing = kit.group.getObjectByName("presence-kit-backing") as FxMesh;
+    const rim = kit.group.getObjectByName("presence-kit-rim") as THREE.PointLight;
+    const state: PresenceState = { ...IDLE, typing01: 1, release: true, arena, tint: [0.2, 0.5, 0.9] };
+    kit.update(0.1, state); // Quarter fade; settle must not complete the fade.
+    expect(kit.debugWispCounts()).toEqual({ live: 2, capacity: 2, kind: "visible" });
+    const children = kit.group.children.slice();
+    const material = mesh.material;
+    const rotation = material.uniforms.uRot!.value;
+    const tint = kit.wispTint.clone();
+    const dispose = vi.spyOn(material, "dispose");
+    kit.settle(); kit.settle();
+    expect(kit.debugWispCounts()).toEqual({ live: 0, capacity: 2, kind: "visible" });
+    expect(kit.sigilAmount).toBeCloseTo(0.25 * (arena ? 0.72 : 0.45));
+    expect(material.uniforms.uAmt!.value).toBeCloseTo(kit.sigilAmount * 1.5);
+    expect(material.uniforms.uFlare!.value).toBe(0);
+    expect(mesh.scale.x).toBeCloseTo(1.8 * 2.88 * (arena ? 2 : 1));
+    expect(backing.scale.x).toBeCloseTo(mesh.scale.x * 1.05);
+    expect(rim.intensity).toBe(arena ? 0.55 : 0.18);
+    expect(material.uniforms.uRot!.value).toBe(rotation);
+    expect(kit.wispTint).toEqual(tint);
+    expect(kit.group.children).toEqual(children);
+    expect(mesh.material).toBe(material);
+    expect(dispose).not.toHaveBeenCalled();
+    for (const wisp of wisps(kit.group)) expect(wisp.material.uniforms.uAmt!.value).toBe(0);
+    kit.update(0, { ...IDLE, arena });
+    kit.settle();
+    expect(material.uniforms.uAmt!.value).toBeCloseTo(kit.sigilAmount);
+    advance(kit, 60, { ...state, release: false });
+    expect(kit.debugWispCounts().live).toBe(2);
+    kit.dispose();
+    const amount = kit.sigilAmount;
+    expect(() => kit.settle()).not.toThrow();
+    expect(kit.sigilAmount).toBe(amount);
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });

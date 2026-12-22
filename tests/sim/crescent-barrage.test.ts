@@ -355,15 +355,15 @@ describe("Crescent Barrage w1", () => {
     expect(resolveCast(world, castOf(world, 4, { aim: at(0, -18) }))).toBe(true);
   });
 
-  it("retains Swordfall Formation as the default with the original zone timing and damage", () => {
+  it("retains Swordfall Formation as the default with the r7 zone timing and damage", () => {
     const { world, of } = makeWorld();
     expect(world.seats[0]!.loadout.slot4).toBeUndefined();
     expect(kiemSkill(4).id).toBe("lac-kiem-tran");
     const beast = addBeast(world, "nham-vien");
     expect(resolveCast(world, castOf(world, 4, { aim: at(0, -6) }))).toBe(true);
-    advance(world, 14, [stepSkills]);
+    advance(world, 97, [stepSkills]);
     expect(world.skills.crescents).toBeUndefined();
-    expect(of("skill-fx").find(e => e.stage === "zone-open")?.tick).toBe(12);
+    expect(of("skill-fx").find(e => e.stage === "zone-open")?.tick).toBe(0);
     expect(world.skills.zones).toHaveLength(1);
     expect(beast.hp).toBeLessThan(beast.hpMax);
     expect(world.skills.seats[0]!.cooldownUntil[4]).toBe(720);

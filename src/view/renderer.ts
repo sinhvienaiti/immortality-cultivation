@@ -16,6 +16,7 @@
 import * as THREE from "three";
 import { OPEN_ARENA } from "../content/open-arena";
 import { FRONT_APPROACH_PM } from "../sim/survival-spawn";
+import { enableKtx2 } from "../kit/three/model-loader";
 import { Stage3D, type StageLights } from "../kit/three/stage";
 import type { Projector, Quality, ScreenPoint } from "../app/contracts";
 import { CAMERA, DYNAMIC_RES, FIELD, SURVIVAL, TT_DYNAMIC_RES, TT_MSAA, TT_TIERS } from "../content/rules";
@@ -272,6 +273,7 @@ export function createRenderer(host: HTMLElement, quality: Quality): Renderer3D 
     fit: "canvas",
   });
   // PB-35: the kit fixes ACES; Neutral keeps the paper and ink tones. Set before the first compile.
+  enableKtx2("/basis/", stage.renderer);
   stage.renderer.toneMapping = THREE.NeutralToneMapping;
   // canon D57: MSAA on the composer's two targets (RenderPass draws into them; bloom and OutputPass read the
   // resolved texture). A change of sample count reallocates the targets on their next use.

@@ -210,7 +210,8 @@ class PrefixAttribute extends THREE.BufferAttribute {
   private readonly prefix = { start: 0, count: 0 };
   constructor(array: Float32Array, itemSize: number) {
     super(array, itemSize);
-    this.setUsage(THREE.DynamicDrawUsage);
+    // Ribbon vertices are rewritten every frame; let the driver stream their live prefix.
+    this.setUsage(THREE.StreamDrawUsage);
     this.updateRanges.push(this.prefix);
   }
   override clearUpdateRanges(): void {}
@@ -2052,4 +2053,20 @@ export class GroundSigil {
   get phase(): number {
     return this.uniforms.uPhase.value;
   }
+}
+
+/** Read-only counts for composite effects whose public owner exposes a scene group. */
+export function debugVisibleCounts(root: THREE.Object3D): { live: number; capacity: number; kind: "visible" } {
+  let live = 0, capacity = 0;
+  const visit = (o: THREE.Object3D, shown: boolean): void => {
+    const visible = shown && o.visible;
+    if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Line) {
+      capacity++;
+      const instances = o instanceof THREE.InstancedMesh ? o.count : o.geometry instanceof THREE.InstancedBufferGeometry ? o.geometry.instanceCount : 1;
+      if (visible && instances > 0) live++;
+    }
+    for (const child of o.children) visit(child, visible);
+  };
+  visit(root, true);
+  return { live, capacity, kind: "visible" };
 }

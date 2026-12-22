@@ -49,6 +49,7 @@ export interface LineVolleyView {
 }
 
 export interface LineVolleyFx {
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   /** The sim's exact damage footprint, drawn from the existing painted ring. */
   area(x: number, z: number, radius: number): void;
   /** One sword's flight from (x, z) to (toX, toZ) (its lane, 20 m), `flightS` to the range, `overrun` × the line in all. */
@@ -63,6 +64,7 @@ export interface LineVolleyFx {
   /** This frame's drawn beasts (x, y mid-body, z; `count` used), for the hit-through flashes as each blade passes one. */
   setBeasts(xs: Float32Array, ys: Float32Array, zs: Float32Array, count: number): void;
   update(dt: number): void;
+  clear(): void;
   dispose(): void;
 }
 
@@ -211,6 +213,11 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
   };
 
   return {
+    debugPoolCounts() {
+      let live = pools.reduce((n, p) => n + p.count, 0);
+      for (let i = 0; i < SWORDS; i++) { if (t[i]! >= 0) live++; if (wake.isOn(i)) live++; }
+      return { live, capacity: SWORDS * 2 + pools.reduce((n, p) => n + p.capacity, 0), kind: "pool" as const };
+    },
     area(x, z, radius) {
       sprite(hitRing, x, 0.065, z, 0.4, radius * 2, radius * 2, SHEATH, 0.55);
     },
@@ -356,7 +363,15 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
       // Events arrive before update; reset only AFTER both contact sources have spent this frame's budget.
       impacts = 0;
     },
+    clear() {
+      t.fill(-1); flash.fill(0); queuedCount = impacts = cursor = 0;
+      for (const p of pools) p.clear();
+      blades.hideAll(); blades.sync();
+      for (let i = 0; i < SWORDS; i++) wake.kill(i);
+      wake.update(0, view.camera ?? DUMMY_CAMERA);
+    },
     dispose() {
+      this.clear();
       disposed = true;
       blades.mesh.removeFromParent();
       wake.mesh.removeFromParent();

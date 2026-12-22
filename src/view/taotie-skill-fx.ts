@@ -1,3 +1,4 @@
+import { BossArt } from "./boss-art";
 /** Taotie's skill grammar on the owner-approved Xiangliu skill kit (xiangliu-fx/skill-fx.ts, imported, never edited).
  * The kit's library art (blasts, shock fronts, trails, sheaths, glints, smoke, debris) is regraded to bronze and gold
  * in its own shaders, so Taotie reads as molten bronze and not as Xiangliu's fire. The kit's own ground formations are
@@ -67,11 +68,13 @@ export interface TaotieSkillFx {
 }
 
 export async function createTaotieSkillFx(renderer: Renderer3D): Promise<TaotieSkillFx> {
-  const loader = new THREE.TextureLoader();
-  const loaded: THREE.Texture[] = [];
-  const kit = await createXiangliuSkillFx(KIT, async url => {
-    const t = await loader.loadAsync(url); t.name = url.slice(url.lastIndexOf("/") + 1); t.colorSpace = THREE.SRGBColorSpace; loaded.push(t); return t;
-  }, renderer.camera);
+  const art = new BossArt();
+  try { return await buildTaotieSkillFx(art, renderer); }
+  catch (error) { art.dispose(); throw error; }
+}
+
+async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<TaotieSkillFx> {
+  const kit = await createXiangliuSkillFx(KIT, url => art.acquire(url), renderer.camera);
   kit.group.name = "taotie-skill-kit";
   // Taotie draws its own layered earth formations; the kit's fire ones never reach the scene.
   for (const child of [...kit.group.children]) if (child.name.startsWith("xl-ground-formation-")) kit.group.remove(child);
@@ -175,6 +178,6 @@ export async function createTaotieSkillFx(renderer: Renderer3D): Promise<TaotieS
         (m.material as THREE.ShaderMaterial).uniforms.uI!.value *= k;
       }
     },
-    dispose(): void { kit.clear(); kit.group.removeFromParent(); kit.dispose(); for (const t of loaded) t.dispose(); },
+    dispose(): void { kit.clear(); kit.group.removeFromParent(); kit.dispose(); art.dispose(); },
   };
 }

@@ -355,7 +355,7 @@ describe("survival escort mechanisms (S7)", () => {
     const legacy = [RULES, stage, BEASTS, GENERALS, ELITE_TRAITS, BOSSES, TELEGRAPHS, SCHOOL_KIEM, TAM_PHAP, MECHANISM_DEFS, CONSUMABLE_DEFS, SHOP_ITEMS];
     expect(matchRulesHash(stage)).toBe(contentHash(legacy));
     expect(matchRulesHash(stage, { mode: "heart" })).toBe(contentHash(legacy));
-    expect(contentHash(legacy)).toBe("c62a636f");
+    expect(contentHash(legacy)).toBe("6b6e80f0");
     expect(SURVIVAL.escort.slots).toBe(3);
   });
 });

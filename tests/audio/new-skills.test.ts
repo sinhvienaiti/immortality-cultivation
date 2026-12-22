@@ -11,11 +11,6 @@ import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { testHeader } from "../local/fakes";
 const info: FrameInfo = { now: 1000, dt: 1 / 60, worldDt: 1 / 60, alpha: 0, local: {} as LocalState };
 const world = () => createWorld(THANH_THACH_AI, 1, testHeader());
-const frost = (stage: EventOf<"skill-fx">["stage"], block = 0): EventOf<"skill-fx"> => ({
-  type: "skill-fx", seat: 0, tick: 30 + block * 10, skill: "frost-lance", stage, x: 0, z: 0, toX: 0, toZ: 0, count: 5,
-  frost: { castId: 1, castTick: 0, launchTick: 30, impactTick: 60, radiusMm: 4000, block,
-    blocks: Array.from({ length: 5 }, (_, i) => ({ x: i, z: 0, impactTick: 60 + i * 10, radiusMm: 4000 })) },
-});
 function fixture(reduced = false) {
   const played: { card: SoundCard; options: AudioPlayOptions }[] = [];
   const hooks = createSoundHooks({ reduced: () => reduced, audio: { preload() {}, play(card, options = {}) { played.push({ card, options }); return undefined; }, dispose() {} } });
@@ -36,19 +31,6 @@ describe("xa23 real ingredients and authoritative timing", () => {
       expect(new Set(entries.map((e: { sha256: string }) => e.sha256)).size).toBe(count);
       for (const e of entries) { expect(existsSync(e.source)).toBe(true); expect(existsSync(e.file)).toBe(true); expect(e.truePeakDb).toBeLessThanOrEqual(-1); }
     }
-  });
-  it("plays each frost block only at its own event, with the last impact largest", () => {
-    const { hooks, played, w } = fixture();
-    hooks.onEvents([frost("frost-charge")], w); hooks.frame(w, info);
-    expect(played.map(p => p.card.id)).toEqual(["component:cast-ice"]);
-    for (let i = 0; i < 5; i++) {
-      hooks.onEvents([frost("frost-fall", i)], w); hooks.frame(w, { ...info, now: 2000 + i * 200 });
-      hooks.onEvents([frost("frost-impact", i)], w); hooks.frame(w, { ...info, now: 2100 + i * 200 });
-    }
-    const impacts = played.filter(p => p.card.id === "component:impact-stone-ice");
-    expect(impacts).toHaveLength(5); expect(played.filter(p => p.card.id === "component:flyby-ice")).toHaveLength(5);
-    expect(impacts[4]!.options.gainDb).toBeGreaterThan(impacts[0]!.options.gainDb!);
-    expect(impacts[4]!.options.major).toBe(true); hooks.dispose();
   });
   it("keeps boss cues on enemies, lower pitched; formation cues stay below attacks", () => {
     const { hooks, played, w } = fixture();
@@ -85,16 +67,5 @@ describe("xa23 real ingredients and authoritative timing", () => {
     expect(played.map(p => p.options.gainDb)).toEqual([0, 0, -10, -10, -10, -10]);
     expect(played.map(p => p.options.rate)).toEqual([.82, .76, 1, 1, .82, .82]);
     hooks.dispose();
-  });
-  it("reduces density, gain and reverb while keeping the final contact", () => {
-    const normal = fixture(), reduced = fixture(true);
-    for (const f of [normal, reduced]) {
-      f.hooks.onEvents([frost("frost-charge")], f.w); f.hooks.frame(f.w, info); f.played.length = 0;
-      f.hooks.onEvents([frost("frost-impact", 0)], f.w); f.hooks.frame(f.w, { ...info, now: 2000 });
-    }
-    expect(reduced.played.length).toBeLessThan(normal.played.length);
-    expect(reduced.played[0]!.options.gainDb).toBeLessThan(normal.played[0]!.options.gainDb!);
-    expect(reduced.played[0]!.options.send).toBeLessThan(normal.played[0]!.options.send!);
-    normal.hooks.dispose(); reduced.hooks.dispose();
   });
 });

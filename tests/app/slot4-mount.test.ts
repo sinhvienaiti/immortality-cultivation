@@ -31,7 +31,7 @@ vi.mock("../../src/view/renderer", async importOriginal => ({
 }));
 vi.mock("../../src/view/stage", () => ({
   createGreyBoxView: () => ({
-    clear() {}, actors: { clearFx() {}, setBossModel() {}, locate() {} }, stage: { highlightSlot() {} },
+    clear() {}, actors: { clearFx() {}, setBossModel() {}, locate() {} }, stage: { highlightSlot() {} }, fx: { playingOut: false },
     presenters: [], dispose() {},
   }),
 }));

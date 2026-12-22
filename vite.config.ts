@@ -1,8 +1,10 @@
 // Source: games/dragon-hold/vite.config.ts @06cd4e6 (adapted: port 3008, host tutien., three pages, polling watch, WSL cacheDir)
+import { firstFrame, firstImages, firstModules } from "./src/view/first-frame";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { DEFAULT_SHARED_ROUTES } from "./src/kit/tools/vite-shared-plugin";
 import { serveSharedFolders } from "./src/kit/tools";
 import { copySharedFolders } from "./tools/vite-copy-shared";
 
@@ -22,10 +24,27 @@ const hmrHost = env("DEV_HMR_HOST");
 const onWslMount = process.platform === "linux" && root.startsWith("/mnt/") && (Boolean(env("WSL_DISTRO_NAME")) || /microsoft/i.test(release()));
 const cacheDir = env("IC_VITE_CACHE_DIR") ?? (onWslMount ? join(homedir(), ".cache", "vite", "immortality-cultivation") : undefined);
 
+const shared = {
+  sharedRoot,
+  routes: { ...DEFAULT_SHARED_ROUTES, "/basis/": join(root, "node_modules/three/examples/jsm/libs/basis") },
+};
+
 export default defineConfig({
   base: "/",
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [serveSharedFolders({ sharedRoot }), copySharedFolders({ sharedRoot })],
+  plugins: [serveSharedFolders(shared), copySharedFolders(shared), {
+    name: "battle-preload",
+    apply: "build",
+    transformIndexHtml(html, ctx) {
+      if (ctx.path !== "/index.html" || !ctx.bundle) return html;
+      const tags = [...firstFrame, ...firstImages].map(href => ({ tag: "link", attrs: { rel: "preload", as: "fetch", crossorigin: "anonymous", href } }));
+      for (const chunk of Object.values(ctx.bundle)) {
+        if (chunk.type !== "chunk" || !firstModules.includes(chunk.name)) continue;
+        tags.push({ tag: "link", attrs: { rel: "modulepreload", as: "script", crossorigin: "anonymous", href: "/" + chunk.fileName } });
+      }
+      return tags;
+    },
+  }],
   server: {
     host: env("DEV_HOST") ?? "127.0.0.1",
     port: 3008,

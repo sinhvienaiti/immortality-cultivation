@@ -55,8 +55,8 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Cloudpiercer",
     cooldownMs: 6000,
     castStyle: "move",
-    // 14 × 1.2 m line: 2.5 W on the first beast, −15 % each next (floor 40 %), Thế −20; lands +12.
-    effect: { kind: "line", lengthMm: 14_000, widthMm: 1200, w100: 800, falloffPct: 15, floorPct: 40, posture: 20, hitTick: 12 },
+    // 14 × 1.2 m line: 8 W on the first beast, −15 % each next (floor 40 %), Thế −20; lands +72.
+    effect: { kind: "line", lengthMm: 14_000, widthMm: 1200, w100: 800, falloffPct: 15, floorPct: 40, posture: 20, hitTick: 72 },
   },
   {
     id: "hoi-kiem-ho-than",
@@ -66,7 +66,14 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     cooldownMs: 15_000,
     castStyle: "move",
     // A `ward` r 2 m at the Cast's origin, 5 s, 3 blocks (canon §9.1).
-    effect: { kind: "ward", radiusMm: 2000, durationMs: 5000, charges: 3 },
+    // Lab r16 (owner 13/12/2026, in game 20/12): three orbiting swords stab clusters 8–16 m away at 3.2 / 8.2 / 13.2 s.
+    // Plan: docs/work/tasks/sword-guard-r16-ingame.md (sim: sword-aegis.ts). 0.6 / 0.6 / 1.0 W, cap 4 W: 1.2 W broke 561 and CB9.
+    effect: { kind: "ward", radiusMm: 2000, durationMs: 5000, charges: 3, aegis: {
+      chargeTicks: [60, 360, 660], aimTicks: [162, 462, 762], releaseTicks: [180, 480, 780], contactTicks: [192, 492, 792], planTicks: [216, 516],
+      ringMm: [8500, 8500, 11_000], w100: [60, 60, 100], pushMm: [3700, 3700, 4600], falloffPm: 520, capW100: 400,
+      searchMinMm: 8000, searchMaxMm: 16_000, preferMm: 11_000, clusterMm: 5000, repeatMm: 5000, aimMm: 3000, minRangeMm: 8500, liftMm: 4500,
+      defaultXMm: [-4685, 4685, 0], defaultZMm: [-9952, -9952, -11_000],
+    } },
   },
   {
     id: "luu-quang-bo",
@@ -85,8 +92,11 @@ export const SCHOOL_KIEM: readonly SkillDef[] = [
     name: "Swordfall Formation",
     cooldownMs: 12_000,
     castStyle: "ground",
-    // r 7 m (owner 05/12/2026) for 5 s, cursor or densest cluster in 12 m: 1.1 W/s per beast, 0.55 W every 30 ticks, slow 20 %, ≤ 16 W per cast; opens +12.
-    effect: { kind: "zone", radiusMm: 7000, durationMs: 5000, w100PerS: 110, slowPct: 20, capW100: 1600, rangeMm: 12_000, openTick: 12, beatTicks: 30 },
+    // xa158c r7: six staggered stakes, ten pulses and the collapse share one budget.
+    effect: { kind: "zone", radiusMm: 7000, durationMs: 5000, w100PerS: 120, slowPct: 20, capW100: 1600,
+      rangeMm: 14_000, openTick: 0, releaseTick: 48, stakeTick: 84, staggerTicks: 2, stakeRadiusMm: 2000,
+      stakeW100: 50, stakePushMm: 600, firstBeatTick: 96, beatTicks: 30, fallTick: 384,
+      fallRadiusMm: 9000, fallW100: 200, fallPushMm: 2500 },
   },
   {
     id: "nguyet-nhan-lien-hoan",
@@ -135,6 +145,7 @@ export const HIT_TIER: Readonly<Record<HitSource, FeedbackTier>> = {
   auto: 0,
   slot1: 1,
   slot2: 2,
+  slot3: 2,
   slot4: 1,
   slot5: 3,
   seal: 2,

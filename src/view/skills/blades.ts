@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { loadBlade } from "../ktx2-assets";
 import { loadModel } from "../../kit/three/model-loader";
 import { edgeField, patchSwordMaterial, type SwordMaterialOptions } from "./sword-material";
 
@@ -90,6 +91,11 @@ export interface BladeBake {
  * Returns null when `root` has no triangles.
  */
 export function bladeFromObject(root: THREE.Object3D, fit: BladeFit = {}, bake: BladeBake = {}): THREE.BufferGeometry | null {
+  const prepared = prepareBlade(root, fit, bake);
+  return prepared && finishBlade(mergeVertices(prepared.merged, 1e-5), prepared.map);
+}
+
+function prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
   root.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   const normalMatrix = new THREE.Matrix3();
@@ -143,7 +149,7 @@ export function bladeFromObject(root: THREE.Object3D, fit: BladeFit = {}, bake: 
   if (parts.some((g) => g.getAttribute("uv") === undefined)) for (const g of parts) g.deleteAttribute("uv");
   const merged = parts.length === 1 ? parts[0]! : mergeGeometries(parts, false);
   if (merged === null) return null;
-  if (bake.map !== undefined) return finishBlade(merged, bake.map, bake.keepUv === true);
+  if (bake.map !== undefined) return transformBlade(merged, bake.map, bake.keepUv === true);
   const pos = merged.getAttribute("position") as THREE.BufferAttribute;
   const arr = pos.array as Float32Array;
   const vertexCount = pos.count;
@@ -233,14 +239,53 @@ export function bladeFromObject(root: THREE.Object3D, fit: BladeFit = {}, bake: 
     rz = row(zAxis, -k);
     m.set(...rx, -xMid * k, ...ry, -guardT * k * sign, ...rz, zMid * k, 0, 0, 0, 1);
   }
-  return finishBlade(merged, m, bake.keepUv === true);
+  return transformBlade(merged, m, bake.keepUv === true);
 }
 
 /** Applies the jian map, welds identical vertices (UVs included when kept) and records the map. */
-function finishBlade(merged: THREE.BufferGeometry, m: THREE.Matrix4, keepUv: boolean): THREE.BufferGeometry {
+function transformBlade(merged: THREE.BufferGeometry, m: THREE.Matrix4, keepUv: boolean) {
   merged.applyMatrix4(m);
   if (!keepUv) merged.deleteAttribute("uv");
-  const indexed = mergeVertices(merged, 1e-5);
+  return { merged, map: m };
+}
+
+// Same quantization and first-occurrence order as Three's mergeVertices(1e-5).
+// prepareBlade always emits non-indexed float position/normal and optional UV.
+// Keep one index across slices so seams spanning two tasks weld identically.
+export async function bakeBlade(root: THREE.Object3D, fit: BladeFit = {}, bake: BladeBake = {}): Promise<THREE.BufferGeometry | null> {
+  const yieldTask = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+  await yieldTask();
+  const prepared = prepareBlade(root, fit, bake);
+  if (!prepared) return null;
+  const { merged, map } = prepared;
+  const attributes = Object.entries(merged.attributes) as [string, THREE.BufferAttribute][];
+  const count = merged.getAttribute("position").count;
+  const seen = new Map<string, number>();
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (i % 8192 === 0) await yieldTask();
+    let key = "";
+    for (const [, { array, itemSize }] of attributes) {
+      for (let j = 0; j < itemSize; j++) key += ((array[i * itemSize + j]! * 1e5 + .5) | 0) + ",";
+    }
+    let index = seen.get(key);
+    if (index === undefined) {
+      index = seen.size;
+      seen.set(key, index);
+      for (const [, { array, itemSize }] of attributes) {
+        array.copyWithin(index * itemSize, i * itemSize, (i + 1) * itemSize);
+      }
+    }
+    indices.push(index);
+  }
+  for (const [name, { array, itemSize }] of attributes) {
+    merged.setAttribute(name, new THREE.BufferAttribute(array.slice(0, seen.size * itemSize), itemSize));
+  }
+  merged.setIndex(indices);
+  return finishBlade(merged, map);
+}
+
+function finishBlade(indexed: THREE.BufferGeometry, m: THREE.Matrix4): THREE.BufferGeometry {
   indexed.computeBoundingBox();
   indexed.computeBoundingSphere();
   indexed.userData.bladeMap = m.clone();
@@ -295,7 +340,7 @@ export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
         const head = await fetch(url, { method: "HEAD" });
         const type = head.headers.get("content-type") ?? "";
         if (!head.ok || type.includes("text/html")) return null;
-        return await loadModel(url);
+        return await loadBlade(url, loadModel);
       } catch (error) {
         console.warn("[blades] weapon model unreadable:", url, error);
         return null;
@@ -317,7 +362,7 @@ export function loadBladeGeometry(url: string | undefined, fit?: BladeFit): Prom
   if (url === undefined || url === "") return Promise.resolve(standInBlade());
   let p = loaded.get(url);
   if (p === undefined) {
-    p = loadWeaponModel(url).then((gltf) => (gltf === null ? standInBlade() : (bladeFromObject(gltf.scene, fit) ?? standInBlade())));
+    p = loadWeaponModel(url).then(async (gltf) => (gltf === null ? standInBlade() : (await bakeBlade(gltf.scene, fit) ?? standInBlade())));
     loaded.set(url, p);
   }
   return p;
@@ -486,7 +531,7 @@ export function loadSwordModels(def: SwordSource): Promise<{ full: SwordModel; l
     p = (async () => {
       const jade = def.motif?.jade ?? NO_JADE;
       const gltf = await loadWeaponModel(def.model);
-      const fullGeo = gltf === null ? null : bladeFromObject(gltf.scene, def.fit, { keepUv: true });
+      const fullGeo = gltf === null ? null : await bakeBlade(gltf.scene, def.fit, { keepUv: true });
       const fullMat = gltf === null ? null : ownMaterial(gltf.scene);
       if (fullGeo === null || fullMat === null) {
         const s = standInModel();
@@ -496,7 +541,7 @@ export function loadSwordModels(def: SwordSource): Promise<{ full: SwordModel; l
       const full = modelOf(fullGeo, fullMat, jade, true, def.model, ring);
       const lodGltf = def.swarm !== undefined ? await loadWeaponModel(def.swarm) : null;
       const map = fullGeo.userData.bladeMap as THREE.Matrix4 | undefined;
-      const lodGeo = lodGltf === null ? null : bladeFromObject(lodGltf.scene, def.fit, { keepUv: true, ...(map !== undefined ? { map } : {}) });
+      const lodGeo = lodGltf === null ? null : await bakeBlade(lodGltf.scene, def.fit, { keepUv: true, ...(map !== undefined ? { map } : {}) });
       const lodMat = lodGltf === null ? null : ownMaterial(lodGltf.scene);
       const lod = lodGeo !== null && lodMat !== null ? modelOf(lodGeo, lodMat, jade, true, def.swarm!, ring) : full;
       return { full, lod };

@@ -10,11 +10,11 @@ export function formationTimeline(def: SkillDef): { last: number; beats: readonl
   const e = def.effect;
   switch (e.kind) {
     case "line-volley": return { last: (e.firstHitTick + (e.swords - 1) * e.staggerTicks) / 60, beats: [0] };
-    case "line": return { last: e.hitTick / 60, beats: [0] };
+    case "line": return { last: e.hitTick / 60, beats: [0, 1, e.hitTick / 60] };
     case "zone": {
-      const count = Math.ceil(e.durationMs / 1000 * 60 / e.beatTicks);
-      const beats = Array.from({ length: count }, (_, i) => (e.openTick + i * e.beatTicks) / 60);
-      return { last: beats[beats.length - 1] ?? e.openTick / 60, beats: [0, ...beats] };
+      const count = Math.ceil((e.fallTick - e.firstBeatTick) / e.beatTicks);
+      const beats = Array.from({ length: count }, (_, i) => (e.firstBeatTick + i * e.beatTicks) / 60);
+      return { last: e.fallTick / 60, beats: [e.openTick / 60, e.releaseTick / 60, e.stakeTick / 60, ...beats, e.fallTick / 60] };
     }
     case "ultimate": return { last: Math.max(...e.hitTicks) / 60, beats: [0, ...e.hitTicks.map(t => t / 60)] };
     case "crescent-barrage":

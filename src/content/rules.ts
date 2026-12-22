@@ -966,7 +966,7 @@ export const SURVIVAL = {
     cooldownMs: 8000, // Ticket 560: a ward can answer the Vương's 8 s pounce cadence.
   },
   // PB-05 / ticket 560: strengthen the other typed damage slots before narrowing ô 1.
-  skillDamagePm: { slot2: 1500, slot4: 2000, crescent: 5000 }, // Ticket 561: blades and both Crescent budgets.
+  skillDamagePm: { slot2: 1500, slot4: 2040, crescent: 4700 }, // Ticket 561: blades and both Crescent budgets.
   slot1HitWidthMm: 1800, // Ticket 560: collision only; five swords, paths, art and per-sword damage stay intact.
   breakExtraMs: 8000, // Ticket 560 / CB9: lengthen timed breaks without changing heart presets or healing.
   pushes: {
@@ -976,7 +976,7 @@ export const SURVIVAL = {
       clusterRangeMm: 12_000, // SURVIVAL_PIVOT §3, §6.
     },
     slot2: {
-      pushMm: 3000, // SURVIVAL_PIVOT §3, §6.
+      pushMm: 6200, // Cloudpiercer r8: sideways, with the same falloff as damage.
     },
     slot4: {
       clusterRangeMm: 10_000, // SURVIVAL_PIVOT §6.

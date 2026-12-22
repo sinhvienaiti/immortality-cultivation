@@ -171,6 +171,7 @@ export class PresenceKit {
   private readonly heartMaterials: KitMaterials;
   private arenaMaterials: KitMaterials | null = null;
   private arena = false;
+  private tinted = false;
   private arenaBaseAmount = 0;
   private time = 0;
   private fade = 0;
@@ -243,6 +244,7 @@ export class PresenceKit {
   /** No frame allocations; only transforms, uniforms and the existing light change. */
   update(dt: number, state: PresenceState): void {
     if (this.disposed) return;
+    this.tinted = !!state.tint;
     dt = Math.max(0, dt);
     this.setArena(state.arena === true);
     if (this.arena) {
@@ -374,6 +376,36 @@ export class PresenceKit {
     }
     this.rim.color.copy(this.tint);
     this.rim.intensity = ease(this.rim.intensity, 0.55 + 0.1 * this.ready, dt, 0.08);
+  }
+
+  /** Results stop presenter frames, so settle immediately without releasing resources. */
+  settle(): void {
+    if (this.disposed) return;
+    this.ready = this.flare = this.pulse = this.pulseGoal = this.wispAmount = this.previousTyping = 0;
+    this.previousRelease = false;
+    this.releaseAge = Infinity;
+    for (const wisp of this.wisps) {
+      wisp.visible = false;
+      wisp.material.uniforms.uAmt!.value = 0;
+    }
+    if (this.arena) {
+      this.arenaBaseAmount = this.fade * 0.72;
+      this.amount = this.arenaBaseAmount;
+    } else {
+      this.amount = this.fade * 0.45;
+    }
+    const size = this.height * SIGIL_SCALE * (this.arena ? ARENA_SIGIL_SCALE : 1);
+    this.sigil.scale.set(size, size, 1);
+    this.backing.scale.set(size * 1.05, size * 1.05, 1);
+    this.rim.intensity = this.arena ? 0.55 : 0.18;
+    this.sigil.material.uniforms.uFlare!.value = 0;
+    this.sigil.material.uniforms.uAmt!.value = this.amount * (this.tinted ? 1.5 : 1);
+  }
+
+  debugWispCounts(): { live: number; capacity: number; kind: "visible" } {
+    let live = 0;
+    for (const wisp of this.wisps) if (wisp.visible) live++;
+    return { live, capacity: 2, kind: "visible" };
   }
 
   dispose(): void {

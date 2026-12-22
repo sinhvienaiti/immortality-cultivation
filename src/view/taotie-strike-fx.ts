@@ -1,3 +1,4 @@
+import { debugVisibleCounts } from "./skills/fxkit";
 /** v8 (Claude, round 8 judges on v7): Taotie's own strike layers over the approved kit, all library art placed by code.
  * Per-attack energy columns (flame-flow arms, a light core, upright spark sprays), bronze ground waves with a hot gold
  * inner rim that grow and fade, a short HDR core flash, lingering ember cracks and a gold rim, the shells' rim glow,
@@ -208,6 +209,7 @@ export function createTaotieStrikeFx(scene: THREE.Scene, camera: THREE.Camera, a
   }
 
   return {
+    debugPoolCounts: () => debugVisibleCounts(group),
     group,
     /** Start of a frame (after kit.begin): camera basis, one-frame cards cleared. */
     begin(step: number): void {
@@ -513,7 +515,7 @@ export function createTaotieStrikeFx(scene: THREE.Scene, camera: THREE.Camera, a
       });
       saved.length = 0;
     },
-    clear(): void { shoves.length = 0; crowdHits.length = 0; for (const x of [...waves, ...columns, ...marks, ...masses]) x.t0 = -Infinity; hidden(); },
+    clear(): void { for (const p of [sparks, smoke, shardInk, shardLit]) p.clear(); shoves.length = 0; crowdHits.length = 0; for (const x of [...waves, ...columns, ...marks, ...masses]) x.t0 = -Infinity; hidden(); },
     dispose(): void {
       group.removeFromParent(); for (const s of strips) s.dispose(); for (const g of geometries) g.dispose(); for (const m of materials) m.dispose();
       for (const p of [sparks, smoke, shardInk, shardLit]) { p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); }

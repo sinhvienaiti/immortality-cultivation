@@ -4,7 +4,7 @@ import { TRIAL_DECK_WORDS } from '../../src/content/data/trial-set';
 import { THANH_THACH_AI } from '../../src/content/data/stage-m0a';
 import { kiemSkill } from '../../src/content/data/school-kiem';
 import { PRESETS, SIM, quantizeOrigin } from '../../src/content/rules';
-import type { LiveWord, LocalInput, SimCommand } from '../../src/content/types';
+import type { LiveWord, LocalInput, ReplayEntry, SimCommand } from '../../src/content/types';
 import { BAND_MODES, type BandMode } from '../../src/kit/balance/bands';
 import { BOT_IDS, HumanTypist, botParams, type BotId, type KeyEvent, type Tactics } from '../../src/kit/balance/typist';
 import { createRng } from '../../src/kit/platform/rng';
@@ -21,7 +21,8 @@ const hook = registerHooks({ load: (url, context, next) => url.endsWith('.css') 
 const { loadMatch, matchRulesHash } = await import('../../src/app/app');
 hook.deregister();
 
-export interface Scenario { seed: number; preset: BandMode; bot: BotId; pacing: boolean; mobile?: boolean; tactics?: Tactics }
+/** `profile` overrides the bot's E (wpm), a and CV (B9 human match, xa109); `record` returns the replay body. */
+export interface Scenario { seed: number; preset: BandMode; bot: BotId; pacing: boolean; mobile?: boolean; tactics?: Tactics; profile?: { wpm: number; accuracy: number; cv: number }; record?: boolean }
 export const scenarioName = (s: Scenario): string => s.bot + (s.mobile ? '@mobile' : s.tactics ? '@' + s.tactics : '');
 export function matrix(): Scenario[] {
   const rows: Scenario[] = [];
@@ -34,7 +35,8 @@ export function matrix(): Scenario[] {
   return rows;
 }
 export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
-  const params = botParams(options.bot, options.tactics ? { tactics: options.tactics } : {});
+  const params = botParams(options.bot, { ...(options.tactics ? { tactics: options.tactics } : {}), ...(options.profile ? { wpm: options.profile.wpm, accuracy: options.profile.accuracy, cv: options.profile.cv } : {}) });
+  const body: ReplayEntry[] | undefined = options.record ? [] : undefined;
   const rng = createRng((options.seed ^ 0xb07b07) >>> 0);
   const hand = new HumanTypist(params, rng.ai);
   const header = loadMatch({ mode: 'heart', seed: options.seed, stage: THANH_THACH_AI, preset: options.preset,
@@ -110,7 +112,7 @@ export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
         }
       }
     }
-    stepMatch(world, local, inputs, commands);
+    stepMatch(world, local, inputs, commands, body);
     maxLive = Math.max(maxLive, world.words.live.filter(w => w.kitSlot >= 0 && (w.state === 'ready' || w.state === 'typing')).length);
     if (world.words.sessions.some(session => session.letters.partner.some(partner => partner >= 0))) tier2Ticks++;
     for (const e of world.events.drain()) {
@@ -139,6 +141,7 @@ export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
     flow: world.director.kit.meter.summary(outcome), pace: world.director.kit.pace.summary(),
     damage: { typed: typedTotal(world.shares), other: supportTotal(world.shares), slot1: world.shares.typedBySlot[1] ?? 0 },
     learning: { drafts: drafts.length, problems: learningProblems, unsafe, assumed, repeats, newWords: seen.size, maxLive, tier2Ticks }, completed, casts, castMismatchTicks, duplicateActions: world.casts.duplicates,
-    learnOk: drafts.length > 0 && !learningProblems.length && unsafe === 0 && repeats && tier2Ticks === 0 && maxLive <= (options.preset === 'relax' ? 5 : 8) };
+    learnOk: drafts.length > 0 && !learningProblems.length && unsafe === 0 && repeats && tier2Ticks === 0 && maxLive <= (options.preset === 'relax' ? 5 : 8),
+    ...(body ? { replay: { header, body, tail: checkpoints } } : {}) };
 }
 export type M0aRun = ReturnType<typeof runM0a>;

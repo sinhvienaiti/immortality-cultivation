@@ -88,7 +88,7 @@ describe("564 pre-change heart baselines (measured before editing the kit)", () 
           ms: i * 17, origin: { x: local.x, z: local.z }, aim: null }] : []);
       kit.update(STEP, { ...IDLE, release: i === 120, arena: false });
     }
-    expect(hashWorldHex(world)).toBe("7b821224");
+    expect(hashWorldHex(world)).toBe("48b764d1");
     expect(hashLocalHex(local)).toBe("c9b3348b");
   });
 });

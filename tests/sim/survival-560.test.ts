@@ -74,10 +74,10 @@ describe("560 survival regressions", () => {
       stepMatch(world, local, i === 30 ? [{ type: "arrows", mask: 8 }] : i === 120 ? [{ type: "arrows", mask: 0 }] : [],
         i === 0 ? [{ type: "start" }] : i % 6 === 0 && word ? [{ type: "key", seat: 0, letter: word.text.charCodeAt(word.typed) - 97, ms: i * 17, origin: { x: local.x, z: local.z }, aim: null }] : []);
     }
-    expect(hashWorldHex(world)).toBe("7b821224");
+    expect(hashWorldHex(world)).toBe("48b764d1");
     expect(hashLocalHex(local)).toBe("c9b3348b");
-    expect(matchRulesHash(stage)).toBe("c62a636f");
-    expect(matchRulesHash(stage, { mode: "heart" })).toBe("c62a636f");
+    expect(matchRulesHash(stage)).toBe("6b6e80f0");
+    expect(matchRulesHash(stage, { mode: "heart" })).toBe("6b6e80f0");
   });
 
   it("blocks a stationary survival Vồ Xé completely and spends exactly one ward charge", () => {

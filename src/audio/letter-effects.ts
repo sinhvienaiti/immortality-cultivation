@@ -16,8 +16,7 @@ export const LETTER_AUDIO: Readonly<Record<LetterEffectSetting, readonly LetterL
   "ember-burn": [{ component: "world-close-fire", offset: .18, duration: .19, gainDb: -27 }],
   "star-burst": [{ component: "world-close-star", offset: .015, duration: .19, gainDb: -25 }],
   butterflies: [
-    { component: "cast-wind", offset: .7, duration: .15, gainDb: -24 },
-    { component: "world-close-light", offset: .08, duration: .14, gainDb: -32 },
+    { component: "world-close-light", offset: .08, duration: .14, gainDb: -25 },
   ],
   petals: [
     { component: "world-close-wind", offset: .06, duration: .18, gainDb: -26 },

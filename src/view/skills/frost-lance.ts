@@ -1,13 +1,12 @@
 // Source: games/immortality-cultivation/src/view/skills/frost-lance.ts (adapted: rain block events and world-tick optics).
 import * as THREE from "three";
-import type { BeastRef, SimEvent, World } from "../../content/types";
+import type { BeastRef, World } from "../../content/types";
 import { uToM } from "../../sim/fixed";
 import type { Renderer3D } from "../renderer";
-import { createFrostRain, createRainLights, rainStartTick, type RainVictim } from "./frost-lance-parts";
+import { createFrostRain, createRainLights, RAIN_TAIL_TICKS, rainStartTick, type RainVictim } from "./frost-lance-parts";
 import { clamp01, createImpactPostPass, easeOutCubic, resetImpactPostUniforms, setImpactTargetWorldPos, smoothstep } from "./aaa-vfx";
 import { reducedVfx } from "../reduced-motion";
-type Event = Extract<SimEvent,{type:"skill-fx"}>;
-type Meta = NonNullable<Event["frost"]>;
+import type { LegacyFrostEvent as Event, LegacyFrostMeta as Meta } from "./frost-lance-legacy";
 interface Victim {ref:BeastRef;tick:number;until:number;block:number;deathTick:number|null;bodySize:number;draw:RainVictim}
 interface Channel {group:THREE.Group;parts:ReturnType<typeof createFrostRain>;cast:Meta|null;victims:Victim[];draw:RainVictim[];order:number;warmed:boolean;warming:Promise<void>|null}
 const SHELL_DEAD_S=1.6;
@@ -70,11 +69,11 @@ export class FrostLance {
  }
  update(world:World,alpha:number,_now:number):void {
   const tick=world.tick+alpha;let optical:Channel|null=null;
-  for(const c of this.channels.values())if(c.cast && tick<=lastImpact(c.cast)+200 && (!optical||c.order>optical.order))optical=c;
+  for(const c of this.channels.values())if(c.cast && tick<=lastImpact(c.cast)+RAIN_TAIL_TICKS && (!optical||c.order>optical.order))optical=c;
   if(!optical)for(const l of [this.lights.hand,this.lights.sky,...this.lights.strikes])l.intensity=0;
   for(const c of this.channels.values()) {
    const m=c.cast;
-   if(!m||tick>lastImpact(m)+200){c.cast=null;c.group.visible=false;c.victims.length=0;continue;}
+   if(!m||tick>lastImpact(m)+RAIN_TAIL_TICKS){c.cast=null;c.group.visible=false;c.victims.length=0;continue;}
    c.group.visible=true;c.draw.length=0;
    for(const v of c.victims){
     const b=world.beasts.list[v.ref.slot], alive=b?.serial===v.ref.serial && b.alive;
@@ -90,22 +89,66 @@ export class FrostLance {
    }
    c.parts.evaluate(tick,c.draw,c===optical);
   }
-  this.post(optical,tick);this.coolFormation(optical,tick);
+  // r8 (judges: "the charge opens with a gold sigil"): the hero's gold presence already cools while the Frost word is
+  // typed, so its word-complete flare never fires gold before the frost-charge event arrives.
+  const typing=(world as Partial<World>).words?.live?.some(w=>w.slot===4&&w.state==="typing"&&world.seats?.[w.seat]?.loadout.slot4==="frost-lance")??false;
+  this.post(optical,tick);this.coolFormation(optical,tick,typing);this.punch(optical,tick);
+ }
+ // claude r5 (judges: "no screen shake or punch" at Medium, where the post pass is off): each hit borrows the camera for
+ // the render only (the xiangliu/taotie boss pattern): a short ~9 Hz shake and a small zoom punch, the finale biggest.
+ private shakeM=0;private zoomDeg=0;private shakeT=0;private hooked:{before:THREE.Object3D["onBeforeRender"];after:THREE.Object3D["onAfterRender"]}|null=null;
+ private punched=false;private readonly savedPos=new THREE.Vector3();private savedFov=0;private savedE8=0;private savedE9=0;
+ private readonly pR=new THREE.Vector3();private readonly pU=new THREE.Vector3();
+ private punch(c:Channel|null,tick:number):void {
+  let shake=0,zoom=0;const m=c?.cast;
+  if(m&&reducedVfx("frostLance",this.reduced()).screenShake)(m.blocks??[]).forEach((b,k,all)=>{
+   const a=(tick-b.impactTick)/60;if(a<0||a>0.6)return;const fin=k===all.length-1;
+   // r9 (judges r8: "no camera shake, the landing lacks weight"): a felt shake and zoom punch on every hit, the finale biggest
+   shake=Math.max(shake,(fin?1.5:0.9)*Math.exp(-a*7));zoom=Math.max(zoom,(fin?2.2:1.2)*Math.exp(-a*12)*smoothstep(0,0.012,a));
+  });
+  this.shakeM=shake;this.zoomDeg=zoom;this.shakeT=tick/60;
+  const scene=this.renderer.stage.scene;
+  if(this.hooked||!scene||(shake<=0&&zoom<=0))return;
+  const before=scene.onBeforeRender,after=scene.onAfterRender;this.hooked={before,after};
+  scene.onBeforeRender=(r,s,cam,g,mat,gr)=>{
+   before.call(scene,r,s,cam,g,mat,gr);
+   const camera=this.renderer.camera as THREE.PerspectiveCamera;if(!camera?.isPerspectiveCamera||(this.shakeM<=0.001&&this.zoomDeg<=0.001))return;
+   this.punched=true;this.savedPos.copy(camera.position);this.savedFov=camera.fov;
+   const e=camera.projectionMatrix.elements;this.savedE8=e[8]!;this.savedE9=e[9]!;
+   this.pR.set(1,0,0).applyQuaternion(camera.quaternion);this.pU.set(0,1,0).applyQuaternion(camera.quaternion);
+   const t=this.shakeT;camera.position.addScaledVector(this.pR,Math.sin(t*58)*this.shakeM).addScaledVector(this.pU,Math.sin(t*47+1.3)*this.shakeM*0.7);
+   camera.fov=this.savedFov-this.zoomDeg;camera.updateProjectionMatrix();
+   e[8]=this.savedE8;e[9]=this.savedE9;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();camera.updateMatrixWorld(true);
+  };
+  scene.onAfterRender=(r,s,cam,g,mat,gr)=>{
+   after.call(scene,r,s,cam,g,mat,gr);
+   if(!this.punched)return;this.punched=false;
+   const camera=this.renderer.camera as THREE.PerspectiveCamera;
+   camera.position.copy(this.savedPos);camera.fov=this.savedFov;camera.updateProjectionMatrix();
+   const e=camera.projectionMatrix.elements;e[8]=this.savedE8;e[9]=this.savedE9;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();camera.updateMatrixWorld(true);
+  };
  }
  private disc:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>|null|undefined;
  private cool=0;
  private coolDim=1;
+ private coolDisc=0;
  private sigil:THREE.Object3D|null|undefined;
  /** The hero's gold ground formation steps down and cools for the cast, so the ice charge, release and ring own the frame. */
- private coolFormation(c:Channel|null,tick:number):void {
-  let k=0,dim=1;
-  if(c?.cast){const m=c.cast;/* v6: ice-blue from the first frames of the charge (judges: a gold seal first) */k=clamp01((tick-m.castTick+1)/2)*(1-smoothstep(lastImpact(m)+160,lastImpact(m)+200,tick));
+ private coolFormation(c:Channel|null,tick:number,typing=false):void {
+  let k=typing?1:0,dim=1;
+  // r8 (judges: "afterwards the formation turns into a dull dark green disc"): the hero's disc warms back and lifts out
+  // of the dim soon after the last hit, while the ice array's runes glow and dissolve over it
+  if(c?.cast){const m=c.cast;/* v6: ice-blue from the first frames of the charge (judges: a gold seal first) */k=Math.max(k,(tick>=m.castTick-2?1:0)*(1-smoothstep(lastImpact(m)+RAIN_TAIL_TICKS-40,lastImpact(m)+RAIN_TAIL_TICKS,tick)));
    // v8 (judges: the frost ring blended into the caster's formation, so the blast read as centred on the hero): the
    // formation also darkens while the ring and frost field are up.
-   dim=1-0.5*smoothstep(m.impactTick-6,m.impactTick+2,tick)*(1-smoothstep(lastImpact(m)+120,lastImpact(m)+170,tick));}
+   dim=1-0.35*smoothstep(m.impactTick-6,m.impactTick+2,tick)*(1-smoothstep(lastImpact(m)+20,lastImpact(m)+80,tick));}
   this.coolWard(k);
   if(k>0&&k!==this.cool)this.hookStillMind();
-  if(k===this.cool&&dim===this.coolDim)return;
+  // r9 (judges r8: "snaps back to bright gold in the aftermath, reads like a different skill"): the disc stays ice-blue
+  // until the frost fades, then dissolves back to its own colours with the tail (k eases out over the last 40 ticks)
+  const kd=k;
+  if(k===this.cool&&dim===this.coolDim&&kd===this.coolDisc)return;
+  this.coolDisc=kd;
   this.coolDim=dim;
   if(this.disc===undefined){const o=this.renderer.stage.scene?.getObjectByName("open-formation-disc") as THREE.Mesh|undefined;this.disc=o&&(o.material as THREE.MeshStandardMaterial).isMeshStandardMaterial?o as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>:null;}
   if(this.sigil===undefined){
@@ -117,8 +160,12 @@ export class FrostLance {
     o.onAfterRender=(_r,_s,_c,_g,mat)=>{const u=(mat as THREE.ShaderMaterial).uniforms;if(!u?.uAmt||this.cool<=0)return;u.uAmt.value=save.amt;if(u.uFlare)u.uFlare.value=save.flare;if(u.uTint)(u.uTint.value as THREE.Color).copy(save.tint);};}
   }
   this.cool=k;const disc=this.disc;if(!disc)return;
-  disc.material.color.setRGB((1-0.74*k)*dim,(1-0.6*k)*dim,(1-0.36*k)*dim);
-  disc.material.emissive.setRGB((1-0.95*k)*dim,(1-0.86*k)*dim,(1-0.62*k)*dim);
+  // r8 (judges: "a dull dark green disc in the aftermath"): the painted jade-and-gold disc warms back to its own look
+  // soon after the last hit, while the ice array's runes glow and dissolve over it; only the gold presence stays cool
+  k=kd;
+  // r8: a cold steel-blue cast over the painted gold (no green-brown mud): red and green drop, blue stays up
+  disc.material.color.setRGB((1-0.6*k)*dim,(1-0.36*k)*dim,dim);
+  disc.material.emissive.setRGB((1-0.88*k)*dim,(1-0.6*k)*dim,(1-0.12*k)*dim); // r9: a cold ice-blue cast, not a dark green
  }
  /** v6 (judges: a gold seal under an ice cast): the hero's gold Still Mind lotus pad and halo recede for the cast, so the
   *  pad reads ice-blue from the first charge frames. Their alpha is rewritten every frame, so it is scaled at draw time. */
@@ -164,10 +211,11 @@ export class FrostLance {
   (u.uWashColorA!.value as THREE.Color).set("#8fdcff");(u.uWashColorB!.value as THREE.Color).set("#cfeeff");
   if(!b)return;
   setImpactTargetWorldPos(pass,this.point.set(b.x,0.8,b.z),this.renderer.camera);
-  u.uImpactFrame!.value=0;u.uFlash!.value=(finale?0.16:0.12)*peak*(a<0.05?1:Math.exp(-(a-0.05)*40));
-  u.uChroma!.value=0.004*Math.exp(-a*10);u.uRadialBlur!.value=0.012*peak*Math.exp(-a*14);
-  const sp=clamp01(a/0.55);u.uShockwaveProgress!.value=easeOutCubic(sp)*0.85;u.uShockwaveStrength!.value=a<0.55?0.35*peak*(1-sp):0;
-  u.uColorWash!.value=0.22*Math.exp(-a*32)+0.08*Math.exp(-a*6);
+  // claude r1: the lab v5 pass (flash 0.22 on the first and last hit, a stronger screen shockwave, a short cold chroma kick)
+  u.uImpactFrame!.value=0;u.uFlash!.value=(finale||k===0?0.22:0.14)*peak*(a<0.05?1:Math.exp(-(a-0.05)*40));
+  u.uChroma!.value=0.01*Math.exp(-a*12);u.uRadialBlur!.value=0.01*peak*Math.exp(-a*14);
+  const sp=clamp01(a/0.5);u.uShockwaveProgress!.value=easeOutCubic(sp)*0.55;u.uShockwaveStrength!.value=a<0.5?0.55*peak*(1-sp):0;
+  u.uColorWash!.value=0.1*Math.exp(-a*20)+0.05*Math.exp(-a*6);
  }
  clear():void {
   for(const c of this.channels.values()){c.cast=null;c.group.visible=false;c.victims.length=0;c.draw.length=0;}
@@ -175,5 +223,6 @@ export class FrostLance {
   this.restore();this.baseline=null;this.coolFormation(null,0);this.disc=undefined;this.ward=undefined;this.wardSet=-1;
   if(this.sigil){this.sigil.onBeforeRender=()=>{};this.sigil.onAfterRender=()=>{};}this.sigil=undefined;
  }
- dispose():void {this.disposed=true;this.clear();if(this.pass){this.renderer.stage.composer.removePass(this.pass);this.pass.dispose();this.pass=null;}for(const c of this.channels.values()){c.parts.dispose();c.group.removeFromParent();}this.channels.clear();this.lights.group.removeFromParent();}
+ dispose():void {this.disposed=true;this.clear();
+  const scene=this.renderer.stage.scene;if(this.hooked&&scene){scene.onBeforeRender=this.hooked.before;scene.onAfterRender=this.hooked.after;this.hooked=null;}if(this.pass){this.renderer.stage.composer.removePass(this.pass);this.pass.dispose();this.pass=null;}for(const c of this.channels.values()){c.parts.dispose();c.group.removeFromParent();}this.channels.clear();this.lights.group.removeFromParent();}
 }

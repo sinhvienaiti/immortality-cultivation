@@ -14,11 +14,13 @@ export interface BeastMotesOptions {
 }
 
 export interface BeastMotes {
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   readonly object3d: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   readonly active: number;
   readonly spawned: number;
   spawn(x: number, y: number, z: number, rgb: readonly [number, number, number], n: number): void;
   update(nowS: number): void;
+  clear(): void;
   dispose(): void;
 }
 
@@ -99,6 +101,7 @@ export function createBeastMotes(opts: BeastMotesOptions): BeastMotes {
   let active = 0;
   let now = 0;
   return {
+    debugPoolCounts: () => ({ live: active, capacity, kind: "pool" }),
     object3d: mesh,
     get active(): number { return active; },
     get spawned(): number { return total; },
@@ -143,6 +146,7 @@ export function createBeastMotes(opts: BeastMotesOptions): BeastMotes {
       for (let i = 0; i < capacity; i += 1) if (nowS - births[i]! < lifetimes[i]! - 1e-9) active += 1;
       mesh.visible = active > 0;
     },
+    clear(): void { births.fill(-Infinity); lifetimes.fill(0); active = 0; mesh.visible = false; },
     dispose(): void {
       mesh.removeFromParent();
       mesh.dispose();

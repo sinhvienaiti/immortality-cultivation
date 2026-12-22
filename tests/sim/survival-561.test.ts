@@ -133,7 +133,7 @@ describe("561 Crescent Barrage survival", () => {
         i === 0 ? [{ type: "start" }] : i % 6 === 0 && word ? [{ type: "key", seat: 0, letter: word.text.charCodeAt(word.typed) - 97, ms: i * 17, origin: { x: local.x, z: local.z }, aim: null }] : []);
     }
     expect(crescents).toBe(1);
-    expect([hashWorldHex(world), hashLocalHex(local), matchRulesHash(stage)]).toEqual(["e8935c1a", "c9b3348b", "c62a636f"]);
+    expect([hashWorldHex(world), hashLocalHex(local), matchRulesHash(stage)]).toEqual(["bbabcb7c", "c9b3348b", "6b6e80f0"]);
   });
 
   it("keeps the default bot loadout bytes and opts in to Crescent only when requested", () => {

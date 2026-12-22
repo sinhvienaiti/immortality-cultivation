@@ -672,10 +672,10 @@ describe("the flag off: world hashes deliberately rebased for 387a geometry and 
     return out;
   }
 
-  it("default headers match the xa90 Swordfall golden, tick for tick", () => {
+  it("default headers match the xa166 Cloudpiercer golden, tick for tick", () => {
     // xa90: Swordfall radius 7 m. Previously rebased for 515 (frozen line swords, five-hit bands, hashed launch flag), then 23/11 owner notes: 20 × 2.5 m row launched together (+15…+19), ô 2 8 W / 6 s, ô 4 1.1 W/s cap 16 W.
-    expect(scripted(5)).toEqual(["1fa51e6d@17", "5ef22ec6@23", "79f2c43e@32", "6fa4d250@8"]);
-    expect(scripted(9)).toEqual(["3c094749@14", "92cf2c78@15", "8db4d0e3@23", "873010a0@8"]);
+    expect(scripted(5)).toEqual(["0dd74945@18", "9c2c2c35@20", "5c63ce89@31", "e236dd77@9"]);
+    expect(scripted(9)).toEqual(["070c901d@15", "93b7e0fd@15", "7220d50b@26", "8f58b73a@2"]);
     // The script does reach key 2: with the flag on, the same fight differs.
     expect(scripted(5, true)).not.toEqual(scripted(5));
   });

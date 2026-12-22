@@ -1,3 +1,4 @@
+import { debugVisibleCounts } from "./fxkit";
 /**
  * What an element kit draws with (canon D59, ELEMENT_LAYER §3): one stage per scene, shared by sword-skills.ts and
  * myriad-swords.ts. A kit's `attach(stage)` runs once here (load time) and makes its own layers through the stage:
@@ -198,11 +199,16 @@ export class ElementStage {
     this.flipbooks.update(dt);
   }
 
+  debugPoolCounts() { return debugVisibleCounts(this.layer); }
+
   /** Clears every layer (lab: before a capture) and reseeds the kits' random stream. */
   reset(): void {
     for (const p of this.sprites) p.clear();
     for (const b of this.beamPools) b.clear();
-    for (const r of this.ribbonPools) for (let i = 0; i < r.capacity; i += 1) r.kill(i);
+    for (const r of this.ribbonPools) {
+      for (let i = 0; i < r.capacity; i += 1) r.kill(i);
+      r.mesh.visible = false;
+    }
     for (const e of this.emberPools) e.clear();
     for (const r of this.ringPools) r.clear();
     for (const p of this.pointPools) p.clear();

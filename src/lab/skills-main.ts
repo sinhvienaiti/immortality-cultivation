@@ -85,6 +85,9 @@ import { expectedTicks, gradeOf } from "../typing/grading";
 import { DEFAULT_GRIP, HandSword, type GripPose } from "./hand-sword";
 import { BodyProxy } from "./body-proxy";
 import { TwinPearlGreybox, type TwinCastReport } from "./twin-pearl-greybox";
+import { FINISH as V6_FINISH } from "./ice-meteor-v6";
+import { FINISH as METEOR_FINISH } from "./ice-meteor-v5";
+import { METEOR_V12_DARK_SECONDS } from "./ice-meteor-v12";
 import { IceMeteorRainLab } from "./ice-meteor-rain";
 
 const params = new URLSearchParams(location.search);
@@ -198,7 +201,19 @@ const ribbonNoise = tex("smoke_01");
 const herd = new LabHerd();
 const caster = new LabCaster();
 view.layers.actors.add(herd.group, caster.root);
-const iceMeteorRain = new IceMeteorRainLab(view, caster, herd.group);
+const meteorV5 = params.get("meteor") === "v5";
+const meteorV6 = params.get("meteor") === "v6";
+const meteorV7 = params.get("meteor") === "v7";
+const meteorV8 = params.get("meteor") === "v8";
+const meteorChoice = params.get("meteor");
+const meteorV9 = meteorChoice === "v9a" || meteorChoice === "v9b" || meteorChoice === "v9c" ? meteorChoice : undefined;
+const meteorV10 = meteorChoice === "v10";
+const meteorV11 = meteorChoice === "v11";
+const meteorV12 = meteorChoice === "v12";
+const meteorV13 = meteorChoice === "v13";
+const meteorReduced = (meteorV5 || meteorV6 || meteorV7 || meteorV8 || !!meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13) && resolveReducedMotion("system", matchMedia("(prefers-reduced-motion: reduce)").matches, params.get("motion"));
+const iceMeteorRain = new IceMeteorRainLab(view, caster, herd.group, meteorV5, meteorReduced, meteorV6,
+  () => { if (!meteorReduced) screen.shake(2.1, .12, .04); }, meteorV7, meteorV8, meteorV9, meteorV10, meteorV11, meteorV12, meteorV13);
 // ?key2=twin-pearl: the grey box of key 2 on its own sim world; the stand-in herd hides (the grey box draws the sim's beasts).
 const greybox = params.get("key2") === "twin-pearl" ? new TwinPearlGreybox(view.camera, () => ({ x: caster.x, y: 1.2, z: caster.z })) : null;
 if (greybox !== null) {
@@ -216,16 +231,23 @@ const zoom = new CameraZoom();
 const freeOrbit = new LabOrbit(view.stage.renderer.domElement);
 /** A fixed camera set by __lab.camera (not "play"): the zoom leaves it alone until "play" again. */
 let customCamera = false;
+let lastMeteorStop = -1;
 function castIceMeteorRain(): boolean {
+  if (meteorV13) lastMeteorStop = -1;
   customCamera = true;
   zoom.set(0);
   placeCamera(view.camera, 55, 66, 0, -6);
   camBase.copy(view.camera.position);
+  if (meteorV5 || meteorV6 || meteorV7 || meteorV8 || !!meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13) {
+    screen.cut();
+    if (!meteorReduced) screen.darken(meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13 ? .20 : .36, meteorV12 || meteorV13 ? METEOR_V12_DARK_SECONDS : meteorV9 && meteorV9 !== "v9a" ? 4.5 : 6.4);
+  }
   return iceMeteorRain.cast();
 }
 function leaveIceMeteorRain(): void {
   if (!iceMeteorRain.active) return;
   iceMeteorRain.deactivate();
+  if (meteorV5 || meteorV6 || meteorV7 || meteorV8 || !!meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13) screen.reset();
   customCamera = false;
   view.resize();
   camBase.copy(view.camera.position);
@@ -444,6 +466,37 @@ const KICK_M_PER_PX = 0.02;
 view.stage.impactLight.removeFromParent();
 const lights = new FlashLights(view.layers.fx, quality === "low" ? 1 : quality === "medium" ? 2 : 3);
 iceMeteorRain.onImpact = (i) => {
+  if (meteorV6 || meteorV7 || meteorV8 || !!meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13) {
+    const final = i === V6_FINISH, minor = i > V6_FINISH;
+    if ((meteorV9 || meteorV10 || meteorV11 || meteorV12 || meteorV13) && minor) {
+      if (meteorV13 && !meteorReduced) {
+        screen.rumble(3.6, .054);
+        if (iceMeteorRain.fx.time - lastMeteorStop >= .4) {
+          screen.hitStop(8);
+          lastMeteorStop = iceMeteorRain.fx.time;
+        }
+      }
+      return;
+    }
+    if ((meteorV12 || meteorV13) && final && !meteorReduced) {
+      screen.shake(18, .46, .37);
+      screen.punch(.046, .34);
+    } else if (!meteorReduced) {
+      screen.shake(final ? 16 : minor ? 2 : 5, final ? .43 : .14, final ? .34 : .07);
+      screen.punch(final ? .041 : minor ? .003 : .009, final ? .32 : .12);
+    }
+    if (meteorV13) lastMeteorStop = iceMeteorRain.fx.time;
+    screen.hitStop(final ? (meteorReduced ? 45 : 70) : minor ? 6 : 13);
+    return;
+  }
+  if (meteorV5) {
+    if (meteorReduced || i > METEOR_FINISH) return;
+    const big = i === METEOR_FINISH;
+    screen.shake(big ? 15 : 4.6, big ? .34 : .15, big ? .31 : .07);
+    screen.punch(big ? .036 : .008, big ? .31 : .12);
+    if (big) screen.hitStop(55);
+    return;
+  }
   screen.shake(i === 0 ? 7 : 4.5, .16, .12);
   screen.punch(i === 0 ? .012 : .006, .14);
 };

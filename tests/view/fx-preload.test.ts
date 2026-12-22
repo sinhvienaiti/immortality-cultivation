@@ -5,23 +5,28 @@ import { createFx, type FxDeps } from "../../src/view/fx";
 import type { Renderer3D } from "../../src/view/renderer";
 
 const mock = vi.hoisted(() => ({
-  frost: vi.fn(), formation: vi.fn(), prepare: vi.fn(), ready: vi.fn(), warm: vi.fn(),
+  frost: vi.fn(), formation: vi.fn(), ready: vi.fn(), warm: vi.fn(),
   frostDispose: vi.fn(), formationDispose: vi.fn(),
 }));
-vi.mock("../../src/view/skills/frost-lance", () => ({ FrostLance: class {
-  constructor() { mock.frost(); }
-  prepare = mock.prepare;
-  ready = mock.ready;
+// Ice Meteor Rain v13 replaced the five-fall rain (skills/frost-lance.ts): one instance for every seat, loading from its constructor.
+vi.mock("../../src/view/skills/ice-meteor-v13", () => ({ IceMeteorV13Skill: class {
+  ready: Promise<void>;
+  live = 0;
+  constructor() { mock.frost(); this.ready = Promise.resolve(mock.ready()); }
+  setReduced() {}
+  clear() {}
   dispose = mock.frostDispose;
 } }));
 vi.mock("../../src/view/skills/hero-formation-view", () => ({ HeroFormationView: class {
   constructor() { mock.formation(); }
   preload = mock.warm;
+  clear() {}
   dispose = mock.formationDispose;
 } }));
 vi.mock("../../src/view/line-volley-fx", () => ({ createLineVolleyFx: () => ({ dispose() {} }) }));
 vi.mock("../../src/view/skills/flipbook", () => ({ FlipbookPlayer: class {
   group = new THREE.Group();
+  clear() {}
   dispose() {}
 } }));
 
@@ -63,7 +68,6 @@ describe("battle preload across dynamic effect modules", () => {
       const loading = fx.preload!(world("frost-lance")).then(() => { ready = true; });
       await vi.waitFor(() => expect(mock.ready).toHaveBeenCalled());
       expect(ready).toBe(false);
-      expect(mock.prepare).toHaveBeenCalledWith([0]);
       finish(); await loading;
       await fx.preload!(world("frost-lance"));
       expect(mock.frost).toHaveBeenCalledOnce();

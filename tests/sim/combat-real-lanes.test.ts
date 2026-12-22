@@ -38,6 +38,7 @@ interface Run {
   log: ReplayEntry[];
   events: SimEvent[];
   floats: string[];
+  discarded: number[];
 }
 
 /** The shop plan: what to place or buy in prep and in each break (Linh Sa permitting). */
@@ -58,7 +59,7 @@ function shopping(world: World, commands: SimCommand[]): void {
 function play(h: ReplayHeader, until = 60 * 60 * 12, keyEvery = 9): Run {
   const world = createWorld(THANH_THACH_AI, h.seed, h);
   const local = createLocal(0, THANH_THACH_AI, world.gPm);
-  const run: Run = { world, local, hashes: [], log: [], events: [], floats: [] };
+  const run: Run = { world, local, hashes: [], log: [], events: [], floats: [], discarded: [] };
   let keys = 0;
   let learned = 0;
   let reviewed = -1;
@@ -106,7 +107,12 @@ function play(h: ReplayHeader, until = 60 * 60 * 12, keyEvery = 9): Run {
     }
     if (world.casts.prepared[0]) commands.push({ type: "ultimate", seat: 0, origin: { x: 0, z: mToU(3) }, aim: null });
     if ((world.phase === "wave" || world.phase === "boss") && world.tick % 600 === 300) commands.push({ type: "consumable", seat: 0, slot: world.tick % 1200 === 300 ? 0 : 1, origin: { x: 0, z: mToU(3) }, aim: null });
+    const prepared = world.casts.prepared[0], wave = world.waves.endedThrough;
     stepMatch(world, local, inputs, commands, run.log);
+    // The end of a wave can clear an unspent slot 5 between the last letter and Space.
+    if (prepared && world.waves.endedThrough !== wave && !world.casts.prepared[0]
+        && !world.events.lastTick?.().some(e => e.type === "cast" && e.actionId === prepared.actionId))
+      run.discarded.push(prepared.actionId);
     run.events.push(...world.events.drain(), ...drainLocalEvents(local));
     if (world.tick % SIM.hashEveryTicks === 0) {
       run.hashes.push(world.tick + ":" + hashWorldHex(world) + ":" + hashLocalHex(local));
@@ -156,7 +162,9 @@ describe("all lanes real: one scripted match is deterministic (canon §23.2)", (
       // CB6: one Cast per finished word (held or resolved first), never two for one actionId.
       const firsts = a.events.filter((event): event is Extract<SimEvent, { type: "cast" }> => event.type === "cast" && event.state !== "fizzled");
       const ids = firsts.filter((event, index) => firsts.findIndex((other) => other.actionId === event.actionId) === index);
-      expect(ids.length).toBe(count(a, "word-complete"));
+      // Sword Ward r16 (20/12/2026) kills more and moves one wave end of this script onto a prepared slot 5 (see play()).
+      expect(a.discarded.length).toBeLessThanOrEqual(1);
+      expect(ids.length + a.discarded.length).toBe(count(a, "word-complete"));
       expect(world.casts.duplicates).toBe(0);
       const mid = Math.floor(world.tick / 2 / SIM.hashEveryTicks) * SIM.hashEveryTicks;
       const atMid = runLog(header(11, preset), a.log, mid);

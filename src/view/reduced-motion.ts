@@ -7,7 +7,8 @@ const policy = () => ({
 } as const satisfies Record<string, ReducedAction>);
 
 export const REDUCED_VFX = {
-  frostLance: policy(), formation: policy(), heroFormation: policy(), xiangliu: policy(),
+  /** Ice Meteor Rain v13: its own `reduced` look (gain 0.6, 280 flakes); no shake, zoom or dimming, one short stop. */
+  iceMeteor: policy(), frostLance: policy(), formation: policy(), heroFormation: policy(), xiangliu: policy(),
   groundTalisman: policy(), hudPouch: policy(), snow: policy(),
 } as const;
 export type ReducedVfxSystem = keyof typeof REDUCED_VFX;

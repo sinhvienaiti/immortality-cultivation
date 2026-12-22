@@ -10,6 +10,8 @@
  * the hero's launch swords and the big pillar swords stay 3D. Swap hooks: `FIELD_ART` (formation still, TP2 pending) and `drawDust` (TP3b pending).
  */
 import * as THREE from "three";
+import { SwordAtlases } from "./sword-atlases";
+import { uploadLivePrefix } from "../buffer-upload";
 import { BladeSet, loadSwordModels } from "./blades";
 import { applyBladeLook, patchSwordMaterial } from "./sword-material";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -24,11 +26,13 @@ const K_ULT = "/art-src/lab/vfx/metal-ult/";
 /** In-game builds serve the same approved files from public (scripts/copy-sword-fx-assets.mjs keeps the sub-paths). */
 let artRoot = "/art-src/";
 export function setMassRainArtRoot(root: string): void { artRoot = root; }
+/** An /art-src/ path as served (in game: under the copied mass/ folder). */
+export const massArtPath = (path: string): string => path.replace(/^\/art-src\//, artRoot);
 /** Formation still. Hook: swap to the TP2 continuous field once it is approved (same C4 grid → set RUNE cells to FULL). */
 export const FIELD_ART = MASS + "C4-alpha.png";
-type Rect = readonly [number, number, number, number];
+export type Rect = readonly [number, number, number, number];
 const box = (x: number, y: number, w: number, h: number): Rect => [x / 1920, 1 - (y + h) / 1080, w / 1920, h / 1080];
-const FULL: Rect = [0, 0, 1, 1];
+export const FULL: Rect = [0, 0, 1, 1];
 const SHEATH: readonly Rect[] = [box(577, 229, 765, 621), box(502, 215, 916, 649)];
 /** Screen angle of each sheath's tail → tip diagonal inside its card (v1 points down-right, v3 down-left). */
 const SHEATH_AXIS = [Math.atan2(-621, 765), Math.atan2(-649, -916)];
@@ -85,7 +89,7 @@ const GOLD_MAX = .85;
 
 type Facing = "ground" | "camera" | "vertical";
 /** One instanced draw per source image; each instance reads one UV rect of it. */
-class Cards {
+export class Cards {
   readonly mesh: THREE.InstancedMesh;
   private readonly uv: THREE.InstancedBufferAttribute;
   private readonly tone: THREE.InstancedBufferAttribute;
@@ -148,7 +152,9 @@ class Cards {
   }
   end(): void {
     this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true; this.uv.needsUpdate = true; this.tone.needsUpdate = true;
+    uploadLivePrefix(this.mesh.instanceMatrix, this.n);
+    uploadLivePrefix(this.uv, this.n);
+    uploadLivePrefix(this.tone, this.n);
   }
   dispose(): void { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
 }
@@ -213,7 +219,7 @@ export class SwordRainMassFx {
   private readonly b = new THREE.Vector3();
   private readonly tail = new THREE.Vector3();
   private readonly tip = new THREE.Vector3();
-  private readonly textures: THREE.Texture[] = [];
+  private readonly atlases = new SwordAtlases();
   private readonly batches: Cards[] = [];
   private sheaths: Cards[] = [];
   private readonly handAt = new THREE.Vector3(); private rune!: Cards; private runeGlow!: Cards; private pillar!: Cards; private crater!: Cards; private crack!: Cards; private debris!: Cards; private crackGlow!: Cards; private dustFront!: Cards[]; private pillarHot!: Cards;
@@ -281,13 +287,10 @@ export class SwordRainMassFx {
     this.beats.push({ at: 1.58 + SHIFT, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: g.mid ? 1.2 : 1, ...(g.ox !== undefined ? { ox: g.ox, oz: g.oz ?? 0 } : {}) })));
     for (let k = 0; k < 7; k++) this.beats.push({ at: 2.45 + SHIFT + k * .1 + .5, spot: k, strength: .3 });
     this.beats.sort((p, q) => p.at - q.at);
-    this.ready = this.load().then(() => { this.loaded = true; });
+    this.ready = this.load().catch(error => { this.atlases.dispose(); throw error; }).then(() => { this.loaded = true; });
   }
   private async load(): Promise<void> {
-    const loader = new THREE.TextureLoader();
-    const tex = async (path: string): Promise<THREE.Texture> => {
-      const t = await loader.loadAsync(path.replace(/^\/art-src\//, artRoot)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.textures.push(t); return t;
-    };
+    const tex = (path: string) => this.atlases.acquire(massArtPath(path)).ready;
     const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt, craterArt, crackArt, crackGlowArt, debrisArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
       FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
       V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png", V3 + "contact-big1.png", K_ULT + "impact-crack-b.png", K_ULT + "impact-crack-b-glow.png", V3 + "big/debris-alpha.png"].map(tex));
@@ -824,6 +827,6 @@ export class SwordRainMassFx {
   }
   dispose(): void {
     this.clear(); for (const b of this.batches) b.dispose();
-    this.group.removeFromParent(); for (const t of this.textures) t.dispose(); this.plantEnv?.dispose();
+    this.group.removeFromParent(); this.atlases.dispose(); this.plantEnv?.dispose();
   }
 }

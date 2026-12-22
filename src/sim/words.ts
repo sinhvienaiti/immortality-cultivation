@@ -489,6 +489,16 @@ function peekNext(world: World, entry: LiveWord): number {
   return -1;
 }
 
+/** Apply the recorded preference to words already visible as well as future deals. */
+export function setLearnMeaning(world: World, seat: number, enabled: boolean): void {
+  if (!world.seats[seat]) return;
+  (world.words.learnMeaning ??= [])[seat] = enabled;
+  for (const entry of world.words.live) {
+    if (entry.seat !== seat || entry.kitSlot < 0 || entry.deck < 0) continue;
+    entry.hint = enabled || meaningShown(world.preset, world.header.deck[entry.deck]!, deckUseOf(world, seat, entry.deck).meetings);
+  }
+}
+
 /** Puts header deck word `deck` live on `entry`. */
 function goLive(world: World, entry: LiveWord, deck: number, step: FallbackStep, bag: number): boolean {
   const w = world.words;
@@ -527,7 +537,7 @@ function goLive(world: World, entry: LiveWord, deck: number, step: FallbackStep,
   entry.next = -1;
   entry.kitSlot = kitSlot;
   entry.born = world.tick;
-  entry.hint = meaningShown(world.preset, word, use.meetings);
+  entry.hint = w.learnMeaning?.[seat] === true || meaningShown(world.preset, word, use.meetings);
   entry.jammed = false;
   entry.step = step;
   entry.firstLocked = false;

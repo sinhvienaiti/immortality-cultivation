@@ -4,6 +4,7 @@ import { optionsFromUrl } from "../../src/app/app";
 import type { FrameInfo } from "../../src/app/contracts";
 import { BOSS_ASSETS } from "../../src/content/boss-assets";
 import type { BeastState, SimEvent, World } from "../../src/content/types";
+import { BossArt } from "../../src/view/boss-art";
 import { createActors } from "../../src/view/actors";
 import { bossAttackFor, BossAnimator, type BossModel } from "../../src/view/boss-model";
 import type { Renderer3D } from "../../src/view/renderer";
@@ -105,6 +106,28 @@ describe("boss clips and the real actors handoff", () => {
     actors.frame(w, frame);
     expect(vi.mocked(model.pose).mock.lastCall?.[2]).toBeCloseTo(1.1);
     actors.dispose();
+  });
+
+  it("releases private art only after the boss sinks and retains the next boss's source", async () => {
+    const load = async () => new THREE.Texture();
+    const art = new BossArt(load), next = new BossArt(load);
+    const [body, hit, shared] = await Promise.all([art.acquire("body"), art.acquire("hit"), next.acquire("hit")]);
+    expect(hit.source.uuid).toBe(shared.source.uuid);
+    const release = vi.spyOn(body, "dispose"), keep = vi.spyOn(shared, "dispose");
+    const model = { root: new THREE.Group(), heightM: 2.5, reachM: 2, pose: vi.fn(), deathS: 2.4,
+      dispose: () => art.dispose() } as unknown as BossModel;
+    const actors = createActors(renderer(), { loadBoss: async () => model });
+    actors.frame(world(), frame);
+    await Promise.resolve();
+    actors.frame(world(), frame);
+    actors.frame(world([]), { ...frame, dt: 2 });
+    await Promise.resolve();
+    expect(release).not.toHaveBeenCalled();
+    actors.frame(world([]), { ...frame, dt: .5 });
+    await Promise.resolve();
+    expect(release).toHaveBeenCalledOnce();
+    expect(keep).not.toHaveBeenCalled();
+    actors.dispose(); next.dispose();
   });
 
   it("keeps the placeholder on a failed GLB and disposes the crowd normally", async () => {

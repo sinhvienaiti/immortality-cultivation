@@ -1,3 +1,4 @@
+import { debugVisibleCounts } from "./fxkit";
 /** xa60: the lab's sword artwork on the live game's poses and sim events. No lab imports or second combat clock. */
 import * as THREE from "three";
 import type { FrameInfo } from "../../app/contracts";
@@ -19,9 +20,11 @@ import { ElementStage } from "./element-stage";
 import { METAL } from "./element-metal";
 import { GroundDecalPool } from "./ground-decals";
 import { SwordAura } from "./sword-aura";
+import { SWORD_LIGHT } from "./sword-material";
 import { SwordGroundArt } from "./sword-ground-art";
-import { MASS_RAIN, SwordRainMassFx, setMassRainArtRoot } from "./sword-rain-mass-fx";
+import { SwordCommandFx } from "./sword-command-fx";
 import { SWORD_COMPONENTS } from "./sword-components-flag";
+import { warmTextures } from "../warm-textures";
 import { SwordSkillFx, type SwordSkillHost, type SwordSkillTextures, type SwordSlot } from "./sword-skills";
 import type { TargetField } from "./targets";
 import { DEFAULT_WEAPON, weaponById } from "./weapons";
@@ -89,8 +92,6 @@ export class WorldSwordTargets implements TargetField {
 }
 
 export class SwordFxBridge {
-  /** Swordfall: the first big landing of the current cast has shaken the screen. */
-  private massJolted = false;
   readonly group = new THREE.Group();
   readonly targets: WorldSwordTargets;
   readonly host: SwordSkillHost;
@@ -101,15 +102,16 @@ export class SwordFxBridge {
   private readonly mantle: WindSilkMantle;
   private readonly marks: GroundDecalPool;
   private readonly ground = new SwordGroundArt();
-  private readonly zoneOpen = new Map<number, number>();
-  private mass: SwordRainMassFx | null = null;
+  /** Components (06/12): Sword Command (ô 1) from the approved Metal parts; replaces the old k1 path when loaded. */
+  private command: SwordCommandFx | null = null;
   private readonly screen: ScreenFx;
+  /** The world's lights as they were before the dimming (null: not dimmed). */
+  private dimmed: { readonly lights: readonly { readonly light: THREE.Light; readonly base: number }[]; readonly environment: number } | null = null;
   private readonly numbers: SkillNumbers;
   private readonly compiler: DamageCompiler;
   private readonly attackOf = new Map<string, number>();
   private attackSerial = 0;
   private readonly launched = new Set<number>();
-  private readonly zoneClocks = new Map<number, number>();
   private readonly maskMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
   private readonly maskClear = new THREE.Color();
   private readonly readyPromise: Promise<void>;
@@ -127,7 +129,6 @@ export class SwordFxBridge {
   private disposed = false;
   private activeSlot: SwordSlot | null = null;
   private rain = { tick: -1000, x: 0, z: 0, r: 9, beat: false };
-  private zoneBeat = false;
   private dimUntil = -1;
   private backdrop = 1;
   private visualTime = 0;
@@ -172,7 +173,7 @@ export class SwordFxBridge {
       smoke: tex("smoke_07"), splash: tex("dirt_02"), scorch: tex("dirt_03"), ring: tex("circle_02"),
       shock: tex("circle_03"), halo: tex("light_01"), twirl: tex("twirl_01") };
     this.screen = new ScreenFx({ composer: renderer.stage.composer, composerOn: () => renderer.stage.bloom.enabled,
-      addOverlay: overlay => renderer.addOverlay(overlay), drawActorMask: (gl, target) => this.actorMask(gl, target) });
+      addOverlay: overlay => renderer.addOverlay(overlay), worldLight: k => this.worldLight(k), drawActorMask: (gl, target) => this.actorMask(gl, target) });
     this.screen.setShapes({ rays: texture("impact/radial-rays-mask"), streaks: texture("impact/sword-streak-field-mask"),
       burst: texture("impact/burst-star-mask"), slash: texture("impact/slash-crescent-mask"), crack: texture("impact/cracked-brush-burst-mask") });
     this.numbers = createSkillNumbers(renderer, 8); this.compiler = new DamageCompiler(this.numbers);
@@ -201,26 +202,14 @@ export class SwordFxBridge {
     for (const mesh of this.aura.meshes) this.group.add(mesh);
     this.marks = new GroundDecalPool(24, texture("sigils/metal-crack")); this.group.add(this.marks.mesh); this.group.add(this.ground.group);
     const weapon = { ...weaponById(DEFAULT_WEAPON)!, model: HERO_ASSETS.sword, swarm: HERO_ASSETS.sword.replace(".glb", `-fx-${renderer.quality === "medium" || renderer.quality === "low" ? "medium" : "high"}.glb`), impostor: undefined };
-    // Swordfall's travel and aftermath: the owner-approved mass rain (lab v18 parts), centred on the sim's zone.
-    setMassRainArtRoot(BASE + "mass/");
-    const mass = new SwordRainMassFx({ layer: this.group, camera: renderer.camera, ...(renderer.stage.renderer ? { renderer: renderer.stage.renderer } : {}),
-      caster: out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); },
-      release() {},
-      impact: (_wave, x, z, strength) => {
-        // Owner 05/12 (r11): whole-screen shake through the shared trauma path (reduced motion takes it off there):
-        // a strong jolt on the first big landing, lighter pulses on the later waves.
-        // r12 ("rung mạnh hơn"): the jolt path, shake = trauma² × 22 px: first big ~17 px, the mid big swords (strength > 1)
-        // ~13 px, later big waves ~4 px.
-        const shake = SWORD_COMPONENTS && options.jolt ? options.jolt : options.shake;
-        const big = SWORD_COMPONENTS ? (options.jolt ? (strength > 1 ? 0.78 : this.massJolted ? 0.43 : 0.88) : (this.massJolted ? 0.38 : 0.85)) : 0.1, small = SWORD_COMPONENTS ? (options.jolt ? 0.2 : 0.08) : 0.03;
-        if (strength >= 1) { this.ground.ring(x, z, 4.3, 0.9, 0.5); shake(big); this.massJolted = true; } else shake(small);
-      } }, renderer.quality, { inGame: true, weapon, ...(SWORD_COMPONENTS ? { hot: .5, components: {
-        seal: "/art-src/lab/vfx/metal-components/caster-seal.v1-try1.alpha.png",
-        streak: "/art-src/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
-        core: "/art-src/lab/vfx/metal-components/core-burst.v1-try1.alpha.png",
-        blade: "/art-src/lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1.glb",
-        bladeLod: "/art-src/lab/vfx/metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.lod1200.glb" } } : {}) });
-    mass.ready.then(() => { if (!this.disposed) this.mass = mass; }, error => console.warn("Swordfall mass rain unavailable", error));
+    if (SWORD_COMPONENTS) {
+      const shake = options.jolt ?? options.shake;
+      const command = new SwordCommandFx({ layer: this.group, camera: renderer.camera,
+        // One jolt per sword: the first carries the weight (~7 px), the rest pulse (~1.4 px).
+        impact: (k, x, z) => { shake(k === 0 ? .55 : .25); if (k === 0) this.ground.ring(x, z, 3.2, .5, .45); } },
+        out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); });
+      command.ready.then(() => { if (!this.disposed) this.command = command; else command.dispose(); }, error => console.warn("Sword Command components unavailable", error));
+    }
     this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL)])
       .then(async ([, , models]) => {
         if (this.disposed) return;
@@ -229,7 +218,7 @@ export class SwordFxBridge {
         this.fx.setElement(METAL, this.stage); this.aura.setElement(METAL);
         this.aura.setAnchors(models.full.aura, models.full.pommelY);
         this.mantle.setHullSource(models.lod.geometry, models.full.aura, this.group);
-        for (const t of this.textures.values()) renderer.stage.renderer.initTexture(t);
+        await warmTextures(renderer.stage.renderer, this.textures.values());
         this.screen.prewarm(renderer.stage.renderer);
         this.aura.prewarm(renderer.stage.renderer, renderer.camera);
         this.fx.prewarmAura(renderer.stage.renderer, renderer.camera);
@@ -238,6 +227,31 @@ export class SwordFxBridge {
       });
   }
   get active(): boolean { return this.enabled; }
+  /**
+   * The lab's cast dimming (skills-main.ts worldLight): the world's lights and image-based light step down, effects
+   * keep theirs, and the pass adds a vignette. Only the ice meteor rain asks for it. `(0, 0)` lifts it now.
+   */
+  darkenWorld(strength: number, seconds: number): void {
+    if (strength > 0) this.screen.darken(strength, seconds, this.screen.darkness);
+    else this.screen.liftDark();
+  }
+  /** The dimming alone, for a won match whose last ice rain is still fading: `frame` no longer runs. */
+  fadeWorld(dt: number): void {
+    if (!this.enabled) return;
+    this.screen.advance(dt); this.screen.update(dt, this.renderer.camera);
+  }
+  private worldLight(k: number): void {
+    const { stage, scene } = this.renderer;
+    if (this.dimmed === null) {
+      if (k === 1) return;
+      this.dimmed = { lights: [stage.hemisphere, stage.keyLight, ...stage.rimLights].map(light => ({ light, base: light.intensity })), environment: scene.environmentIntensity };
+    }
+    for (const { light, base } of this.dimmed.lights) light.intensity = base * k;
+    scene.environmentIntensity = this.dimmed.environment * k;
+    // The real skill swords keep the scene's normal light on the darkened field (sword-material.ts).
+    SWORD_LIGHT.value = k === 1 ? 1 : 1 / Math.max(0.3, k);
+    if (k === 1) this.dimmed = null;
+  }
   ready(): Promise<void> { return this.readyPromise; }
   private sampleCaster(): void {
     this.hero ??= this.renderer.layers.actors.getObjectByName("player");
@@ -255,8 +269,9 @@ export class SwordFxBridge {
         const id = ++this.attackSerial; this.attackOf.set(`slot${e.slot}`, id);
         const crescent = e.slot === 4 && world.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
         // Crescent Barrage burns on the ground until 8.5 s (lab w1): hold the dim until its fire is out.
-        if (this.slot(world, e.slot) || crescent)
-          this.dimUntil = Math.max(this.dimUntil, e.tick + (crescent ? 510 : e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
+        const array = e.slot === 4 && (world.seats[this.options.seat]?.loadout.slot4 ?? "lac-kiem-tran") === "lac-kiem-tran";
+        if (this.slot(world, e.slot) || crescent || array)
+          this.dimUntil = Math.max(this.dimUntil, e.tick + (array ? 540 : crescent ? 510 : e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
         if (e.slot === 2 || e.slot === 4 || e.slot === 5) this.compiler.headline(id);
       } else if (e.type === "skill-fx" && e.stage === "auto") {
         this.attackOf.set("auto", ++this.attackSerial); this.dimUntil = Math.max(this.dimUntil, e.tick + 45);
@@ -279,11 +294,27 @@ export class SwordFxBridge {
       at.y + 0.2, at.z + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[2]!, this.fx.paletteOf(slot).flashHex, this.targets.tier(event.beast.slot), 0.15, event.tier >= 4);
     return true;
   }
+  /** Sword Command: the cast's queued swords (hit ticks) and where they converge (the splash point, else ~10 m on). */
+  private fireCommand(world: World, actionId: number): void {
+    const strikes = world.skills.strikes.filter(q => q.actionId === actionId && q.source === "slot1" && q.seat === this.options.seat);
+    if (!strikes.length) return;
+    const first = strikes[0]!, fx = uToM(first.at.x), fz = uToM(first.at.z);
+    let tx: number, tz: number;
+    if (first.splashAt) { tx = uToM(first.splashAt.x); tz = uToM(first.splashAt.z); }
+    else { const dx = uToM(first.to.x) - fx, dz = uToM(first.to.z) - fz, l = Math.hypot(dx, dz) || 1, r = Math.min(10, l); tx = fx + dx / l * r; tz = fz + dz / l * r; }
+    // A boss at the converge point: the flash goes on its near surface.
+    let nearM = 0;
+    for (const beast of world.beasts.list) if (beast.alive && beast.boss && Math.hypot(uToM(beast.x) - tx, uToM(beast.z) - tz) < 3) nearM = Math.min(4, this.targets.radius(beast.slot));
+    this.command!.fire({ fromX: fx, fromZ: fz, toX: tx, toZ: tz, nearM, hits: strikes.map(q => Math.max(.06, (q.tick - world.tick) / 60)).sort((a, b) => a - b) });
+  }
   private slot(world: World, n: number | "auto"): SwordSlot | null {
     const loadout = world.seats[this.options.seat]?.loadout;
     if (!loadout) return null;
     const def = kiemSkill(n as 1 | 2 | 3 | 4 | 5 | "auto", loadout.guard, loadout.slot4);
-    if (def.id === "frost-lance" || def.id === "luu-quang-bo" || def.id === "nguyet-nhan-lien-hoan") return null;
+    // Sword Ward r16 (20/12): sword-guard-r16.ts draws ô 3; the old guard (castGuard/block/wardWorld) stays in the library.
+    if (def.id === "nhat-tuyen-xuyen-van" || def.id === "lac-kiem-tran" || def.id === "frost-lance" || def.id === "luu-quang-bo" || def.id === "nguyet-nhan-lien-hoan" || def.id === "hoi-kiem-ho-than") return null;
+    if (n === 1 && this.command) return null; // Sword Command components draw ô 1
+
     return SLOTS[n === "auto" ? 0 : n] ?? null;
   }
   frame(world: World, info: FrameInfo, swords: SwordPool): void {
@@ -308,17 +339,18 @@ export class SwordFxBridge {
           target >= 0 ? this.targets.z(target) : this.casterPose.z + this.casterPose.fz * 12);
       }
     }
-    // Components: Swordfall's own hero charge (seal, rising light, swords forming) while its word is typed.
-    if (SWORD_COMPONENTS) this.mass?.preCharge(word?.slot === 4 && world.seats[this.options.seat]!.loadout.slot4 === "lac-kiem-tran" ? word.typed / Math.max(1, word.text.length) : -1);
+    // Sword Command precharges while typing. Swordfall v3 starts at zone-open.
+    this.command?.preCharge(word?.slot === 1 ? word.typed / Math.max(1, word.text.length) : -1);
     if (this.activeSlot && charging !== this.activeSlot) this.fx.setCharge(this.activeSlot, -1);
     this.activeSlot = charging;
     this.aura.begin(); this.stage.begin();
     this.fx.updateWorld(info.worldDt, () => {
       let hits = 0;
       const fullHits = new Set<SwordSlot>();
-      this.zoneBeat = this.rain.beat = false;
+      this.rain.beat = false;
       for (const e of this.pending) {
         if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
+          if (e.slot === 1 && this.command) this.fireCommand(world, e.actionId);
           const s = this.slot(world, e.slot); if (s && s !== "guard" && s !== "k2") this.fx.releaseWorld(s, e.slot === 5 ? 5 : e.slot === 1 ? 1 : 3);
           if (s === "k5") {
             this.rain.tick = e.tick;
@@ -333,24 +365,10 @@ export class SwordFxBridge {
               }
             }
           }
-        } else if (e.type === "ward") this.fx.wardWorld(e.stage, uToM(e.origin.x), uToM(e.origin.z));
-        else if (e.type === "skill-fx") {
+        } else if (e.type === "skill-fx") {
           if (e.stage === "auto") {
             const strike = world.skills.strikes.find(s => s.source === "auto" && s.launchTick === e.tick && s.seat === e.seat);
             this.fx.autoWorld(strike?.target?.slot ?? this.targets.nearest(e.toX, e.toZ, 0.6));
-          }
-          if (e.skill === "nhat-tuyen-xuyen-van" && e.stage === "line") this.fx.lineWorld(e.toX, e.toZ);
-          if (e.skill === "lac-kiem-tran" && e.stage === "zone-open") {
-            // The sim sends radiusM in Survival only (event hashes); elsewhere read the opened zone's own radius.
-            const opened = e.radiusM === undefined ? world.skills.zones.filter(z => z.seat === e.seat).at(-1) : undefined;
-            const radiusM = e.radiusM ?? (opened ? uToM(opened.radiusU) : 3);
-            this.zoneBeat = true; this.mark(e.toX, e.toZ, radiusM);
-            // v2 accent: one thick ring ~8.6 m across and the radial crack where the formation lands.
-            this.ground.ring(e.toX, e.toZ, Math.max(4.3, radiusM * 1.43), 0.95, 0.55);
-            this.ground.crack(e.toX, e.toZ, radiusM * 1.1, 0.5, 3);
-            // Components: the rain spans the sim's damage circle (radiusM); the lab layout's swords fill ~0.7 of its 11 m.
-            this.massJolted = false;
-            this.mass?.castAt(e.toX, e.toZ, SWORD_COMPONENTS ? radiusM * 1.45 / MASS_RAIN.radius : 0.45, SwordRainMassFx.SKIP_CHARGE);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
             this.rain.x = e.toX; this.rain.z = e.toZ; this.rain.r = e.radiusM ?? 6; this.rain.beat = true;
@@ -363,7 +381,7 @@ export class SwordFxBridge {
           }
         } else if (e.type === "hit") {
           const s = SOURCES[e.source];
-          if (!s || (s === "k4" && !this.slot(world, 4))) continue;
+          if (e.cleave || !s || (s === "k4" && !this.slot(world, 4)) || (s === "k1" && this.command)) continue;
           const b = world.beasts.list[e.beast.slot];
           if (b && b.serial === e.beast.serial) this.point.set(this.targets.x(e.beast.slot), this.targets.midY(e.beast.slot), this.targets.z(e.beast.slot));
           else this.point.set(e.x, 0.9, e.z);
@@ -383,19 +401,6 @@ export class SwordFxBridge {
         }
       }
       this.pending.length = 0;
-      for (const zone of world.skills.zones) {
-        if (zone.seat !== this.options.seat || zone.untilTick <= world.tick) continue;
-        const hold = Math.min(1, Math.max(0, (zone.untilTick - world.tick) / 18));
-        const beat = this.zoneBeat || this.zoneClocks.get(zone.id) !== zone.nextBeat;
-        this.zoneClocks.set(zone.id, zone.nextBeat);
-        if (!this.zoneOpen.has(zone.id)) this.zoneOpen.set(zone.id, time);
-        if (beat && !this.zoneBeat) { this.ground.beat(zone.id); this.ground.ring(uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU) * 1.15, SWORD_COMPONENTS ? 0.1 : 0.3, 0.4); }
-        this.ground.formation(zone.id, uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU) * (SWORD_COMPONENTS ? 0.75 : 1), time - this.zoneOpen.get(zone.id)!, hold * (SWORD_COMPONENTS ? 0.85 : 1), SWORD_COMPONENTS ? 0.4 : 0);
-        // Refreshing the exact same footprint does not stack five identical transparent columns in stress captures.
-        if (world.skills.zones.some(other => other.seat === zone.seat && other.id > zone.id && other.untilTick > world.tick
-          && other.at.x === zone.at.x && other.at.z === zone.at.z && other.radiusU === zone.radiusU)) continue;
-        this.fx.zoneWorld(uToM(zone.at.x), uToM(zone.at.z), uToM(zone.radiusU), hold, beat);
-      }
       const rainAge = time - this.rain.tick / 60;
       this.fx.rainWorld(this.rain.x, this.rain.z, this.rain.r, rainAge, this.rain.beat, info.worldDt);
       for (const strike of world.skills.strikes) {
@@ -429,8 +434,7 @@ export class SwordFxBridge {
       field.y[i] = this.renderer.stage.size.height * (0.12 + (field.key[i]! % 2) * 0.09);
     }
     this.yieldBackdrop(world.tick, charging !== null, info.dt);
-    this.ground.update(info.worldDt); this.mass?.update(info.worldDt);
-    if (this.zoneOpen.size > 8) for (const id of this.zoneOpen.keys()) if (!world.skills.zones.some(z => z.id === id)) this.zoneOpen.delete(id);
+    this.ground.update(info.worldDt); this.command?.update(info.worldDt);
     this.aura.end(info.worldDt, this.renderer.camera); this.stage.update(info.worldDt); this.marks.update(info.worldDt);
   }
   /** The lab yields the idle presence to the cast. The old opaque floor ignores opacity, so modulate its light colour. */
@@ -485,16 +489,22 @@ export class SwordFxBridge {
     this.marks.spawn(x, z, r * 2, { texture: "sigils/metal-crack", life: 2, growIn: 0.08, erodeFrom: 0.35,
       body: [0.03, 0.06, 0.12], alpha: 0.35, heat: [0.2, 0.9, 1.5], cool: 3 });
   }
-  clear(): void {
+  debugPoolCounts() {
+    return { swordFxBridge: debugVisibleCounts(this.group), elementStage: this.stage.debugPoolCounts(),
+      screenFx: this.screen.debugPoolCounts(), flipbook: this.stage.flipbooks.debugPoolCounts() };
+  }
+  /** `keepDark`: an ice rain is playing out after a win; its dimming fades with it (`fadeWorld`). */
+  clear(keepDark = false): void {
+    this.command?.clear();
     this.dimUntil = -1; this.backdrop = 1;
     if (this.legacyPresence) this.legacyPresence.visible = true;
     for (const light of this.idleLights) light.visible = true;
     if (this.legacyDisc) { this.legacyDisc.visible = true; this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
-    this.pending.length = 0; this.launched.clear(); this.zoneClocks.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
-    this.fx.reset(); this.stage.reset(); this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.mass?.clear(); this.zoneOpen.clear(); this.rain.tick = -1000; this.activeSlot = null;
+    this.pending.length = 0; this.launched.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
+    this.fx.reset(); this.stage.reset(); if (!keepDark) this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.rain.tick = -1000; this.activeSlot = null;
   }
   dispose(): void {
-    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.mass?.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
+    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.command?.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
     this.fx.disposeWorld();
     for (const mesh of [...this.aura.meshes, ...(this.mantle.hull ? [this.mantle.hull] : [])]) {
       const m = mesh as THREE.Mesh; m.geometry.dispose();

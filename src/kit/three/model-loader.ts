@@ -186,7 +186,16 @@ let loaderPromise: Promise<GLTFLoader> | null = null;
 export type Ktx2Renderer = Parameters<import("three/examples/jsm/loaders/KTX2Loader.js").KTX2Loader["detectSupport"]>[0];
 
 /** KTX2 (Basis Universal, KHR_texture_basisu) textures: set by enableKtx2, attached before any load that follows. */
-let ktx2: { transcoderPath: string; renderer: Ktx2Renderer; ready: Promise<void> | null } | null = null;
+type BasisLoader = import("three/examples/jsm/loaders/KTX2Loader.js").KTX2Loader;
+let ktx2: { transcoderPath: string; renderer: Ktx2Renderer; ready: Promise<BasisLoader> | null } | null = null;
+
+/** Share one worker pool between external textures and KHR_texture_basisu. */
+export function textureTranscoder(): Promise<BasisLoader> | null {
+  const config = ktx2;
+  if (!config) return null;
+  return config.ready ??= import("three/examples/jsm/loaders/KTX2Loader.js").then(({ KTX2Loader }) =>
+    new KTX2Loader().setTranscoderPath(config.transcoderPath).detectSupport(config.renderer));
+}
 
 async function gltfLoader(): Promise<GLTFLoader> {
   loaderPromise ??= Promise.all([
@@ -198,13 +207,8 @@ async function gltfLoader(): Promise<GLTFLoader> {
     return instance;
   });
   const instance = await loaderPromise;
-  if (ktx2 !== null) {
-    const config = ktx2;
-    config.ready ??= import("three/examples/jsm/loaders/KTX2Loader.js").then(({ KTX2Loader }) => {
-      instance.setKTX2Loader(new KTX2Loader().setTranscoderPath(config.transcoderPath).detectSupport(config.renderer));
-    });
-    await config.ready;
-  }
+  const basis = await textureTranscoder();
+  if (basis) instance.setKTX2Loader(basis);
   return instance;
 }
 

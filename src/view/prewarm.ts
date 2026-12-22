@@ -39,12 +39,24 @@ function watchLoads(): { loads: Loads; stop(): void } {
 }
 
 /** Track the match's chained model/image requests before constructing its presenters. */
-export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null {
+export function beginSceneWarmup(view: Renderer3D, bossOnly = false): (() => Promise<void>) | null {
   const gl = view.stage?.renderer;
   // Node presenter tests and non-WebGL hosts have no GPU work to prepare.
   if (!(gl instanceof THREE.WebGLRenderer) || typeof requestAnimationFrame === "undefined") return null;
   const watch = watchLoads();
+  const needed = (object: THREE.Object3D): boolean => {
+    if (!bossOnly) return true;
+    for (let p: THREE.Object3D | null = object; p; p = p.parent) {
+      if (p.name.startsWith("boss-") || p.name === "xiangliu-pit") return true;
+    }
+    return false;
+  };
   const frame = (): Promise<void> => new Promise(resolve => requestAnimationFrame(() => resolve()));
+  // Continue offscreen batches as soon as the browser has serviced higher priority work.
+  const resume = (): Promise<void> => {
+    const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+    return scheduler?.yield?.() ?? frame();
+  };
   return async () => {
     try {
       // GLTF completion may start image loads and presenter completion may start presence art.
@@ -58,6 +70,7 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       const materials = new Set<THREE.Material>();
       const take = (value: unknown): void => { if (value instanceof THREE.Texture) textures.add(value); };
       view.scene.traverse(object => {
+        if (!needed(object)) return;
         const material = (object as THREE.Mesh).material;
         for (const m of Array.isArray(material) ? material : material ? [material] : []) {
           materials.add(m);
@@ -94,6 +107,7 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
         const source = originals[index++];
         object.visible = object instanceof THREE.Light ? lights[light++] ?? false : true;
         if ((object as THREE.Mesh).material) {
+          if (!needed(object)) { object.layers.mask = 0; return; }
           draws.push(object); masks.set(object, object.layers.mask); object.layers.mask = 0;
         }
         if (object instanceof THREE.Sprite || object instanceof THREE.Line || object instanceof THREE.Points) object.frustumCulled = false;
@@ -118,27 +132,41 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
       // Use the real pixel workload: a tiny target links shaders but does not touch the texture pages
       // and driver render paths that the first full-size boss draw needs.
       try {
+        const parallel = typeof gl.compileAsync === "function" && gl.extensions.has("KHR_parallel_shader_compile");
+        const compilePass = (quad: THREE.Mesh, camera: THREE.Camera): Promise<THREE.Object3D> => {
+          if (parallel) return gl.compileAsync(quad, camera);
+          gl.compile(quad, camera);
+          return frame().then(() => quad);
+        };
         const warmScene = async (): Promise<void> => {
-          // compileAsync submits the entire traversal synchronously before it starts waiting.
-          // Submit small groups first; the final async call only waits for the cached programs.
-          await uploadSpread(draws, object => {
-            const children = object.children;
-            const material = (object as THREE.Mesh).material;
-            const list = Array.isArray(material) ? material : [material];
-            const shown = list.map(m => m.visible);
+          if (parallel) {
             gl.setRenderTarget(target);
-            try { for (const m of list) m.visible = true; object.children = []; gl.compile(object, view.camera, scene); }
-            finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
-          }, frame);
-          gl.setRenderTarget(target);
-          let compiled: Promise<THREE.Object3D>;
-          try { compiled = gl.compileAsync(scene, view.camera); }
-          finally { gl.setRenderTarget(previous); }
-          await compiled;
+            let compiled: Promise<THREE.Object3D>;
+            try { compiled = gl.compileAsync(scene, view.camera); }
+            finally { gl.setRenderTarget(previous); }
+            await compiled;
+          } else {
+            // Keep each drawable's material group and the scene's lights together.
+            await uploadSpread(draws, object => {
+              const children = object.children;
+              const material = (object as THREE.Mesh).material;
+              const list = Array.isArray(material) ? material : [material];
+              const shown = list.map(m => m.visible);
+              gl.setRenderTarget(target);
+              try { for (const m of list) m.visible = true; object.children = []; gl.compile(object, view.camera, scene); }
+              finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
+            }, resume);
+          }
           await uploadSpread(materials, material => {
-            const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
-            state.currentProgram?.getUniforms();
-          }, frame);
+            const state = gl.properties.get(material) as {
+              currentProgram?: { getUniforms(): unknown };
+              programs?: Map<string, { getUniforms(): unknown }>;
+            };
+            // A material can own several linked programs (lighting, fade, output target).
+            // Resolve every cached variant while loading, not just the last selected one.
+            if (state.programs?.size) for (const program of state.programs.values()) program.getUniforms();
+            else state.currentProgram?.getUniforms();
+          }, resume);
           // Only the synchronous loading draw reveals empty pools; no live rAF can observe changed ranges.
           await uploadSpread(draws, object => {
             const geometry = (object as THREE.Mesh).geometry;
@@ -178,7 +206,7 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
               }
               gl.setRenderTarget(previous);
             }
-          }, frame);
+          }, resume);
         };
         await warmScene();
         // Combat hides the ward and hero presence lights; cleanup restores them. Prepare
@@ -200,6 +228,45 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
             await warmScene();
           }
         }
+        // Individual draws link programs, but never make the whole boss working set resident
+        // together. Submit its complete first-use workload offscreen before the loading fence.
+        const bossDraws = draws.filter(object => {
+          for (let parent: THREE.Object3D | null = object; parent; parent = parent.parent) {
+            if (parent.name === "boss-model-xiangliu") return true;
+          }
+          return false;
+        });
+        if (bossDraws.length) {
+          const visibility = new Map<THREE.Material, boolean>();
+          gl.setRenderTarget(target);
+          try {
+            for (const object of bossDraws) {
+              object.layers.mask = masks.get(object)!;
+              const material = (object as THREE.Mesh).material;
+              for (const m of Array.isArray(material) ? material : [material]) {
+                if (!visibility.has(m)) visibility.set(m, m.visible);
+                m.visible = true;
+              }
+              const geometry = (object as THREE.Mesh).geometry;
+              if (empty.has(geometry)) {
+                geometry.setDrawRange(0, Infinity);
+                if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = Math.max(1, geometry.instanceCount);
+              }
+            }
+            gl.render(scene, view.camera);
+          } finally {
+            for (const [material, visible] of visibility) material.visible = visible;
+            for (const object of bossDraws) {
+              object.layers.mask = 0;
+              const geometry = (object as THREE.Mesh).geometry, state = empty.get(geometry);
+              if (state) {
+                geometry.setDrawRange(state.start, state.count);
+                if (geometry instanceof THREE.InstancedBufferGeometry) geometry.instanceCount = state.instances!;
+              }
+            }
+            gl.setRenderTarget(previous);
+          }
+        }
         for (const [object, mask] of masks) object.layers.mask = mask;
         // Disabled ShaderPasses (boss haze, impact optics) do not belong to the main scene.
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -208,10 +275,26 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
           for (const { pass, material } of passes) {
             gl.setRenderTarget(target);
             const quad = new THREE.Mesh(geometry, material);
-            const compiled = gl.compileAsync(quad, camera);
-            gl.setRenderTarget(previous);
+            let compiled: Promise<THREE.Object3D>;
+            try { compiled = compilePass(quad, camera); }
+            finally { gl.setRenderTarget(previous); }
             await compiled;
-            const state = gl.properties.get(material) as { currentProgram?: { getUniforms(): unknown } };
+            const state = gl.properties.get(material) as {
+              currentProgram?: { getUniforms(): unknown };
+              programs?: Map<string, { getUniforms(): unknown }>;
+            };
+            // A material can own several linked programs (lighting, fade, output target).
+            // Resolve every cached variant while loading, not just the last selected one.
+            if (state.programs?.size) for (const program of state.programs.values()) program.getUniforms();
+            else state.currentProgram?.getUniforms();
+            // A disabled trailing pass can become the composer's final screen pass.
+            // Three keys that program by output color space: warming only the HDR
+            // target leaves the first real impact to link its sRGB variant in battle.
+            gl.setRenderTarget(null);
+            let screenCompiled: Promise<THREE.Object3D>;
+            try { screenCompiled = compilePass(quad, camera); }
+            finally { gl.setRenderTarget(previous); }
+            await screenCompiled;
             state.currentProgram?.getUniforms();
             gl.setRenderTarget(target);
             // Use the pass's actual fullscreen geometry, HDR input and render state. A replacement
@@ -235,7 +318,7 @@ export function beginSceneWarmup(view: Renderer3D): (() => Promise<void>) | null
           if (object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight || object instanceof THREE.PointLight) object.shadow.dispose();
         });
       }
-      await view.prewarmOverlays?.();
+      if (!bossOnly) await view.prewarmOverlays?.();
       // Finish the initial draws while the loading gate is still up. Metal may defer pipeline creation
       // beyond shader linking; this fence is never used by the live frame loop.
       gl.getContext().finish();

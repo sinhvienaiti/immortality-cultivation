@@ -154,6 +154,23 @@ describe("vạn kiếm pool (canon §12.1, §20.2, §20.3)", () => {
 });
 
 describe("Sword Command flat pool", () => {
+  it("uploads only five live matrices and skips uploads once empty", () => {
+    const renderer = fakeRenderer();
+    const pool = createSwords(renderer, 40, { trails: false });
+    const mesh = renderer.layers.fx.getObjectByName("swords") as THREE.InstancedMesh;
+    pool.volley(5, 2, 3, 2, -11, true);
+    pool.update(0.125);
+    expect(mesh.count).toBe(5);
+    expect(mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 80 }]);
+    const version = mesh.instanceMatrix.version;
+    mesh.instanceMatrix.clearUpdateRanges();
+    pool.update(1);
+    expect(mesh.count).toBe(0);
+    expect(mesh.instanceMatrix.version).toBe(version);
+    expect(mesh.instanceMatrix.updateRanges).toEqual([]);
+    pool.dispose();
+  });
+
   it("flies a straight 1.2 m-high line with no delay; all impacts land on the fifteenth tick", () => {
     const renderer = fakeRenderer();
     const pool = createSwords(renderer, 40);

@@ -12,6 +12,7 @@
  * Owner: Lane 1.
  */
 import * as THREE from "three";
+import { uploadLivePrefix } from "./buffer-upload";
 import { NUMBER_ATLAS, NumberField, STYLE, digitCellWidth, type Rect } from "../kit/feedback/numbers";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { IC_FEEDBACK_PROFILE } from "./feedback-profile";
@@ -67,9 +68,11 @@ export interface HitFx {
   spark(x: number, y: number, z: number, tier: number): void;
   /** L1 of the ladder: 0.5 spawns half the sparks. */
   setShare(share: number): void;
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   readonly live: number;
   update(dt: number): void;
   drawCalls(): number;
+  clear(): void;
   dispose(): void;
 }
 
@@ -176,6 +179,8 @@ class HitFxImpl implements HitFx {
     this.high = 0;
     this.rc = 0;
   }
+
+  debugPoolCounts() { return { live: this.live, capacity: this.capacity, kind: "pool" as const }; }
 
   get live(): number {
     return this.liveCount;
@@ -288,7 +293,10 @@ class HitFxImpl implements HitFx {
     return this.mesh.geometry.instanceCount > 0 ? 1 : 0;
   }
 
+  clear(): void { this.life.fill(0); this.a.fill(0); this.b.fill(0); this.cursor = this.high = this.liveCount = 0; this.mesh.geometry.instanceCount = 0; }
+
   dispose(): void {
+    this.clear();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
@@ -861,10 +869,11 @@ export class IcNumberSprites {
       }
     }
     this.mesh.geometry.instanceCount = n;
-    this.rectAttr.needsUpdate = true;
-    this.uvAttr.needsUpdate = true;
-    this.colorAttr.needsUpdate = true;
-    this.tintAttr.needsUpdate = true;
+    // Capacity is allocated during warmup; only the drawn glyph prefix changes.
+    uploadLivePrefix(this.rectAttr, n);
+    uploadLivePrefix(this.uvAttr, n);
+    uploadLivePrefix(this.colorAttr, n);
+    uploadLivePrefix(this.tintAttr, n);
   }
 
   render(renderer: THREE.WebGLRenderer): void {
@@ -910,11 +919,13 @@ export interface DamageNumbers {
   show(target: number, amount: number, x: number, y: number, z: number, tier: number, style?: number): void;
   /** The rule part (live numbers, protected rectangles the HUD publishes). */
   readonly field: NumberField;
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   readonly live: number;
   update(dt: number): void;
   drawCalls(): number;
   /** The digit atlas once built (RGBA8 with mipmaps). */
   textureBytes(): number;
+  clear(): void;
   dispose(): void;
 }
 
@@ -933,6 +944,8 @@ class DamageNumbersImpl implements DamageNumbers, Overlay {
     this.field.limit = Math.max(1, Math.floor(capacity));
     this.removeOverlay = renderer.addOverlay(this);
   }
+
+  debugPoolCounts() { return { live: this.live, capacity: this.field.limit, kind: "pool" as const }; }
 
   get live(): number {
     return this.field.live;
@@ -977,7 +990,10 @@ class DamageNumbersImpl implements DamageNumbers, Overlay {
     return this.sprites === null ? 0 : Math.round(A.width * A.height * 4 * (4 / 3));
   }
 
+  clear(): void { for (let i = 0; i < this.field.alive.length; i++) this.field.kill(i); }
+
   dispose(): void {
+    this.clear();
     this.removeOverlay();
     this.sprites?.dispose();
   }
@@ -1082,6 +1098,7 @@ export interface SkillNumbers {
   /** Word tags on screen (CSS px boxes): no number is ever drawn over one. */
   setWordTags(rects: readonly Rect[]): void;
   readonly field: SkillNumberField;
+  debugPoolCounts?(): { live: number; capacity: number; kind: "pool" };
   readonly live: number;
   update(dt: number): void;
   /** Drops every live number (a lab reset). */
@@ -1134,6 +1151,8 @@ class SkillNumbersImpl implements SkillNumbers, Overlay {
     this.field.limit = Math.max(1, Math.min(SKILL_NUMBER_CAP, Math.floor(capacity)));
     this.removeOverlay = renderer.addOverlay(this);
   }
+
+  debugPoolCounts() { return { live: this.live, capacity: this.field.limit, kind: "pool" as const }; }
 
   get live(): number {
     return this.field.live;
@@ -1362,9 +1381,11 @@ export function createSkillNumbers(renderer: Renderer3D, capacity: number, digit
 export interface InkSmoke {
   /** A death's smoke at a point (m), `size` the body's size (m). */
   puff(x: number, y: number, z: number, size: number): void;
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   readonly live: number;
   update(dt: number): void;
   drawCalls(): number;
+  clear(): void;
   dispose(): void;
 }
 
@@ -1463,6 +1484,8 @@ class InkSmokeImpl implements InkSmoke {
     this.rc = 0;
   }
 
+  debugPoolCounts() { return { live: this.live, capacity: this.capacity, kind: "pool" as const }; }
+
   get live(): number {
     return this.liveCount;
   }
@@ -1522,7 +1545,10 @@ class InkSmokeImpl implements InkSmoke {
     return this.mesh.geometry.instanceCount > 0 ? 1 : 0;
   }
 
+  clear(): void { this.life.fill(0); this.a.fill(0); this.b.fill(0); this.cursor = this.liveCount = 0; this.mesh.geometry.instanceCount = 0; }
+
   dispose(): void {
+    this.clear();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

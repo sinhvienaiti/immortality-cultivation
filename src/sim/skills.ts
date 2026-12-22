@@ -8,10 +8,10 @@
  *   Each sword hits every beast on the 14 × 1 m line fixed at Cast, with falloff.
  *   Kiếm Tâm: a Chớp adds a sword of 1/3 of the word on the last hit (once per 3 s).
  * - Ô 2: a 14 × 1.2 m line towards the soft target or the beast nearest the
- *   heart in 14 m, +12: 2.5 W on the first beast, −15 % each next (floor 40 %), Thế −20.
+ *   heart in 14 m, +72: 8 W on the first beast, −15 % each next (floor 40 %), Thế −20.
  * - Ô 3: Hộ thân makes a `ward` (wards.ts); thân pháp is `local`'s (dash.ts).
  * - Ô 4: a zone r 7 m at the cursor (on the field) or the densest cluster in
- *   12 m, opens +12, a 0.55 W beat every 30 ticks for 5 s, slow 20 %, ≤ 16 W a cast.
+ *   14 m. Six stakes, ten beats, slow 20 %, then collapse. One cap per cast.
  * - Ô 5: needs a full Chân Nguyên and spends it; 3 volleys +30/+75/+120 in
  *   r 6 m: 10 W shared evenly, ≤ 2.5 W a beast, cluster cap 60 %, Thế −40.
  * - Ấn: its Thế is cast.ts's; Tẩy relights a captured node (formation.ts).
@@ -41,7 +41,9 @@ import { pushBeast } from "./survival-seek";
 import { createTwinPearlState, resolveTwinPearl, stepTwinPearl } from "./twin-pearl";
 import { resolveFrostLance, stepFrostLances } from "./frost-lance";
 import { resolveCrescent, stepCrescents } from "./crescent-barrage";
+import { arrayCentre, arrayStakes } from "./sword-array";
 import { createWard } from "./wards";
+import { resolveAegis, stepAegis } from "./sword-aegis";
 import { slotUpgradeFactors } from "./talismans";
 import { dealSlotWord } from "./words";
 
@@ -75,7 +77,7 @@ declare module "../content/types" {
     readonly splashAt?: PointU;
   }
   interface SkillZone {
-    /** One beat's P on each beast (0.15 W × g(K)), before M_q, and the Cast's grade. */
+    /** One beat's P on each beast (0.60 W × g(K)), before M_q, and the Cast's grade. */
     readonly beatHp: number;
     readonly grade: Grade;
     readonly slotDamagePm?: number;
@@ -230,13 +232,16 @@ function resolveZone(world: World, cast: Cast, def: SkillDef): boolean {
   const effect = def.effect;
   if (effect.kind !== "zone") return false;
   const rangeMm = world.survival ? Math.max(effect.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : effect.rangeMm;
-  const point = graded(cast) ? (cast.aim !== null ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, null, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm))) : groundPoint(world, cast.aim, cast.origin, mmToU(rangeMm), mmToU(effect.radiusMm));
+  const range = mmToU(rangeMm);
+  const point = bossInRange(world, cast.origin, range) ?? (graded(cast) && cast.aim !== null
+    ? (onField(world, cast.aim) ? cast.aim : null) : groundPoint(world, cast.aim, cast.origin, range, mmToU(effect.radiusMm)));
   if (point === null) return false;
-  // One beat: W/s × beat length (1.1 W/s × 30 ticks / 60 Hz = 0.55 W).
+  const centre = arrayCentre(cast.origin, point, mmToU(effect.rangeMm));
+  // One beat: W/s × beat length (1.2 W/s × 30 ticks / 60 Hz = 0.60 W).
   const beatW100 = mulDiv(effect.w100PerS, effect.beatTicks, SIM.tickHz);
   queueStrike(world, strike({
     ...gradeFields(cast), tick: world.tick + effect.openTick, seat: cast.seat, skill: def.id, source: "slot4", actionId: cast.actionId, ...(cast.card ? { card: cast.card } : {}), target: null, at: { x: cast.origin.x, z: cast.origin.z },
-    amount: gradeDamage(mulDiv(wHpOf(world, beatW100), world.survival ? SURVIVAL.skillDamagePm.slot4 : 1000, 1000), cast), grade: cast.quality, posture: 0, kind: "zone", launchTick: world.tick, to: point, bandLast: false, part: 0,
+    amount: gradeDamage(mulDiv(wHpOf(world, beatW100), world.survival ? SURVIVAL.skillDamagePm.slot4 : 1000, 1000), cast), grade: cast.quality, posture: 0, kind: "zone", launchTick: world.tick, to: centre, bandLast: false, part: 0,
   }));
   return true;
 }
@@ -308,6 +313,8 @@ export function resolveCast(world: World, cast: Cast): boolean {
           : world.talismans ? Math.min(cardValue(world, "lotus-ward", "blocksMax", cast.seat) || 6,
             SURVIVAL.ward.blocks + cardParam(world, "lotus-ward", "blocksBonus", cast.seat)) : undefined);
         if (cast.slotSizePm !== undefined) world.wards.list[world.wards.list.length - 1] = { ...ward, radiusU: gradeSize(ward.radiusU, cast) };
+        // Lab r16 (owner 13/12, in game 20/12): the three orbiting swords also stab clusters 8–16 m away (sword-aegis.ts).
+        if (def.effect.aegis) resolveAegis(world, cast, def.effect.aegis);
       }
       done = true;
       break;
@@ -425,14 +432,20 @@ function landLine(world: World, strike: PendingStrike): void {
     const factor = 1000 - effect.falloffPct * 10 * i;
     const factorPm = factor > effect.floorPct * 10 ? factor : effect.floorPct * 10;
     primeGradedArea(world, area, beast, strike.gradeDamagePm ?? strike.slotDamagePm);
-    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: strike.source, grade: strike.grade, factorPm: mulDiv(factorPm, strike.echoFactorPm ?? 1000, 1000), area, card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
+    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: strike.source, grade: strike.grade, cleave: { launchTick: strike.launchTick, powerPm: factorPm }, factorPm: mulDiv(factorPm, strike.echoFactorPm ?? 1000, 1000), area, card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
     if (strike.posture > 0) postureHit(world, beast, strike.posture, strike.source);
-  }
-  const first = victims[0];
-  if (world.survival && first?.alive) {
-    // A point behind the victim makes pushBeast follow the locked line direction.
-    const from = { x: first.x - (strike.to.x - strike.at.x), z: first.z - (strike.to.z - strike.at.z) };
-    pushBeast(world, first, from, mmToU(SURVIVAL.pushes.slot2.pushMm));
+    if (world.survival) {
+      const dx = strike.to.x - strike.at.x, dz = strike.to.z - strike.at.z;
+      const cross = dx * (beast.z - strike.at.z) - dz * (beast.x - strike.at.x);
+      const side = cross === 0 ? (beast.serial % 2 ? -1 : 1) : Math.sign(cross);
+      // Local +X is right (-dz, dx), local -Z is forward. Keep squared lengths safe for boosted ranges.
+      const length = isqrt(dx * dx + dz * dz);
+      const from = {
+        x: beast.x - mulDivSym(24 * dx - 97 * side * dz, 10000, length),
+        z: beast.z - mulDivSym(24 * dz + 97 * side * dx, 10000, length),
+      };
+      pushBeast(world, beast, from, mulDiv(mmToU(SURVIVAL.pushes.slot2.pushMm), factorPm, 1000));
+    }
   }
 }
 
@@ -440,24 +453,27 @@ function openZone(world: World, strike: PendingStrike): void {
   const def = kiemSkill(4);
   if (def.effect.kind !== "zone") return;
   const effect = def.effect;
+  const bonus = world.talismans ? cardParam(world, "heaven-seal", "radiusBonusU", strike.seat) : 0;
+  const radius = (mm: number) => gradeSize(mulDiv(mmToU(mm) + bonus, strike.card?.areaPm ?? 1000, 1000), strike);
+  const hp = (w100: number) => gradeDamage(mulDiv(wHpOf(world, w100), world.survival ? SURVIVAL.skillDamagePm.slot4 : 1000, 1000), strike);
   const zone: SkillZone = {
-    id: strike.id,
-    seat: strike.seat,
-    skill: def.id,
-    at: strike.to,
-    radiusU: heroArea(world, gradeSize(mulDiv(mmToU(effect.radiusMm) + (world.talismans ? cardParam(world, "heaven-seal", "radiusBonusU", strike.seat) : 0), strike.card?.areaPm ?? 1000, 1000), strike)),
+    id: strike.id, seat: strike.seat, skill: def.id, at: strike.to, castTick: strike.launchTick,
+    stakes: arrayStakes(strike.to, world.seed, strike.id),
+    radiusU: radius(effect.radiusMm), stakeRadiusU: radius(effect.stakeRadiusMm), fallRadiusU: radius(effect.fallRadiusMm),
+    stakeHp: hp(effect.stakeW100), fallHp: hp(effect.fallW100),
     ...(graded(strike) ? { gradeDamagePm: strike.gradeDamagePm } : {}),
     ...(strike.slotDamagePm !== undefined ? { slotDamagePm: strike.slotDamagePm } : {}),
     ...(strike.card ? { card: strike.card } : {}),
-    untilTick: world.tick + msToTicks(effect.durationMs),
-    nextBeat: world.tick,
+    untilTick: strike.launchTick + effect.fallTick,
+    nextBeat: strike.launchTick + effect.firstBeatTick,
     dealt: 0,
-    cap: graded(strike) ? gradeDamage(mulDiv(wHpOf(world, TALISMAN_RULES.swordfallCapW100), world.survival ? SURVIVAL.skillDamagePm.slot4 : 1000, 1000), strike) : gradeDamage(mulDiv(wHpOf(world, effect.capW100), world.survival ? SURVIVAL.skillDamagePm.slot4 : 1000, 1000), strike),
+    cap: hp(graded(strike) ? TALISMAN_RULES.swordfallCapW100 : effect.capW100),
     beatHp: strike.amount,
     grade: strike.grade ?? "ok",
   };
   world.skills.zones.push(zone);
-  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "zone-open", ...(world.survival ? { radiusM: uToM(zone.radiusU) } : {}), x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(zone.at.x), toZ: uToM(zone.at.z), count: 0 });
+  emit(world, { type: "skill-fx", seat: strike.seat, skill: def.id, stage: "zone-open",
+    array: { castId: zone.id, castTick: zone.castTick, stakes: zone.stakes }, radiusM: uToM(zone.radiusU), x: uToM(strike.at.x), z: uToM(strike.at.z), toX: uToM(zone.at.x), toZ: uToM(zone.at.z), count: 0 });
 }
 
 function landVolley(world: World, strike: PendingStrike): void {
@@ -496,6 +512,23 @@ function landVolley(world: World, strike: PendingStrike): void {
   }
 }
 
+function arrayHit(world: World, zone: SkillZone, kind: "stake" | "pulse" | "fall", at: PointU, radius: number, hp: number, pushMm: number): void {
+  const area = createAreaHit();
+  for (const beast of areaVictims(world, at.x, at.z, radius)) {
+    const left = zone.cap - zone.dealt;
+    if (left <= 0) break;
+    primeGradedArea(world, area, beast, zone.gradeDamagePm ?? zone.slotDamagePm);
+    const dealt = damageBeast(world, beast, hp, "typed", { seat: zone.seat, source: "slot4", grade: zone.grade, area, limit: left,
+      card: zone.card, strikeId: world.talismans ? `zone:${zone.id}:${world.tick}` : undefined, talisman: zone.gradeDamagePm !== undefined });
+    if (!dealt) continue;
+    zone.dealt += dealt;
+    emit(world, { type: "skill-fx", seat: zone.seat, skill: zone.skill, stage: "zone-hit", count: 1,
+      array: { castId: zone.id, castTick: zone.castTick, kind, beast: { slot: beast.slot, serial: beast.serial }, pushMm: world.survival ? pushMm : 0 },
+      x: uToM(beast.x), z: uToM(beast.z), toX: uToM(at.x), toZ: uToM(at.z) });
+    if (world.survival && pushMm > 0) pushBeast(world, beast, at, mmToU(pushMm));
+  }
+}
+
 function stepZones(world: World): void {
   const zones = world.skills.zones;
   const def = kiemSkill(4);
@@ -504,20 +537,21 @@ function stepZones(world: World): void {
   let keep = 0;
   for (let index = 0; index < zones.length; index += 1) {
     const zone = zones[index]!;
+    const age = world.tick - zone.castTick;
     if (world.tick >= zone.untilTick) {
+      if (world.tick === zone.untilTick) arrayHit(world, zone, "fall", zone.at, zone.fallRadiusU, zone.fallHp, effect.fallPushMm);
       emit(world, { type: "skill-fx", seat: zone.seat, skill: zone.skill, stage: "zone-close", x: uToM(zone.at.x), z: uToM(zone.at.z), toX: uToM(zone.at.x), toZ: uToM(zone.at.z), count: 0 });
       continue;
     }
-    // Lạc Kiếm Trận slows every beast inside (canon §7.2: 20 %, its own source).
-    for (const beast of world.beasts.list) if (beast.alive && within(beast.x, beast.z, zone.at.x, zone.at.z, zone.radiusU)) addSlow(world, beast, def.id, effect.slowPct);
-    if (world.tick >= zone.nextBeat) {
-      zone.nextBeat += effect.beatTicks;
-      const area = createAreaHit();
-      for (const beast of areaVictims(world, zone.at.x, zone.at.z, zone.radiusU)) {
-        const left = zone.cap - zone.dealt;
-        if (left <= 0) break;
-        primeGradedArea(world, area, beast, zone.gradeDamagePm ?? zone.slotDamagePm);
-        zone.dealt += damageBeast(world, beast, zone.beatHp, "typed", { seat: zone.seat, source: "slot4", grade: zone.grade, area, limit: left, card: zone.card, strikeId: world.talismans ? `zone:${zone.id}:${world.tick}` : undefined, talisman: zone.gradeDamagePm !== undefined });
+    const elapsed = age - effect.stakeTick;
+    const i = Math.floor(elapsed / effect.staggerTicks);
+    if (i >= 0 && i < zone.stakes.length && elapsed % effect.staggerTicks === 0)
+      arrayHit(world, zone, "stake", zone.stakes[i]!, zone.stakeRadiusU, zone.stakeHp, effect.stakePushMm);
+    if (age >= effect.firstBeatTick) {
+      for (const beast of world.beasts.list) if (beast.alive && within(beast.x, beast.z, zone.at.x, zone.at.z, zone.radiusU)) addSlow(world, beast, def.id, effect.slowPct);
+      if (world.tick === zone.nextBeat && age < effect.firstBeatTick + msToTicks(effect.durationMs)) {
+        zone.nextBeat += effect.beatTicks;
+        arrayHit(world, zone, "pulse", zone.at, zone.radiusU, zone.beatHp, 0);
       }
     }
     zones[keep] = zone;
@@ -571,6 +605,7 @@ export function stepSkills(world: World): void {
   }
   strikes.length = keep;
   stepCrescents(world);
+  stepAegis(world);
   stepFrostLances(world);
   stepZones(world);
   stepTwinPearl(world);

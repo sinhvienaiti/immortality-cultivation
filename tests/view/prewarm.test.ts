@@ -15,6 +15,7 @@ function fixture() {
   mesh.count = 0; mesh.visible = false; scene.add(mesh);
   const target = new THREE.WebGLRenderTarget(20, 10, { type: THREE.HalfFloatType, samples: 4 });
   const gl = Object.assign(Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer, {
+    extensions: { has: vi.fn(() => true) },
     initTexture: vi.fn(), compile: vi.fn(), compileAsync: vi.fn(async (object: THREE.Object3D, _camera: THREE.Camera) => object), render: vi.fn(),
     getRenderTarget: vi.fn(() => target), setRenderTarget: vi.fn(), getContext: vi.fn(() => ({ finish: vi.fn() })),
     properties: { get: vi.fn(() => ({ currentProgram: { getUniforms: vi.fn() } })) },
@@ -51,6 +52,7 @@ it("prepares phase-culled materials and restores their live visibility", async (
   const { view, gl, mesh } = fixture();
   const material = mesh.material as THREE.Material;
   material.visible = false;
+  vi.mocked(gl.extensions.has).mockReturnValue(false);
   vi.mocked(gl.compile).mockImplementation(object => {
     expect(((object as THREE.Mesh).material as THREE.Material).visible).toBe(true);
     return new Set();
@@ -110,6 +112,7 @@ it("submits one drawable at a time with the scene lighting and preserves the liv
   const child = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
   mesh.add(child);
   const light = new THREE.PointLight(); view.scene.add(light);
+  vi.mocked(gl.extensions.has).mockReturnValue(false);
   vi.mocked(gl.compile).mockImplementation((object, camera, lighting) => {
     expect(object.children).toEqual([]); expect(camera).toBe(view.camera);
     expect(lighting!.children[1]).toBeInstanceOf(THREE.PointLight);
@@ -144,8 +147,8 @@ it("prepares disabled post passes and separate screen overlays without enabling 
   gl.properties = { get: (m: unknown) => ({ currentProgram: { getUniforms: m === material ? getUniforms : vi.fn() } }) } as never;
   view.prewarmOverlays = vi.fn(async () => {});
   await beginSceneWarmup(view)!();
-  expect(gl.compileAsync).toHaveBeenCalledTimes(2);
-  expect(getUniforms).toHaveBeenCalledOnce();
+  expect(gl.compileAsync).toHaveBeenCalledTimes(3);
+  expect(getUniforms).toHaveBeenCalledTimes(2);
   expect(pass.enabled).toBe(false);
   expect(view.prewarmOverlays).toHaveBeenCalledOnce();
 });
@@ -252,4 +255,108 @@ it.each([false, true])("restores boss surfaces after preparing the death fade (f
   expect(material.transparent).toBe(false); expect(material.opacity).toBe(1);
   expect(mesh.visible).toBe(false); expect(mesh.count).toBe(0);
   expect(gl.setRenderTarget).toHaveBeenLastCalledWith(target);
+});
+
+
+it("prepares the screen color-space variant without drawing it and restores the target on failure", async () => {
+  const { view, gl, target } = fixture();
+  const material = new THREE.ShaderMaterial();
+  view.stage.composer.passes.push({ material, enabled: false } as never);
+  let current: THREE.WebGLRenderTarget | null = target;
+  vi.mocked(gl.setRenderTarget).mockImplementation(value => { current = value; });
+  const compiledTargets: (THREE.WebGLRenderTarget | null)[] = [];
+  vi.mocked(gl.compileAsync).mockImplementation(async object => {
+    if ((object as THREE.Mesh).material === material) {
+      compiledTargets.push(current);
+      if (current === null) throw new Error("screen compile failed");
+    }
+    return object;
+  });
+  vi.mocked(gl.render).mockImplementation(() => { expect(current).not.toBeNull(); });
+  await expect(beginSceneWarmup(view)!()).rejects.toThrow("screen compile failed");
+  expect(compiledTargets).toHaveLength(2);
+  expect(compiledTargets[0]).toBeInstanceOf(THREE.WebGLRenderTarget);
+  expect(compiledTargets[1]).toBeNull();
+  expect(current).toBe(target);
+});
+
+
+it("xa141 compiles every hidden boss material and draws it before the loading fence", async () => {
+  const { view, gl } = fixture();
+  const root = new THREE.Group(); root.name = "boss-model-xiangliu"; root.visible = false;
+  const materials = [new THREE.MeshStandardMaterial(), new THREE.MeshBasicMaterial(),
+    new THREE.ShaderMaterial(), new THREE.ShaderMaterial({ transparent: true })];
+  const geometry = new THREE.PlaneGeometry();
+  geometry.clearGroups(); geometry.addGroup(0, 3, 0); geometry.addGroup(3, 3, 1);
+  root.add(new THREE.Mesh(geometry, materials.slice(0, 2)));
+  const hidden = new THREE.Group(); hidden.visible = false;
+  for (const material of materials.slice(2)) {
+    material.visible = false;
+    hidden.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+  }
+  root.add(hidden); view.scene.add(root);
+  const compiled = new Set<THREE.Material>(), drawn = new Set<THREE.Material>();
+  let completeBossDraw = false;
+  vi.mocked(gl.extensions.has).mockReturnValue(false);
+  vi.mocked(gl.compile).mockImplementation(object => {
+    const material = (object as THREE.Mesh).material;
+    for (const m of Array.isArray(material) ? material : [material]) compiled.add(m);
+    return new Set();
+  });
+  vi.mocked(gl.render).mockImplementation((scene, camera) => {
+    const inDraw = new Set<THREE.Material>();
+    scene.traverseVisible((object: THREE.Object3D) => {
+      if (!(object instanceof THREE.Mesh) || !object.layers.test(camera.layers)) return;
+      for (const m of Array.isArray(object.material) ? object.material : [object.material]) if (m.visible) { drawn.add(m); inDraw.add(m); }
+    });
+    if (materials.every(material => inDraw.has(material))) completeBossDraw = true;
+  });
+  const finish = vi.fn(() => {
+    for (const material of materials) { expect(compiled.has(material)).toBe(true); expect(drawn.has(material)).toBe(true); }
+  });
+  vi.mocked(gl.getContext).mockReturnValue({ finish });
+  await beginSceneWarmup(view)!();
+  expect(finish).toHaveBeenCalledOnce();
+  expect(completeBossDraw).toBe(true);
+  expect(root.visible).toBe(false); expect(hidden.visible).toBe(false);
+  for (const m of materials.slice(2)) expect(m.visible).toBe(false);
+});
+
+
+it("xa141 resolves every linked material program, including non-current lighting variants", async () => {
+  const { view, gl } = fixture();
+  const programs = Array.from({ length: 4 }, () => ({ getUniforms: vi.fn() }));
+  vi.mocked(gl.properties.get).mockImplementation(() => ({
+    currentProgram: programs[3]!, programs: new Map(programs.map((program, i) => [String(i), program])),
+  }));
+  await beginSceneWarmup(view)!();
+  for (const program of programs) expect(program.getUniforms).toHaveBeenCalled();
+});
+
+it.each(["no extension", "no compileAsync"])("warms each group in order before ready (%s)", async mode => {
+  const { view, gl, mesh, texture } = fixture();
+  if (mode === "no extension") vi.mocked(gl.extensions.has).mockReturnValue(false);
+  else Object.defineProperty(gl, "compileAsync", { value: undefined });
+  const second = texture.clone();
+  const mat = new THREE.MeshBasicMaterial({ map: second, alphaMap: texture });
+  view.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), mat));
+  const compiled: THREE.Material[] = [];
+  vi.mocked(gl.compile).mockImplementation(object => {
+    compiled.push((object as THREE.Mesh).material as THREE.Material);
+    return new Set();
+  });
+  let release!: () => void;
+  const last = new Promise<void>(resolve => { release = resolve; });
+  let entered!: () => void;
+  const pending = new Promise<void>(resolve => { entered = resolve; });
+  view.prewarmOverlays = () => { entered(); return last; };
+  let ready = false;
+  const done = beginSceneWarmup(view)!().then(() => { ready = true; });
+  await pending;
+  expect(ready).toBe(false);
+  expect(vi.mocked(gl.initTexture).mock.calls.map(([t]) => t)).toEqual([texture, second]);
+  expect(compiled).toEqual([mesh.material, mat]);
+  release();
+  await done;
+  expect(ready).toBe(true);
 });

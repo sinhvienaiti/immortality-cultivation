@@ -122,6 +122,7 @@ describe("647 D66 open view", () => {
   });
   it("enables pointer pan only for open survival while preserving the existing pause/shop/end guards", () => {
     const app=readFileSync("src/app/app.ts","utf8");
-    expect(app).toContain('enabled: (!survival || w.header.arena === "open") && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished');
+    expect(app).toContain('cameraStatus.arena = w.header.arena === "open" ? "open" : undefined;');
+    expect(app).toContain('cameraStatus.enabled = (!survival || cameraStatus.arena === "open") && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished');
   });
 });

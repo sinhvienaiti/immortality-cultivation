@@ -1,17 +1,17 @@
 import * as THREE from "three";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FROST_LANCE } from "../../src/content/data/frost-lance";
+import { LEGACY_FROST_EFFECT, type LegacyFrostEvent } from "../../src/view/skills/frost-lance-legacy";
 import { createFrostRain, rainCrown, rainHash, rainRingRadius, rainStartTick, rainVariant } from "../../src/view/skills/frost-lance-parts";
 import { V } from "../../src/view/skills/frost-rain-parts";
+import { FORMATION_ROOT } from "../../src/view/fx/formation";
 import { FrostLance } from "../../src/view/skills/frost-lance";
 import type { Renderer3D } from "../../src/view/renderer";
-import type { SimEvent, World } from "../../src/content/types";
+import type { World } from "../../src/content/types";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-const effect=FROST_LANCE.effect;
-if(effect.kind!=="frost-lance")throw new Error();
-const fx=effect;
-type Event=Extract<SimEvent,{type:"skill-fx"}>;
+const fx=LEGACY_FROST_EFFECT;
+type Event=LegacyFrostEvent;
 const blocks=Array.from({length:5},(_,k)=>({x:-7+k*3.5,z:k%2?-8:-3,impactTick:54+k*20,radiusMm:5000}));
 const charge=(id=7):Event=>({type:"skill-fx",tick:0,seat:0,skill:"frost-lance",stage:"frost-charge",x:2,z:4,toX:-7,toZ:-3,count:5,frost:{castId:id,castTick:0,launchTick:30,impactTick:54,radiusMm:5000,blocks}});
 const event=(stage:Event["stage"],k:number,tick:number):Event=>({...charge(),stage,tick,frost:{...charge().frost!,block:k,blocks:undefined}});
@@ -25,6 +25,8 @@ const urls:string[]=[];
 beforeEach(()=>{
  urls.length=0;
  vi.spyOn(THREE.TextureLoader.prototype,"load").mockImplementation((url,onLoad)=>{urls.push(String(url));const t=new THREE.Texture();t.image={width:1,height:1};t.userData.url=String(url);queueMicrotask(()=>onLoad?.(t));return t;});
+ // claude r4: the crystal GLBs stand in as a unit octahedron (base y 0, tip y 1) in tests
+ vi.spyOn(GLTFLoader.prototype,"loadAsync").mockImplementation(async()=>{const g=new THREE.OctahedronGeometry(0.5,0);g.translate(0,0.5,0);const scene=new THREE.Group();scene.add(new THREE.Mesh(g));return {scene} as never;});
  vi.stubGlobal("fetch",vi.fn(async(url:string)=>({ok:true,json:async()=>JSON.parse(readFileSync(new URL("../../public"+url,import.meta.url),"utf8"))})));
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -48,7 +50,7 @@ describe("Frost rain runtime xa4",()=>{
    p.evaluate(240);expect((mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count).toBe(Math.floor(tailCount/2));
    expect(r.stage.bloom.strength).toBe(.37);
    for(const pass of r.stage.composer.passes.slice(0,-1))expect(pass.enabled).toBe(false);
-   for(const b of blocks){p.evaluate(b.impactTick-.001);expect(mesh(g,`frost-rain-lance-${blocks.indexOf(b)}`).visible).toBe(true);p.evaluate(b.impactTick);expect(mesh(g,`frost-rain-lance-${blocks.indexOf(b)}`).visible).toBe(false);}
+   for(const b of blocks){const name=`frost-rain-meteor-${blocks.indexOf(b)}`;p.evaluate(b.impactTick-.001);expect(mesh(g,name).visible).toBe(true);p.evaluate(b.impactTick+4);expect(mesh(g,name).visible).toBe(true);p.evaluate(b.impactTick+10);expect(mesh(g,name).visible).toBe(false);}
    reduced=false;host.update(world(55),0,0);expect(r.stage.composer.passes.some(pass=>pass.enabled)).toBe(true);
   }finally{p.dispose();host.dispose();}
  });
@@ -73,58 +75,79 @@ describe("Frost rain runtime xa4",()=>{
    expect(mesh(g,"frost-rain-ring-0").scale.x).toBe(3);
   }finally{p.dispose();}
  });
- it("xa12: flies 30 ticks from above the frame and places the painted tip on the exact impact point",async()=>{
+ it("claude r8: each 3D ice meteor bursts out of its sky rift 23 ticks before its hit, dives onto the exact impact point, drives in, then bursts",async()=>{
   const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
   try{
    await p.ready;p.configure(charge().frost!,2,4);
    for(let k=0;k<blocks.length;k++){
-    const b=blocks[k]!,fly=Math.max(fx.fallTicks,Math.min(30,b.impactTick-24)),start=b.impactTick-fly,name=`frost-rain-lance-${k}`;
-    expect(rainStartTick(b.impactTick)).toBe(b.impactTick-fx.fallTicks-30);
+    const b=blocks[k]!,fly=fx.fallTicks+10,start=b.impactTick-fly,name=`frost-rain-meteor-${k}`;
+    expect(rainStartTick(b.impactTick)).toBe(b.impactTick-fx.fallTicks-10);
+    // r8: no hang high in the sky (judges r7): the rock is hidden until 3 ticks before its 20-tick dive
     p.evaluate(start-0.01);expect(mesh(g,name).visible).toBe(false);
-    p.evaluate(start+1);expect(mesh(g,name).visible).toBe(true);
-    const origin=(mesh(g,name).userData.start as THREE.Vector3).clone().project(r.camera),target=new THREE.Vector3(b.x,0,b.z).project(r.camera);
-    const degrees=Math.atan2(Math.abs(target.x-origin.x)*r.camera.aspect,origin.y-target.y)*180/Math.PI;
-    expect(Number.isFinite(degrees)).toBe(true);
-    p.evaluate(b.impactTick-0.0001);const lance=mesh(g,name),m=lance.material as THREE.ShaderMaterial;
-    const tip=new THREE.Vector3(0,m.uniforms.uTipV!.value-0.5,0).applyMatrix4(lance.matrix);
-    expect(tip.x).toBeCloseTo(b.x,3);expect(tip.y).toBeCloseTo(0,3);expect(tip.z).toBeCloseTo(b.z,3);
-    p.evaluate(b.impactTick);expect(lance.visible).toBe(false);
-    expect(mesh(g,`frost-rain-ring-${k}`).scale.x).toBeCloseTo(fx.ringMm[0]!/1000);
+    p.evaluate(b.impactTick-23.5);expect(mesh(g,name).visible).toBe(false);
+    p.evaluate(b.impactTick-22);expect(mesh(g,name).visible).toBe(true);
+    // r9: the flat rift card is retired (judges r8: a dandelion puff); the rock tears out of a storm cloud of library mist
+    expect(mesh(g,`frost-rain-portal-${k}`).visible).toBe(false);
+    // r9: the palm's riser card is retired (a capsule sticker); a glint spark climbs instead
+    p.evaluate(b.impactTick-30);expect(mesh(g,`frost-rain-riser-${k}`).visible).toBe(false);
+    p.evaluate(b.impactTick-0.0001);const meteor=mesh(g,name),dir=meteor.userData.dir as THREE.Vector3;
+    // the rock's leading face (its centre plus 0.35 of its size along the fall) meets the impact point
+    const lead=meteor.position.clone().addScaledVector(dir,meteor.scale.x*0.35);
+    expect(lead.x).toBeCloseTo(b.x,2);expect(lead.y).toBeCloseTo(0,2);expect(lead.z).toBeCloseTo(b.z,2);
+    // r9: the egg-shaped comet card is retired; a Fresnel rim on the rock and 3D-aligned tapered ribbons carry the tail
+    expect(mesh(g,`frost-rain-comet-${k}`).visible).toBe(false);expect(mesh(g,`frost-rain-meteor-rim-${k}`).visible).toBe(true);
+    p.evaluate(b.impactTick+3);expect(meteor.visible).toBe(true);expect(meteor.position.y).toBeLessThan(-0.3);
+    p.evaluate(b.impactTick+10);expect(meteor.visible).toBe(false);expect(mesh(g,`frost-rain-comet-${k}`).visible).toBe(false);
+    expect(mesh(g,`frost-rain-lance-${k}`).visible).toBe(false); // the lance crystal stays in the library, unused
+    p.evaluate(b.impactTick);expect(mesh(g,`frost-rain-ring-${k}`).scale.x).toBeCloseTo(fx.ringMm[0]!/1000);
    }
   }finally{p.dispose();}
  });
- it("xa12: falls from above the frame at 20–30 degrees and keeps the original art aspect",async()=>{
+ it("claude r8: 3D ice meteors (approved stills A/B on a crystal shell) dive 56-72 degrees on a slant, tumbling, entry sides alternating",async()=>{
   const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
   try{await p.ready;p.configure(charge().frost!,2,4);
+   const right=new THREE.Vector3().setFromMatrixColumn(r.camera.matrixWorld,0),sides:number[]=[],tex=new Set<string>();
    for(const [k,b] of blocks.entries()){
-    const lance=mesh(g,`frost-rain-lance-${k}`),start=(lance.userData.start as THREE.Vector3).clone(),screen=start.clone().project(r.camera),target=new THREE.Vector3(b.x,0,b.z).project(r.camera);
-    expect(start.y).toBeGreaterThanOrEqual(18);expect(start.y).toBeLessThanOrEqual(22);
-    expect(screen.y).toBeGreaterThanOrEqual(1.04);
-    const angle=Math.atan2(Math.abs(screen.x-target.x)*r.camera.aspect,screen.y-target.y)*180/Math.PI;
-    expect(angle).toBeGreaterThanOrEqual(20);expect(angle).toBeLessThanOrEqual(30);
+    const meteor=mesh(g,`frost-rain-meteor-${k}`),start=(meteor.userData.start as THREE.Vector3).clone(),dir=meteor.userData.dir as THREE.Vector3;
+    const elev=Math.asin(-dir.y)*180/Math.PI;expect(elev).toBeGreaterThanOrEqual(55.9);expect(elev).toBeLessThanOrEqual(72.1);
+    expect(start.y).toBeGreaterThanOrEqual(8);expect(start.y).toBeLessThanOrEqual(18);
+    const screen=start.clone().project(r.camera);expect(screen.y).toBeLessThanOrEqual(0.931);expect(Math.abs(screen.x)).toBeLessThanOrEqual(0.951);
+    sides.push(Math.sign(start.clone().sub(new THREE.Vector3(b.x,0,b.z)).dot(right)));
     p.evaluate(b.impactTick-8);
-    const size=new THREE.Vector3().setFromMatrixScale(lance.matrix);expect(size.x/size.y).toBeCloseTo(768/2048,6);
+    expect(meteor.visible).toBe(true);
+    const m=meteor.material as THREE.ShaderMaterial;expect(m.depthTest).toBe(true);expect(m.depthWrite).toBe(true);expect(m.blending).toBe(THREE.NormalBlending);
+    expect(meteor.geometry.getAttribute("position")).toBeDefined(); // a real 3D shell, not a card
+    const url=(m.uniforms.uTex!.value as THREE.Texture).userData.url as string;tex.add(url);
+    expect(url).toMatch(/ice\/stills-ice-meteor\/ice-meteor\.v1-try[AB]-alpha\.png$/);
+    // a solid rock ~2-4.5 m across that grows as it nears and tumbles in 3D over the fall
+    const s0=meteor.scale.x;expect(s0).toBeGreaterThan(2);const q=meteor.quaternion.clone();p.evaluate(b.impactTick-2);
+    expect(meteor.quaternion.angleTo(q)).toBeGreaterThan(0.3);expect(meteor.scale.x).toBeGreaterThan(s0);
     const crown=mesh(g,`frost-rain-crown-${k}`).material as THREE.ShaderMaterial;
     expect((crown.uniforms.uHeroScr!.value as THREE.Vector4).z).toBeGreaterThan(0);
    }
+   expect(new Set(sides).size).toBe(2);expect(tex.size).toBe(2);
+   p.evaluate(blocks[0]!.impactTick+12);g.updateMatrixWorld(true);
+   const erupt=mesh(g,"frost-rain-erupt-c") as THREE.InstancedMesh;expect(erupt.visible).toBe(true);expect(erupt.count).toBeGreaterThan(5);
+   // r5: the spire leans back from the camera (~17 degrees) so its height reads at the 55-degree view, never flat
+   const m4=new THREE.Matrix4(),up=new THREE.Vector3();erupt.getMatrixAt(0,m4);up.set(0,1,0).transformDirection(m4);expect(up.y).toBeGreaterThan(0.9);
+   const fwd=r.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();expect(up.dot(fwd)).toBeGreaterThan(0.1);
   }finally{p.dispose();}
  });
- it.each([16/9,4/3,21/9,9/16])("xa12: lays the array flat at the five-hit centroid at aspect %s",async aspect=>{
+ it.each([16/9,4/3,21/9,9/16])("claude r5: lays the array flat round the caster at aspect %s",async aspect=>{
   const r=renderer();r.camera.aspect=aspect;r.camera.updateProjectionMatrix();const g=new THREE.Group(),p=createFrostRain(r,g);
   try{await p.ready;p.configure(charge().frost!,2,4);p.evaluate(45);g.updateMatrixWorld(true);
    const array=g.getObjectByName("frost-rain-ground-array")!;
-   expect(array.position.x).toBeCloseTo(blocks.reduce((s,b)=>s+b.x,0)/5);expect(array.position.z).toBeCloseTo(blocks.reduce((s,b)=>s+b.z,0)/5);
+   expect(array.position.x).toBeCloseTo(2);expect(array.position.z).toBeCloseTo(4);
    const outer=mesh(g,"frost-rain-sky-outer"),normal=new THREE.Vector3(0,0,1).transformDirection(outer.matrixWorld);
    expect(Math.abs(normal.y)).toBeCloseTo(1);
-   const radius=Math.max(...blocks.map(b=>Math.hypot(b.x-array.position.x,b.z-array.position.z)+2));
-   expect(outer.scale.x).toBeCloseTo(radius*2);
-   expect((outer.material as THREE.ShaderMaterial).uniforms.uAlpha!.value).toBeLessThanOrEqual(0.6);
+   expect(outer.scale.x).toBeCloseTo(7.2*2);
+   expect((outer.material as THREE.ShaderMaterial).uniforms.uAlpha!.value).toBeLessThanOrEqual(0.8);
   }finally{p.dispose();}
  });
- it("xa12: overlaps two 0.5-second flights and keeps snow through the aftermath",async()=>{
+ it("xa12: overlaps two flights and keeps snow through the aftermath",async()=>{
   const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
-  try{await p.ready;p.configure(charge().frost!,2,4);p.evaluate(50);
-   expect(blocks.filter((_,k)=>mesh(g,`frost-rain-lance-${k}`).visible)).toHaveLength(2);
+  try{await p.ready;p.configure(charge().frost!,2,4);p.evaluate(52);
+   expect(blocks.filter((_,k)=>mesh(g,`frost-rain-meteor-${k}`).visible)).toHaveLength(2);
    p.evaluate(240);expect((mesh(g,"frost-rain-snow") as THREE.InstancedMesh).count).toBeGreaterThan(100);
    p.evaluate(300);expect((mesh(g,"frost-rain-field-shade").material as THREE.ShaderMaterial).uniforms.uI!.value).toBeGreaterThan(0);
   }finally{p.dispose();}
@@ -137,7 +160,7 @@ describe("Frost rain runtime xa4",()=>{
    expect(lights.visible).toBe(true);expect(lights.children).toHaveLength(6);expect(count()).toBe(6);
    f.onEvent(charge(),world(0));f.update(world(45),0,0);expect(count()).toBe(6);
    f.onEvent({...charge(8),seat:1},world(45));f.update(world(90),0,0);expect(count()).toBe(6);
-   f.update(world(335),0,0);expect(count()).toBe(6);expect(lights.children.every(o=>(o as THREE.Light).intensity===0)).toBe(true);
+   f.update(world(435),0,0);expect(count()).toBe(6);expect(lights.children.every(o=>(o as THREE.Light).intensity===0)).toBe(true);
    f.clear();expect(count()).toBe(6);
   }finally{f.dispose();}
  });
@@ -174,6 +197,21 @@ describe("Frost rain runtime xa4",()=>{
    f.prepare([0]);await f.ready();expect(compile).toHaveBeenCalledTimes(1);expect(render).not.toHaveBeenCalled();expect(active).toBe(null);
   }finally{f.dispose();buffer.dispose();}
  });
+ it("claude r5: locks a frozen foe in solid crystals and punches the camera only for the render on each hit",async()=>{
+  const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
+  const f=new FrostLance(r),cam=r.camera,scene=r.stage.scene;
+  try{
+   await p.ready;p.configure(charge().frost!,2,4);
+   p.evaluate(60,[{x:2,y:1.5,z:-3,size:2,age:0.3,remaining:1.2}]);
+   const cage=mesh(g,"frost-rain-encase") as THREE.InstancedMesh;expect(cage.visible).toBe(true);expect(cage.count).toBeGreaterThanOrEqual(4);
+   f.onEvent(charge(),world(0));f.update(world(blocks[0]!.impactTick+2),0,0);
+   const pos=cam.position.clone(),fov=cam.fov,proj=cam.projectionMatrix.clone();
+   scene.onBeforeRender(undefined as never,scene,cam,undefined as never,undefined as never,undefined as never);
+   expect(cam.position.distanceTo(pos)+Math.abs(cam.fov-fov)).toBeGreaterThan(0.01);
+   scene.onAfterRender(undefined as never,scene,cam,undefined as never,undefined as never,undefined as never);
+   expect(cam.position.distanceTo(pos)).toBeLessThan(1e-9);expect(cam.fov).toBe(fov);expect(cam.projectionMatrix.equals(proj)).toBe(true);
+  }finally{p.dispose();f.dispose();}
+ });
  it("retains dead victims at their final position, pops a shell then shatters it",()=>{
   const r=renderer(),locate=vi.fn((_ref:unknown,out:THREE.Vector3)=>{out.set(3,1.6,-2);return true;}),f=new FrostLance(r,locate),w=world(54);
   w.beasts.list.push({slot:0,serial:99,alive:false,x:0,z:0} as World["beasts"]["list"][number]);f.onEvent(charge(),w);
@@ -198,7 +236,7 @@ describe("Frost rain runtime xa4",()=>{
     for(let k=0;k<5;k++){
      p.evaluate(blocks[k]!.impactTick-1);
      const mat=mesh(g,`frost-rain-lance-${k}`).material as THREE.ShaderMaterial;
-     expect((mat.uniforms.uTex!.value as THREE.Texture).userData.url).toBe(V+`ice-rain/rain-lance.v1-try${rainVariant(id,k)+1}.png`);
+     expect((mat.uniforms.uCore!.value as THREE.Texture).userData.url).toBe(V+`ice-rain/rain-lance.v1-try${rainVariant(id,k)+1}.png`);
      const crown=mesh(g,`frost-rain-crown-${k}`).material as THREE.ShaderMaterial,cell=rainCrown(id,k);
      expect((crown.uniforms.uCell!.value as THREE.Vector4).toArray()).toEqual([cell%2/2,1-(Math.floor(cell/2)+1)/2,0.5,0.5]);
      expect(rainVariant(id,k)).toBe(rainVariant(id,k));expect(rainCrown(id,k)).toBe(rainCrown(id,k));
@@ -214,7 +252,7 @@ describe("Frost rain runtime xa4",()=>{
    await p.ready;p.configure(charge().frost!,2,4);
    const copy=readFileSync(new URL("../../scripts/copy-frost-lance-assets.mjs",import.meta.url),"utf8");
    expect(V).toBe("/assets/immortality-cultivation/fx/frost-lance/");
-   for(const url of urls){expect(url.startsWith(V)).toBe(true);expect(url).not.toContain("/art-src/");expect(readFileSync(new URL("../../public"+url,import.meta.url)).length).toBeGreaterThan(0);}
+   for(const url of urls){expect(url.startsWith(V)||url.startsWith(FORMATION_ROOT)).toBe(true);expect(url).not.toContain("/art-src/");expect(readFileSync(new URL("../../public"+url,import.meta.url)).length).toBeGreaterThan(0);}
    expect(copy).toContain('"world/world-cloud-sea-loop"');expect(copy).toContain('"ice/ice-ground-mark"');expect(copy).toContain('f + ".json"');
    for(const file of ["frost-lance.ts","frost-lance-parts.ts","frost-rain-parts.ts"]){
     const text=readFileSync(new URL("../../src/view/skills/"+file,import.meta.url),"utf8");
@@ -246,8 +284,8 @@ describe("Frost rain runtime xa4",()=>{
     expect(pass.uniforms.uRadialBlur!.value).toBeCloseTo(0.012*(k===4?1.2:k===0?1:0.88));
     const before=pass.uniforms.uFlash!.value;f.update(world(b.impactTick),0,900000);expect(pass.uniforms.uFlash!.value).toBe(before);
    }
-   f.onEvent(event("frost-end",4,164),world(164));f.update(world(254),0,0);expect(r.layers.fx.getObjectByName("frost-rain")!.visible).toBe(true);
-   f.update(world(335),0,0);expect(r.layers.fx.getObjectByName("frost-rain")!.visible).toBe(false);expect(r.stage.bloom.strength).toBe(0.37);
+   f.onEvent(event("frost-end",4,164),world(164));f.update(world(354),0,0);expect(r.layers.fx.getObjectByName("frost-rain")!.visible).toBe(true);
+   f.update(world(435),0,0);expect(r.layers.fx.getObjectByName("frost-rain")!.visible).toBe(false);expect(r.stage.bloom.strength).toBe(0.37);
    f.clear();expect(r.stage.bloom.strength).toBe(0.37);
   }finally{f.dispose();}
   expect(r.stage.composer.passes).toHaveLength(1);
@@ -282,7 +320,8 @@ describe("Frost rain runtime xa4",()=>{
    locate.mockImplementation((_ref:unknown,out:THREE.Vector3)=>{out.set(3,2.4,-2);return true;});
    f.update({...w,tick:131},0,0);expect(shells!.geometry.getAttribute("iFx").getX(0)).toBeCloseTo(size,5);
    f.update({...w,tick:145},0,0);expect(shells?.count).toBe(0);
-   const shardCount=()=>{let n=0;r.layers.fx.traverse(o=>{const m=o as THREE.InstancedMesh;if(m.isInstancedMesh&&(m.material as THREE.ShaderMaterial).uniforms.uTex?.value?.userData.url?.includes("/shard-"))n+=m.count;});return n;};
+   // r9 (judges r8: flat paper-cut shard cards): the broken block bursts into solid 3D chips
+   const shardCount=()=>(mesh(r.layers.fx,"frost-rain-encase") as THREE.InstancedMesh).count;
    expect(shardCount()).toBeGreaterThan(0);
    f.update({...w,tick:220},0,0);expect(shells?.count).toBe(0);
   }finally{f.dispose();}

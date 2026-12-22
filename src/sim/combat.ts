@@ -28,6 +28,7 @@ import { speciesDef } from "./targeting";
 
 /** Who dealt a hit (share bucket and reports follow `source`). */
 export interface HitBy {
+  readonly cleave?: { readonly launchTick: number; readonly powerPm: number };
   /** NĐ6 identity shared by the victims of one blade/line/beat. */
   readonly strikeId?: string;
   readonly talisman?: boolean;
@@ -80,8 +81,8 @@ export function reductionPm(armourG: number): number {
   return pm > cap ? cap : pm;
 }
 
-const TYPED: ReadonlySet<HitSource> = new Set<HitSource>(["slot1", "slot2", "slot4", "slot5", "seal", "cleanse"]);
-const SKILLS: ReadonlySet<HitSource> = new Set<HitSource>(["slot1", "slot2", "slot4", "slot5"]);
+const TYPED: ReadonlySet<HitSource> = new Set<HitSource>(["slot1", "slot2", "slot3", "slot4", "slot5", "seal", "cleanse"]);
+const SKILLS: ReadonlySet<HitSource> = new Set<HitSource>(["slot1", "slot2", "slot3", "slot4", "slot5"]);
 
 /** Hits from words (canon §7.2 "Gõ"). */
 export const isTypedSource = (source: HitSource): boolean => TYPED.has(source);
@@ -231,6 +232,7 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
   bucketAdd(world, by.source, d);
   emit(world, {
     type: "hit",
+    ...(by.cleave ? { cleave: by.cleave } : {}),
     beast: { slot: beast.slot, serial: beast.serial },
     amount: d,
     damageType: type,

@@ -52,11 +52,13 @@ import { createSkillsState, stepSkills } from "./skills";
 import { createSpawnState, stepSpawn } from "./spawn";
 import { createTelegraphsState } from "./telegraph";
 import { cancelCrescents } from "./crescent-barrage";
+import { cancelFrostLances } from "./frost-lance";
+import { cancelAegis } from "./sword-aegis";
 import { createTalismansState, onTalismanKill, stepTalismans } from "./talismans";
 import { acceptTrialResult, closeRealm, copyTrialResult, isClosingTick, openPendingRealms } from "./realm";
 import { createWardsState, stepWards, useWard } from "./wards";
 import { checkWaves, continueBreak, createWaveState, onBeastGone as wavesOnGone, openPrep, startMatch, stepWaves } from "./waves";
-import { createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown, releaseLock, stepWords, typeBackspace, typeKey } from "./words";
+import { setLearnMeaning, createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown, releaseLock, stepWords, typeBackspace, typeKey } from "./words";
 
 /** Keys hashWorld skips: static config, wall clock, events (M0A_PLAN §3.1). */
 export { HASH_SKIP } from "./hash";
@@ -194,7 +196,14 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
     const endedBefore = world.waves.endedThrough;
     stepTalismans(world);
     cleanup(world);
-    if (finished(world.phase)) cancelCrescents(world);
+    if (finished(world.phase)) {
+      cancelCrescents(world);
+      cancelAegis(world);
+      cancelFrostLances(world);
+      world.skills.zones.length = 0;
+      const strikes = world.skills.strikes;
+      for (let i = strikes.length - 1; i >= 0; i--) if (strikes[i]!.kind === "line") strikes.splice(i, 1);
+    }
     if (world.talismans) world.talismans.strikeSnapshot = {};
     if (world.waves.endedThrough !== endedBefore || finished(world.phase)) {
       for (let seat = 0; seat < world.seats.length; seat += 1) clearUltimate(world, seat);
@@ -269,6 +278,10 @@ const rejected = (world: World, command: SimCommand, reason: string): void => em
 
 /** Routes one command to the system that owns it; systems reject what their phase forbids with `rejected`. */
 export function applyCommand(world: World, command: SimCommand): void {
+  if (command.type === "learn-meaning") {
+    setLearnMeaning(world, command.seat, command.enabled);
+    return;
+  }
   if (applyDevCommand(world, command)) return;
   if (command.type === "talisman-open") {
     if (world.talismans) rejected(world, command, "internal-only");

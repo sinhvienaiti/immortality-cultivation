@@ -44,8 +44,8 @@ export function attach(world: World): void {
         if (onBoss) metrics.frostBossDamage += event.amount;
       }
     }
-    if (event.type === "skill-fx" && event.stage === "frost-hit")
-      metrics.frostFreezeScheduledTicks += event.frost?.holdTicks ?? 0;
+    if (event.type === "skill-fx" && event.frost?.stage === "frost-hit")
+      metrics.frostFreezeScheduledTicks += event.frost.holdTicks;
     if (event.type === "telegraph" && event.stage === "start" && !event.def.includes("devour")) {
       const b = event.source && world.beasts.list[event.source.slot];
       if (b && b.serial === event.source?.serial && b.species === boss)

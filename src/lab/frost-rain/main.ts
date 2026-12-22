@@ -24,7 +24,7 @@ import { loadHeroA3 } from "../../view/hero-a3";
 import { BEAST_MODEL_BASE, loadBeastGltf } from "../../view/beast-models";
 import type { Walker } from "../../view/walker-rig";
 import { applyLook } from "../look";
-import { FROST_LANCE } from "../../content/data/frost-lance";
+import { LEGACY_FROST_EFFECT } from "../../view/skills/frost-lance-legacy";
 import {
   clamp01,
   createImpactPostPass,
@@ -68,11 +68,10 @@ const fixed = params.get("fixed") === "1";
 const showUi = params.get("ui") !== "0";
 
 // ---------------------------------------------------------------- gameplay contract: read from the sim's own data (v4)
-// v4: timing comes straight from src/content/data/frost-lance.ts (Codex's sim): charge 30, fall 24, stagger 11 ticks,
+// v4: timing comes from the frozen five-fall data in src/view/skills/frost-lance-legacy.ts (Codex's old sim): charge 30, fall 24, stagger 11 ticks,
 // 5 m blasts, the ring table as shipped. Victims are snapshot at each impact tick like src/sim/frost-lance.ts.
 const TICK = 1 / 60;
-const FX = FROST_LANCE.effect;
-if (FX.kind !== "frost-lance") throw new Error("frost-lance data missing");
+const FX = LEGACY_FROST_EFFECT;
 export const RAIN = {
   falls: FX.falls,
   chargeTicks: FX.chargeTicks,

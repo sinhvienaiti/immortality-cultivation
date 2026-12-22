@@ -1,3 +1,6 @@
+import { BossArt } from "./boss-art";
+import { prepareModelMaps, usePackedMetalness } from "./model-maps";
+import { debugVisibleCounts } from "./skills/fxkit";
 // Source: games/immortality-cultivation/src/lab/xiangliu.ts (round 10, owner passed 28/11: "Đạt, đưa vào game"; adapted: one
 // closure per boss, lab-only capture/debug/ground-shaft removed, coordinates local to a pit group scaled to the game field).
 /**
@@ -33,6 +36,7 @@ import { emitViewSound, bossSoundElement } from "../audio/skill-cues";
 import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
 import { queueGpuWarmup } from "./warm-textures";
 import { createGpuNeck, type GpuNeck } from "./gpu-neck";
+import { keepResident } from "./keep-resident";
 import { retainCurveScratch } from "./curve-scratch";
 import { reducedParticleCount, reducedVfx } from "./reduced-motion";
 
@@ -57,7 +61,33 @@ const WORLD_SCALE = XIANGLIU_WORLD_SCALE;
 /** Seconds the heads take to rise out of the pit, and to sink back on death. */
 const RISE_S = 2.6, SINK_S = 2.4;
 
+/** Release decoded images after rendering, one per idle task (also drains in background tabs). */
+const pendingImages = new Set<{ close?: () => void }>();
+const scheduledImages = new WeakSet<object>();
+let imageDrainPending = false;
+export function closeXiangliuImages(images: Iterable<{ close?: () => void }>): void {
+  for (const image of images) if (image.close && !scheduledImages.has(image)) {
+    scheduledImages.add(image); pendingImages.add(image);
+  }
+  if (imageDrainPending || !pendingImages.size) return;
+  imageDrainPending = true;
+  const drain = (): void => {
+    const image = pendingImages.values().next().value;
+    if (image) pendingImages.delete(image);
+    try { image?.close?.(); }
+    finally {
+      imageDrainPending = false;
+      closeXiangliuImages([]);
+    }
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(drain, { timeout: 100 });
+  else setTimeout(drain, 16);
+}
+
 export interface XiangliuModel extends BossModel {
+  debugPoolCounts(): { live: number; capacity: number; kind: "visible" };
+  clearFx(): void;
+
   observe(world: World): void;
   /** Seconds the actors keep the model after death: the heads sink back into the pit. */
   readonly deathS: number;
@@ -66,6 +96,18 @@ export interface XiangliuModel extends BossModel {
 }
 
 export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false): Promise<XiangliuModel> {
+  const bitmapLoader = typeof createImageBitmap === "function" ? new THREE.ImageBitmapLoader()
+    .setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }) : null;
+  const art = new BossArt(bitmapLoader ? async url => {
+    const t = new THREE.Texture(await bitmapLoader.loadAsync(url));
+    t.flipY = false;
+    return t;
+  } : undefined, image => closeXiangliuImages([image]));
+  try { return await buildXiangliuModel(art, renderer, reduced); }
+  catch (error) { art.dispose(); throw error; }
+}
+
+async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, reduced: () => boolean): Promise<XiangliuModel> {
   const group = new THREE.Group();
   group.name = "xiangliu-pit";
   group.scale.setScalar(WORLD_SCALE);
@@ -88,8 +130,6 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   let decalMaterial: THREE.MeshStandardMaterial | null = null;
   const decalOpacity = (o: number): void => { if (decalMaterial) decalMaterial.opacity = o; };
   const textures = new Set<THREE.Texture>();
-  const textureJobs = new Map<string, Promise<THREE.Texture>>();
-  const textureLoader = new THREE.TextureLoader();
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
   const uploaded = new Set<THREE.Texture>();
   const preload = { uploadMs: 0, count: 0, maxSliceMs: 0, maxUploadMs: 0, slow: [] as SlowUpload[] };
@@ -116,25 +156,10 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
     });
     return uploads;
   }
-  const bitmapLoader = typeof createImageBitmap === "function" ? new THREE.ImageBitmapLoader()
-    .setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }) : null;
-  async function texture(url: string, srgb = true, tiled = false): Promise<THREE.Texture> {
-    const key = `${url}:${srgb}:${tiled}`;
-    let job = textureJobs.get(key);
-    if (!job) {
-      job = (bitmapLoader ? bitmapLoader.loadAsync(url).then((bitmap) => {
-        const t = new THREE.Texture(bitmap);
-        t.flipY = false; t.needsUpdate = true;
-        return t;
-      }) : textureLoader.loadAsync(url)).then((t) => {
-        t.name = url.slice(url.lastIndexOf("/") + 1);
-        t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        if (tiled) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
-        textures.add(t); return t;
-      });
-      textureJobs.set(key, job);
-    }
-    return job;
+  async function texture(url: string): Promise<THREE.Texture> {
+    const t = await art.acquire(url);
+    textures.add(t);
+    return t;
   }
   type Standard = THREE.MeshStandardMaterial;
   function worldPosition(material: Standard, key: string, fragment: string): void {
@@ -300,6 +325,7 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
           totalEmissiveRadiance += vec3(1.0, .26, .04) * lavaMask * .16 * pulse + vec3(1.0, .5, .14) * lavaCore * 1.5 * pulse;
         }`);
     };
+    usePackedMetalness(material);
     return material;
   }
   async function buildPitDecal(): Promise<void> {
@@ -391,18 +417,19 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       resizeWorker.postMessage({ id, image, w, h }, [image]);
     });
   }
-  async function fitModelMaps(...scenes: THREE.Object3D[]): Promise<void> {
+  async function fitModelMaps(scene: THREE.Object3D, url: string): Promise<void> {
     if (typeof createImageBitmap !== "function") return;
-    const maps = new Set<THREE.Texture>();
-    for (const scene of scenes) scene.traverse((o) => {
+    const surfaces = new Set<Standard>();
+    scene.traverse((o) => {
       const material = (o as THREE.Mesh).material;
       for (const m of Array.isArray(material) ? material : material ? [material] : []) {
-        const s = m as Standard;
-        for (const t of [s.map, s.normalMap, s.roughnessMap]) if (t) maps.add(t);
+        surfaces.add(m as Standard);
       }
     });
+    const collect = () => new Set([...surfaces].flatMap(m =>
+      [m.map, m.normalMap, m.roughnessMap].filter((v): v is THREE.Texture => !!v)));
     const images = new Map<ImageBitmap | HTMLImageElement, THREE.Texture[]>();
-    for (const t of maps) {
+    for (const t of collect()) {
       const img = t.image as ImageBitmap | HTMLImageElement;
       if (!img || Math.max(img.width, img.height) <= 2048) continue;
       const shared = images.get(img) ?? []; shared.push(t); images.set(img, shared);
@@ -413,6 +440,8 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       for (const t of shared) { t.image = bitmap; t.needsUpdate = true; }
       if (typeof (img as ImageBitmap).close === "function") (img as ImageBitmap).close();
     }
+    await prepareModelMaps(scene, url, "xiangliu");
+    const maps = collect();
     // Configure the final sampler before uploading, so darkMaterial does not invalidate it later.
     for (const t of maps) if (t.anisotropy !== 16) { t.anisotropy = 16; t.needsUpdate = true; }
     void preloadTextures(maps);
@@ -423,7 +452,8 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
     const loaded = new Map<string, { head: THREE.Object3D; tube: THREE.Mesh }>();
     const loadFile = async (file: string) => {
       const [h, t] = await Promise.all([loader.loadAsync(`${DARK}${file}.head.glb`), loader.loadAsync(`${DARK}${file}.neck.glb`)]);
-      await fitModelMaps(h.scene, t.scene);
+      await fitModelMaps(h.scene, `${DARK}${file}.head.glb`);
+      await fitModelMaps(t.scene, `${DARK}${file}.neck.glb`);
       let tube: THREE.Mesh | undefined; t.scene.traverse(o => { if (!tube && o instanceof THREE.Mesh) tube = o; });
       tube!.updateWorldMatrix(true, false);
       loaded.set(file, { head: h.scene, tube: tube! });
@@ -1908,7 +1938,13 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
   let pendingAttack: { at: number; def?: string; toX?: number; toZ?: number; id?: number } | null = null;
   const sinkPos = new THREE.Vector3();
   let burrow: World["boss"]["burrow"], burrowX = 0, burrowZ = 0, burrowTick = 0, burrowStart = -1, burrowMoved = false;
+  let stopResident = (): void => {};
   const model: XiangliuModel = {
+    debugPoolCounts() {
+      const counts = [debugVisibleCounts(fx), ...(skill ? [skill.debugPoolCounts()] : [])];
+      return { live: counts.reduce((n, c) => n + c.live, 0), capacity: counts.reduce((n, c) => n + c.capacity, 0), kind: "visible" };
+    },
+    clearFx() { this.clear?.(); },
     root, animator, heightM: 7 * WORLD_SCALE / .65, reachM: RADIUS * WORLD_SCALE, deathS: SINK_S,
     target(x, z): void { heroWorld.set(x, 0, z); },
     observe(world): void {
@@ -2027,7 +2063,13 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       for (const l of smoke) l.mesh.material.uniforms.alpha!.value *= rise * fade;
       decalOpacity(rise * fade);
     },
+    clear(): void {
+      model.cancel(); skill?.clear(); fx.visible = false;
+      heatHaze.enabled = false; shakeNow = punchNow = liftNow = 0;
+      hideTelegraph();
+    },
     dispose(): void {
+      stopResident();
       if (debugEmerge.__xlEmerge === emergeProbe) delete debugEmerge.__xlEmerge;
       if (renderer) renderer.stage.composer.removePass(heatHaze);
       if (scene) { scene.onBeforeRender = before ?? (() => {}); scene.onAfterRender = after ?? (() => {}); }
@@ -2035,11 +2077,13 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       root.removeFromParent();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; geometries.add(m.geometry); for (const x of Array.isArray(m.material) ? m.material : [m.material]) materials.add(x); });
-      materials.forEach((m) => { for (const v of Object.values(m)) if (v instanceof THREE.Texture) textures.add(v); m.dispose(); });
+      const modelMaps = new Set<THREE.Texture>();
+      materials.forEach((m) => { for (const v of Object.values(m)) if (v instanceof THREE.Texture && !textures.has(v)) modelMaps.add(v); m.dispose(); });
       geometries.forEach((g) => g.dispose());
       const images = new Set<{ close?: () => void }>();
-      textures.forEach((t) => { if (t.image) images.add(t.image); t.dispose(); });
-      images.forEach((image) => image.close?.());
+      art.dispose();
+      modelMaps.forEach((t) => { if (t.image) images.add(t.image); t.dispose(); });
+      closeXiangliuImages(images);
       heatHaze.dispose();
     },
   };
@@ -2067,6 +2111,9 @@ export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: ()
       for (let i = 0; i < necks.length; i++) Object.assign(necks[i]!, scalars[i]);
       for (const [value, saved] of vectors) value.copy(saved);
     }
+    // xa111: the preloaded boss waits hidden for minutes; keep its maps and buffers GPU-resident
+    // (offscreen, one mesh every few frames) so its first live frame does not stall.
+    stopResident = keepResident(renderer.stage.renderer, renderer.scene, camera, root, renderer.stage.composer.readBuffer);
   }
   return model;
 }

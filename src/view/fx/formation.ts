@@ -1,6 +1,8 @@
+import { debugVisibleCounts } from "../skills/fxkit";
 /** Painted formation components, recipe §9. View only; time is supplied by the caller in seconds. */
 import * as THREE from "three";
 import { emitViewSound } from "../../audio/skill-cues";
+import { loadGrid, loadPixels } from "../asset-cache";
 import { warmTextures } from "../warm-textures";
 import { reducedParticleCount, reducedVfx } from "../reduced-motion";
 
@@ -61,7 +63,7 @@ function acquireImage(url: string): ImageEntry {
   let finish!: (loaded: boolean) => void;
   const ready = new Promise<boolean>(resolve => { finish = resolve; });
   const entry: ImageEntry = { texture: new THREE.Texture(), ready, refs: 1, loaded: false };
-  entry.texture = new THREE.TextureLoader().load(url, () => { entry.loaded = true; finish(true); }, undefined, () => finish(false));
+  entry.texture = loadPixels(url, () => { entry.loaded = true; finish(true); }, () => finish(false));
   entry.texture.colorSpace = THREE.SRGBColorSpace;
   entry.texture.anisotropy = 4;
   if (url.endsWith(".atlas.png")) { entry.texture.generateMipmaps = false; entry.texture.minFilter = THREE.LinearFilter; }
@@ -71,6 +73,21 @@ function acquireImage(url: string): ImageEntry {
 function releaseImage(url: string): void {
   const entry = images.get(url);
   if (entry && --entry.refs === 0) { entry.texture.dispose(); images.delete(url); }
+}
+/** The sword ground layer uses the same sRGB sigils and anisotropy as the caster. */
+export function acquireSwordSigils() {
+  const { core, grid, arcs } = FORMATION_LAYERS.sword;
+  const entries = [core, grid, arcs].map(acquireImage);
+  let released = false;
+  return {
+    core: entries[0]!.texture, blades: entries[1]!.texture, arcs: entries[2]!.texture,
+    ready: Promise.all(entries.map(entry => entry.ready)),
+    dispose(): void {
+      if (released) return;
+      released = true;
+      for (const url of [core, grid, arcs]) releaseImage(url);
+    },
+  };
 }
 const clamp = (t: number): number => Math.max(0, Math.min(1, t));
 const smooth = (t: number): number => { const u = clamp(t); return u * u * (3 - 2 * u); };
@@ -143,7 +160,7 @@ export function createFormation(opts: FormationOptions) {
     const mat = material(spec), mesh = quad(mat, `formation-${spec.id}`, spec.height ?? 0.025 + i * 0.006, spec.order ?? i + 1);
     const state = { spec, mat, mesh, fps: 12, frames: 1, available: false };
     const imageReady = jobs[jobs.length - 1]!;
-    const metadata = spec.flipbook ? fetch(spec.image + ".json").then(r => r.ok ? r.json() : undefined).then(m => {
+    const metadata = spec.flipbook ? loadGrid(spec.image + ".json").then(m => {
       if (!m || ![m.cols, m.rows, m.frames, m.fps].every((n: unknown) => typeof n === "number" && n > 0)) return false;
       state.fps = m.fps; state.frames = m.frames; mat.uniforms.uGrid!.value.set(m.cols, m.rows, m.frames); return true;
     }).catch(() => false) : Promise.resolve(true);
@@ -177,7 +194,7 @@ export function createFormation(opts: FormationOptions) {
     const prepared = specs.map(spec => {
       const url = spec.image + (spec.flipbook ? ".atlas.png" : ""), image = acquireImage(url); urls.push(url);
       const state = { spec, image, fps: 12, frames: 1, cols: 1, rows: 1, available: false };
-      const metadata = spec.flipbook ? fetch(spec.image + ".json").then(r => r.ok ? r.json() : undefined).then(m => {
+      const metadata = spec.flipbook ? loadGrid(spec.image + ".json").then(m => {
         if (!m || ![m.cols, m.rows, m.frames, m.fps].every((n: unknown) => typeof n === "number" && n > 0)) return false;
         Object.assign(state, { fps: m.fps, frames: m.frames, cols: m.cols, rows: m.rows }); return true;
       }).catch(() => false) : Promise.resolve(true);
@@ -270,6 +287,7 @@ export function createFormation(opts: FormationOptions) {
     moteGeo.getAttribute("iMote").needsUpdate = true; moteGeo.getAttribute("iLift").needsUpdate = true;
   }
   return {
+    debugPoolCounts: () => debugVisibleCounts(group),
     group, ready,
     textures: (): THREE.Texture[] => urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }),
     open(t0 = 0, seconds = 0.5): void { if (Number.isFinite(t0) && Number.isFinite(seconds) && seconds > 0) { openSeconds = seconds; closeFrom = 1; start = clock = t0; end = Infinity; pulseAt = -Infinity; audioOpen = audioClosed = false; audioPulse = -Infinity; sample(clock); } },

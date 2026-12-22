@@ -54,13 +54,15 @@ async function until(expression, { virtual, timeoutMs = 120000 } = {}) {
   throw new Error("Timed out: " + expression + " " + JSON.stringify(await evaluate("window.__ic?.state?.()").catch(() => null)));
 }
 async function boot(virtual) {
+  await evaluate("window.__xlOldPage = true").catch(() => {});
   await send("Page.navigate", { url: `${base}/?mode=survival&arena=open&debug=1&q=high&seed=1&wpm=35&review=0&speech=0` });
-  await until("window.__ic?.ready === true", { virtual, timeoutMs: 180000 });
+  // Wait for the new page: the old one can still answer right after the navigate command.
+  await until("!window.__xlOldPage && window.__ic?.ready === true", { virtual, timeoutMs: 180000 });
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x: 960, y: 540, button: "left", clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 960, y: 540, button: "left", clickCount: 1 });
   if (virtual) await stepper.tick(3); else await sleep(300);
   await key(send, "Enter");
-  await until("window.__ic.state().phase === 'wave' && !window.__ic.state().paused", { virtual, timeoutMs: 60000 });
+  await until("window.__ic?.state?.().phase === 'wave' && !window.__ic.state().paused", { virtual, timeoutMs: 60000 });
   const gpu = await evaluate("window.__ic.state().gpu");
   if (!gpu || /swiftshader|llvmpipe|software/i.test(gpu)) throw new Error("Hardware WebGL required: " + gpu);
   // Fixture: the hero cannot die; foes and the boss hold their attacks so the take shows only the emergence.

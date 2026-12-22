@@ -1137,8 +1137,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     m.outcome = outcome;
     streak.record(stage.id, outcome);
     m.scene.actors.clearFx();
-    m.scene.clear();
-    m.sound.clear();
+    m.scene.clear(outcome === "victory");
+    m.sound.clear(outcome === "victory" ? m.runner.world.tick - 1 : undefined);
     m.learning.flush();
     if (m.review.isOpen) m.review.close();
     m.shopMode.close();
@@ -1362,12 +1362,15 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     renderer.updateCamera(timing.dt, cameraStatus);
     const live = match === m;
     const presenters = m.outcome === null ? m.presenters : m.ui;
+    const playOut = m.outcome !== null && m.scene.fx.playingOut;
     for (const presenter of presenters) presenter.onEvents(events, w);
     info.dt = timing.dt;
     info.worldDt = timing.worldDt;
     info.alpha = timing.alpha;
     info.now = timing.now;
     info.local = m.runner.local;
+    // A win under an ice rain: its blast plays to its end behind the results instead of freezing on screen.
+    if (playOut) m.scene.fx.playOut(w, frameInfo, events);
     for (const presenter of presenters) presenter.frame(w, frameInfo);
     // A live render would upload every newly visible map synchronously, racing
     // the warm queue. Keep the last canvas while the loading UI animates.

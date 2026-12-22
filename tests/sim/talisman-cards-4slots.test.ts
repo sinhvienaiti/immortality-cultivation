@@ -77,8 +77,10 @@ describe("606 four-slot card source and geometry", () => {
     expect(w.skills.strikes).toEqual([]);
   });
   it("Heaven Seal adds one meter to the ordinary zone", () => {
-    const w = equipped("heaven-seal"); snapshot(w, 4); w.tick += 12; stepSkills(w);
-    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(12000));
+    const w = equipped("heaven-seal"); snapshot(w, 4); stepSkills(w);
+    expect(w.skills.zones[0]!.radiusU).toBe(mmToU(8000));
+    expect(w.skills.zones[0]!.stakeRadiusU).toBe(mmToU(3000));
+    expect(w.skills.zones[0]!.fallRadiusU).toBe(mmToU(10000));
   });
 });
 
@@ -133,12 +135,12 @@ describe("606 ordinary slot proc effects and shared ceilings", () => {
     const w = equipped("arcing-qi", "afterglow-blades", "ember-ink"); settle(w); const b = target(w), b2 = target(w, 6000), out = target(w, 10000);
     expect(resolveCast(w, cast(w, slot))).toBe(true); expect(b.hp).toBeLessThan(200000); expect(b2.hp).toBeLessThan(200000); expect(out.hp).toBe(200000);
     expect(w.cards!.counters.afterglowUntil).toBe(w.tick + 360);
-    if (slot === 2) { for (let i = 0; i < 13; i++) { w.tick++; stepSkills(w); } expect(w.cards!.burns!.length).toBeGreaterThan(0); }
+    if (slot === 2) { for (let i = 0; i < 73; i++) { w.tick++; stepSkills(w); } expect(w.cards!.burns!.length).toBeGreaterThan(0); }
     w.tick = w.cards!.perfectUntilTick!; expect(snapshot(w).perfect).toBe(false);
   });
   it("Storm explodes once per ordinary slot cast against a burning beast", () => {
     const w = equipped("ember-ink", "arcing-qi", "storm-verse"); settle(w); target(w); snapshot(w);
-    for (let i = 0; i < 13; i++) { w.tick++; stepSkills(w); }
+    for (let i = 0; i < 73; i++) { w.tick++; stepSkills(w); }
     w.skills.seats[0]!.cooldownUntil[2] = 0; snapshot(w);
     expect(w.events.drain().filter(e => e.type === "card-proc" && e.kind === "storm-verse")).toHaveLength(1);
   });
@@ -162,7 +164,7 @@ describe("606 ordinary slot proc effects and shared ceilings", () => {
   it("ordinary slot card metadata never grants talisman kill attribution", () => {
     const w = equipped("ember-ink"); settle(w); const b = target(w); b.hp = 1;
     const c = cast(w, 2); expect(resolveCast(w, c)).toBe(true); expect(c.talisman).toBeUndefined();
-    for (let t = 0; t < 13; t++) { w.tick++; stepSkills(w); }
+    for (let t = 0; t < 73; t++) { w.tick++; stepSkills(w); }
     expect(b.alive).toBe(false); expect(w.talismans!.kills[b.serial]!.talisman).toBe(false);
   });
   it("an unresolved cast cannot proc, and a delayed snapshot survives expiry", () => {
@@ -216,7 +218,9 @@ function exercise600(id: CardId, enabled: boolean, crescent: boolean): string {
     if (t === 0 || t === 400) resolveCast(w, cast(w, 2));
     if (t === 40) resolveCast(w, cast(w, 3));
     if (t === 80) resolveCast(w, cast(w, 4));
-    if (t === 120) resolveCast(w, cast(w, 1));
+    // Refill the corridor after Cloudpiercer clears it, including a target at the wide volley edge.
+    if (t === 120) { target(w, 3000); target(w, 14000, 1000); resolveCast(w, cast(w, 1)); }
+    if (t === 399) target(w, 3000);
     if (t === 200) { damagePlayer(l, 50, w); earn(w, 0, 100, "kill"); }
     if (t === 550) {
       onBreakStart(w); w.events.push({ type: "phase", tick: w.tick, phase: "break", wave: w.waves.index, endsAtTick: w.tick + 900 });

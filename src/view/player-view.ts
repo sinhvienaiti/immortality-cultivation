@@ -12,16 +12,17 @@
  */
 import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
-import { SCHOOL_ELEMENT } from "../content/data/school-kiem";
+import { FROST_LANCE } from "../content/data/frost-lance";
+import { kiemSkill, SCHOOL_ELEMENT } from "../content/data/school-kiem";
 import { matchMode } from "../content/rules";
-import type { LocalState, SimEvent, Ward, World } from "../content/types";
+import type { GuardChoice, LocalState, SimEvent, Slot4Choice, SlotId, Ward, World } from "../content/types";
 import { uToM } from "../sim/fixed";
 import type { Renderer3D } from "./renderer";
-import { disposeHeroA3, HERO_A3_SLOT_CLIPS, heroA3SlotClip, loadHeroA3 } from "./hero-a3";
+import { HeroA3Animator } from "./anim/hero-a3-animator";
+import type { ClipKey } from "./anim/animator";
 import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "./presence-kit";
 import { StillMindView } from "./still-mind-view";
 import { createGroundTalismans } from "./talisman-ground";
-import type { Walker } from "./walker-rig";
 
 /** The placeholder's size (metres): 1.8 m tall meets canon §21.1's 64 px at 1080p at the far edge (tests/view/actors-player.test.ts). */
 export const PLAYER_LOOK = { heightM: 1.8, radiusM: 0.42, colour: "#ece6d6", down: "#8d8a82", ring: "#dfe8f0", ink: "#1b1d24", shield: "#cfe3ff", ward: "#cfe3ff" } as const;
@@ -37,6 +38,8 @@ export function facingYaw(facingX: number, facingZ: number): number {
 }
 
 export interface PlayerView extends Presenter {
+  debugPoolCounts(): Record<"presence", { live: number; capacity: number; kind: string }>;
+  clear(): void;
   readonly root: THREE.Group;
   /** The drawn position (metres). */
   readonly position: THREE.Vector3;
@@ -64,6 +67,27 @@ interface WardRec {
 
 const WARD_POOL = 4;
 const FADE_S = 0.25;
+
+/** The lab Animator's move for a game slot (its gesture and, through the A3 profile, its clip). */
+function heroMove(slot: SlotId | "seal" | "cleanse" | null, guard: GuardChoice, slot4?: Slot4Choice): string {
+  if (slot === 1) return "k1";
+  if (slot === 2) return "k2";
+  if (slot === 3) return guard === "dash" ? "dash" : "guard";
+  // Ice Meteor Rain is a great cast: the lab raises the arm on the Ult clip, from the word on.
+  if (slot === 4) return slot4 === "frost-lance" ? "k5" : "k4";
+  if (slot === 5) return "k5";
+  return "k9";
+}
+/** Crescent Barrage w1 (owner 16/12/2026): one arm gesture per sweep, the giant sixth on the widest swing. */
+const CRESCENT_CLIPS: readonly ClipKey[] = ["g6", "g7", "g6", "g7", "g6", "ult"];
+/** Ice Meteor Rain v13: one raise, let go as the first meteors leave. */
+const METEOR_CLIPS: readonly ClipKey[] = ["ult"];
+/** The Animator's strike reaches the hand's peak ~45 ms after its release: 3 ticks before the sweep's launch. */
+const RELEASE_LEAD_TICKS = 3;
+/** Each later sweep winds up over this many ticks before its release. */
+const SWEEP_WIND_TICKS = 18;
+/** Slot skills face the nearest beast within this range (m); none: straight ahead. */
+const AIM_RANGE_M = 16;
 
 export function createPlayerView(renderer: Renderer3D, options: PlayerViewOptions = {}): PlayerView {
   const seat = options.seat ?? 0;
@@ -133,28 +157,60 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   let hitFlash = 0;
   let yaw = Math.PI;
   let drawnDown = false;
-  let walker: Walker | null = null;
+  let hero: HeroA3Animator | null = null;
   let presence: PresenceKit | null = null;
   let stillMind: StillMindView | null = null;
   let groundTalismans: Presenter | null = null;
   // Reused by every frame; cast signals survive until the next rendered frame.
   const presenceState: { -readonly [K in keyof PresenceState]: PresenceState[K] } = { typing01: 0, release: false, element: null, reduced: false };
-  let heroFloorY = 0;
   let disposed = false;
-  // The same dt advances the mixer and this clock, including after a pause.
-  let nowS = 0;
-  let castEndS = 0;
+  // Crescent Barrage sweeps: release ticks and the next one; the typed word followed by the wind-up (its id and keys).
+  let sweepAt: number[] = [];
+  let sweepNext = 0;
+  let sweepMove = "k4";
+  let sweepClips = CRESCENT_CLIPS;
+  /** Where every sweep points (metres); null: at the nearest beast, sweep by sweep. */
+  let sweepAim: { readonly x: number; readonly z: number } | null = null;
+  let gestureTick = -1;
+  let gestureTickCharged = -1;
+  let chargeWord = "";
+  let chargeTyped = -1;
+  let doneWord = "";
+  let faceX = 0;
+  let faceZ = 0;
+  let heroDown = false;
+  const aim = { x: 0, z: 0 };
+  /** The nearest live beast within AIM_RANGE_M of the drawn player (metres in `aim`), else straight ahead. */
+  const aimAt = (world: World): void => {
+    const list = world.beasts?.list;
+    let best = AIM_RANGE_M * AIM_RANGE_M;
+    aim.x = position.x + Math.sin(yaw) * 6;
+    aim.z = position.z + Math.cos(yaw) * 6;
+    if (list === undefined) return;
+    for (let k = 0; k < list.length; k += 1) {
+      const beast = list[k]!;
+      if (!beast.alive) continue;
+      const dx = uToM(beast.x) - position.x;
+      const dz = uToM(beast.z) - position.z;
+      const d = dx * dx + dz * dz;
+      if (d < best) {
+        best = d;
+        aim.x = position.x + dx;
+        aim.z = position.z + dz;
+      }
+    }
+  };
 
-  void loadHeroA3(look.heightM).then((loaded) => {
+  void HeroA3Animator.load(look.heightM).then((loaded) => {
     if (disposed) {
-      disposeHeroA3(loaded);
+      loaded.dispose();
       return;
     }
-    walker = loaded;
-    heroFloorY = loaded.root.position.y;
-    loaded.root.rotation.x = drawnDown ? -Math.PI / 2 : 0;
-    loaded.root.position.y = heroFloorY + (drawnDown ? look.radiusM : 0);
-    root.add(loaded.root);
+    hero = loaded;
+    // The body lives in the world (the Animator writes its root's position and yaw); the rings stay on `root`.
+    renderer.layers.actors.add(loaded.root);
+    faceX = Math.sin(yaw);
+    faceZ = Math.cos(yaw);
     figure.visible = false;
     if (options.presence !== false) {
       presence = new PresenceKit(root, presenceKitBaseUrl(), look.heightM);
@@ -175,6 +231,81 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
     if (list === undefined) return null;
     for (let k = 0; k < list.length; k += 1) if (list[k]!.id === id) return list[k]!;
     return null;
+  };
+
+  /**
+   * The body on the lab's Animator: the drawn position and facing, the typed word's wind-up (its slot's gesture and
+   * clip, progress by keys), the Crescent Barrage sweeps on their launch ticks, the down pose. View only.
+   */
+  const driveHero = (body: HeroA3Animator, world: World, local: LocalState, dt: number): void => {
+    if (local.down) {
+      if (!heroDown) {
+        heroDown = true;
+        body.model.rotation.x = Math.PI / 2;
+        body.model.position.y = body.floorY + look.radiusM;
+        sweepAt = [];
+      }
+      body.root.position.set(position.x, 0, position.z);
+      body.root.rotation.y = yaw + Math.PI;
+      return;
+    }
+    if (heroDown) {
+      heroDown = false;
+      body.model.rotation.x = 0;
+      body.model.position.y = body.floorY;
+      body.place(position.x, position.z, Math.sin(yaw), Math.cos(yaw));
+    }
+    const fx = local.facingX;
+    const fz = local.facingZ;
+    body.follow(position.x, position.z, Math.sin(yaw), Math.cos(yaw));
+    // Standing: a new facing from the sim turns the body (a walk faces its own motion).
+    if ((fx !== faceX || fz !== faceZ) && !body.busy && (fx !== 0 || fz !== 0)) body.face(fx, fz);
+    faceX = fx;
+    faceZ = fz;
+    // The typed word: each key moves the wind-up (lab `typed=1`); a word left untyped lets it go.
+    const locked = world.words?.seats[seat]?.locked ?? -1;
+    const word = locked >= 0 ? world.words.live[locked] : undefined;
+    const typing = word !== undefined && word.seat === seat && word.state === "typing" && word.typed > 0 && word.text.length > 0 && word.wordId !== doneWord;
+    if (typing) {
+      if (word.wordId !== chargeWord || word.typed !== chargeTyped) {
+        chargeWord = word.wordId;
+        chargeTyped = word.typed;
+        aimAt(world);
+        const loadout = world.seats[seat]?.loadout;
+        body.charge(heroMove(word.slot, loadout?.guard ?? "ward", loadout?.slot4), word.typed / word.text.length, aim.x, aim.z, word.text.length - word.typed);
+      }
+    } else {
+      if (chargeWord !== "") {
+        chargeWord = "";
+        chargeTyped = -1;
+        if (sweepNext >= sweepAt.length) body.cancelCharge();
+      }
+      if (word === undefined || word.state !== "typing") doneWord = "";
+    }
+    // Crescent Barrage (and Ice Meteor Rain's single raise): the first sweep's wind-up holds from the word; later sweeps wind up over SWEEP_WIND_TICKS.
+    if (sweepNext < sweepAt.length) {
+      const at = sweepAt[sweepNext]!;
+      const clip = sweepClips[sweepNext % sweepClips.length]!;
+      const point = (): void => { if (sweepAim === null) aimAt(world); else { aim.x = sweepAim.x; aim.z = sweepAim.z; } };
+      if (world.tick >= at) {
+        // A late frame (tab hidden, hitch) skips a stale sweep rather than replaying a burst of them.
+        if (world.tick - at < 20) {
+          point();
+          body.release(sweepMove, aim.x, aim.z, clip);
+        }
+        sweepNext += 1;
+      } else if (sweepNext === 0 || at - world.tick <= SWEEP_WIND_TICKS) {
+        const p = sweepNext === 0 ? 1 : 1 - (at - world.tick) / SWEEP_WIND_TICKS;
+        if (world.tick !== gestureTickCharged) {
+          gestureTickCharged = world.tick;
+          point();
+          body.charge(sweepMove, p, aim.x, aim.z, p >= 0.66 ? 1 : 2, clip);
+        }
+      }
+    }
+    body.update(dt);
+    // The rings and the presence turn with the body.
+    root.rotation.y = body.yaw;
   };
 
   return {
@@ -199,11 +330,35 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
           presenceState.release = true;
           presenceState.element = null; // Auto is elementless; later impact/volley events do not retrigger.
         }
-        if (walker !== null && event.type === "cast" && event.seat === seat && event.state === "resolved") {
-          const clip = heroA3SlotClip(event.slot, world.seats[seat]!.loadout.guard);
-          if (clip !== null) castEndS = nowS + walker.play(clip, 0.08);
-        } else if (walker !== null && event.type === "skill-fx" && event.seat === seat && event.stage === "auto" && nowS >= castEndS) {
-          walker.play(HERO_A3_SLOT_CLIPS.auto, 0.08);
+        if (hero !== null && event.type === "cast" && event.seat === seat && event.state === "resolved") {
+          const loadout = world.seats[seat]!.loadout;
+          const crescent = event.slot === 4 && loadout.slot4 === "nguyet-nhan-lien-hoan" ? kiemSkill(4, loadout.guard, "nguyet-nhan-lien-hoan").effect : null;
+          doneWord = event.wordId;
+          chargeWord = "";
+          chargeTyped = -1;
+          if (crescent?.kind === "crescent-barrage") {
+            // The wind-up holds until the first sweep; each sweep then releases on its own launch tick.
+            sweepAt = crescent.launchTicks.map((t) => world.tick + t - RELEASE_LEAD_TICKS);
+            sweepNext = 0; sweepMove = "k4"; sweepClips = CRESCENT_CLIPS; sweepAim = null;
+          } else if (event.slot === 4 && loadout.slot4 === "frost-lance") {
+            // Its frost-charge has set the raise (below).
+          } else {
+            aimAt(world);
+            hero.release(heroMove(event.slot, loadout.guard), aim.x, aim.z);
+          }
+        } else if (hero !== null && event.type === "skill-fx" && event.seat === seat && event.stage === "auto" && sweepNext >= sweepAt.length && (!hero.busy || hero.move === "auto")) {
+          hero.release("auto", event.toX ?? aim.x, event.toZ ?? aim.z);
+        }
+        if (hero !== null && event.type === "skill-fx" && event.seat === seat && event.frost?.stage === "frost-charge") {
+          // Ice Meteor Rain: the arm stays up while the ice gathers in the palm and lets go with the first launch (tick 69),
+          // towards the rain's middle, as the lab faces it.
+          sweepAt = [event.frost.castTick + FROST_LANCE.effect.releaseTick - RELEASE_LEAD_TICKS];
+          sweepNext = 0; sweepMove = "k5"; sweepClips = METEOR_CLIPS;
+          sweepAim = { x: event.frost.centreX / 1000, z: event.frost.centreZ / 1000 };
+        }
+        if (event.type === "skill-fx" && event.seat === seat && event.stage === "crescent-end" && event.crescent?.cancelled) {
+          sweepAt = [];
+          hero?.cancelCharge();
         }
         if (event.type === "player-hit" && event.seat === seat) hitFlash = event.blocked ? 0.5 : 1;
         else if (event.type === "ward" && event.seat === seat) {
@@ -230,11 +385,8 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       const presenceSigil = presence?.group.getObjectByName("presence-kit-sigil");
       if (presenceSigil) presenceSigil.visible = !aegis;
       ring.visible = !presence && !aegis;
-      nowS += info.dt;
-      if (walker !== null) {
-        walker.setLocomotion("idle");
-        walker.update(info.dt);
-      }
+      if (world.tick < gestureTick || world.phase === "victory" || world.phase === "defeat") sweepAt = [];
+      gestureTick = world.tick;
       const local = info.local;
       const x = uToM(local.x);
       const z = uToM(local.z);
@@ -257,6 +409,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       while (delta < -Math.PI) delta += Math.PI * 2;
       yaw += Math.abs(delta) < info.dt * 12 ? delta : Math.sign(delta) * info.dt * 12;
       root.rotation.y = yaw;
+      if (hero !== null) driveHero(hero, world, local, info.dt);
       if (presence !== null) {
         const locked = world.words?.seats[seat]?.locked ?? -1;
         const word = locked >= 0 ? world.words.live[locked] : undefined;
@@ -272,10 +425,6 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
         drawnDown = local.down;
         figure.rotation.x = drawnDown ? -Math.PI / 2 : 0;
         figure.position.y = drawnDown ? look.radiusM : 0;
-        if (walker !== null) {
-          walker.root.rotation.x = drawnDown ? -Math.PI / 2 : 0;
-          walker.root.position.y = heroFloorY + (drawnDown ? look.radiusM : 0);
-        }
         arrow.visible = !drawnDown;
         bodyMaterial.color.set(drawnDown ? look.down : look.colour);
       }
@@ -325,6 +474,17 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
         rec.ring.scale.set(grow, 1, grow);
       }
     },
+    debugPoolCounts() {
+      return { presence: presence?.debugWispCounts() ?? { live: 0, capacity: 0, kind: "absent" } };
+    },
+    clear(): void {
+      groundTalismans?.dispose(); groundTalismans = null;
+      stillMind?.dispose(); stillMind = null;
+      presence?.settle();
+      presenceState.typing01 = 0;
+      presenceState.release = false;
+      presenceState.element = null;
+    },
     dispose(): void {
       disposed = true;
       groundTalismans?.dispose();
@@ -332,9 +492,9 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       stillMind = null;
       presence?.dispose();
       presence = null;
-      if (walker !== null) {
-        disposeHeroA3(walker);
-        walker = null;
+      if (hero !== null) {
+        hero.dispose();
+        hero = null;
       }
       root.removeFromParent();
       goal.removeFromParent();

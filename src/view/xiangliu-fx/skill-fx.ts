@@ -1,3 +1,4 @@
+import { debugVisibleCounts } from "../skills/fxkit";
 // Source: games/immortality-cultivation/src/lab/aaa-vfx-test.ts (Frost Lance r9, owner approved 28/11: Flipbook shader,
 // ribbonFb strips, r9CleanRing shock bands, SpriteBatch flares; adapted: fire/element library art instead of ice, one
 // closure for the Xiangliu boss, world-space strips sampled from the orb's own path, an instanced sprite pool for sparks,
@@ -421,6 +422,7 @@ export interface XiangliuSkillLook {
 export type Residue = "fire" | "void" | "venom" | "ash";
 
 export interface XiangliuSkillFx {
+  debugPoolCounts(): ReturnType<typeof debugVisibleCounts>;
   readonly group: THREE.Group;
   /** The strongest light the skill wants this frame (the boss feeds its one shared point light). */
   readonly light: { pos: THREE.Vector3; colour: THREE.Color; intensity: number; distance: number };
@@ -1052,6 +1054,7 @@ export async function createXiangliuSkillFx(base: string, load: LoadTexture, cam
   }
 
   return {
+    debugPoolCounts: () => debugVisibleCounts(group),
     group, light, shockwave,
     *textures() {
       yield* tex.values();

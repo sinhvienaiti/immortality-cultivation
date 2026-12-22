@@ -29,6 +29,55 @@ function positionOf(mesh: THREE.InstancedMesh, index: number): THREE.Vector3 {
   return new THREE.Vector3().setFromMatrixPosition(m);
 }
 
+describe("crowd buffer uploads", () => {
+  it.each(["procedural", "vat"] as const)("uploads only live %s instances and shadows, reusing ranges", (mode) => {
+    const capacity = 360, live = 40;
+    const crowd = createCrowd(fakeRenderer(), mode, { capacity, lodTris: 300 });
+    for (let id = 1; id <= live; id++) {
+      crowd.add(id, "phong-lang");
+      crowd.set(id, instance({ x: id }));
+    }
+    crowd.update(1 / 60);
+    const mesh = crowd.group.getObjectByName(mode === "vat" ? "crowd-vat-phong-lang" : "crowd-phong-lang") as THREE.InstancedMesh;
+    const shadows = crowd.group.getObjectByName("crowd-shadows") as THREE.Mesh<THREE.InstancedBufferGeometry>;
+    expect(mesh.count).toBe(live);
+    expect(shadows.geometry.instanceCount).toBe(live);
+    const instanced = (geometry: THREE.BufferGeometry) =>
+      Object.values(geometry.attributes).filter((a): a is THREE.InstancedBufferAttribute => a instanceof THREE.InstancedBufferAttribute);
+    const parts = [mesh.instanceMatrix, ...instanced(mesh.geometry)];
+    expect(parts).toHaveLength(mode === "vat" ? 7 : 6);
+    for (const attr of parts) expect(attr.count).toBe(capacity);
+    const uploaded = parts.reduce((sum, attr) => sum + attr.updateRanges.reduce((n, r) => n + r.count, 0), 0);
+    expect(uploaded).toBeLessThanOrEqual(parts.reduce((sum, attr) => sum + attr.array.length, 0) / 2);
+
+    const marks = instanced(shadows.geometry);
+    expect(marks).toHaveLength(3);
+    const attrs = [...parts, ...marks];
+    const ranges = attrs.map((attr) => {
+      expect(attr.updateRanges).toEqual([{ start: 0, count: live * attr.itemSize }]);
+      const range = attr.updateRanges[0];
+      attr.clearUpdateRanges(); // Three clears the list after uploading.
+      return range;
+    });
+    crowd.set(1, instance({ x: -1 }));
+    crowd.update(1 / 60);
+    attrs.forEach((attr, i) => {
+      expect(attr.updateRanges).toEqual([{ start: 0, count: live * attr.itemSize }]);
+      expect(attr.updateRanges[0]).toBe(ranges[i]);
+      attr.clearUpdateRanges();
+    });
+
+    const versions = attrs.map((attr) => attr.version);
+    for (let id = 1; id <= live; id++) crowd.remove(id);
+    crowd.update(1 / 60);
+    expect(mesh.count).toBe(0);
+    expect(shadows.geometry.instanceCount).toBe(0);
+    expect(attrs.map((attr) => attr.version)).toEqual(versions);
+    for (const attr of attrs) expect(attr.updateRanges).toHaveLength(0);
+    crowd.dispose();
+  });
+});
+
 describe("crowd modes (canon §20.3)", () => {
   it("builds 'procedural' on the renderer's actors layer; every tier draws procedural until HN0", () => {
     const renderer = fakeRenderer();

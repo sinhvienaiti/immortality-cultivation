@@ -29,7 +29,7 @@ describe("hero skill → formation (pure inventory)", () => {
   it("keeps the last sword, zone beat, barrage flight and ultimate hit in the array's lifetime", () => {
     const timeline = (id: string) => formationTimeline(SCHOOL_KIEM.find(s => s.id === id)!);
     expect(timeline("ngu-kiem-quyet").last).toBe(19 / 60);
-    expect(timeline("lac-kiem-tran").last).toBe(4.7);
+    expect(timeline("lac-kiem-tran").last).toBe(6.4);
     expect(timeline("nguyet-nhan-lien-hoan").last).toBe((306 + 85) / 60);
     expect(timeline("nguyet-nhan-lien-hoan").beats).toEqual([51, 102, 153, 204, 255, 306].map(t => t / 60));
     expect(timeline("thien-ha-kiem-vu")).toEqual({ last: 2, beats: [0, 0.5, 1.25, 2] });

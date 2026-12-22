@@ -230,6 +230,13 @@ function simLocalImports(list: readonly Source[]): string[] {
     );
 }
 
+/** src/view imports (static, re-export or dynamic) that land in src/lab. */
+function viewLabImports(list: readonly Source[]): string[] {
+  return list
+    .filter((source) => source.path.startsWith("src/view/"))
+    .flatMap((source) => specifiers(source).filter((spec) => spec.startsWith(".") && target(source, spec).startsWith("src/lab/")).map((spec) => source.path + " → " + spec));
+}
+
 /** For each root, the synthesized-sound kit files its import chain reaches. */
 function soundSynthReached(roots: readonly Source[]): string[] {
   const bad: string[] = [];
@@ -259,6 +266,14 @@ describe("immortality-cultivation boundary", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it("never lets the shipped view read the lab: src/view imports nothing from src/lab", () => {
+    // The lab may import the view, never the other way: its files carry dev art, dev loaders and unshipped looks.
+    const known = ["src/view/xiangliu-boss.ts → ../lab/xiangliu-cobra"];
+    expect(viewLabImports(sources).filter((edge) => !known.includes(edge))).toEqual([]);
+    expect(viewLabImports([{ path: "src/view/fx/fake.ts", abs: join(SRC, "view/fx/fake.ts"), text: 'export * from "../../lab/x";\nvoid import("../../lab/y");\nimport "../../view/lab-look";' }]))
+      .toEqual(["src/view/fx/fake.ts → ../../lab/x", "src/view/fx/fake.ts → ../../lab/y"]);
   });
 
   it("never names another game", () => {

@@ -32,6 +32,9 @@ export function bucketAdd(world: World, source: HitSource, amount: number): void
     case "slot2":
       ledger.typedBySlot[2] = ledger.typedBySlot[2]! + amount;
       return;
+    case "slot3":
+      ledger.typedBySlot[3] = ledger.typedBySlot[3]! + amount;
+      return;
     case "slot4":
       ledger.typedBySlot[4] = ledger.typedBySlot[4]! + amount;
       return;

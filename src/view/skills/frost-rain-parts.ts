@@ -23,12 +23,13 @@
  */
 // Source: games/immortality-cultivation/src/lab/frost-rain/{main,parts}.ts (29/11/2026; adapted: authoritative world ticks, runtime assets, no lab host).
 import * as THREE from "three";
+import { loadGrid, loadPixels } from "../asset-cache";
 import { warmTextures } from "../warm-textures";
 
 export const V = "/assets/immortality-cultivation/fx/frost-lance/";
 export const ICE = new THREE.Color("#9fdcff");
 export const screenRes = new THREE.Vector2(1920, 1080);
-const texLoader = new THREE.TextureLoader();
+
 const texCache = new Map<string, THREE.Texture>();
 export const loadJobs: Promise<unknown>[] = [];
 /** xa7 v4: uHole (x, z, radius m; radius 0 = off) on flipbook and still materials - the ground layers the frost rain
@@ -60,7 +61,7 @@ export function loadTex(path: string, srgb = true, mips = true): THREE.Texture {
   if (hit !== undefined) return hit;
   let done!: () => void;
   loadJobs.push(new Promise<void>((r) => (done = r)));
-  const t = texLoader.load(path, () => done(), undefined, () => done());
+  const t = loadPixels(path, done, done);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   if (!mips) {
@@ -152,8 +153,7 @@ export class Flipbook {
       `,
     });
     loadJobs.push(
-      fetch(V + path + ".json")
-        .then((r) => r.json())
+      loadGrid(V + path + ".json")
         .then((m: { cols: number; rows: number; fps: number; loop: boolean; cell: [number, number]; frames?: number; trim?: { indices?: number[] } }) => {
           const frames = m.frames ?? m.trim?.indices?.length ?? m.cols * m.rows;
           this.meta = { cols: m.cols, rows: m.rows, frames, fps: m.fps, loop: m.loop, aspect: m.cell[0] / m.cell[1] };
@@ -262,7 +262,7 @@ export class SpriteBatch {
   used = 0;
   private reduced = false;
   private asked = 0;
-  constructor(parent: THREE.Object3D, path: string, readonly count: number, axis: 0 | 1, additive: boolean, tint = new THREE.Color(1, 1, 1), heatBoost = 2.2, cap = 0.9) {
+  constructor(parent: THREE.Object3D, path: string, readonly count: number, axis: 0 | 1, additive: boolean, tint = new THREE.Color(1, 1, 1), heatBoost = 2.2, cap = 0.9, maxAlpha = 0.5) {
     const geo = new THREE.PlaneGeometry(1, 1);
     if (axis === 0) geo.translate(0, 0.5, 0);
     this.pos = new Float32Array(count * 4);
@@ -274,7 +274,7 @@ export class SpriteBatch {
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { uTex: { value: loadTex(path) }, uTint: { value: tint }, uHeat: { value: heatBoost }, uAxis: { value: axis }, uAdd: { value: additive ? 1 : 0 }, uCap: { value: cap } },
+      uniforms: { uTex: { value: loadTex(path) }, uTint: { value: tint }, uHeat: { value: heatBoost }, uAxis: { value: axis }, uAdd: { value: additive ? 1 : 0 }, uCap: { value: cap }, uMaxA: { value: maxAlpha } },
       vertexShader: /* glsl */ `
         attribute vec4 iPos; attribute vec4 iFx; uniform float uAxis;
         varying vec2 vUv; varying vec2 vA;
@@ -293,14 +293,14 @@ export class SpriteBatch {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uTex; uniform vec3 uTint; uniform float uHeat; uniform float uAdd; uniform float uCap;
+        uniform sampler2D uTex; uniform vec3 uTint; uniform float uHeat; uniform float uAdd; uniform float uCap; uniform float uMaxA;
         varying vec2 vUv; varying vec2 vA;
         void main() {
           if (vA.x <= 0.002) discard;
           vec4 t = texture2D(uTex, vUv);
           vec3 col = min(t.rgb * uTint * (1.0 + vA.y * uHeat), vec3(uCap));
           if (uAdd > 0.5) gl_FragColor = vec4(col * vA.x * t.a, 1.0);
-          else { if (t.a * vA.x < 0.01) discard; gl_FragColor = vec4(col, min(0.5, t.a * vA.x)); }
+          else { if (t.a * vA.x < 0.01) discard; gl_FragColor = vec4(col, min(uMaxA, t.a * vA.x)); }
         }
       `,
     });

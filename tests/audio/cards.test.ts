@@ -1,5 +1,8 @@
-import { BACKLOG_SOUNDS } from "../../src/audio/catalog";
+import { BACKLOG_SOUNDS, CALLOUT_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
+import { ARRAY_SOUNDS } from "../../src/audio/sword-array-v3";
+import { GUARD_SOUNDS } from "../../src/audio/sword-guard-r16";
+import { ICE_METEOR_SOUNDS } from "../../src/audio/ice-meteor-v13";
 import { CRESCENT_SOUNDS } from "../../src/audio/crescent-w1";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -159,8 +162,8 @@ describe("558 recorded playback lifecycle", () => {
   it("preloads the 40 card, 55 realm and 20 key files, resumes on gesture, skips locked cues and never replays them late", async () => {
     const { player, ctx, gestures } = setup();
     player.preload();
-    expect(fetch).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0));
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    expect(fetch).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     player.play(soundCard("card-pick")!);
     expect(ctx.sources).toHaveLength(0);
     gestures.dispatchEvent(new Event("keydown"));
@@ -178,7 +181,7 @@ describe("558 recorded playback lifecycle", () => {
   it("makes new one-shot nodes, avoids an immediate repeat and confines pitch to ±3%", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     player.play(soundCard("proc-burn")!);
     next = 1 - Number.EPSILON;
@@ -192,7 +195,7 @@ describe("558 recorded playback lifecycle", () => {
   it("preloads and uses all four fire/ash takes without adjacent repeats at ±3% pitch", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CRESCENT_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     const takes: { file: string; rate: number }[] = [];
     player.onTake = take => takes.push(take);

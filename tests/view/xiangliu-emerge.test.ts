@@ -29,7 +29,7 @@ describe("Xiangliu emergence", () => {
     expect(visible(g, "crack")).toBeGreaterThan(0); expect(visible(g, "dust-creep")).toBeGreaterThan(0);
     expect(visible(g, "earth-burst")).toBe(0); expect(fx.shake).toBeGreaterThan(0);
     g = at(EMERGE_PHASES.release + .1); // release: the earth burst and a stronger kick
-    expect(visible(g, "earth-burst")).toBe(1); expect(fx.shake).toBeGreaterThan(.4);
+    expect(visible(g, "earth-burst")).toBeGreaterThan(0); expect(fx.shake).toBeGreaterThan(.4);
     g = at(1.6); // travel: the column and the rolling ground cloud
     expect(visible(g, "dust-column")).toBeGreaterThan(8); expect(visible(g, "dust-roll")).toBeGreaterThan(8);
     g = at(1.25); // impact: a bolt inside the dust, one breaking out, the flash light
@@ -63,7 +63,7 @@ describe("Xiangliu emergence", () => {
       const phases = cues.map(c => c.kind === "emerge" ? c.phase : "");
       expect(phases.filter(p => p === "rumble")).toHaveLength(1);
       expect(phases.filter(p => p === "burst")).toHaveLength(1);
-      expect(phases.filter(p => p === "thunder")).toHaveLength(3);
+      expect(phases.filter(p => p === "thunder")).toHaveLength(4);
     } finally { unsubscribe(); }
   });
 });

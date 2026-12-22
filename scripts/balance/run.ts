@@ -4,7 +4,7 @@ import { fork } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BAND_MODES, BANDS, BAND_METRICS, MODE_LABELS, rangeText, scoreBand } from '../../src/kit/balance/bands';
-import { summarizeRuns, runGates, formatGates } from '../../src/kit/balance/gates';
+import { summarizeRuns, runGates, formatGates, type HumanMatch } from '../../src/kit/balance/gates';
 import { TELEGRAPHS } from '../../src/content/data/telegraphs';
 import { TELEGRAPH } from '../../src/content/rules';
 import { chargeTicks, answerLetters, T } from '../../src/sim/telegraph';
@@ -29,7 +29,8 @@ export async function runMatrix(tasks: readonly Scenario[], jobs = 4): Promise<M
     return rows;
   } finally { for (const child of children) child.kill(); }
 }
-export function report(runs: readonly M0aRun[]): string {
+/** `human`: B9 matches from `--human=<replay dir>` (xa109); absent, B9 stays missing as before. */
+export function report(runs: readonly M0aRun[], human?: readonly HumanMatch[]): string {
   const summaries = [];
   for (const mode of BAND_MODES) {
     const groups = new Map<string, M0aRun[]>();
@@ -49,7 +50,7 @@ export function report(runs: readonly M0aRun[]): string {
       lines.push(`| ${MODE_LABELS[mode]} · ${row.bot}${row.director ? '' : ' · tắt nhịp'} | ${row.runs} | ${BAND_METRICS.map(m => row[m] === null ? 'thiếu' : m === 'n' ? row[m]!.toFixed(2) : (row[m]! / 10).toFixed(1) + ' %').join(' | ')} | ${scored.rows.filter(r => r.verdict !== 'in').map(r => r.metric + ':' + r.verdict).join(', ') || 'ĐẠT'} |`);
     }
   }
-  lines.push('', formatGates(runGates({ summaries: summaries.filter(s => !s.bot.endsWith('@mobile')), options: { maxStepsPerWave: 2 } })), '',
+  lines.push('', formatGates(runGates({ summaries: summaries.filter(s => !s.bot.endsWith('@mobile')), options: { maxStepsPerWave: 2, ...(human ? { human } : {}) } })), '',
     '## Cổng riêng', '', '| Cổng | Kết quả đo |', '|---|---|');
   const standard = runs.filter(r => r.options.bot === 'standard' && !r.options.mobile && !r.options.tactics && r.options.pacing && r.options.preset === 'balanced');
   const noType = runs.filter(r => r.options.bot === 'no-type');
@@ -70,16 +71,20 @@ export function report(runs: readonly M0aRun[]): string {
     `| HC7 | ${runs.reduce((n,r)=>n+r.learning.drafts,0)} nháp; ${runs.reduce((n,r)=>n+r.learning.problems.length,0)} lỗi luật; không có sender/queue |`,
     `| HC8 | ${runs.filter(r=>r.learning.repeats).length}/${runs.length} đạt nhắc lại từ mới (≥45 s, trước đợt 4) |`, '',
     `Timeout: ${runs.filter(r=>r.outcome==='quit').length}. Timeout là kết quả chưa kết thúc, không phải thắng. Không tự điều chỉnh cân bằng.`,
-    'B9 để mở; CB6 bot bổ sung test giao dịch từ/Esc/repeat, không chứng nhận pause giao diện. B8 chỉ gồm các phép kiểm nháp đã liệt kê, không thay kiểm giao diện hoặc người thật.');
+    (human ? `B9 từ ${human.length} replay người chơi (--human)` : 'B9 để mở') + '; CB6 bot bổ sung test giao dịch từ/Esc/repeat, không chứng nhận pause giao diện. B8 chỉ gồm các phép kiểm nháp đã liệt kê, không thay kiểm giao diện hoặc người thật.');
   return lines.join('\n')+'\n';
 }
 export async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const jobs = Number(args.find(a=>a.startsWith('--jobs='))?.slice(7) ?? 4);
+  const humanDir = args.find(a=>a.startsWith('--human='))?.slice(8);
   const rows = await runMatrix(matrix(), jobs);
   const json = args.find(a=>a.startsWith('--json='))?.slice(7);
   if (json) await writeFile(json, JSON.stringify(rows, null, 2)+'\n');
-  process.stdout.write(report(rows));
+  if (!humanDir) { process.stdout.write(report(rows)); return; }
+  const { runHuman } = await import('./human-match');
+  const human = await runHuman([humanDir], { jobs });
+  process.stdout.write(report(rows, human.matches) + '\n' + human.text);
 }
 if (process.argv.includes('--worker')) {
   process.once('message', async (tasks: { options: Scenario; index: number }[]) => {

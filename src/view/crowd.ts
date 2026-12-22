@@ -54,6 +54,7 @@ import {
   type VatAsset,
 } from "./vat";
 import { loadBeastModels, type BeastModel } from "./beast-models";
+import { uploadLivePrefix } from "./buffer-upload";
 import { IMPOSTOR, MODE_SWITCH, bakeImpostorAtlas, createImpostorMaterial, type ImpostorAtlas, type ImpostorSubject } from "./impostor";
 
 export type CrowdDrawMode = CrowdMode | "bones";
@@ -1605,13 +1606,13 @@ class CrowdImpl implements Crowd {
         if (part.outline !== null) part.outline.count = part.count;
         if (!part.dirty) continue;
         part.dirty = false;
-        part.mesh.instanceMatrix.needsUpdate = true;
-        if (part.colour !== null) part.colour.needsUpdate = true;
-        part.state.needsUpdate = true;
-        part.hit.needsUpdate = true;
-        part.anim.needsUpdate = true;
-        if (part.look !== null) part.look.needsUpdate = true;
-        if (part.blend !== null) part.blend.needsUpdate = true;
+        uploadLivePrefix(part.mesh.instanceMatrix, part.count);
+        if (part.colour !== null) uploadLivePrefix(part.colour, part.count);
+        uploadLivePrefix(part.state, part.count);
+        uploadLivePrefix(part.hit, part.count);
+        uploadLivePrefix(part.anim, part.count);
+        if (part.look !== null) uploadLivePrefix(part.look, part.count);
+        if (part.blend !== null) uploadLivePrefix(part.blend, part.count);
       }
     }
     this.updateShadows();
@@ -1775,9 +1776,9 @@ class CrowdImpl implements Crowd {
     }
     const geometry = this.shadows.geometry;
     geometry.instanceCount = n;
-    geometry.getAttribute("iPos").needsUpdate = true;
-    geometry.getAttribute("iData").needsUpdate = true;
-    geometry.getAttribute("iColor").needsUpdate = true;
+    uploadLivePrefix(geometry.getAttribute("iPos") as THREE.InstancedBufferAttribute, n);
+    uploadLivePrefix(geometry.getAttribute("iData") as THREE.InstancedBufferAttribute, n);
+    uploadLivePrefix(geometry.getAttribute("iColor") as THREE.InstancedBufferAttribute, n);
   }
 
   dispose(): void {

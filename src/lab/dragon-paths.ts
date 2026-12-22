@@ -47,6 +47,11 @@ export class PathBuilder {
   /** Turn at radius r until (tx, tz) is dead ahead; returns the straight distance left to it. */
   aimAt(tx: number, tz: number, r: number, yTo = this.y): number { this.steer(() => ({ x: tx, z: tz }), r, yTo, true); return Math.hypot(tx - this.x, tz - this.z); }
   /** Map every sample (mirror or rotate a path built in local coordinates). */
+  /** Uniform scale about (cx, 0, cz): positions, heights and speeds (so durations stay the same). */
+  scaleAbout(cx: number, cz: number, k: number): this {
+    this.pts.forEach((p, i) => { this.pts[i] = { x: cx + (p.x - cx) * k, y: p.y * k, z: cz + (p.z - cz) * k }; });
+    this.spd.forEach((v, i) => { this.spd[i] = v * k; }); return this;
+  }
   map(fn: (p: Vec) => Vec): this { this.pts.forEach((p, i) => { this.pts[i] = fn(p); }); return this; }
   /** Enter a circle of radius r0 around (cx, cz) tangentially (pursuit turn radius rt), then spiral to r1 over sweep. */
   orbit(cx: number, cz: number, r0: number, r1: number, sweep: number, rt: number, yEntry: number, yTo: number): this {

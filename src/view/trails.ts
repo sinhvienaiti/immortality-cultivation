@@ -30,6 +30,7 @@ export interface TrailOptions {
 }
 
 export interface Trails {
+  debugPoolCounts(): { live: number; capacity: number; kind: "pool" };
   readonly capacity: number;
   readonly samples: number;
   /** This frame's head of each sword: x, y, z (m), alpha (0: none). Write, then sync(). */
@@ -51,6 +52,7 @@ export interface Trails {
   drawCalls(): number;
   /** Texture bytes (the ring). */
   textureBytes(): number;
+  clear(): void;
   dispose(): void;
 }
 
@@ -230,6 +232,11 @@ export function createTrails(renderer: Renderer3D, capacity: number, samples: nu
   setGlowShare(options.glowShare ?? 1);
 
   const trails: Trails = {
+    debugPoolCounts() {
+      let live = 0;
+      for (let k = 0; k < trails.count; k++) if (heads[k * 4 + 3]! > 0) live++;
+      return { live, capacity: n, kind: "pool" };
+    },
     capacity: n,
     samples: s,
     heads,
@@ -271,6 +278,11 @@ export function createTrails(renderer: Renderer3D, capacity: number, samples: nu
     },
     drawCalls: () => (trails.count > 0 ? 2 : 0),
     textureBytes: () => n * s * 16,
+    clear() {
+      ring.fill(0); heads.fill(0); trails.count = 0;
+      strip.instanceCount = glowGeometry.instanceCount = 0;
+      texture.needsUpdate = true;
+    },
     dispose() {
       ribbon.removeFromParent();
       glow.removeFromParent();

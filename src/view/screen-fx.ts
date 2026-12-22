@@ -621,6 +621,12 @@ export interface ScreenFxHost {
 const VIGNETTE_SHARE = 0.55;
 
 export class ScreenFx {
+  debugPoolCounts() {
+    const states = [this.step >= 0, this.localStep >= 0, this.trauma > 0, this.rumbleLeft > 0,
+      this.punchAge < this.punchS, this.darkAge < this.darkS, this.warmAge < this.warmS, this.darkHold > 0];
+    return { live: states.filter(Boolean).length, capacity: states.length, kind: "visible" as const };
+  }
+
   /** Accessibility scale 0–1 for shake, roll, punch, darkening and the graphic frames. */
   intensity = 1;
   /** Lab captures (round 3a, P0): the passes draw nothing while true (the chain without the screen effects). */
@@ -649,6 +655,7 @@ export class ScreenFx {
   /** Real seconds left in which a stop or slow motion is dropped (a release just happened). */
   private guardLeft = 0;
   private darkAmp = 0;
+  private darkFrom = 0;
   private darkAge = 1;
   private darkS = 0.2;
   /** The element's warm flash (setAccent, warm): its tint (zero: none), strength, age and length. */
@@ -880,12 +887,26 @@ export class ScreenFx {
     this.slowExit = 0;
   }
 
-  darken(alpha: number, seconds: number): void {
+  /** `from`: the level a darkening still running has now, so an overlapping one never flashes bright on its way in. */
+  darken(alpha: number, seconds: number, from = 0): void {
     const now = this.darkLevel();
     if (alpha < now) return;
     this.darkAmp = alpha;
+    this.darkFrom = Math.min(alpha, from);
     this.darkAge = 0;
     this.darkS = Math.max(0.05, seconds);
+  }
+
+  /** The timed darkening's level now. */
+  get darkness(): number { return this.darkLevel(); }
+
+  /** Ends a timed darkening at once (a cleared match) and gives the world its light back. */
+  liftDark(): void {
+    this.darkAge = this.darkS + 1;
+    if (this.host.worldLight !== undefined && this.lightSent !== 1 && this.darkHold === 0) {
+      this.host.worldLight(1);
+      this.lightSent = 1;
+    }
   }
 
   /**
@@ -966,7 +987,7 @@ export class ScreenFx {
     // In over 30 ms, held to 55 %, out by the end.
     const rise = smooth01(this.darkAge / 0.03);
     const fall = 1 - smooth01((this.darkAge - this.darkS * 0.55) / (this.darkS * 0.45));
-    return this.darkAmp * rise * fall;
+    return (this.darkFrom + (this.darkAmp - this.darkFrom) * rise) * fall;
   }
 
   private punchLevel(): number {
@@ -1049,7 +1070,7 @@ export class ScreenFx {
     // With the light hook the world's lights carry the darkening (VFX keep their light) and the pass adds a vignette.
     const lights = this.host.worldLight !== undefined;
     const light = lights ? 1 - dark : 1;
-    if (lights && Math.abs(light - this.lightSent) > 1e-4) {
+    if (lights && (Math.abs(light - this.lightSent) > 1e-4 || light === 1 && this.lightSent !== 1)) {
       this.host.worldLight!(light);
       this.lightSent = light;
     }

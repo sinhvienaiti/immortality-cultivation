@@ -546,12 +546,15 @@ export interface GreyBoxOptions {
   /** The DOM overlay for the Linh Sa motes (#ic-overlay); without it there are no motes. */
   readonly overlay?: HTMLElement;
   /** Where motes fly (the HUD's Linh Sa chip, hud.ts linhSaAnchor). */
+  readonly damageNumbers?: () => boolean;
   readonly moteTarget?: () => { readonly x: number; readonly y: number } | null;
   /** Lane 1 factories (tests and previews pass stand-ins). */
   readonly fxDeps?: Partial<FxDeps>;
 }
 
 export interface GreyBoxView {
+  /** `won`: an ice rain whose finishing blow has landed keeps its aftermath (fx.playOut). */
+  clear(won?: boolean): void;
   readonly stage: StageView;
   readonly actors: ActorsView;
   readonly player: PlayerView;
@@ -580,14 +583,23 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const locate = actors.locate.bind(actors);
   const player = createPlayerView(renderer, { seat, reduced });
   const telegraphs = createTelegraphView(renderer, { locate, reduced });
-  const fx = createFx(renderer, { locate, reduced, seat, ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
+  const fx = createFx(renderer, { locate, reduced, seat, ...(options.damageNumbers ? { damageNumbers: options.damageNumbers } : {}), ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
   const spawnPortals = createSpawnPortals(renderer.layers.fx);
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
   const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];
   if (pickups !== null) presenters.push(pickups);
   if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, renderer.project, seat,
     (x, z) => edgePanFor(renderer.camera)?.panTo(x, z)));
+  const cleared = new Set<Presenter>();
   return {
+    clear(won = false): void {
+      if (cleared.has(fx)) return;
+      actors.clear(); player.clear();
+      fx.clear(won); telegraphs.clear();
+      for (const p of presenters) if (p !== stage && p !== actors && p !== player && p !== fx && p !== telegraphs && !cleared.has(p)) {
+        p.dispose(); cleared.add(p);
+      }
+    },
     stage,
     actors,
     player,
@@ -598,7 +610,10 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
     presenters,
     worldDt: (dt, nowMs) => fx.worldDt(dt, nowMs),
     dispose(): void {
-      for (let k = presenters.length - 1; k >= 0; k -= 1) presenters[k]!.dispose();
+      for (let k = presenters.length - 1; k >= 0; k -= 1) {
+        const p = presenters[k]!;
+        if (!cleared.has(p)) { p.dispose(); cleared.add(p); }
+      }
     },
   };
 }

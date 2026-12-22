@@ -27,7 +27,9 @@ const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chro
 let serial = 0, session, buffer = "", errors = "";
 const pending = new Map(), listeners = new Map(), exceptions = [], networkErrors = [], warnings = [];
 chrome.stderr.on("data", d => { errors = (errors + d).slice(-3000); });
+chrome.on("exit", (code, signal) => { for (const done of pending.values()) done({error:{message:`Chrome exited: ${code ?? signal} ${errors}`}}); pending.clear(); });
 const send = (method, params = {}, browser = false) => new Promise((resolve, reject) => {
+  if (chrome.exitCode !== null || chrome.signalCode !== null) return reject(Error(`Chrome exited: ${chrome.exitCode ?? chrome.signalCode} ${errors}`));
   const id = ++serial, timeout = setTimeout(() => { pending.delete(id); reject(Error(`CDP timeout: ${method} ${errors}`)); }, 60000);
   pending.set(id, m => { clearTimeout(timeout); m.error ? reject(Error(`${method}: ${m.error.message}`)) : resolve(m.result); });
   chrome.stdio[3].write(JSON.stringify({ id, method, params, ...(!browser && session ? { sessionId: session } : {}) }) + "\0");
@@ -51,6 +53,7 @@ const evaluate = async expression => {
   if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r.result?.value;
 };
+if (process.env.CONTROL === "1") globalThis.__perfControl = { send, evaluate, setSession: value => { session = value; } };
 const wait = async expression => {
   for (let i = 0; i < 120; i++) { const r = await evaluate(expression); if (r) return r; await sleep(500); }
   throw Error(`Wait failed: ${expression}`);
@@ -129,7 +132,7 @@ function stallMeter() {
       const at = performance.now(), result = old.apply(this, args), ms = performance.now() - at;
       if (m.enabled && ms > 8) m.glStalls.push({ name, at: at - m.started, ms,
         ...(name.startsWith("uniform") ? { uniform: uniforms.get(args[0]), length: args[1]?.length } : {}),
-        ...(name === "bufferSubData" ? { bytes: args[2]?.byteLength, target: args[0] } : {}),
+        ...(name === "bufferSubData" ? { bytes: args[2]?.byteLength, target: args[0], ...(m.attributeOrigins ? { attribute: m.attributeOrigins.get(args[2]), offset: args[3], count: args[4] } : {}) } : {}),
         ...(ms > 30 ? { stack: new Error().stack } : {}),
         ...(name.startsWith("draw") && ms > 30 ? { shaders: this.getAttachedShaders(this.getParameter(this.CURRENT_PROGRAM)).map(s => this.getShaderSource(s).slice(0, 7000)) } : {}),
         ...(name === "getProgramInfoLog" && ms > 30 ? { shaders: this.getAttachedShaders(args[0]).map(s => this.getShaderSource(s).slice(0, 5500)) } : {}) });
@@ -280,6 +283,22 @@ try { do {
   await send("Page.navigate", { url: `http://127.0.0.1:3022/?mode=survival&${scenario === "match" ? "skills=talisman" : `boss=${scenario}`}&arena=open&debug=1&q=${quality}&seed=1&wpm=70&review=0&speech=0` });
   await wait("window.__ic?.ready");
   const initialReadyMs = await evaluate("performance.now()");
+  if (process.env.BUFFER_ORIGINS === "1") await evaluate(`(async () => {
+    const url = performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/three-(?!addons)[^/]+\\.js$/.test(u));
+    if (!url) throw Error('Three module missing');
+    const lib = await import(url), seen = new Set(), origins = window.__matchMeter.attributeOrigins = new WeakMap();
+    for (const value of Object.values(lib)) {
+      const p = value?.prototype;
+      if (!p || !p.setXYZ || seen.has(p)) continue;
+      const d = Object.getOwnPropertyDescriptor(p, 'needsUpdate');
+      if (!d?.set) continue;
+      seen.add(p);
+      Object.defineProperty(p, 'needsUpdate', { ...d, set(v) {
+        if (v && !origins.has(this.array)) origins.set(this.array, { name: this.name, itemSize: this.itemSize, count: this.count, usage: this.usage, stack: new Error().stack });
+        d.set.call(this, v);
+      }});
+    }
+  })()`);
   if (scenario !== "match") await evaluate(`(() => {
     const ic=window.__ic,w=ic.world();w.header.devTools=true;
     // Fixture identity only: the default stage has one Wolf King; each pressure case selects its actual boss.

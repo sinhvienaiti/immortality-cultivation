@@ -75,7 +75,7 @@ describe("xa50 boss approach", () => {
 });
 
 describe("xa50 hero target and footprints", () => {
-  it.each([1, 2, 4, 5] as const)("slot %s prefers the boss in range; an explicit aim remains authoritative", slot => {
+  it.each([1, 2, 4, 5] as const)("slot %s prefers the boss in range; only Swordfall prioritizes it over explicit aim", slot => {
     for (const explicit of [false, true]) {
       const { world } = setup(); world.seats[0]!.chanNguyenPm = 100000;
       healthy(addBeast(world, "tuong-lieu", { x: 0, z: -12 }));
@@ -85,18 +85,20 @@ describe("xa50 hero target and footprints", () => {
       }
       expect(resolveCast(world, castOf(world, slot, { aim: explicit ? at(-4, -1) : null }))).toBe(true);
       const strike = world.skills.strikes[0]!;
-      expect(Math.sign(strike.to.x)).toBe(explicit ? -1 : 0);
+      expect(Math.sign(strike.to.x)).toBe(explicit && slot !== 4 ? -1 : 0);
       expect(strike.to.z).toBeLessThan(0);
     }
   });
-  it("Frost's first fall targets a nearby boss, including behind the caster; no 40 m reach is added", () => {
+  it("the ice meteor rain centres on a nearby boss, including behind the caster; no 40 m reach is added", () => {
     for (const z of [-12, 12]) {
-      const { world } = setup(); world.seats[0]!.loadout = { ...world.seats[0]!.loadout, slot4: "frost-lance" };
+      const { world, of } = setup(); world.seats[0]!.loadout = { ...world.seats[0]!.loadout, slot4: "frost-lance" };
       const boss = healthy(addBeast(world, "tuong-lieu", { z }));
       expect(resolveCast(world, castOf(world, 4))).toBe(true);
       const frost = world.skills.frostLances![0]!;
       expect(frost.at).toEqual({ x: boss.x, z: boss.z });
-      expect(frost.radiusMm).toBe(7500);
+      // Final sizes: the lab's 3.1 m and 16 m never pass through heroArea.
+      const charge = of("skill-fx").find(e => e.stage === "frost-charge")!.frost!;
+      expect(charge.stage === "frost-charge" && charge.strikes.map(s => s.radiusMm)).toEqual(Array.from({ length: 41 }, (_, k) => k === 5 ? 16000 : 3100));
     }
     const { world } = setup(); healthy(addBeast(world, "tuong-lieu", { z: -30 }));
     expect(resolveCast(world, castOf(world, 2))).toBe(false);
@@ -126,17 +128,17 @@ describe("xa50 hero target and footprints", () => {
     for (const slot of [2, 4, 5] as const) {
       const { world, of } = setup(); world.seats[0]!.chanNguyenPm = 100000;
       healthy(addBeast(world, "tuong-lieu", { z: -12 }));
-      const radius = slot === 2 ? 0.9 : slot === 4 ? 10.5 : 16.5;
+      const radius = slot === 2 ? 0.9 : slot === 4 ? 7 : 16.5;
       const inside = healthy(addBeast(world, "nham-vien", { x: radius, z: -12 }));
       const outside = healthy(addBeast(world, "nham-vien", { x: radius + 1 / 60000, z: -12 }));
       expect(resolveCast(world, castOf(world, slot))).toBe(true);
-      through(world, slot === 5 ? 30 : 12);
+      through(world, slot === 5 ? 30 : slot === 4 ? 96 : 72);
       expect(inside.hp, String(slot)).toBeLessThan(inside.hpMax); expect(outside.hp, String(slot)).toBe(outside.hpMax);
       const fx = of("skill-fx").find(e => e.stage === (slot === 2 ? "line" : slot === 4 ? "zone-open" : "ultimate"))!;
       expect(slot === 2 ? fx.widthM! / 2 : fx.radiusM).toBe(radius);
     }
     expect(SURVIVAL.heroAreaPm).toBe(1500);
     expect(kiemSkill(4).effect).toMatchObject({ radiusMm: 7000 });
-    expect(FROST_LANCE.effect).toMatchObject({ radiusMm: 5000 });
+    expect(FROST_LANCE.effect).toMatchObject({ rainRadiusMm: 3100, finishRadiusMm: 16000 });
   });
 });

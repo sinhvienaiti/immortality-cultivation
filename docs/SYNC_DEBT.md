@@ -56,6 +56,7 @@ Các làn ghi thêm dòng khi chép (canon §17.1, D35, D44; M0A_PLAN §10):
 
 ## Chỗ kit còn thiếu, giữ cục bộ (D44)
 
+- `src/ui/styles/game-css.ts` (xn34, 14/12): Quick Settings chưa có móc ảnh chín lát theo loại nút và trạng thái. Game dùng lớp chính cùng thuộc tính hành động sẵn có để gắn bộ A, giữ nguyên chip và công tắc.
 - `src/lab/motion-probe.ts` (lab kỹ năng, MOTION_PLAN bước 1, 02/11): bộ đo chuyển động của nhân vật và VFX. Đo vận tốc góc xương so với đỉnh clip, khoảng cách tới tư thế bind, tốc độ và tốc xoay của gốc, trượt chân khi chạm, xuyên đất, lớp VFX bật tắt, kiếm bật hay giật hướng, và các mốc phím cuối, nhả VFX, nhả thân. Kit chưa có phần đo của Animation Lab (CHARACTER_ANIMATION §5.10, §5.11). Khi kit có `anim/` thì đưa bộ đo lên đó, giữ tên số đo và ngưỡng `MOTION_GATES`.
 - `src/lab/feel.ts` (lab kỹ năng, MOTION_PLAN bước 3 mục 11, 02/11): rung camera bằng lò xo tắt hãm nhận xung vận tốc (ω 35, ζ 0,35), hit-stop đếm cả phần khung rồi thoát bằng smoothstep 30 ms, và 1–3 đèn chớp va chạm tự quản theo mức chất lượng. Kit `three/stage.ts` chỉ có một `impactLight`; mỗi lần chớp đèn dời ngay sang chỗ mới ở cường độ lớn nhất, nên vùng sáng nhảy. Lab tháo đèn đó ra (`removeFromParent`) chứ không sửa kit. Khi kit có phần cảm giác đòn cho view 3D thì đưa ba lớp này lên đó.
 - `src/lab/feel.ts` (vòng 2, làn va chạm, 02/11): thêm `CameraShake`, rung theo đòn 0,1–0,2 m tắt trong khoảng 120 ms (e-fold 40 ms), theo trục phải và trục lên của camera, tổng sin cố định nên chụp lặp lại được; Low ×0,5, Medium ×0,75. Kit `feedback/trauma.ts` là rung theo trauma² cho 2D; khi kit có phần cảm giác đòn 3D thì gộp hai cách.
@@ -84,3 +85,31 @@ Các làn ghi thêm dòng khi chép (canon §17.1, D35, D44; M0A_PLAN §10):
 
 - Đầu mỗi vòng của M0a và M1, Làn 2 so commit nguồn với `games/dragon-hold` hiện tại (`git log` các tệp nguồn), ghi sửa nào cần đem sang và sửa nào không áp (game này đo Nhàn I khác, canon D14). Không tự kéo sửa mà không chạy lại golden và bot.
 - Kit: M0a không sửa `shared/game-kit` (D44). Thứ cần cho kit để cục bộ và ghi ở đây; khi cả hai game dùng ổn định cùng một phần (đợt, sinh quái, báo trước, cơ quan, đám đông VAT), đề xuất đưa lên `shared/game-kit`.
+
+## UI-06 · 14/12/2026 · QuickSettings
+
+`src/app/quick.ts` dùng `--kit-qs-title-font` và các biến màu. Thử `skin.panel` ở 1280 và 1920 cho thấy góc mây chạm chữ khi cuộn nên đã bỏ nền kéo giãn. Kit chỉ kéo nền tới 100% × 100%, chưa nhận inset cho panel, ảnh plaque, màu riêng của tiêu đề hoặc divider. `listRow` chỉ dùng cho danh sách bàn phím. Cần bổ sung các điểm mở rộng này ở kit nguồn rồi đồng bộ để Settings có cùng khung 9-slice và biển như Pause. Không sửa bản sao trong game.
+
+## A3 · 16/12/2026 · bộ Điều hoạt của lab cho nhân vật trong game (Claude, `docs/work/tasks/a3-animator-ingame.md`)
+
+Nguồn là **cây làm việc chưa commit** của `games/.wt-ic-lab-all` lúc 16/12/2026 (commit nền `deb5902`; hồ sơ A3 và bản mới của `src/lab/anim/*` chưa có trong commit), nên dòng `Source` ghi `@deb5902+worktree-2026-12-16` và bảng ghi sha256 của tệp lab lúc chép. Không import chéo repo; `src/lab/` của cây game chính là bản cũ, không dùng.
+
+| Tệp của game (`src/view/anim/`) | Tệp nguồn (`games/.wt-ic-lab-all/src/lab/…`) | sha256 tệp nguồn | Đổi gì khi chép |
+|---|---|---|---|
+| `animator.ts` | `anim/animator.ts` | `09cfe25995b7576aed16ccecc36f29a1aa9717424e1f3d1a087a8ca2cbc08cb9` | `KeyPoser` thay bằng lớp rỗng cùng giao diện (A3 không có chiêu tư thế khoá; không chép `key-pose.ts`, `fan-sweep-*.ts`) |
+| `locomotion.ts` | `anim/locomotion.ts` | `ef82d4cb94da67c69737167c057b46c7c18748afa0a1cb48761a300ccc302b3e` | Thêm chế độ `follow(x, z)`: sim giữ vị trí, tốc độ và hướng đo từ vị trí vẽ (lò xo ngắn), nhảy > 3 m thì đặt lại; `hasPath` = đang di chuyển |
+| `acting.ts` | `anim/acting.ts` | `bddee03d95eca692261d6359b457030404b774d4ba6c11a005297680a155b971` | Không đổi |
+| `gestures.ts` | `anim/gestures.ts` | `3a126b179e6705e35ac3c604675c7719c0ecafbdb1a2c2cde1f969e8ce130f1b` | Không đổi |
+| `foot-ik.ts` | `anim/foot-ik.ts` | `0aa4b4e31eb239a742a9da22de66e17ec1c2a24b84022196ecfdc42a6dbd430d` | Không đổi |
+| `gait.ts` | `anim/gait.ts` | `67d1c06a9bf69f9038a3323f88b5b7dead518414966a58864781d74069d17429` | Không đổi |
+| `inertial.ts` | `anim/inertial.ts` | `d639bf3d7ad3003755a3e4544ed79dfab40dd26d48c8315804e67da22d9ebc46` | Không đổi |
+| `layers.ts` | `anim/layers.ts` | `f982588db91ef55656952bd33470d5b3ea7a6df03d2f224f2c7d3abb4e5b43b7` | Không đổi |
+| `math.ts` | `anim/math.ts` | `3b74a64ef495cd03d207f7e7e68d370de8619c65a489fca0d6b1d818471ea131` | Không đổi |
+| `rig.ts` | `anim/rig.ts` | `acf3c6177b372d00b205db947f35d8e11efbefa1acad0501562cb18773353714` | Không đổi |
+| `springs.ts` | `anim/springs.ts` | `8dca538c3395da948d09318460979ca13c7b39d1de0cf0f7625e940640cde11a` | Không đổi (A3 không có xương tóc/vạt; giữ cho rig sau) |
+| `v14-chains.ts` | `anim/v14-chains.ts` | `2c9d6dc9136af6a5ca55eb8013634a07d02e687833cdadc4bff44580ba5908c7` | Không đổi (dữ liệu chuỗi lò xo, animator cần) |
+| `resample.ts` | `anim/resample.ts` | `481ad66afb9a189dd9fcde47eaf88ec08202f8dfc5556d22aea3238a33758266` | Không đổi |
+| `retarget.ts` | `anim/retarget.ts` | `3b6e3f4cf3953814cfe3c58b3b46dc4af5ffbf688a4cdbf975ee3b0ada8bb689` | Không đổi |
+| `hero-a3-animator.ts` | `caster.ts` (+ hồ sơ `A3` của `hero-select.ts`) | `1b3a98c3eb3feb6778f57c202396af39ad63574dbf5cd3ec7110eeb643b7e382` (`hero-select.ts`: `cd3f87577aae8b7ad702015f7ffeacffc99a7cbcd0c502f89ef720f652fa67dd`) | Chỉ các bước tải của A3 (bọc mặt +z, cao 1,8 m, socket FX_HAND_R/L, resample, đo release, bảng clip và `slotClips` của A3) trên model, vật liệu và kiếm của game; thêm Walk/Jog của Mesh2Motion (CC0) chuyển xương lúc tải như Lam của lab (A3 không có clip đi); `sword_float` (nút của armature, không phải xương) gắn sang `spine_03` giữ nguyên vị trí lúc bind để kiếm theo thân khi chạy, bỏ nhịp lơ lửng của clip Idle (lab cũng không phát); bỏ rim flash, after-image, hand grips, sword stance, pose probe, arm/body check |
+
+Không chép: `key-pose.ts`, `fan-sweep-poses.ts`, `fan-sweep-spec.ts`, `pose-author.ts`, `hand-grips.ts`, `idle-calm.ts` (A3 không dùng `calmIdle`), `afterimage.ts`, `hit-ring.ts`, `arm-check.ts`, `body-check.ts`. Clip đi: `scripts/copy-a3-gait-clips.mjs` lọc `art-src/lab/anim/human-base-animations.glb` còn Walk, Jog, Sprint vào `public/assets/immortality-cultivation/hero/anim/a3-gait.glb` (bị bỏ qua trong Git, 544 KiB); thiếu tệp thì nhân vật đứng Idle khi di chuyển như lab.

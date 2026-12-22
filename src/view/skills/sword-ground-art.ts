@@ -6,8 +6,9 @@
  * Platinum-white and champagne-gold only; halos ≤ 0.9 a channel. View only: callers pass sim positions and times.
  */
 import * as THREE from "three";
+import { SwordAtlases } from "./sword-atlases";
 
-const FORMATION = "/assets/immortality-cultivation/fx/formation/sigils/sword/";
+import { acquireSwordSigils } from "../fx/formation";
 const SWORD = "/assets/immortality-cultivation/fx/sword/";
 const CHAMPAGNE = new THREE.Color(0.86, 0.68, 0.38);
 const PLATINUM = new THREE.Color(0.82, 0.8, 0.74);
@@ -31,7 +32,8 @@ interface Formation { core: GMesh; blades: GMesh; arcs: GMesh; used: boolean; ke
 export class SwordGroundArt {
   readonly group = new THREE.Group();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  private readonly textures: THREE.Texture[] = [];
+  private readonly atlases = new SwordAtlases();
+  private readonly sigils = acquireSwordSigils();
   private readonly rings: Stamp[] = [];
   private readonly cracks: Stamp[] = [];
   private readonly formations: Formation[] = [];
@@ -41,13 +43,13 @@ export class SwordGroundArt {
   constructor(slots = 2) {
     this.group.name = "sword-ground-art";
     const pending: Promise<unknown>[] = [];
-    const loader = new THREE.TextureLoader();
     const load = (url: string) => {
-      let done!: (v?: unknown) => void; pending.push(new Promise(r => { done = r; }));
-      const t = loader.load(url, done, undefined, done); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-      this.textures.push(t); return t;
+      const atlas = this.atlases.acquire(url);
+      pending.push(atlas.ready.catch(() => undefined));
+      return atlas.texture;
     };
-    const core = load(FORMATION + "sword-core.v1-try2.png"), blades = load(FORMATION + "sword-blades.v1-try2.png"), arcs = load(FORMATION + "sword-arcs.v1-try2.png");
+    const { core, blades, arcs } = this.sigils;
+    pending.push(this.sigils.ready);
     const ring = load(SWORD + "impact/shockring-round.png"), crack = load(SWORD + "impact/metal-crack-radial.png");
     const mat = (map: THREE.Texture, colour: THREE.Color, order: number) => {
       const m = new THREE.Mesh(this.plane, groundMaterial(map, colour, order === 3 ? 3.2 : 1.6));
@@ -136,7 +138,7 @@ export class SwordGroundArt {
 
   dispose(): void {
     this.group.removeFromParent(); this.plane.dispose();
-    for (const t of this.textures) t.dispose();
+    this.sigils.dispose(); this.atlases.dispose();
     this.group.traverse(o => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose(); });
   }
 }

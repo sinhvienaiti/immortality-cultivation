@@ -13,11 +13,12 @@
  * Owner: Lane 1.
  */
 import * as THREE from "three";
+import { uploadLivePrefix } from "./buffer-upload";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HERO_ASSETS } from "../content/hero-assets";
 import { kiemSkill } from "../content/data/school-kiem";
 import { SIM } from "../content/rules";
-import { bladeFromObject, loadWeaponModel } from "./skills/blades";
+import { bakeBlade, loadWeaponModel } from "./skills/blades";
 import { RANDOM_MASK, randomTable } from "./hitfx";
 import type { Renderer3D } from "./renderer";
 import { createTrails, type Trails } from "./trails";
@@ -69,6 +70,7 @@ export type SwordPoseVisitor = (id: number, generation: number, kind: number, x:
   dx: number, dy: number, dz: number, bladeM: number, age: number, alpha: number) => void;
 
 export interface SwordPool {
+  debugTrailCounts(): { live: number; capacity: number; kind: "pool" };
   readonly capacity: number;
   readonly live: number;
   readonly ready?: Promise<void>;
@@ -90,6 +92,7 @@ export interface SwordPool {
   drawCalls(): number;
   triangles(): number;
   textureBytes(): number;
+  clear(): void;
   dispose(): void;
 }
 
@@ -222,7 +225,8 @@ class SwordPoolImpl implements SwordPool {
   private async loadBlade(): Promise<void> {
     const gltf = await loadWeaponModel(HERO_ASSETS.sword);
     if (gltf === null || this.disposed) return;
-    const geometry = bladeFromObject(gltf.scene, {}, { keepUv: true });
+    const geometry = await bakeBlade(gltf.scene, {}, { keepUv: true });
+    if (this.disposed) { geometry?.dispose(); return; }
     if (geometry === null) return;
     let material: THREE.Material | null = null;
     gltf.scene.traverse(o => {
@@ -245,7 +249,8 @@ class SwordPoolImpl implements SwordPool {
     const tier = this.renderer.quality === "medium" || this.renderer.quality === "low" ? "medium" : "high";
     const lod = await loadWeaponModel(HERO_ASSETS.sword.replace(".glb", `-fx-${tier}.glb`));
     if (lod === null || this.disposed) return;
-    const lodGeometry = bladeFromObject(lod.scene, {}, { keepUv: true });
+    const lodGeometry = await bakeBlade(lod.scene, {}, { keepUv: true });
+    if (this.disposed) { lodGeometry?.dispose(); return; }
     if (!lodGeometry) return;
     lodGeometry.scale(VAN_KIEM.lengthM, VAN_KIEM.lengthM, VAN_KIEM.lengthM);
     this.lodMesh = new THREE.InstancedMesh(lodGeometry, (this.mesh.material as THREE.Material).clone(), this.capacity);
@@ -523,8 +528,8 @@ class SwordPoolImpl implements SwordPool {
       for (let j = 0; j < 16; j++) target[at + j] = m[o + j]!;
     }
     this.mesh.count = full;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.lodMesh) { this.lodMesh.count = far; this.lodMesh.instanceMatrix.needsUpdate = true; }
+    uploadLivePrefix(this.mesh.instanceMatrix, full);
+    if (this.lodMesh) { this.lodMesh.count = far; uploadLivePrefix(this.lodMesh.instanceMatrix, far); }
     if (this.trails !== null) {
       this.trails.count = this.high;
       this.trails.stepS = this.dt;
@@ -673,11 +678,22 @@ class SwordPoolImpl implements SwordPool {
     return this.mesh.count * tris + (lod ? lod.count * (lod.geometry.index?.count ?? lod.geometry.getAttribute("position").count) / 3 : 0);
   }
 
+  debugTrailCounts() { return this.trails?.debugPoolCounts() ?? { live: 0, capacity: 0, kind: "pool" as const }; }
+
   textureBytes(): number {
     return this.trails?.textureBytes() ?? 0;
   }
 
+  clear(): void {
+    for (let i = 0; i < this.capacity; i++) if (this.phase[i] !== Phase.Free) this.release(i);
+    this.qLen = this.impactCount = 0;
+    this.mesh.count = 0;
+    if (this.lodMesh) this.lodMesh.count = 0;
+    this.trails?.clear();
+  }
+
   dispose(): void {
+    this.clear();
     this.disposed = true;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();

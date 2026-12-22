@@ -14,6 +14,22 @@ const COLD = new THREE.Color(0.32, 0.71, 1.0);
 const WHITE = new THREE.Color(0.74, 0.91, 1.0);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Only approved stills are enabled. An atlas must cite the owner's DECISIONS.md approval. */
+type AtmosphereSource = { kind: "image"; path: string } | {
+  kind: "flipbook"; path: string; grid: [number, number]; frames: number; fps: number; ownerApproval: string;
+};
+const ATMOSPHERE: { sky: AtmosphereSource; mist: AtmosphereSource[]; burst: AtmosphereSource[] } = {
+  sky: { kind: "image", path: "components-xm31/J1.v2.png" },
+  mist: [1, 2, 3].map(n => ({ kind: "image", path: `components-xm29/I3.v${n}.png` })),
+  burst: [1, 2, 3].map(n => ({ kind: "image", path: `components-xm31/J4.fix1-try${n}.png` })),
+};
+export interface IceMistDepth {
+  texture: THREE.IUniform<THREE.DepthTexture>;
+  resolution: THREE.IUniform<THREE.Vector2>;
+  near: THREE.IUniform<number>;
+  far: THREE.IUniform<number>;
+}
+
 /** A reusable batch of painted cards. No generated silhouettes, stars, rings or smoke. */
 class ArtBatch {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
@@ -21,6 +37,7 @@ class ArtBatch {
   private readonly shape: THREE.InstancedBufferAttribute;
   private readonly colour: THREE.InstancedBufferAttribute;
   private readonly dir: THREE.InstancedBufferAttribute;
+  private animation: { frames: number; fps: number } | null = null;
   private n = 0;
   constructor(texture: THREE.Texture, capacity: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false) {
     const base = new THREE.PlaneGeometry(1, 1);
@@ -32,7 +49,7 @@ class ArtBatch {
     this.pos = attr(4); this.shape = attr(4); this.colour = attr(4); this.dir = attr(3);
     g.setAttribute("iPos", this.pos); g.setAttribute("iShape", this.shape); g.setAttribute("iColour", this.colour); g.setAttribute("iDir", this.dir);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: texture }, mask: { value: texture }, masked: { value: 0 }, grid: { value: new THREE.Vector2(grid[0], grid[1]) }, density: { value: 1 } },
+      uniforms: { map: { value: texture }, mask: { value: texture }, masked: { value: 0 }, grid: { value: new THREE.Vector2(grid[0], grid[1]) }, density: { value: 1 }, frameCount: { value: grid[0]! * grid[1]! } },
       defines: { ...(grid[0]! * grid[1]! > 1 ? { ANIMATED: 1 } : {}), ...(ground ? { GROUND: 1 } : {}), ...(keyed ? { KEYED: 1 } : {}), ...(mono ? { MONO: 1 } : {}), ...(bottom ? { BOTTOM: 1 } : {}) },
       transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
       // These cards have no thickness; one double-sided pass preserves both orientations.
@@ -58,12 +75,22 @@ class ArtBatch {
           #endif
           gl_Position=projectionMatrix*mv;
         }`,
-      fragmentShader: `uniform sampler2D map;uniform sampler2D mask;uniform float masked;uniform vec2 grid;uniform float density;
+      fragmentShader: `uniform sampler2D map;uniform sampler2D mask;uniform float masked;uniform vec2 grid;uniform float density;uniform float frameCount;
+        #ifdef SOFT_DEPTH
+        uniform sampler2D sceneDepth;uniform vec2 depthResolution;uniform float cameraNear;uniform float cameraFar;
+        float linearDepth(float z){return cameraNear*cameraFar/(cameraFar-z*(cameraFar-cameraNear));}
+        #endif
         varying vec2 vUv;varying vec4 vCol;varying float vFrame;
         vec4 cell(float f){vec2 k=vec2(mod(f,grid.x),grid.y-1.-floor(f/grid.x));return texture2D(map,(k+clamp(vUv,vec2(.012),vec2(.988)))/grid);}
         void main(){
           #ifdef ANIMATED
-          float f=floor(vFrame);vec4 t=mix(cell(f),cell(min(f+1.,grid.x*grid.y-1.)),fract(vFrame));
+          float f=floor(vFrame);
+          #ifdef LOOPED
+          float next=mod(f+1.,frameCount);
+          #else
+          float next=min(f+1.,frameCount-1.);
+          #endif
+          vec4 t=mix(cell(f),cell(next),fract(vFrame));
           #else
           vec4 t=texture2D(map,clamp(vUv,vec2(.012),vec2(.988)));
           #endif
@@ -81,14 +108,39 @@ class ArtBatch {
           #ifdef MASKED
           t.a*=texture2D(mask,vUv).a;
           #endif
+          #ifdef SKY_DEPTH
+          // Shade the painted cavity; the image still supplies its entire silhouette.
+          t.rgb*=mix(.24,1.,smoothstep(.055,.32,length((vUv-vec2(.50,.38))*vec2(1.,1.15))));
+          #endif
           float edge=smoothstep(0.,.07,min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y)));
-          float a=t.a*vCol.a*edge;if(a<.003)discard;
+          float a=t.a*vCol.a*edge;
+          #ifdef SOFT_DEPTH
+          float sceneZ=linearDepth(texture2D(sceneDepth,gl_FragCoord.xy/depthResolution).r);
+          a*=smoothstep(0.,.85,max(0.,sceneZ-linearDepth(gl_FragCoord.z)));
+          #endif
+          if(a<.003)discard;
           gl_FragColor=vec4(t.rgb*vCol.rgb*a,a);
         }`,
     });
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false;
     this.mesh.renderOrder = ground ? 2 : add ? 8 : 5;
     base.dispose();
+  }
+  animate(source: AtmosphereSource): void {
+    if (source.kind === "image") return;
+    if (!source.ownerApproval.trim() || source.frames < 1 || source.frames > source.grid[0] * source.grid[1] || source.fps <= 0) {
+      throw new Error("Ice atmosphere atlas needs valid metadata and the owner's DECISIONS.md approval");
+    }
+    this.animation = source;
+    this.mesh.material.uniforms.frameCount!.value = source.frames;
+    this.mesh.material.defines.LOOPED = 1;
+  }
+  frameAt(age: number, phase = 0): number {
+    return this.animation ? ((Math.max(0, age) * this.animation.fps + phase) % this.animation.frames) : 0;
+  }
+  soften(depth: IceMistDepth): void {
+    Object.assign(this.mesh.material.uniforms, { sceneDepth: depth.texture, depthResolution: depth.resolution, cameraNear: depth.near, cameraFar: depth.far });
+    this.mesh.material.defines.SOFT_DEPTH = 1;
   }
   begin(): void { this.n = 0; }
   /** Fit approved components' padded canvases without changing any source pixels. */
@@ -153,13 +205,14 @@ class ArtBatch {
 export interface IceMeteorHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
+  readonly mistDepth?: IceMistDepth;
   hand(out: THREE.Vector3): void;
   release(): void;
   impact(index: number, x: number, z: number): void;
 }
 
 export class IceMeteorRainFx {
-  readonly revision = "xa74-r1";
+  readonly revision = "xa76-r1";
   readonly group = new THREE.Group();
   readonly ready: Promise<void>;
   readonly centres: readonly THREE.Vector3[] = [
@@ -205,10 +258,14 @@ export class IceMeteorRainFx {
   private readonly ground: ArtBatch;
   private readonly rays: ArtBatch;
   private readonly sideCount: number;
+  private readonly cloudCount: number;
+  private readonly burstCount: number;
 
   constructor(private readonly host: IceMeteorHost, quality: Quality) {
     this.group.name = "ice-meteor-rain-xm26"; host.layer.add(this.group);
     this.sideCount = quality === "low" ? 8 : quality === "medium" ? 12 : 24;
+    this.cloudCount = quality === "low" ? 6 : quality === "medium" ? 8 : 12;
+    this.burstCount = quality === "high" || quality === "ultra" ? 4 : 2;
     const jobs: Promise<unknown>[] = [];
     const loader = new THREE.TextureLoader();
     const art = (path: string, cap: number, add: boolean, ground = false, grid = [1, 1], keyed = false, mono = false, bottom = false, trim = false, component = false): ArtBatch => {
@@ -217,7 +274,7 @@ export class IceMeteorRainFx {
       let b: ArtBatch;
       const t = loader.load((component ? COMPONENT : V) + path, texture => {
         try {
-          if (component) b.fitComponent(texture.image as HTMLImageElement);
+          if (component && grid[0]! * grid[1]! === 1) b.fitComponent(texture.image as HTMLImageElement);
           else if (trim) b.trimEmptyBorder(texture.image as HTMLImageElement);
           loaded();
         } catch (error) { failed(error); }
@@ -229,12 +286,18 @@ export class IceMeteorRainFx {
     };
     const part = (kit: number, file: string, cap: number, add = false, ground = false, bottom = false): ArtBatch =>
       art(`components-xm${kit}/${file}.png`, cap, add, ground, [1, 1], false, false, bottom, false, true);
-    this.sky = part(31, "J1.v2", 3);
+    const atmosphere = (source: AtmosphereSource, cap: number, ground = false): ArtBatch => {
+      const batch = art(source.path, cap, false, ground, source.kind === "flipbook" ? source.grid : [1, 1], false, false, false, false, true);
+      batch.animate(source); return batch;
+    };
+    this.sky = atmosphere(ATMOSPHERE.sky, 4, true);
+    this.sky.mesh.material.defines.SKY_DEPTH = 1;
     this.tails = [1, 2, 3].map(n => part(31, `J2.v${n}`, 12));
     this.sheaths = [1, 2, 3].map(n => part(29, `I4.v${n}`, 12, true));
     this.formations = [1, 2, 3].map(n => part(29, `I1.v${n}`, 8, true, true));
-    this.billows = [1, 2, 3].map(n => part(29, `I3.v${n}`, 48));
-    this.bursts = [1, 2, 3].map(n => part(31, `J4.fix1-try${n}`, 8));
+    this.billows = ATMOSPHERE.mist.map(source => atmosphere(source, 64));
+    this.bursts = ATMOSPHERE.burst.map(source => atmosphere(source, 8));
+    if (host.mistDepth) for (const cloud of [...this.billows, ...this.bursts]) cloud.soften(host.mistDepth);
     this.splinters = [1, 2, 3].map(n => part(29, `I2.v${n}`, 16, false, false, true));
     this.orb = art("ice/ice-orb-loop.atlas.png", 16, true, false, [8, 8], true, true);
     this.silk = art("silk-wind/demo-2d-v2/G6.v1-try1-alpha.png", 70, true, false, [1, 1], false, true);

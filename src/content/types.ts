@@ -503,6 +503,141 @@ export interface StageDef {
 /** Kiểu tung (canon §12.1): khi đi · dừng ngắn có báo · đặt đất. */
 export type CastStyle = "move" | "short" | "ground";
 
+/** Sword Ward r16's three ranged stabs (lab r16, owner 13/12/2026); ticks after the cast at 60 Hz, one entry per sword. */
+export interface AegisDef {
+  readonly chargeTicks: readonly number[];
+  readonly aimTicks: readonly number[];
+  readonly releaseTicks: readonly number[];
+  readonly contactTicks: readonly number[];
+  /** Sword k (k ≥ 1) picks its target at planTicks[k − 1]. */
+  readonly planTicks: readonly number[];
+  readonly ringMm: readonly number[];
+  readonly w100: readonly number[];
+  readonly pushMm: readonly number[];
+  /** Power 1 − falloff · r / R. */
+  readonly falloffPm: number;
+  readonly capW100: number;
+  readonly searchMinMm: number;
+  readonly searchMaxMm: number;
+  readonly preferMm: number;
+  readonly clusterMm: number;
+  readonly repeatMm: number;
+  readonly aimMm: number;
+  readonly minRangeMm: number;
+  readonly liftMm: number;
+  /** Fallback land point of each sword when no foe stands 8–16 m away, mm from the origin. */
+  readonly defaultXMm: readonly number[];
+  readonly defaultZMm: readonly number[];
+}
+
+/** Ice meteor rain (lab v13, owner 22/12/2026). Every tick counts from the cast tick; every length is the final size in every mode (never `heroArea`). */
+export interface FrostLanceEffect {
+  readonly kind: "frost-lance";
+  /** Farthest centre from the caster: cursor, boss or crowd. */
+  readonly rangeMm: number;
+  /**
+   * The automatic aim answers to foes this near (the five-fall rain's 14 m + 7.5 m). It pulls a crowd's point back to `rangeMm`
+   * first and only then moves the centre to at least z0Mm + rowMm (9 m) north of the caster, so the centre itself may end up
+   * past `rangeMm`: about 16.6 m at worst.
+   */
+  readonly acquireMm: number;
+  readonly releaseTick: number;
+  readonly fallTicks: number;
+  /** [launch tick, flower 0–3, grid column 0–5, grid row 0–2 (0 = nearest the caster)]. */
+  readonly rain: readonly (readonly [launch: number, flower: number, col: number, row: number])[];
+  readonly finishLaunch: number;
+  readonly finishCue: number;
+  readonly finishTick: number;
+  readonly endTick: number;
+  readonly colMm: number;
+  readonly rowMm: number;
+  /** Nearest row to the grid's own origin; the middle row (z0Mm + rowMm) lies on the centre. */
+  readonly z0Mm: number;
+  readonly jitterXMm: number;
+  readonly jitterZMm: number;
+  /** Finishing blow: jitter across, offset north of the centre, jitter along. */
+  readonly finishJitterXMm: number;
+  readonly finishZMm: number;
+  readonly finishJitterZMm: number;
+  readonly rainRadiusMm: number;
+  readonly finishRadiusMm: number;
+  /** Wave front per tick of age, frozen from the lab's `out()` curve. */
+  readonly rainRingMm: readonly number[];
+  readonly finishRingMm: readonly number[];
+  readonly rainW100: number;
+  readonly finishW100: number;
+  readonly rainCapW100: number;
+  readonly finishCapW100: number;
+  readonly beastCastCapW100: number;
+  readonly survivalDamagePm: number;
+  readonly pushLeadMm: number;
+  readonly pushRainMm: number;
+  readonly pushFinishMm: number;
+  readonly rainSlow: { readonly pm: number; readonly ticks: number };
+  /** Finishing blow only. */
+  readonly freezeMs: number;
+  readonly slowPct: number;
+  readonly slowMs: number;
+}
+
+/** One planned blow. Ticks are absolute world ticks; x, z and radiusMm are mm. `strikes[k].k === k`: 0–4 lead, 5 finish, 6–40 rain. */
+export interface FrostStrikeFx {
+  readonly k: number;
+  readonly launchTick: number;
+  readonly hitTick: number;
+  readonly flower: number;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusMm: number;
+}
+/** Payloads of the `frost-*` stages, tagged by `stage`. Every coordinate inside is mm (the skill-fx event's own x, z, toX, toZ stay metres). */
+export interface FrostChargeFx {
+  readonly stage: "frost-charge";
+  readonly castId: number;
+  readonly castTick: number;
+  /** The caster. */
+  readonly x: number;
+  readonly z: number;
+  /** Middle of the rain grid: the lab's (0, −9 m). */
+  readonly centreX: number;
+  readonly centreZ: number;
+  readonly strikes: readonly FrostStrikeFx[];
+}
+export interface FrostImpactFx {
+  readonly stage: "frost-impact";
+  readonly castId: number;
+  readonly castTick: number;
+  readonly k: number;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusMm: number;
+}
+export interface FrostHitFx {
+  readonly stage: "frost-hit";
+  readonly castId: number;
+  readonly castTick: number;
+  readonly k: number;
+  readonly beast: BeastRef;
+  /** Body before the push; toX/toZ after it, clamped to the field. */
+  readonly x: number;
+  readonly z: number;
+  readonly toX: number;
+  readonly toZ: number;
+  /**
+   * The push this blow asks for (0 for bosses, generals and a foe it killed), not the way travelled: a foe at rest between
+   * survival waves or at the field's edge moves less, or not at all. The body really went from x, z to toX, toZ.
+   */
+  readonly pushMm: number;
+  /** Finishing blow's freeze (an elite's may be shorter, down to 0, in survival); 0 on every rain blow. */
+  readonly holdTicks: number;
+}
+export interface FrostEndFx {
+  readonly stage: "frost-end";
+  readonly castId: number;
+  readonly castTick: number;
+}
+export type FrostFx = FrostChargeFx | FrostImpactFx | FrostHitFx | FrostEndFx;
+
 /** What a Kiếm skill does (canon §12.1); hit ticks after the Cast tick (§23.3). */
 export type SkillEffect =
   | { readonly kind: "auto"; readonly everyMs: number; readonly w100: number; readonly rangeMm: number; readonly hitTick: number }
@@ -520,25 +655,7 @@ export type SkillEffect =
       readonly wordPct: number;
       readonly maxBands: number;
     }
-  | {
-      readonly kind: "frost-lance";
-      readonly chargeTicks: number;
-      readonly falls: number;
-      readonly fallTicks: number;
-      readonly staggerTicks: number;
-      readonly spacingMm: number;
-      readonly jitterMm: number;
-      readonly rangeMm: number;
-      readonly radiusMm: number;
-      readonly ringMm: readonly number[];
-      readonly w100: number;
-      readonly castCapW100: number;
-      readonly survivalDamagePm: number;
-      readonly freezeMs: number;
-      readonly slowPct: number;
-      readonly slowMs: number;
-      readonly pushMm: number;
-    }
+  | FrostLanceEffect
   | {
       readonly kind: "crescent-barrage";
       /** Six wide sweeps (lab w1, owner 16/12/2026). One entry per sweep; the last is the giant. */
@@ -575,7 +692,7 @@ export type SkillEffect =
       readonly posture: number;
       readonly hitTick: number;
     }
-  | { readonly kind: "ward"; readonly radiusMm: number; readonly durationMs: number; readonly charges: number }
+  | { readonly kind: "ward"; readonly radiusMm: number; readonly durationMs: number; readonly charges: number; readonly aegis?: AegisDef }
   | { readonly kind: "dash"; readonly distanceMm: number; readonly unpushableMs: number }
   | {
       readonly kind: "zone";
@@ -586,6 +703,17 @@ export type SkillEffect =
       readonly capW100: number;
       readonly rangeMm: number;
       readonly openTick: number;
+      readonly releaseTick: number;
+      readonly stakeTick: number;
+      readonly staggerTicks: number;
+      readonly stakeRadiusMm: number;
+      readonly stakeW100: number;
+      readonly stakePushMm: number;
+      readonly firstBeatTick: number;
+      readonly fallTick: number;
+      readonly fallRadiusMm: number;
+      readonly fallW100: number;
+      readonly fallPushMm: number;
       readonly beatTicks: number;
     }
   | {
@@ -739,6 +867,7 @@ export interface BeastRef {
 }
 
 export type SimCommand =
+  | { readonly type: "learn-meaning"; readonly seat: number; readonly enabled: boolean }
   | { readonly type: "dev-grant-talisman"; readonly seat: number; readonly talisman: TalismanId }
   | { readonly type: "dev-next-trial"; readonly kind: TrialKind }
   /** Dev builds (`devTools`): the stage's Thú Vương enters now, `aheadMm` in front of the nearest hero (boss reviews). */
@@ -832,6 +961,7 @@ export type HitSource =
   | "auto"
   | "slot1"
   | "slot2"
+  | "slot3"
   | "slot4"
   | "slot5"
   | "seal"
@@ -921,6 +1051,8 @@ export type SimEvent = { readonly tick: number } & (
     }
   | {
       readonly type: "hit";
+      /** Distinguishes Cloudpiercer from other slot2 damage, including card procs. */
+      readonly cleave?: { readonly launchTick: number; readonly powerPm: number };
       readonly beast: BeastRef;
       readonly amount: number;
       readonly damageType: DamageType;
@@ -949,17 +1081,30 @@ export type SimEvent = { readonly tick: number } & (
       readonly widthM?: number;
       readonly seat: number;
       readonly skill: string;
-      readonly stage: "splash" | "volley" | "line" | "zone-open" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end" | "frost-charge" | "frost-launch" | "frost-fall" | "frost-impact" | "frost-hit" | "frost-end";
-      readonly frost?: {
+      readonly stage: "splash" | "volley" | "line" | "zone-open" | "zone-hit" | "zone-close" | "ultimate" | "auto" | "crescent-charge" | "crescent-launch" | "crescent-hit" | "crescent-end" | "frost-charge" | "frost-launch" | "frost-fall" | "frost-impact" | "frost-hit" | "frost-end" | "aegis-open" | "aegis-plan" | "aegis-charge" | "aegis-aim" | "aegis-strike" | "aegis-hit" | "aegis-cancel";
+      readonly array?: {
         readonly castId: number;
         readonly castTick: number;
-        readonly launchTick: number;
-        readonly impactTick: number;
-        readonly radiusMm: number;
-        readonly blocks?: readonly { x: number; z: number; impactTick: number; radiusMm: number }[];
-        readonly block?: number;
+        readonly stakes?: readonly SwordStake[];
+        readonly kind?: "stake" | "pulse" | "fall";
         readonly beast?: BeastRef;
-        readonly holdTicks?: number;
+        readonly pushMm?: number;
+      };
+      /** Ice meteor rain; `frost.stage` narrows the payload. frost-launch and frost-fall are never emitted any more. */
+      readonly frost?: FrostFx;
+      /** Sword Ward r16 (sword-aegis.ts): x/z the origin, toX/toZ sword k's land point; the view never looks for foes. */
+      readonly aegis?: {
+        readonly castId: number;
+        readonly castTick: number;
+        /** Sword 0–2; on -cancel the first sword that will never launch. */
+        readonly k: number;
+        /** Survival: the origin follows the hero. */
+        readonly follow?: true;
+        readonly hits?: number;
+        readonly beast?: BeastRef;
+        readonly powerPm?: number;
+        readonly pushMm?: number;
+        readonly lift?: true;
       };
       /** Authoritative Crescent Barrage choreography; view never finds victims. */
       readonly crescent?: {
@@ -1421,6 +1566,8 @@ export interface SeatWords {
 }
 
 export interface WordsState {
+  /** Per-seat explicit learning preference; absent preserves legacy replays. */
+  learnMeaning?: boolean[];
   readonly live: LiveWord[];
   readonly free: number[];
   readonly seats: SeatWords[];
@@ -1510,6 +1657,10 @@ export interface PendingStrike {
   readonly posture: number;
 }
 
+export interface SwordStake extends PointU {
+  readonly angleDeg: number;
+}
+
 /** A Lạc Kiếm Trận zone (ô 4). */
 export interface SkillZone {
   readonly card?: CardWordEffect;
@@ -1520,7 +1671,13 @@ export interface SkillZone {
   readonly radiusU: number;
   readonly untilTick: number;
   nextBeat: number;
-  /** HP dealt so far against its 4 W cap. */
+  readonly castTick: number;
+  readonly stakes: readonly SwordStake[];
+  readonly stakeHp: number;
+  readonly fallHp: number;
+  readonly stakeRadiusU: number;
+  readonly fallRadiusU: number;
+  /** Actual HP dealt across all three phases. */
   dealt: number;
   readonly cap: number;
 }

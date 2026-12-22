@@ -991,7 +991,7 @@ export class SwordSkillFx {
   /** Reset every running effect (lab: before a capture). */
   reset(): void {
     this.formations?.clear(); this.formationWords.clear();
-    this.blades.hideAll();
+    this.blades.hideAll(); this.blades.sync();
     this.worldGate.hideAll(); this.worldGate.sync();
     this.bDis.fill(0);
     this.bPres.fill(0);
@@ -1003,6 +1003,10 @@ export class SwordSkillFx {
     }
     for (const e of this.emitters) e.active = false;
     for (let i = 0; i < this.ribbons.capacity; i += 1) this.ribbons.kill(i);
+    this.ribbons.mesh.visible = false;
+    this.rainStrips.begin(); this.rainStrips.end();
+    this.rainMarks.begin(); this.rainMarks.end();
+    this.gateSwords.hide();
     for (const p of this.pools) p.clear();
     this.beams.clear();
     for (const s of this.sigils) {

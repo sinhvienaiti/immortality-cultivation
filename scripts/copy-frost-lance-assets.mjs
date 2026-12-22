@@ -23,7 +23,9 @@ export const atlases = [
   "ice/ice-hit-affliction",
   "light/light-column-loop-w2",
   "light/light-impact",
-  "frost-lance-ff/fl-shatter"
+  "frost-lance-ff/fl-shatter",
+  // claude r7: the shipped ice-comet flipbook as the meteor's frost tail
+  "ice/ice-comet"
 ];
 export const stills = [
   "ice-rain/rain-lance.v1-try1.png",
@@ -31,6 +33,13 @@ export const stills = [
   "ice-rain/rain-lance.v1-try3.png",
   "ice-rain/rain-lance.v1-try4.png",
   "ice-rain/crystal-crown.v1-try1.png",
+  // claude r7 (owner 02/12, "Trộn A và B"): the approved ice meteor stills (ticket xm18)
+  "ice/stills-ice-meteor/ice-meteor.v1-tryA-alpha.png",
+  "ice/stills-ice-meteor/ice-meteor.v1-tryB-alpha.png",
+  // claude r4: geometry-only 3D crystals from the project's Tripo prop-crystal-{a,b,c} (space-typing art-src/models/items)
+  "ice-rain/ice-crystal-a.glb",
+  "ice-rain/ice-crystal-b.glb",
+  "ice-rain/ice-crystal-c.glb",
   "ice-snow/snowflakes.v1-try1.png",
   "ice-snow/snow-puff.v1-try2.png",
   "world/night-sky/night-sky-storm.v1-try4.png",
