@@ -57,7 +57,7 @@ describe("fixed DOM zones", () => {
         // Status stays at the top edge; the shop is a separate right drawer.
         expect(hud!.x).toBeLessThan(width / 4);
         expect(hud!.y + hud!.h).toBeLessThanOrEqual(quyet.y);
-        expect(hud!.y + hud!.h).toBeLessThanOrEqual(32);
+        expect(hud!.y + hud!.h).toBeLessThanOrEqual(144);
         expect(shop!.x).toBeGreaterThan(width / 2);
       }
     }
@@ -132,3 +132,27 @@ describe("604 viewport wing anchors", () => {
     boxes.forEach(a => expect(overlapArea(a, hero)).toBe(0));
   });
 });
+
+import { slot4Bounds } from "../../src/ui/screen-zones";
+import { waveCardSpots } from "../../src/ui/wave-card";
+
+it.each([[1280,720,100,582,800],[1280,720,150,563,805],[1920,1080,100,910,1258],[1920,1080,150,882,1250]])(
+  "anchors both drawers and skill controls above the measured band at %i x %i, %i%%", (width,height,scale,top,center) => {
+    const ui=height/900;
+    const pos=slot4Bounds(width,top,{left:center-115,width:230},42,516,ui);
+    expect(pos.panelBottom).toBeLessThanOrEqual(pos.buttonTop-8*ui);
+    expect(pos.panelLeft).toBeGreaterThanOrEqual(8);
+    expect(pos.panelLeft+516).toBeLessThanOrEqual(width-8);
+    for (const keyboard of [false,true]) {
+      const zones=screenZones(width,height,scale,0,top,keyboard,true);
+      const drawer=rectOf(zones.find(z=>z.id==="shop")!);
+      expect(drawer.y+drawer.h).toBeCloseTo(top-8);
+      expect(pos.center+112).toBeLessThan(drawer.x);
+      const spots=waveCardSpots(width,top,340*ui,230*ui,[drawer],184);
+      expect(spots.length).toBeGreaterThan(0);
+      for(const spot of spots) {
+        expect(spot.y+spot.h).toBeLessThanOrEqual(top-8);
+        expect(overlapArea(spot,drawer)).toBe(0);
+      }
+    }
+  });

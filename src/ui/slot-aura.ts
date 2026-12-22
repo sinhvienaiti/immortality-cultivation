@@ -50,11 +50,14 @@ export function slotAuraLevels(slot: SlotId, cooling: boolean, ultimateReady: bo
 }
 
 // Shared across presenters/restarts: each URL is loaded once, including failures.
-const images = new Map<string, Promise<HTMLImageElement | null>>();
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+type SlotImage = HTMLImageElement | ImageBitmap;
+const images = new Map<string, Promise<SlotImage | null>>();
+function loadImage(src: string): Promise<SlotImage | null> {
   let pending = images.get(src);
   if (!pending) {
-    pending = new Promise(resolve => {
+    pending = typeof createImageBitmap === "function" && src.endsWith(".atlas.png")
+      ? fetch(src).then(r => r.blob()).then(blob => createImageBitmap(blob)).catch(() => null)
+      : new Promise(resolve => {
       const image = new Image();
       // Decode off the main thread before first use: a lazy decode inside drawImage stalled break frames 50-117 ms (xa93).
       image.onload = () => { (image.decode ? image.decode() : Promise.resolve()).then(() => resolve(image), () => resolve(image)); };
@@ -88,7 +91,7 @@ const METAL = `rgb(${SLOT_AURA.metal.map(channel => Math.round(channel * 255)).j
 /** One animation loop and reusable buffers for the bar's five icons. */
 export class SlotAura {
   private readonly cells = new Map<SlotId, Cell>();
-  private readonly art = new Map<string, HTMLImageElement | null>();
+  private readonly art = new Map<string, SlotImage | null>();
   private readonly win: Window | null;
   private readonly motion: MediaQueryList | undefined;
   private readonly observer: ResizeObserver | null;
@@ -259,7 +262,7 @@ export class SlotAura {
       }
       g.restore();
     }
-    if (icon) {
+    if (icon && "naturalWidth" in icon) {
       const radius = width * 0.36, crop = (1 - SLOT_AURA.iconCrop) / 2;
       g.save(); g.beginPath();
       if (style.shape === "round") g.arc(width / 2, width / 2, radius, 0, Math.PI * 2);
@@ -301,7 +304,7 @@ export class SlotAura {
     }
   }
 
-  private atlasCell(ctx: CanvasRenderingContext2D, atlas: HTMLImageElement, frame: number, x: number, y: number, size: number): void {
+  private atlasCell(ctx: CanvasRenderingContext2D, atlas: SlotImage, frame: number, x: number, y: number, size: number): void {
     ctx.drawImage(atlas, (frame % SLOT_AURA.cols) * SLOT_AURA.cell, Math.floor(frame / SLOT_AURA.cols) * SLOT_AURA.cell,
       SLOT_AURA.cell, SLOT_AURA.cell, x, y, size, size);
   }

@@ -1,3 +1,4 @@
+import { THEMES } from "../../src/ui/theme/tokens";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildRealmAssets, createRealmOfInsight } from "../../src/ui/realm-of-insight";
@@ -20,6 +21,11 @@ class RealmDoc extends TestDocument {
 }
 const assets = buildRealmAssets(JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/realm/manifest.json", "utf8")));
 const style = (n: TestNode) => n.style as unknown as CSSStyleDeclaration;
+function resolveVar(value: string): string {
+  const key = /^var\((--th-[a-z-]+)\)$/.exec(value)?.[1];
+  if (!key || !Object.hasOwn(THEMES.lacquer, key)) throw new Error("Unknown colour " + value);
+  return THEMES.lacquer[key as keyof typeof THEMES.lacquer];
+}
 const luminance = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
   .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
   .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i]!, 0);
@@ -57,13 +63,14 @@ describe("607b: paper, jade cursor and grade finishes", () => {
   });
   it.each(["scripture", "mend", "question", "truth"] as const)("%s uses paper inks and puts the authored cursor under its next glyph", kind => {
     const r = realm(kind);
-    expect(style(r.find("skill-title")).color).toBe(REALM_INK);
-    expect(style(r.find("trial-title")).color).toBe(REALM_INK);
-    expect(style(r.find("stats")).color).toBe(REALM_INK);
+    expect(THEMES.lacquer["--th-realm-ink"]).toBe(REALM_INK);
+    expect(style(r.find("skill-title")).color).toBe("var(--th-realm-ink)");
+    expect(style(r.find("trial-title")).color).toBe("var(--th-realm-ink)");
+    expect(style(r.find("stats")).color).toBe("var(--th-realm-ink)");
     for (const n of r.host.all(n => n.dataset.role === "metric-value" || n.dataset.role === "accuracy")) {
-      expect(contrast(style(n).color, REALM_PAPER.stats)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(resolveVar(style(n).color), REALM_PAPER.stats)).toBeGreaterThanOrEqual(4.5);
     }
-    for (const mark of r.host.all(n => n.dataset.role === "timer-mark")) expect(style(mark).color).toBe(REALM_INK);
+    for (const mark of r.host.all(n => n.dataset.role === "timer-mark")) expect(style(mark).color).toBe("var(--th-realm-ink)");
     for (const caret of r.host.all(n => n.dataset.role === "caret")) {
       expect(caret.getAttribute("src")).toContain("caret-jade.png");
       expect(caret.parent!.dataset.role).toBe("next-letter");

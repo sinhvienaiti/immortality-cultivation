@@ -1,9 +1,10 @@
 import type { TrialKind } from "../../content/types";
+import { REALM_COLOURS } from "../styles/palette";
 
 // Rounded RGB means of the shipped title-band and stats-strip pixels (607b).
-export const REALM_PAPER = { title: "#dead74", stats: "#f3d2ae" } as const;
-export const REALM_INK = "#51320f";
-export const PAPER_METRIC_COLORS = { ivory: REALM_INK, jade: "#24553d", amber: "#754a10", cinnabar: "#8b2e21", gold: "#6d4610" } as const;
+export const REALM_PAPER = REALM_COLOURS.paper;
+export const REALM_INK = REALM_COLOURS.ink;
+export const PAPER_METRIC_COLORS = REALM_COLOURS.paperInk;
 export const REALM_FINISH_MS = 1100;
 export const REALM_BACKLASH_MS = 800;
 

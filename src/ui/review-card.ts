@@ -17,6 +17,10 @@ import type { KeyPanel } from "../app/input-router";
 import type { ReviewQuestion } from "../app/learning";
 import type { KeyAction } from "../content/rules";
 import type { SimEvent, World } from "../content/types";
+import type { UiSound } from "../audio/hooks";
+import { keyLegend } from "./key-legend";
+import { keyFor, type Keymap } from "./settings/model";
+import { keyCap } from "./skin";
 import { drawAnswer, panelBox } from "./review-panel";
 import { node } from "./learning-frame";
 
@@ -102,7 +106,7 @@ export class ReviewModel {
 const KIND_TITLES: Readonly<Record<ReviewQuestion["kind"], string>> = {
   listening: "Listen, then type",
   "meaning-type": "Read the meaning, then type",
-  "meaning-pick": "Choose the meaning (1 / 2 / 3)",
+  "meaning-pick": "Choose the meaning",
 };
 
 export interface ReviewHooks {
@@ -111,6 +115,8 @@ export interface ReviewHooks {
     review(question: ReviewQuestion, correct: boolean, responseMs: number, answer: string): unknown;
     reviewQuestions(wave: number): ReviewQuestion[];
   };
+  readonly keymap?: Keymap | (() => Keymap);
+  readonly onSound?: (id: UiSound) => void;
   readonly speak?: (text: string) => void;
   readonly onClose?: () => void;
   readonly now?: () => number;
@@ -126,15 +132,33 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
   const later = hooks.later ?? ((ms: number, run: () => void) => void setTimeout(run, ms));
   let model = new ReviewModel([]);
   let lastWave = 0;
+  const soundOnFocus = (button: HTMLButtonElement) => {
+    button.addEventListener("focus", () => {
+      if (button.matches(":focus-visible")) hooks.onSound?.("ui-cursor-move");
+    });
+  };
+  [box.listen, box.submit, box.close].forEach(soundOnFocus);
+  box.close.addEventListener("click", () => close());
+  box.submit.addEventListener("click", () => handle(model.enter(now())));
   box.listen.addEventListener("click", () => {
     const question = model.question;
     if (question && question.kind === "listening") hooks.speak?.(question.text);
+    box.root.focus();
   });
 
   const draw = (): void => {
     const question = model.question;
     if (question === null) return;
-    box.title.textContent = "REVIEW CARD";
+    const keymap = typeof hooks.keymap === "function" ? hooks.keymap() : hooks.keymap ?? {};
+    const label = (action: KeyAction) => keyCap(keyFor(action, keymap));
+    box.title.textContent = "Review Card";
+    box.close.textContent = label("escape") + " · Close";
+    box.submit.textContent = label("enter") + " · Submit";
+    box.submit.disabled = true;
+    const pick = question.kind === "meaning-pick";
+    if (pick) box.actions.replaceChildren(box.close);
+    else box.actions.replaceChildren(box.submit, box.close);
+    keyLegend(box.keys, pick ? "reviewPick" : "review", keymap);
     box.step.textContent = KIND_TITLES[question.kind] + " · " + (model.index + 1) + " / " + model.questions.length;
     box.word.textContent = question.kind === "meaning-pick" ? question.text : "";
     box.ipa.textContent = "";
@@ -145,8 +169,11 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
         ...question.choices.map((choice, k) => {
           const button = node(doc, "button", "ic-lpanel__choice");
           button.type = "button";
-          button.append(node(doc, "span", "ic-lpanel__key", String(k + 1)), doc.createTextNode(choice));
-          button.addEventListener("click", () => handle(model.pick(k, now())));
+          button.dataset.tier = "quiet";
+          button.setAttribute("aria-pressed", "false");
+          button.append(node(doc, "kbd", "", label(`item-${k + 1}` as KeyAction)), node(doc, "span", "", choice));
+          soundOnFocus(button);
+          button.addEventListener("click", () => handle(model.pick(k, now()), k));
           return button;
         }),
       );
@@ -157,10 +184,10 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     }
     box.result.textContent = "";
     box.result.className = "ic-lpanel__result";
-    box.keys.textContent = question.kind === "meaning-pick" ? "1 / 2 / 3 choose · Esc close" : "Enter submit · Backspace delete · Esc close";
   };
   const show = (): void => {
     draw();
+    box.root.focus();
     const question = model.question;
     if (question?.kind === "listening") hooks.speak?.(question.text);
   };
@@ -168,11 +195,22 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     if (box.root.hidden) return;
     model.close();
     box.root.hidden = true;
+    hooks.onSound?.("ui-panel-close");
     hooks.onClose?.();
   };
-  function handle(step: ReviewStep): void {
+  function handle(step: ReviewStep, index?: number): void {
+    box.submit.disabled = model.waiting || !model.typed;
     if (step.kind === "answered") {
       const { question, correct } = step;
+      const answered = model;
+      hooks.onSound?.("ui-confirm");
+      if (index !== undefined) {
+        Array.from(box.choices.children).forEach((row, i) => {
+          row.setAttribute("aria-pressed", String(i === index));
+          (row as HTMLButtonElement).disabled = true;
+        });
+      }
+      box.root.focus();
       if (question.kind !== "meaning-pick") drawAnswer(doc, box.answer, step.answer, question.text.length);
       sink({ type: "review-card", seat, wordId: question.wordId, correct });
       hooks.learning?.review(question, correct, step.responseMs, step.answer);
@@ -189,7 +227,7 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
         hooks.speak?.(question.text);
       }
       later(correct ? REVIEW_MS.right : REVIEW_MS.wrong, () => {
-        if (!model.open) return;
+        if (model !== answered || !model.open) return;
         model.next(now());
         if (model.open) show();
         else close();
@@ -220,7 +258,7 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     handleAction(action: KeyAction): boolean {
       if (!model.open) return false;
       const pick = PICKS[action];
-      if (pick !== undefined) handle(model.pick(pick, now()));
+      if (pick !== undefined) handle(model.pick(pick, now()), pick);
       else if (action === "escape") close();
       else if (action === "backspace") {
         model.backspace();

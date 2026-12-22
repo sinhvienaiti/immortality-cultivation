@@ -1,17 +1,29 @@
 // The page's flags, first tier, header Chớp floor and frame loop (M0A_PLAN §6.9, canon §20.1, §6.5, §23.2).
 import { describe, expect, it } from "vitest";
-import { createReplayHeader, optionsFromUrl, overBudget, tierForGpu, type MatchRequest } from "../../src/app/app";
+import { createReplayHeader, optionsFromUrl, resolvePreset, overBudget, tierForGpu, type MatchRequest } from "../../src/app/app";
 import { createLoop, MAX_STEPS, TICK_S } from "../../src/app/loop";
 import { saveNewWords } from "../../src/app/save";
 import { loadKey, type KeyStore } from "../../src/app/storage";
 import type { StageDef } from "../../src/content/types";
 
 describe("URL flags (M0A_PLAN §6.9)", () => {
+  it("prefers saved difficulty over URL, then defaults to Balanced", () => {
+    expect(resolvePreset("challenge", "relax")).toBe("challenge");
+    expect(resolvePreset(null, "learn")).toBe("learn");
+    expect(resolvePreset(null, undefined)).toBe("balanced");
+  });
+
   it("reads ?q ?seed ?preset ?prelearn ?review ?speech ?guard ?tam ?debug; unknown values are ignored", () => {
     const options = optionsFromUrl("?q=medium&seed=1234&preset=relax&prelearn=0&review=0&speech=0&guard=ward&tam=tich-kiem&debug=1", false);
     expect(options).toMatchObject({ quality: "medium", seed: 1234, preset: "relax", review: false, speech: false, guard: "ward", tamPhap: "tich-kiem", debug: true });
     const plain = optionsFromUrl("?q=ultra&seed=-4&preset=hard&guard=x", false);
     expect(plain).toMatchObject({ quality: undefined, seed: undefined, preset: undefined, review: true, speech: true, guard: undefined, debug: false });
+  });
+
+  it("xa136: the slot-4 panel art is on by default; ?slot4Art=0 turns it off, ?slot4Art=1 keeps it on", () => {
+    expect(optionsFromUrl("", false).slot4Art).toBe(true);
+    expect(optionsFromUrl("?slot4Art=1", true).slot4Art).toBe(true);
+    expect(optionsFromUrl("?slot4Art=0", false).slot4Art).toBe(false);
   });
 
   it("?speed=N only in dev builds, held in 0.25–16 (rules unchanged)", () => {

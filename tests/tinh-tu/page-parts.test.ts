@@ -6,7 +6,7 @@ import { loadRecords, parseLookup } from "../../src/tinh-tu/ui/records";
 import { SPEED_CHOICES, UNKNOWN_WPM, choiceSpeed, eEffX10, flagSpeed } from "../../src/tinh-tu/ui/speed";
 
 describe("speed", () => {
-  it("?wpm= first; 'chưa biết' is 25 WPM, never an unspoken 35 (D18)", () => {
+  it("?wpm= first; 'Unknown' is 25 WPM, never an unspoken 35 (D18)", () => {
     expect(flagSpeed(new URLSearchParams("wpm=42"))).toMatchObject({ wpm: 42, source: "flag" });
     expect(flagSpeed(new URLSearchParams("wpm=abc"))).toBeNull();
     expect(flagSpeed(new URLSearchParams(""))).toBeNull();

@@ -1,12 +1,61 @@
+import { rows, cycle } from "../../src/ui/settings/rows";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultValue, migrate } from "../../src/app/storage";
-import { quickPatch, settingsRows, KEYBOARD_CHOICES } from "../../src/app/quick";
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+import { defaultValue, migrate, type KeyStore } from "../../src/app/storage";
+import { loadSettings, saveSettings } from "../../src/app/save";
+import { startApp, optionsFromUrl } from "../../src/app/app";
+import { createQuickSettings, quickIcons, quickPatch, settingsRows, KEYBOARD_CHOICES } from "../../src/app/quick";
 import { RecordedCardAudio, busLevel } from "../../src/audio/hooks";
 import { AUDIO } from "../../src/content/rules";
 import { routeQuickKey } from "../../src/kit/ui/quick-settings/logic";
 import { MENU_ITEMS, MenuModel } from "../../src/ui/menu";
 
-afterEach(() => vi.unstubAllGlobals());
+import { TestDocument } from "../ui/word-fx-dom";
+import { safeLocalStorage } from "../../src/kit/platform/safe-storage";
+
+const bootProbe = vi.hoisted(() => ({ quality: "", stop: new Error("renderer startup inspected") }));
+// Stop after the real app resolves saved/URL/GPU quality, before unrelated match setup.
+vi.mock("../../src/view/renderer", async original => ({
+  ...await original<typeof import("../../src/view/renderer")>(),
+  createRenderer: (_host: unknown, quality: string) => {
+    bootProbe.quality = quality;
+    return {
+      get quality() { return bootProbe.quality; },
+      setQuality(value: string) { bootProbe.quality = value; },
+      info: () => ({ gpu: "Apple M4" }),
+      setViewInsets() { throw bootProbe.stop; },
+    };
+  },
+}));
+vi.mock("../../src/ui/skin", async original => ({
+  ...await original<typeof import("../../src/ui/skin")>(),
+  applySkin() {}, watchMotion: () => ({ reduced: false, dispose() {} }),
+}));
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+describe("xn11 typing effects", () => {
+  it("mounts only the game shell and groups typing choices together",()=>{
+    expect(settingsRows(()=>{}).map(r=>r.id)).toEqual(["shell"]);
+    expect(rows.typing.map(r=>r.label)).toEqual(["Word style","Letter effect","Letter tattoo","Effect strength","Typing speed"]);
+  });
+  it.each(["wordStyle", "letterEffect", "letterTattoo", "typingFx", "textScale"] as const)(
+    "round trips every %s choice through saved settings and rejects invalid values", id => {
+      const choices = Object.values(rows).flat().find(r=>r.id===id)!.choices!;
+      expect(Object.keys(choices).length).toBeGreaterThan(0);
+      if(id==="textScale") expect(Object.values(choices)).toEqual(["90%","100%","115%","125%","130%","150%"]);
+      for(const value of Object.keys(choices)){
+        const patch = quickPatch(id, value);
+        expect(patch).toEqual({ [id]: id === "textScale" ? Number(value) : value });
+        const saved = migrate("settings", JSON.stringify({ ...defaultValue("settings"), ...patch }))!;
+        expect(String(saved[id])).toBe(value);
+      }
+      for (const invalid of ["unknown", "constructor", "125%", "0125", 125, false]) {
+        expect(quickPatch(id, invalid)).toEqual({});
+      }
+    },
+  );
+});
+
 describe("xa98 quick settings", () => {
   it("migrates old saves and persists silence, learning and quality", () => {
     const old = migrate("settings", JSON.stringify({ v: 1, keySounds: false }))!;
@@ -41,10 +90,9 @@ describe("xa98 quick settings", () => {
   });
   it("offers only implemented quality and keyboard choices, and menu entry points", () => {
     expect(KEYBOARD_CHOICES.map(row => row.value)).toEqual(["off", "cultivation"]);
-    const quality = settingsRows().find(row => row.id === "quality");
-    expect(quality?.kind === "choice" && quality.options.map(row => row.value)).toEqual(["low", "medium", "high"]);
+    expect(Object.keys(rows.display[1]!.choices!)).toEqual(["low","medium","high"]);
     const onQuick = vi.fn(); const menu = new MenuModel({ onQuick });
-    for (const panel of ["settings", "sound"] as const) {
+    for (const panel of ["settings"] as const) {
       menu.open(); menu.cursor = MENU_ITEMS.findIndex(row => row.id === panel); menu.handleAction("enter", 0);
       expect(onQuick).toHaveBeenLastCalledWith(panel); expect(menu.isOpen).toBe(false);
     }
@@ -56,5 +104,110 @@ describe("xa98 quick settings", () => {
     expect(routeQuickKey(state, { type: "keydown", inside: false, key: "s" }).command).toBeNull();
     expect(routeQuickKey({ panel: "sound", blocking: true }, { type: "keydown", inside: false, key: "Escape" }).command).toBe("close");
     for (const panel of [null, "settings"] as const) expect(routeQuickKey({ panel, blocking: true }, { type: "keydown", inside: false, key: "a" }).swallow).toBe(true);
+  });
+});
+
+
+it("persists Low chosen in Display and keeps URL quality precedence", () => {
+  const data = new Map<string, string>();
+  const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); return true; } };
+  let settings = { ...defaultValue("settings"), quality: "high" as const } as ReturnType<typeof loadSettings>;
+  settings={...settings,...quickPatch("quality",cycle(rows.display[1]!,settings.quality!,1))};
+  saveSettings(settings,store);
+  expect(loadSettings(store).quality).toBe("low");
+  expect(optionsFromUrl("", false).quality).toBeUndefined();
+  expect(optionsFromUrl("?q=high", false).quality).toBe("high");
+});
+
+
+it.each([["", "low"], ["?q=high", "high"]])("boots the renderer from saved Low with URL %s", (search, expected) => {
+  const data = new Map<string, string>();
+  const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); return true; } };
+  saveSettings({ ...defaultValue("settings"), quality: "low" }, store);
+  vi.spyOn(safeLocalStorage, "getItem").mockImplementation(store.getItem);
+  const doc = new TestDocument();
+  Object.assign(doc.defaultView, { location: { search } });
+  for (const id of ["ic-canvas", "ic-overlay", "ic-quyet"]) {
+    const node = doc.createElement("div"); node.id = id; doc.head.append(node);
+  }
+  expect(() => startApp(doc as unknown as Document)).toThrow(bootProbe.stop);
+  expect(bootProbe.quality).toBe(expected);
+});
+
+/** xa136: xm73 direction A on the Settings/Sound corner buttons (real DOM: jsdom). */
+describe("xa136 corner icons", () => {
+  const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+  it("names exactly the three corner icons, each a WebP in public/", () => {
+    const icons = quickIcons();
+    expect(Object.keys(icons).sort()).toEqual(["hud-settings", "hud-sound", "hud-sound-muted"]);
+    for (const url of Object.values(icons)) {
+      expect(url).toMatch(/\.webp$/);
+      expect(existsSync(new URL("../../public/" + url!.replace(/^\//, ""), import.meta.url))).toBe(true);
+    }
+  });
+  it("shows the gear and speaker as icon buttons and swaps to the muted speaker", () => {
+    const dom = new JSDOM("<!doctype html><html><body><main></main></body></html>", { url: "http://localhost/" });
+    const host = dom.window.document.querySelector("main") as HTMLElement;
+    // The kit reads a few browser globals; point them at this jsdom window (unstubbed after each test).
+    vi.stubGlobal("document", dom.window.document); vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("Event", dom.window.Event); vi.stubGlobal("CustomEvent", dom.window.CustomEvent);
+    let muted = false;
+    const quick = createQuickSettings({ host, getValues: () => ({ muted, master: 100 }), onChange: () => {} });
+    try {
+      const corners = [...host.querySelectorAll<HTMLButtonElement>(".kit-qs__corner")];
+      expect(corners).toHaveLength(2);
+      expect(corners.every(c => c.classList.contains("has-icon"))).toBe(true);
+      expect(corners.map(c => c.getAttribute("aria-label"))).toEqual(["Settings", "Sound"]);
+      const src = () => corners[1]!.querySelector("img")!.getAttribute("src");
+      expect(corners[0]!.querySelector("img")!.getAttribute("src")).toMatch(/hud-settings\.webp$/);
+      expect(src()).toMatch(/hud-sound\.webp$/);
+      muted = true; quick.refresh();
+      expect(src()).toMatch(/hud-sound-muted\.webp$/);
+      muted = false; quick.refresh();
+      expect(src()).toMatch(/hud-sound\.webp$/);
+    } finally { quick.destroy(); dom.window.close(); }
+  });
+});
+
+describe("UI-06", () => {
+  it.each([undefined, "other", "lacquer", "moon", "scroll"])("migrates and reloads %s in v1", theme => {
+    const expected = theme === "moon" || theme === "scroll" ? theme : "lacquer";
+    const settings = migrate("settings", JSON.stringify({ v: 1, theme }))!;
+    expect(settings).toMatchObject({ v: 1, theme: expected });
+    const data = new Map<string,string>();
+    const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); return true; } };
+    saveSettings(settings, store);
+    expect(loadSettings(store).theme).toBe(expected);
+  });
+
+  it("starts with lacquer when safe storage refuses reads", () => {
+    vi.spyOn(safeLocalStorage, "getItem").mockReturnValue(null);
+    expect(loadSettings().theme).toBe("lacquer");
+  });
+
+  it.each(["title","play"] as const)("mounts the %s theme slot", context => {
+    const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+    const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
+    const host = dom.window.document.querySelector("main") as HTMLElement;
+    for (const name of ["window","document","Event","CustomEvent","HTMLElement","Node","getComputedStyle"]) vi.stubGlobal(name,dom.window[name]);
+    const onChange = vi.fn();
+    const quick = createQuickSettings({ host, context, onChange, getValues: () => ({theme:"moon"}) });
+    try {
+      quick.open("settings");
+      host.querySelector<HTMLButtonElement>("#ic-tab-display")!.click();
+      expect(host.querySelectorAll("[data-panel=settings] .kit-qs__btn--primary").length).toBeLessThanOrEqual(1);
+      const radios = [...host.querySelectorAll<HTMLInputElement>(".ic-themes input")];
+      expect(radios.map(r => r.disabled)).toEqual([context === "play",true,true]);
+      expect(host.textContent?.includes("Change on the home screen")).toBe(context === "play");
+      for (const radio of radios.slice(1)) {
+        expect(radio.getAttribute("aria-disabled")).toBe("true");
+        radio.click();
+        radio.dispatchEvent(new dom.window.KeyboardEvent("keydown",{ key: "Enter" }));
+      }
+      expect(onChange).not.toHaveBeenCalled();
+      radios[0]!.click();
+      if (context === "play") expect(onChange).not.toHaveBeenCalled();
+      else expect(onChange).toHaveBeenCalledWith("theme","lacquer");
+    } finally { quick.destroy(); dom.window.close(); }
   });
 });

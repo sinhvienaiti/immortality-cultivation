@@ -72,7 +72,7 @@ describe("HUD values (canon §6.6)", () => {
   it("names the bar and marks phá thế and the 15 s immunity", () => {
     const elite = beast(0, { elite: "thiet-bi", species: "thiet-giap-tru", posture: posture(0, 40, 900, 1800) });
     expect(postureName(elite)).toBe("Armored boar · Ironhide");
-    expect(speciesName("thiet-boi-lang-vuong")).toBe("Thiết Bối Lang Vương");
+    expect(speciesName("thiet-boi-lang-vuong")).toBe("Iron-Back Wolf King");
     const view = hudView(hudWorld([elite]), local(), 0);
     expect(view.posture).toMatchObject({ value: 0, max: 40, broken: true, immune: true, boss: false });
   });
@@ -105,8 +105,49 @@ describe("HUD notices", () => {
   it("says a rejected shop or đan phù command softly, never a routine one", () => {
     expect(noticeFor({ tick, type: "rejected", command: "buy", reason: "money" }, 0)).toEqual({ text: "Not enough gold", kind: "soft" });
     expect(noticeFor({ tick, type: "rejected", command: "consumable", reason: "cooldown" }, 0)?.text).toBe("Item cooling down");
-    expect(noticeFor({ tick, type: "rejected", command: "place", reason: "who-knows" }, 0)?.text).toBe("Unavailable: who-knows");
+    expect(noticeFor({ tick, type: "rejected", command: "place", reason: "who-knows" }, 0)?.text).toBe("Unavailable");
     expect(noticeFor({ tick, type: "rejected", command: "auto", reason: "range" }, 0)).toBeNull();
     expect(noticeFor({ tick, type: "rejected", command: "key", reason: "phase" }, 0)).toBeNull();
   });
+});
+
+import { createRequire } from "node:module";
+import { createHud } from "../../src/ui/hud";
+import { IC_CSS } from "../../src/ui/styles/game-css";
+import type { FrameInfo } from "../../src/app/contracts";
+
+it("keeps the primary track, warning and Gold anchor while changing HUD layout live",()=>{
+  const { JSDOM }=createRequire(new URL("../../../monkeytype/frontend/package.json",import.meta.url))("jsdom");
+  const dom=new JSDOM("<!doctype html><body></body>");
+  const doc=dom.window.document as Document;
+  const style=doc.createElement("style");
+  style.textContent=IC_CSS.slice(IC_CSS.indexOf(".ic-hud { position:"),IC_CSS.indexOf(".ic-hud__wave, html"));
+  doc.head.append(style);
+  let mode:"full"|"minimal"="full";
+  const hud=createHud(doc.body,0,undefined,{hudMode:()=>mode});
+  const world=hudWorld([beast(0,{boss:true,posture:posture(10,20)})],{waves:{index:1,total:6}});
+  const frame=()=>hud.frame(world,{local:local(),now:100,dt:.016} as FrameInfo);
+  const node=(s:string)=>doc.querySelector<HTMLElement>(s)!;
+  const css=(s:string)=>dom.window.getComputedStyle(node(s));
+  try {
+    frame();
+    expect(parseFloat(css(".ic-hud__heart .ic-bar").height)).toBeGreaterThanOrEqual(1.5*parseFloat(css(".ic-hud__self .ic-bar").height));
+    expect(style.textContent).toContain("var(--th-plaque-img)");
+    const hidden=[".ic-hud__heart .ic-hud__num",".ic-hud__row .ic-hud__label",".ic-hud__row .ic-hud__num",".ic-hud__posture .ic-hud__label"];
+    for(const s of hidden) expect(css(s).display).not.toBe("none");
+    expect(node(".ic-hud__wave").hidden).toBe(false);
+    mode="minimal"; frame();
+    for(const s of hidden) expect(css(s).display).toBe("none");
+    expect(css(".ic-hud__heart .ic-hud__label").display).not.toBe("none");
+    expect(css(".ic-hud__money").visibility).toBe("hidden");
+    expect(node(".ic-hud__wave").hidden).toBe(true);
+    hud.notify("Danger","warn");
+    for(const kind of ["good","soft","info"] as const) hud.notify("Ignored",kind);
+    expect(node(".ic-notices").textContent).toBe("Danger");
+    for(const phase of ["prep","break"] as const){
+      world.phase=phase; frame();
+      expect(css(".ic-hud__money").visibility).toBe("visible");
+      expect(node(".ic-hud__wave").hidden).toBe(true);
+    }
+  } finally {hud.dispose();dom.window.close();}
 });

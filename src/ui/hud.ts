@@ -17,14 +17,16 @@
  * the Trận Tâm (the one whose Ấn comes first, canon §10.3).
  * Owner: Lane 6.
  */
+import { attachHpFire } from "./hp-fire";
+import { CURRENCY_NAME } from "./currency";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { CHAN_NGUYEN, PLAYER, SIM, matchMode } from "../content/rules";
 import type { BeastState, LocalState, SimCommandType, SimEvent, SpeciesId, World } from "../content/types";
-import { el, setClass, setShown, setText, setVar, viNumber } from "./skin";
+import { el, setClass, setShown, setText, setVar, uiNumber } from "./skin";
 import { HEART_LOW_PCT, PALETTE } from "./styles/palette";
 import { cardDefsFor } from "../content/data/talisman-cards";
 import type { CardId } from "../content/types";
-import { loadCardArt, cardDescription, cardIconId, cardIconScale, type CardArtManifest } from "./run-cards";
+import { loadCardArt, cardDescription, cardIconId, cardIconScale, type CardArtManifest } from "./run-cards-art";
 import { ownedCardsLayout } from "./screen-zones";
 
 // ── View model (pure) ───────────────────────────────────────────────────────
@@ -62,7 +64,7 @@ export interface HudView {
 
 /** A species' display name (data tables of Lane 5). */
 export function speciesName(species: SpeciesId): string {
-  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Thiết Bối Lang Vương", "tuong-lieu": "Xiangliu" };
+  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Iron-Back Wolf King", "tuong-lieu": "Xiangliu" };
   return names[species] ?? "Beast";
 }
 
@@ -140,15 +142,30 @@ export interface NoticeText {
 
 /** One warning on the falling edge, rearmed after health recovers. */
 export function lowHealthNotice(view: Pick<HudView, "healthPrimary" | "healthLow">, wasLow: boolean): NoticeText | null {
-  return view.healthPrimary && view.healthLow && !wasLow ? { text: "Health below 25 %", kind: "warn" } : null;
+  return view.healthPrimary && view.healthLow && !wasLow ? { text: "Health below 25%", kind: "warn" } : null;
 }
 
-/** Commands whose rejection the player should hear about (the rest are routine, e.g. đánh nền out of range). */
-const TOLD: ReadonlySet<SimCommandType> = new Set(["buy", "place", "upgrade", "sell", "consumable", "start", "continue", "loadout", "ultimate"]);
+/** Commands whose rejection warrants an English HUD notice. Routine actions stay silent. */
+export const TOLD: ReadonlySet<SimCommandType> = new Set(["buy", "place", "upgrade", "sell", "consumable", "start", "continue", "loadout", "ultimate"]);
 
-/** Reasons of `rejected` in Vietnamese (Lane 4's sim/shop.ts and sim/consumables.ts name them; unknown ones get a plain line). */
-const REASONS: Readonly<Record<string, string>> = {
-  phase: "Unavailable during combat", money: "Not enough gold", "linh-sa": "Not enough gold", funds: "Not enough gold",
+const NOT_ENOUGH_GOLD = "Not enough " + CURRENCY_NAME.toLowerCase();
+
+const SHOP_CLOSED = { phase: "Shop opens between waves" };
+const COMMAND_NOTICES: Partial<Record<SimCommandType, Readonly<Record<string, string>>>> = {
+  buy: SHOP_CLOSED, place: SHOP_CLOSED, upgrade: SHOP_CLOSED, sell: SHOP_CLOSED,
+  start: { phase: "The stage has already started" },
+  continue: { phase: "Wait for the next break to continue" },
+  loadout: { phase: "Change your loadout before the stage starts" },
+  consumable: { phase: "The stage has ended", slot: "Third pouch slot is locked" },
+};
+
+const REASON_NOTICES: Readonly<Record<string, string | null>> = {
+  "internal-only": null, "trial-result": null, realm: null, "dev-state": null,
+  "card-offer": "Choose a card first", "no-waves": "No waves in this stage",
+  pick: "That card is no longer offered", choice: "That card is no longer offered",
+  "renew-limit": "No rerolls left this break", skill: "Skill unavailable", range: "Target out of range",
+  slot4: "Choose a different skill for slot 4",
+  phase: "Unavailable right now", money: NOT_ENOUGH_GOLD, "linh-sa": NOT_ENOUGH_GOLD, funds: NOT_ENOUGH_GOLD,
   cooldown: "Item cooling down", down: "You are down", empty: "Empty slot", full: "Item slots full", occupied: "Slot occupied", taken: "Slot occupied",
   slot: "Invalid slot", kind: "Requires a different slot", item: "Item unavailable", target: "No target", "max-level": "Maximum level", max: "Maximum level", level: "Maximum level", stack: "Maximum stack: 3", seat: "Invalid player",
 };
@@ -177,9 +194,16 @@ export function noticeFor(event: SimEvent, seat: number, canRevive = true): Noti
       return event.seat === seat ? { text: canRevive ? "Down: revive at core in " + PLAYER.downMs / 1000 + " s" : "You fell", kind: "warn" } : null;
     case "player-up":
       return event.seat === seat ? { text: "Revived", kind: "soft" } : null;
-    case "rejected":
-      if (!TOLD.has(event.command)) return null;
-      return { text: REASONS[event.reason] ?? "Unavailable: " + event.reason, kind: "soft" };
+    case "rejected": {
+      const { command, reason } = event;
+      if (!TOLD.has(command)) return null;
+      const overrides = COMMAND_NOTICES[command];
+      const text = overrides && Object.hasOwn(overrides, reason) ? overrides[reason]
+        : Object.hasOwn(REASON_NOTICES, reason) ? REASON_NOTICES[reason] : undefined;
+      if (text === null) return null;
+      if (text === undefined && import.meta.env.DEV) console.debug("Unknown rejection", command, reason);
+      return { text: text ?? "Unavailable", kind: "soft" };
+    }
     default:
       return null;
   }
@@ -237,7 +261,7 @@ export function hudWaveLabel(world: Pick<World, "phase" | "waves" | "stage">): s
 }
 
 /** The HUD for this machine's `seat` in `host` (#ic-overlay). */
-export function createHud(host: HTMLElement, seat: number, onNotice?: () => void): HudPresenter {
+export function createHud(host: HTMLElement, seat: number, onNotice?: () => void, options?: { hudMode: () => "full" | "minimal" }): HudPresenter {
   const doc = host.ownerDocument;
   const root = el(doc, "div", "ic-hud");
   root.dataset.ui = "hud";
@@ -246,6 +270,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   self.dataset.keepout = "";
   self.setAttribute("aria-label", "Player");
   const life = bar(doc, "Health", PALETTE.life, true);
+  const hpFire = attachHpFire(life.track);
   const chan = bar(doc, "Energy", PALETTE.chanNguyen);
   const down = el(doc, "div", "ic-hud__down");
   self.append(life.root, chan.root, down);
@@ -253,8 +278,8 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   money.dataset.keepout = "";
   const coin = el(doc, "span", "ic-coin");
   const moneyText = el(doc, "span", "", "0");
-  money.append(coin, el(doc, "span", "", "Gold"), moneyText);
-  left.append(self, money);
+  money.append(coin, el(doc, "span", "", CURRENCY_NAME), moneyText);
+  self.dataset.themeArt = money.dataset.themeArt = "panel";
   const top = el(doc, "div", "ic-hud__top");
   const heartPanel = el(doc, "section", "ic-panel ic-hud__heart");
   heartPanel.dataset.keepout = "";
@@ -284,8 +309,12 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   const notices = el(doc, "div", "ic-notices");
   notices.setAttribute("role", "status");
   notices.setAttribute("aria-live", "polite");
-  top.append(heartPanel, healthPanel, posturePanel, notices);
+  posturePanel.dataset.keepout = notices.dataset.keepout = "";
+  posturePanel.dataset.themeArt = "panel";
+  left.append(heartPanel, healthPanel, self, posturePanel);
+  top.append(money, notices);
   const wave = el(doc, "div", "ic-panel ic-hud__wave");
+  wave.dataset.themeArt = "panel";
   wave.dataset.ui = "wave-label";
   wave.dataset.keepout = "";
   root.append(left, top, wave);
@@ -296,6 +325,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   cards.hidden = true;
   const cardDetail = el(doc, "div", "ic-panel ic-hud__card-detail");
   cardDetail.setAttribute("role", "status");
+  cardDetail.dataset.themeArt = "panel";
   cardDetail.hidden = true;
   root.append(cards, cardDetail);
   host.append(root);
@@ -304,9 +334,28 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   let cardLayoutKey = "";
   let cardArt: CardArtManifest | null = null;
   let loadingCardArt = false;
+  const positionCardDetail = (): void => {
+    const win = doc.defaultView;
+    if (!win || cardDetail.hidden || !cardDetail.getBoundingClientRect) return;
+    const row = cards.getBoundingClientRect();
+    const { width, height } = cardDetail.getBoundingClientRect();
+    const maxX = win.innerWidth - width - 8, maxY = win.innerHeight - height - 8;
+    const forecast = doc.querySelector('[data-ui="wave-card"]')?.getBoundingClientRect();
+    let x = row.right + 8, y = row.top;
+    if (forecast && y + height > forecast.top && y < forecast.bottom) x = Math.max(x, forecast.right + 8);
+    if (x > maxX) {
+      x = row.left;
+      y = row.bottom + 8;
+      if (forecast && y < forecast.bottom && y + height > forecast.top) y = forecast.bottom + 8;
+    }
+    cardDetail.style.left = Math.max(8, Math.min(x, maxX)) + "px";
+    cardDetail.style.top = Math.max(8, Math.min(y, maxY)) + "px";
+  };
   const showCardDetail = (id: CardId, count: number, world: World): void => {
-    cardDetail.textContent = cardDefsFor(world)[id]!.name + (count > 1 ? ` ×${count}` : "") + " · " + cardDescription(world, id);
+    const title = cardDefsFor(world)[id]!.name + (count > 1 ? ` ×${count}` : "");
+    cardDetail.replaceChildren(el(doc, "strong", "", title), el(doc, "span", "", cardDescription(world, id)));
     cardDetail.hidden = false;
+    positionCardDetail();
   };
 
   let last: HudView | null = null;
@@ -320,6 +369,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
   const live: { node: HTMLElement; until: number }[] = [];
 
   const push = (text: string, kind: NoticeKind): void => {
+    if (options?.hudMode() === "minimal" && kind !== "warn") return;
     // Before the first frame the page clock stands in for the frame's.
     const now = nowS > 0 ? nowS : (globalThis.performance?.now() ?? 0) / 1000;
     // The same line twice in a row only refreshes its time.
@@ -331,7 +381,13 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
     const node = el(doc, "div", "ic-panel ic-notice is-" + kind, text);
     notices.append(node);
     live.push({ node, until: now + NOTICE_S[kind] });
-    while (live.length > NOTICE_MAX) live.shift()!.node.remove();
+    // Keep the latest line of each kind so rewards cannot displace warnings.
+    const sameKind = live.filter(item => item.node.classList.contains("is-" + kind));
+    if (sameKind.length > NOTICE_MAX) {
+      const oldest = sameKind[0]!;
+      oldest.node.remove();
+      live.splice(live.indexOf(oldest), 1);
+    }
   };
 
   return {
@@ -343,7 +399,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
     },
     notify(text: string, kind: NoticeKind = "info"): void {
-      if (text && !live.some(item => item.node.textContent === text)) onNotice?.();
+      if ((kind === "warn" || options?.hudMode() !== "minimal") && text && !live.some(item => item.node.textContent === text)) onNotice?.();
       push(text, kind);
     },
     onEvents(events: readonly SimEvent[], world: World): void {
@@ -359,7 +415,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       const owned = world.cards?.owned ?? [];
       if (world.cards && !loadingCardArt) {
         loadingCardArt = true;
-        void loadCardArt().then(art => { cardArt = art; }).catch(() => { push("Card art is missing", "warn"); });
+        void loadCardArt().then(art => { cardArt = art; }).catch(error => { console.warn("Failed to load card art", error); });
       }
       const key = (cardArt ? "ready|" : "") + owned.join("|");
       if (key !== ownedKey) {
@@ -406,8 +462,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
           cards.style.setProperty("--card-cell", layout.cell + "px");
           cards.style.setProperty("--card-gap", layout.gap + "px");
           cards.style.gridTemplateColumns = `repeat(${Math.min(count, layout.columns)}, var(--card-cell))`;
-          cardDetail.style.left = layout.x + layout.width + 8 + "px";
-          cardDetail.style.top = layout.y + "px";
+          positionCardDetail();
         }
       }
       last = view;
@@ -427,20 +482,25 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       setVar(life.fill, "opacity", String(1 - healthUrgency * (0.18 + 0.18 * Math.sin(nowS * 4))));
       setVar(life.fill, "--c", view.healthPrimary ? PALETTE.heartLow : PALETTE.life);
       const waveLabel = hudWaveLabel(world);
-      setShown(wave, waveLabel !== null);
+      const minimal = options?.hudMode() === "minimal";
+      const shopping = world.phase === "prep" || world.phase === "break";
+      setClass(root, "is-minimal", minimal);
+      setVar(money, "visibility", minimal && !shopping ? "hidden" : "visible");
+      setShown(wave, !minimal && !shopping && waveLabel !== null);
       setText(wave, waveLabel ?? "");
       setVar(life.fill, "--v", ratio(view.hp, view.hpMax));
+      hpFire.set(view.healthPrimary ? healthUrgency : 0, ratio(view.hp, view.hpMax));
       if (life.over) setVar(life.over, "--s", ratio(view.shield, view.hpMax));
-      setText(life.num, view.shield > 0 ? view.hp + " +" + view.shield : String(view.hp));
+      setText(life.num, view.shield > 0 ? view.hp + " +" + view.shield : view.healthPrimary && view.healthLow ? view.hp + " / " + view.hpMax : String(view.hp));
       setVar(chan.fill, "--v", ratio(view.chanNguyen, CHAN_NGUYEN.full));
       setText(chan.num, view.chanNguyen + "/" + CHAN_NGUYEN.full);
       setClass(self, "is-down", view.down);
       setText(down, view.down && view.downLeftS > 0 ? "Revive in " + view.downLeftS + " s" : "");
       setVar(heartFill, "--v", ratio(view.heart, view.heartMax));
       setVar(heartFill, "--c", view.heartLow ? PALETTE.heartLow : PALETTE.heart);
-      setText(heartNum, viNumber(view.heart) + " / " + viNumber(view.heartMax));
+      setText(heartNum, uiNumber(view.heart) + " / " + uiNumber(view.heartMax));
       setClass(heartPanel, "is-low", view.heartLow);
-      if (view.heartLow && !wasLow) push("Core below " + HEART_LOW_PCT + " %", "warn");
+      if (view.heartLow && !wasLow) push("Core below " + HEART_LOW_PCT + "%", "warn");
       wasLow = view.heartLow;
       setShown(posturePanel, view.posture !== null);
       if (view.posture !== null) {
@@ -453,7 +513,7 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       }
       if (view.linhSa !== lastMoney) {
         lastMoney = view.linhSa;
-        setText(moneyText, viNumber(view.linhSa));
+        setText(moneyText, uiNumber(view.linhSa));
       }
       pulse = Math.max(0, pulse - info.dt);
       setClass(money, "is-pulse", pulse > 0);

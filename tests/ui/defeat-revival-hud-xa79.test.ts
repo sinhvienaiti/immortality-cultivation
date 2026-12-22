@@ -1,3 +1,4 @@
+import "./card-manifest-fetch";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createLocal } from "../../src/local";

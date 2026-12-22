@@ -1,49 +1,16 @@
 /** WAVE_CARDS §1/5: view-owned typing, art-only cards and tick-timed reveal. */
+import { rankMark, PETALS } from "./theme/rank";
 import type { CommandSink, Presenter } from "../app/contracts";
 import type { KeyPanel } from "../app/input-router";
 import type { GlossOf } from "../app/learning";
 import { CARDS_RULES, SIM } from "../content/rules";
-import { CARDS } from "../content/data/cards";
 import { cardDefsFor } from "../content/data/talisman-cards";
-import type { BaseCardId, CardId, CardOffer, CardRarity, SimCommand, TalismanNewCardId, World } from "../content/types";
+import type { CardId, CardOffer, SimCommand, World } from "../content/types";
+import { loadCardArt, cardDescription, cardIconId, cardIconScale, type CardArtManifest } from "./run-cards-art";
+export * from "./run-cards-art";
 
-type CardIconId = BaseCardId | "talisman-pouch" | "talisman-seeker";
-
-interface CardAuraArt { readonly image: string; readonly cols: number; readonly rows: number; readonly frames: number; readonly fps: number; readonly centre: number[]; readonly rim: number }
-export interface CardArtManifest {
-  readonly frames: Record<CardRarity, string>;
-  readonly back: string;
-  readonly icons: Record<CardIconId, string>;
-  readonly sources: Record<string, string>;
-  readonly auras: Record<"rare" | "legendary", CardAuraArt>;
-}
-let artRequest: Promise<CardArtManifest> | undefined;
-export function loadCardArt(): Promise<CardArtManifest> {
-  return artRequest ??= fetch("/assets/immortality-cultivation/ui/cards/manifest.json").then(async response => {
-    if (!response.ok) throw new Error("Missing card manifest");
-    const art = await response.json() as CardArtManifest;
-    if (!Object.keys(CARDS).every(id => art.icons?.[id as BaseCardId]) || !art.back || !art.auras?.rare || !art.auras.legendary
-      || !["common", "rare", "legendary"].every(rarity => art.frames?.[rarity as CardRarity])) throw new Error("Incomplete card manifest");
-    return art;
-  });
-}
 export const CARD_REVEAL = { riseMs: 350, staggerMs: 120, flipMs: 240, auraMs: 400, lockTicks: 36 } as const;
 export const CARD_REVEAL_TICKS = Math.ceil((CARD_REVEAL.riseMs + CARD_REVEAL.staggerMs * 2 + CARD_REVEAL.flipMs) * SIM.tickHz / 1000);
-
-/** Alpha > 0 bounds, measured by tools/measure-card-icons.mjs; longest axis fills 88%. */
-export const CARD_ICON_SCALE: Readonly<Record<BaseCardId, number>> = {
-  "wide-sky-volley": .8987, "piercing-thread": .8893, "lotus-ward": .8987, "tide-crescent": .894, "heaven-seal": .9035,
-  "echo-thread": 1.1416, "qi-circulation": 1.1494, "flawless-edge": 1.408, "calm-mind": 1.1983, "severing-truth": 1.1573,
-  "mirror-focus": 1.1043, "flowing-qi": 1.1116, "rhythm-step": 1.1733, "unbroken-barrier": 1.1116, "swift-brush": 1.1573,
-  "deep-incantation": 1.3964, "scholars-echo": .9035, "grand-lexicon": 1.0302, "ember-ink": 1.0831, "cull-the-weak": 1.1416,
-  "arcing-qi": 1.0901, "shatter-armor": 1.1416, "tribulation-conduit": 1.0831, "iron-skin": 1.1189, "jade-dew": 1.0762,
-  "blood-drinker": 1.1043, "rest-pavilion": 1.1189, "golden-body-seal": 1.0494, "merchants-seal": 1.28, "spirit-reserve": 1.2333,
-  "array-resonance": 1.1416, "formation-gift": 1.2333, "binding-lattice": 1.1416, "glass-meridian": .8893, "blood-ink": 1.0901,
-  "avarice-incense": 1.0831, "storm-verse": 1.0901, "eternal-flow": 1.1494, "heaven-splitting-prose": 1.0971,
-};
-const CARD_ART_ICON_SCALE: Readonly<Record<CardIconId, number>> = {
-  ...CARD_ICON_SCALE, "talisman-pouch": .88, "talisman-seeker": .9035,
-};
 
 export const CARD_EXIT = { dismissMs: 300, reducedMs: 150, pickTicks: 24 } as const;
 /** Monotonic ease-out, clamped after completion so a dismissed card never flashes back. */
@@ -126,83 +93,24 @@ export class RunCardsInput {
   }
 }
 
-/** English benefit text, shared by the choice face and owned-card tooltip. */
-export const CARD_DESCRIPTION: Readonly<Record<BaseCardId, string>> = {
-  "wide-sky-volley": "Slot 1: wider volley and +2 m reach.",
-  "piercing-thread": "Slot 2: +15% damage and +2 m range.",
-  "lotus-ward": "Slot 3: +1 block and stronger knockback.",
-  "tide-crescent": "Slot 4: +12% damage and −1 s cooldown.",
-  "heaven-seal": "Slot 5: +15% damage and +1 m radius.",
-  "echo-thread": "Slot 2 echoes after 0.3 s for 40% damage.",
-  "qi-circulation": "Casting slots 2–5 speeds up the other cooldowns.",
-  "flawless-edge": "Perfect words: +18% damage on slots 2–5.",
-  "calm-mind": "The first wrong key each wave is forgiven.",
-  "severing-truth": "Every 3 perfect words in a row: a ×1.4 critical hit.",
-  "mirror-focus": "Perfect 6+ letter words: −1.5 s to the longest cooldown.",
-  "flowing-qi": "At a 10-word streak: +12% move speed, +10% skill damage.",
-  "rhythm-step": "Finish words within 1.8 s to gain a short shield.",
-  "unbroken-barrier": "Every 15 streak words: a 50-point shield at base health.",
-  "swift-brush": "Fast skill words count twice toward critical and lightning triggers.",
-  "deep-incantation": "7+ letter skill words: +20% damage and area.",
-  "scholars-echo": "8+ letter words send an extra sword thread.",
-  "grand-lexicon": "9+ letter words release a powerful wave.",
-  "ember-ink": "Perfect skill words burn their target for 2 s.",
-  "cull-the-weak": "+20% skill damage to beasts below 25% health.",
-  "arcing-qi": "Every 4 skill words: lightning arcs to 2 beasts.",
-  "shatter-armor": "Critical hits expose targets to +15% damage for 3 s.",
-  "tribulation-conduit": "Burn and lightning gain +35% damage and spread.",
-  "iron-skin": "Take 8% less damage and resist repeated melee hits.",
-  "jade-dew": "Clean words restore health, up to 120 per wave at base health.",
-  "blood-drinker": "Typed damage restores 1.5% as health, within healing caps.",
-  "rest-pavilion": "Recover health at each break, within the shared healing cap.",
-  "golden-body-seal": "Once per wave, low health summons a 4-second shield.",
-  "merchants-seal": "+15% gold drops and 10% lower shop prices.",
-  "spirit-reserve": "Earn 10% interest on saved gold at each break, up to 40.",
-  "array-resonance": "Each mechanism adds +6% skill damage, up to +18%.",
-  "formation-gift": "Upgrade one mechanism free, or receive 120 gold.",
-  "binding-lattice": "Longer binding nets and a wider sword-stake field.",
-  "glass-meridian": "+22% skill damage. Maximum health falls by 20%.",
-  "blood-ink": "Words cost health. Healing cap rises and life steal grows.",
-  "avarice-incense": "+40% gold. Beasts move 10% faster.",
-  "storm-verse": "Lightning striking burning beasts triggers an explosion.",
-  "eternal-flow": "While shielded: +20% clean skill damage; excess healing grants shield.",
-  "heaven-splitting-prose": "7+ letter skill words always land a critical hit.",
-};
-
-/** Dedicated approved icons for Pouch/Seeker; the other three reuse base art. */
-export const TALISMAN_CARD_ICON_FALLBACK: Readonly<Record<TalismanNewCardId, CardIconId>> = {
-  "talisman-seeker": "talisman-seeker", "scribes-blessing": "jade-dew", "afterglow-blades": "wide-sky-volley",
-  "talisman-pouch": "talisman-pouch", "insight-resonance": "deep-incantation",
-};
-export function cardIconId(id: CardId): CardIconId {
-  return (TALISMAN_CARD_ICON_FALLBACK as Readonly<Partial<Record<CardId, CardIconId>>>)[id] ?? id as BaseCardId;
-}
-export const cardIconScale = (id: CardId): number => CARD_ART_ICON_SCALE[cardIconId(id)] ?? 1;
-export const TALISMAN_NEW_CARD_DESCRIPTION: Readonly<Record<TalismanNewCardId, string>> = Object.fromEntries(
-  Object.keys(TALISMAN_CARD_ICON_FALLBACK).map(id => [id, cardDefsFor({ header: { mode: "survival", skillMode: "talisman" } })[id as TalismanNewCardId]!.description!]),
-) as Record<TalismanNewCardId, string>;
-export function cardDescription(world: World, id: CardId): string {
-  return cardDefsFor(world)[id]?.description ?? CARD_DESCRIPTION[cardIconId(id) as BaseCardId];
-}
-
 const CSS = `
-.ic-run-cards[hidden]{display:none}.ic-run-cards{position:fixed;inset:0;z-index:50;pointer-events:auto;background:rgba(3,9,17,.89);color:#f7edcf;font-family:inherit;overflow:hidden}
+.ic-run-cards[hidden]{display:none}.ic-run-cards{position:fixed;inset:0;z-index:50;pointer-events:auto;background:var(--th-cards-veil);color:var(--th-cards-text);font-family:inherit;overflow:hidden}
 .ic-run-cards__heading{position:absolute;width:100%;text-align:center;letter-spacing:.04em;margin:0;font:600 38px 'Cormorant Garamond',serif}
-.ic-run-cards__hint{position:absolute;width:100%;text-align:center;color:#a9c5c6;font-size:14px;margin:0}
-.ic-run-cards__card{position:absolute;perspective:1100px;cursor:pointer;outline:none;transform:translateY(var(--rise));transition:filter .15s}
+.ic-run-cards__hint{position:absolute;width:100%;text-align:center;color:var(--th-cards-hint);font-size:14px;margin:0}
+.ic-run-cards__card{position:absolute;perspective:1100px;cursor:pointer;outline:none;transform:translateY(var(--rise));transition:filter var(--th-t-fast) var(--th-ease-in)}
 .ic-run-cards__turn{position:absolute;inset:0;transform:rotateY(var(--turn));transform-style:preserve-3d}
 .ic-run-cards__front,.ic-run-cards__back{position:absolute;inset:0;backface-visibility:hidden}.ic-run-cards__back{transform:rotateY(180deg);width:100%;height:100%;object-fit:fill}
-.ic-run-cards__paper{position:absolute;inset:7% 9%;background:#07121d;border-radius:9px}.ic-run-cards__frame{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.ic-run-cards__paper{position:absolute;inset:7% 9%;background:var(--th-cards-paper);border-radius:9px}.ic-run-cards__frame{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
 .ic-run-cards__card[data-highlight=true],.ic-run-cards__card:focus-visible{filter:brightness(1.16)}
-.ic-run-cards__rarity{position:absolute;top:12%;left:16%;right:16%;text-transform:uppercase;letter-spacing:.2em;text-align:center;font-size:11px;color:#a6c4b8}
+.ic-run-cards__rarity{position:absolute;top:12%;left:16%;right:16%;text-transform:uppercase;letter-spacing:.2em;text-align:center;font-size:11px;color:var(--th-cards-rarity)}
 .ic-run-cards__icon{position:absolute;top:16%;left:25%;width:50%;height:30%;object-fit:contain}
 .ic-run-cards__name{position:absolute;top:46%;left:16%;right:16%;height:14%;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;font:600 clamp(20px,2.05vw,28px)/1.05 'Cormorant Garamond',serif}
-.ic-run-cards__description{position:absolute;top:61%;left:17%;right:17%;margin:0;text-align:center;font-size:clamp(11px,1vw,13px);line-height:1.4;color:#b5c9ce}
-.ic-run-cards__word{position:absolute;top:77%;left:16%;right:16%;text-align:center;font-size:clamp(22px,2.2vw,30px);font-weight:600;letter-spacing:.055em;color:#ffedbc}
-.ic-run-cards__gloss{position:absolute;top:86%;left:16%;right:16%;font-size:clamp(11px,1vw,14px);color:#a7bfc1;text-align:center}
+.ic-run-cards__description{position:absolute;top:61%;left:17%;right:17%;margin:0;text-align:center;font-size:clamp(11px,1vw,13px);line-height:1.4;color:var(--th-cards-description)}
+.ic-run-cards__word{position:absolute;top:77%;left:16%;right:16%;text-align:center;font-size:clamp(22px,2.2vw,30px);font-weight:600;letter-spacing:.055em;color:var(--th-cards-word)}
+.ic-run-cards__gloss{position:absolute;top:86%;left:16%;right:16%;font-size:clamp(11px,1vw,14px);color:var(--th-cards-gloss);text-align:center}
 .ic-run-cards__aura{position:absolute;pointer-events:none;overflow:hidden;opacity:var(--aura);mix-blend-mode:screen}.ic-run-cards__aura[data-rarity=rare]{filter:sepia(1) saturate(1.4) hue-rotate(103deg)}
 .ic-run-cards__atlas{position:absolute;max-width:none;pointer-events:none}
-.ic-run-cards__footer{position:absolute;width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:14px;color:#b5c9ce}.ic-run-cards__commands{display:flex;gap:42px}.ic-run-cards kbd{color:#ffedbc;font-family:inherit;font-weight:600;font-size:19px;letter-spacing:.08em}.ic-run-cards__buffer{min-height:24px;color:#f8e4a4;letter-spacing:.12em;font-size:20px}.ic-run-cards__error{color:#ffbc99}.ic-run-cards__disabled{opacity:.45}
+.ic-run-cards__footer{position:absolute;width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:14px;color:var(--th-cards-description)}.ic-run-cards__commands{display:flex;gap:42px}.ic-run-cards kbd{color:var(--th-cards-word);font-family:inherit;font-weight:600;font-size:19px;letter-spacing:.08em}.ic-run-cards__buffer{min-height:24px;color:var(--th-cards-buffer);letter-spacing:.12em;font-size:20px}.ic-run-cards__error{color:var(--th-cards-error)}.ic-run-cards__disabled{opacity:.45}
 `;
 
 export interface RunCardsPanel extends Presenter, KeyPanel {}
@@ -255,7 +163,7 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
     const id = offer.ids[index]!, def = cardDefsFor(options.world())[id]!, word = offer.words[index]!;
     const description = cardDescription(options.world(), id);
     const card = node("div", "card"); card.tabIndex = 0; card.setAttribute("role", "button");
-    card.setAttribute("aria-label", `${def.name}. ${description} Type ${word.text} to choose.`);
+    card.setAttribute("aria-label", `${def.name}. ${def.rarity}. ${description} Type ${word.text} to choose.`);
     card.dataset.card = id;
     const turn = node("div", "turn"), front = node("div", "front");
     const image = (src: string, cls: string) => { const img = doc.createElement("img"); img.className = "ic-run-cards__" + cls; img.src = src; img.alt = ""; img.draggable = false; return img; };
@@ -271,7 +179,9 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
     }
     const cardIcon = image(art.icons[cardIconId(id)], "icon");
     cardIcon.style.transform = `scale(${cardIconScale(id)})`;
-    front.append(node("div", "paper"), image(art.frames[def.rarity], "frame"), node("div", "rarity", def.rarity), cardIcon,
+    const rarity = node("div", "rarity");
+    rarity.append(rankMark(doc, PETALS[def.rarity]), doc.createTextNode(def.rarity));
+    front.append(node("div", "paper"), image(art.frames[def.rarity], "frame"), rarity, cardIcon,
       node("h3", "name", def.name), node("p", "description", description), node("div", "word", word.text), node("div", "gloss", options.gloss(word.wordId)?.vi ?? ""));
     turn.append(front, image(art.back, "back")); card.append(aura, turn); root.append(card);
     const inspect = () => { highlighted = index; options.speak?.(word.text); };

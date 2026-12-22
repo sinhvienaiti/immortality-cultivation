@@ -1,8 +1,8 @@
-// Source: games/dragon-hold/src/ui/skin.ts @06cd4e6 (adapted: only the DOM helpers el, uiButton, setText, setClass, setVar, setShown, viNumber (+ thousands dot); fonts, kit tokens, text scale, reduced motion, icons and key caps are new)
+// Source: games/dragon-hold/src/ui/skin.ts @06cd4e6 (adapted: only the DOM helpers el, uiButton, setText, setClass, setVar, setShown, uiNumber (+ thousands dot); fonts, kit tokens, text scale, reduced motion, icons and key caps are new)
 /**
  * UI skin (canon §21.1, §24): Be Vietnam Pro (400, 700, 800), Noto Sans for
  * IPA, the kit/ui tokens (semantic colours, --ui scale) and the game
- * stylesheet (src/ui/styles/); text scale 100 / 125 / 150 % as
+ * stylesheet (src/ui/styles/); text scale 90–150% as
  * --ic-text-scale (the Bàn Quyết and the learning panels read it too).
  * Reduced motion (canon §24, M0A_PLAN §6.6 item 7): the setting wins over
  * prefers-reduced-motion, `?motion=full|reduce` wins over both (checks);
@@ -16,27 +16,30 @@ import "@fontsource/be-vietnam-pro/400.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "@fontsource/be-vietnam-pro/800.css";
 import "@fontsource/noto-sans/400.css";
-import { ACCESS } from "../content/rules";
+import "@fontsource/cinzel/700.css";
+import { applyTheme, type ThemeId } from "./theme/tokens";
+import { TEXT_SCALES, type TextScale } from "../app/storage";
 import type { Gait } from "../content/types";
 import { applyUiScale, installKitStyles } from "../kit/ui/styles";
 import { IC_CSS, IC_STYLE_ID } from "./styles/game-css";
 
-export type TextScale = 100 | 125 | 150;
+export type { TextScale };
 
 const SKIN_FLAG = "icSkin";
 
 /** The --ic-text-scale value of a setting (unknown values fall back to 100 %). */
 export function textScaleFactor(scale: number): number {
-  return ACCESS.textScales.includes(scale) ? scale / 100 : 1;
+  return TEXT_SCALES.some(value => value === scale) ? scale / 100 : 1;
 }
 
 /** Installs fonts, kit tokens and the game stylesheet once; sets the text scale (call again when it changes). */
-export function applySkin(doc: Document, textScale: TextScale): void {
+export function applySkin(doc: Document, textScale: TextScale, theme: ThemeId = "lacquer"): void {
   const root = doc.documentElement;
   root.style.setProperty("--ic-text-scale", textScaleFactor(textScale).toFixed(2));
   if (root.dataset[SKIN_FLAG] === "1") return;
   root.dataset[SKIN_FLAG] = "1";
   root.classList.add("ic-skin");
+  applyTheme(doc, theme);
   installKitStyles(doc as unknown as Parameters<typeof installKitStyles>[0]);
   if (doc.getElementById(IC_STYLE_ID) === null) {
     const style = doc.createElement("style");
@@ -149,12 +152,12 @@ export function setShown(node: HTMLElement, shown: boolean): void {
   if (node.hidden === shown) node.hidden = !shown;
 }
 
-/** Vietnamese number: decimal comma, at most one decimal ("1,5"); thousands with a dot ("1.325"). */
-export function viNumber(value: number): string {
+/** English UI numbers use comma grouping and at most one decimal place. */
+export function uiNumber(value: number): string {
   const rounded = Math.round(value * 10) / 10;
   const [whole, part] = String(Math.abs(rounded)).split(".");
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return (rounded < 0 ? "−" : "") + grouped + (part ? "," + part : "");
+  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return (rounded < 0 ? "-" : "") + grouped + (part ? "." + part : "");
 }
 
 // ── Stand-in icons (vector, no image files at M0a) ──────────────────────────
@@ -198,6 +201,23 @@ export function icon(doc: Document, name: Gait | CardMark, title = ""): SVGSVGEl
 export function keyCap(code: string): string {
   const named: Readonly<Record<string, string>> = {
     Backquote: "`",
+    Space: "Space",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Slash: "/",
+    Backslash: "\\",
+    IntlBackslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    NumpadAdd: "Num +",
+    NumpadSubtract: "Num -",
+    NumpadMultiply: "Num *",
+    NumpadDivide: "Num /",
+    NumpadDecimal: "Num .",
+    NumpadEqual: "Num =",
+    NumpadComma: "Num ,",
     Equal: "=",
     Minus: "-",
     Enter: "Enter",
@@ -209,8 +229,15 @@ export function keyCap(code: string): string {
     ArrowUp: "↑",
     ArrowDown: "↓",
   };
-  if (named[code] !== undefined) return named[code]!;
+  if (Object.hasOwn(named, code)) return named[code]!;
   if (code.startsWith("Digit")) return code.slice(5);
   if (code.startsWith("Key")) return code.slice(3);
-  return code;
+  if (/^Numpad\d$/.test(code)) return "Num " + code.slice(6);
+  return code.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
+
+/** Authored xm81 three-slice dimensions; shared by both button families. */
+export const BTN_SLICE = {
+  primary: { width: 768, height: 192, left: 185, right: 184, center: 399 },
+  secondary: { width: 768, height: 192, left: 185, right: 184, center: 399 },
+} as const;

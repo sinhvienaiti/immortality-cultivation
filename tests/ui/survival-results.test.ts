@@ -11,14 +11,14 @@ describe("survival results", () => {
     const view = harvestView(world, 0, "victory", 1, null, { hp, hpMax: 1000 });
     expect(view.title).toBe("Results · Survived");
     expect(view.stars).toBe(stars);
-    expect(view.rpg[0]).toEqual({ label: "Health remaining", value: hp + " / 1.000" });
+    expect(view.rpg[0]).toEqual({ label: "Health remaining", value: hp + " / 1,000" });
   });
 
   it("reports zero on defeat even if the supplied local health is stale", () => {
     const { world } = makeWorld({ mode: "survival" });
     const view = harvestView(world, 0, "defeat", 3, null, { hp: 800, hpMax: 1000 });
     expect(view).toMatchObject({ title: "Results · You fell", stars: 0 });
-    expect(view.rpg[0]).toEqual({ label: "Health remaining", value: "0 / 1.000" });
+    expect(view.rpg[0]).toEqual({ label: "Health remaining", value: "0 / 1,000" });
     expect(harvestView(world, 0, "retreat", 3, null).stars).toBe(0);
   });
 
@@ -27,7 +27,7 @@ describe("survival results", () => {
     Object.assign(world.formation, { heart: 712, heartMax: 1000 });
     const view = harvestView(world, 0, "victory", 2, null);
     expect(view).toMatchObject({ title: "Results · Pass defended", stars: 2 });
-    expect(view.rpg[0]).toEqual({ label: "Core remaining", value: "71 %" });
+    expect(view.rpg[0]).toEqual({ label: "Core remaining", value: "71%" });
     expect(harvestView(world, 0, "defeat", 3, null).title).toBe("Results · Pass fallen");
   });
 
@@ -40,7 +40,7 @@ describe("survival results", () => {
     results.onEvents([{ type: "victory", tick: 1, stars: 3 }], world);
     results.frame(world, { local } as FrameInfo);
     expect(results.view).toMatchObject({ stars: 2, title: "Results · Survived" });
-    expect(host.textContent).toContain("Health remaining450 / 1.000");
+    expect(host.textContent).toContain("Health remaining450 / 1,000");
     results.dispose();
   });
 });

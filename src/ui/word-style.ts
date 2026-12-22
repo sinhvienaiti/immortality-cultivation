@@ -98,7 +98,7 @@ ${Object.entries(WORD_STYLE_RECIPES).map(([id, r]) => `@font-face{font-family:"$
 .ic-overlay:has(.ic-menu-veil:not([hidden])) {z-index:80;}
 .ic-word-choices {display:flex;flex-wrap:wrap;gap:5px;padding:4px 0 8px;}
 .ic-word-choice {display:grid;justify-items:center;gap:2px;min-width:90px;flex:1;padding:5px;font-size:11px;}
-.ic-word-choice[aria-pressed="true"] {border-color:var(--gold-imperial);}
+
 .ic-word-preview {position:relative;font-size:23px;line-height:1.5;white-space:nowrap;}
 .ic-word-preview .ic-bq__letter {will-change:auto;}
 ${Object.entries(WORD_STYLE_RECIPES).filter(([,r])=>r.caret).map(([id,r])=>`

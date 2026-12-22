@@ -94,12 +94,12 @@ describe("match loading and the replay header", () => {
     expect(contentHash([{ a: 1 }])).not.toBe(contentHash([{ a: 2 }]));
   });
 
-  it("pins xa104 Twin Pearl and xa90 heart rule hashes and adds both card tables only to survival", () => {
-    expect(matchRulesHash(STAGE)).toBe("87cb1635");
-    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("87cb1635");
+  it("pins xa104 Twin Pearl and xa166 heart rule hashes and adds both card tables only to survival", () => {
+    expect(matchRulesHash(STAGE)).toBe("b144f196");
+    expect(matchRulesHash(STAGE, { mode: "heart" })).toBe("b144f196");
     // xa104: the enabled variant hashes the new phase and body table.
-    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("6183405c");
-    expect(matchRulesHash(THANH_THACH_AI)).toBe("c62a636f");
+    expect(matchRulesHash(STAGE, { swordKey2: "twin-pearl" })).toBe("0513dfc7");
+    expect(matchRulesHash(THANH_THACH_AI)).toBe("6b6e80f0");
     const survival = matchRulesHash(THANH_THACH_AI, { mode: "survival" });
     expect(survival).not.toBe("bec09b2c"); // Measured immediately before C1.
     expect(survival).not.toBe(matchRulesHash(THANH_THACH_AI, { mode: "heart" }));

@@ -10,6 +10,7 @@
 import type { SeatProfile } from "../content/types";
 import type { SkillProfile } from "../kit/balance/profile";
 import { installStyle, node } from "../ui/learning-frame";
+import { watchScrollEdges } from "../ui/theme/art-css";
 import { paceChoices, rememberPick, type PaceChoice } from "./typing-pace";
 
 export interface PaceCardChoice {
@@ -25,25 +26,29 @@ export interface PaceCardOptions {
   readonly lastPick?: number | null;
   /** Remember the pick (default true; tests pass false). */
   readonly remember?: boolean;
+  readonly blocked?: () => boolean;
 }
 
 const STYLE_ID = "ic-pace-card-style";
 const CSS = `
-.ic-pace {
-  position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 80; box-sizing: border-box;
-  width: min(92vw, 520px); padding: 20px 24px; display: grid; gap: 10px;
-  background: rgba(14, 18, 24, 0.97); color: #F2EBDD; border: 2px solid rgba(242, 235, 221, 0.25); border-radius: 12px;
-  font-family: var(--kit-font-battle);
+html[data-theme] .ic-app:has(.ic-pace) #ic-canvas { visibility:hidden; }
+html[data-theme] .ic-pace {
+  position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 80;
+  width: min(92vw, 41rem); max-height: calc(100dvh - 32px); pointer-events: auto;
+  box-sizing: border-box; padding: 22px 28px; display: grid; gap: 8px;
+  grid-template-rows: auto auto minmax(0,1fr) auto;
+  color: var(--th-text-title); font: 500 calc(16px * var(--ic-text-scale))/1.35 var(--kit-font-battle);
 }
-.ic-pace__title { font-size: 22px; font-weight: 800; }
-.ic-pace__lead { font-size: 14px; color: #CFC6B3; }
-.ic-pace__list { display: grid; gap: 6px; }
-.ic-pace__row { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; padding: 8px 12px; border: 1px solid rgba(242, 235, 221, 0.25); border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ic-pace__row.is-on { border-color: #7FF5E0; background: rgba(127, 245, 224, 0.08); }
-.ic-pace__key { grid-row: span 2; font-weight: 800; border: 1px solid rgba(242, 235, 221, 0.5); border-radius: 3px; padding: 0 6px; }
-.ic-pace__label { font-size: 18px; font-weight: 700; }
-.ic-pace__hint { font-size: 13px; color: #CFC6B3; }
-.ic-pace__keys { font-size: 13px; color: #B9AE95; }
+.ic-pace__title { font: 700 1.4em/1.25 var(--th-font-display); text-align: center; padding: 12px 24px;
+  border-image: var(--th-plaque-img) var(--th-plaque-slice) fill / 7px 24px; }
+.ic-pace__lead, .ic-pace__keys { text-align: center; font-size: max(14px, .94em); }
+.ic-pace__list { display:grid; grid-auto-rows:max-content; gap:6px; padding-inline: 4%; min-height:0; overflow:auto; }
+html[data-theme] body .ic-pace__row[data-tier] { display:grid; grid-template-columns:auto 1fr; column-gap:16px;
+  align-items:center; min-height:44px; padding:6px 16px; border:0; font:inherit; text-align:left; }
+.ic-pace__key { grid-row:span 2; font-weight:800; color:var(--th-price); }
+.ic-pace__label { font-weight:700; }
+.ic-pace__hint { grid-column:2; font-size:max(14px, .88em); color:var(--th-text-muted); }
+html[data-key-hints="off"] .ic-pace__row :is(.ic-pace__label,.ic-pace__hint) { grid-column:1/-1; }
 `;
 
 /** The digit that picks row `index` (1–9), or "" past 9. */
@@ -56,7 +61,9 @@ export function showPaceCard(host: HTMLElement, options: PaceCardOptions = {}): 
   installStyle(doc, STYLE_ID, CSS);
   const { choices, selected } = paceChoices(options.skill, options.lastPick);
   const card = node(doc, "section", "ic-pace");
+  card.dataset.themeArt = "panel";
   card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
   card.setAttribute("aria-label", "Typing speed");
   const list = node(doc, "div", "ic-pace__list");
   card.append(
@@ -68,14 +75,17 @@ export function showPaceCard(host: HTMLElement, options: PaceCardOptions = {}): 
       "Beast pace and word length match your speed. Choose \"Not sure\" to measure after wave 1. Your speed is recorded after each match.",
     ),
     list,
-    node(doc, "div", "ic-pace__keys", "Number keys · ↑ ↓ then Enter · or click"),
+    node(doc, "div", "ic-pace__keys", "↑ ↓ Select · Enter Start · F1 Settings"),
   );
   host.append(card);
+  const unwatch = watchScrollEdges(list);
   let index = selected;
   return new Promise((resolve) => {
     const rows = choices.map((choice: PaceChoice, k) => {
       const row = node(doc, "button", "ic-pace__row");
       row.type = "button";
+      row.dataset.tier = "quiet";
+      row.dataset.row = String(k);
       row.dataset.wpm = String(choice.profile.e);
       row.dataset.unknown = String(choice.unknown);
       row.append(node(doc, "span", "ic-pace__key", rowDigit(k)), node(doc, "span", "ic-pace__label", choice.label), node(doc, "span", "ic-pace__hint", choice.hint));
@@ -86,19 +96,27 @@ export function showPaceCard(host: HTMLElement, options: PaceCardOptions = {}): 
     list.replaceChildren(...rows);
     function select(next: number): void {
       index = (next + rows.length) % rows.length;
-      rows.forEach((row, k) => row.classList.toggle("is-on", k === index));
+      rows.forEach((row, k) => {
+        row.classList.toggle("is-on", k === index);
+        if (k === index) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
+      });
+      rows[index]?.focus?.({ preventScroll: true });
+      rows[index]?.scrollIntoView?.({ block: "nearest" });
     }
     function pick(k: number): void {
       const choice = choices[k];
       if (choice === undefined) return;
       view?.removeEventListener("keydown", onKey, { capture: true });
+      unwatch?.();
       card.remove();
       if (options.remember !== false && !choice.unknown) rememberPick(choice.profile.e);
       resolve({ profile: choice.profile, unknown: choice.unknown });
     }
     function onKey(event: KeyboardEvent): void {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.code === "ArrowUp") select(index - 1);
+      if (options.blocked?.() || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.code === "Tab") select(index + (event.shiftKey ? -1 : 1));
+      else if (event.code === "ArrowUp") select(index - 1);
       else if (event.code === "ArrowDown") select(index + 1);
       else if (event.code === "Enter" || event.code === "NumpadEnter") pick(index);
       else if (/^Digit[1-9]$/.test(event.code)) pick(Number(event.code.slice(5)) - 1);

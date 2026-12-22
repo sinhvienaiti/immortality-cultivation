@@ -1,3 +1,4 @@
+import { cycle, rows } from "../../src/ui/settings/rows";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/sim/skills", () => ({ resolveCast: vi.fn(() => true) }));
 vi.mock("../../src/sim/chan-nguyen", () => ({ addChanNguyen: vi.fn() }));
@@ -14,7 +15,7 @@ import { WORD_STYLE_CSS, WORD_STYLE_RECIPES } from "../../src/ui/word-style";
 import { WORD_FX_CSS } from "../../src/ui/styles/word-fx-css";
 import { createWordFlight } from "../../src/ui/word-flight";
 import { keyEmberPixels } from "../../src/ui/word-fx-images";
-import { MenuModel, MENU_ITEMS } from "../../src/ui/menu";
+
 
 beforeEach(()=>vi.mocked(resolveCast).mockReset().mockReturnValue(true));
 function fixture(){
@@ -84,10 +85,11 @@ describe("xa55 letter handoff and choices",()=>{
     }
   });
   it("cycles keyboard choices in both directions and exposes English names",()=>{
-    let settings=defaultValue("settings");const model=new MenuModel({settings:()=>settings,onSettings:p=>{settings={...settings,...p};}});model.open();
     for(const [id,values]of [["wordStyle",WORD_STYLES],["letterEffect",LETTER_EFFECTS]] as const){
-      model.cursor=MENU_ITEMS.findIndex(i=>i.id===id);model.handleAction("arrow-left",0);expect(settings[id]).toBe(values.at(-1));
-      model.handleAction("arrow-right",0);expect(settings[id]).toBe(values[0]);expect(model.valueOf(id)).toBe(id==="wordStyle"?"Classic":"Fly Up");
+      const row=rows.typing.find(r=>r.id===id)!;
+      expect(cycle(row,values[0],-1)).toBe(values.at(-1));
+      expect(cycle(row,values.at(-1)!,1)).toBe(values[0]);
+      expect(row.choices![values[0]]).toBe(id==="wordStyle"?"Classic":"Fly Up");
     }
   });
   it.each(LETTER_EFFECTS)("uses a stationary 120 ms fade in reduced motion for %s",effect=>{

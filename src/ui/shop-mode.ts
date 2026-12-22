@@ -9,10 +9,12 @@
  * panel every action). It closes itself when the wave warning starts.
  * The model (`ShopModeModel`) is pure and drives the mouse strip too
  * (shop-strip.ts); the sim checks money, phase and slots and says `rejected`
- * (the HUD shows it). Prices are Lane 4's data (MECHANISM_DEFS,
- * CONSUMABLE_DEFS); upgrade and refund amounts follow rules.ts MECHANISMS.
+ * (the HUD shows it). The sim quotes purchases, upgrades and refunds.
  * Owner: Lane 6.
  */
+import { createShopView } from "./shop-view";
+import { trackFocus } from "./theme/art-css";
+import { CURRENCY_NAME } from "./currency";
 import type { UiSound } from "../audio/hooks";
 import type { CommandSink, FrameInfo, Presenter } from "../app/contracts";
 import type { ShopModePanel } from "../app/input-router";
@@ -21,7 +23,9 @@ import { SHOP_ITEMS } from "../content/data/economy";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { CONSUMABLES, MECHANISMS, SHOP_MODE, SURVIVAL, matchMode, type KeyAction } from "../content/rules";
 import type { ConsumableId, MechanismId, MechSlotKind, Phase, SimCommand, SimEvent, World } from "../content/types";
-import { el, keyCap, setClass, setShown, setText, viNumber } from "./skin";
+import { cardShopPrice, sellRefund, upgradePrice as simUpgradePrice } from "../sim/shop";
+import { keyFor } from "./menu";
+import { el, keyCap, setShown, setText, uiNumber } from "./skin";
 
 // ── Items and slots (pure) ──────────────────────────────────────────────────
 
@@ -58,9 +62,10 @@ export function itemName(id: ShopItemId): string {
   return NAMES[id];
 }
 
-/** Price in Gold (null until Lane 4's data has it). */
-export function itemPrice(id: ShopItemId): number | null {
-  return (isMechanism(id) ? MECHANISM_DEFS[id]?.price : CONSUMABLE_DEFS[id]?.price) ?? null;
+export function itemPrice(world: World, seat: number, id: ShopItemId): number {
+  const base = isMechanism(id) ? MECHANISM_DEFS[id].price : CONSUMABLE_DEFS[id].price;
+  // Static UI previews omit the match header and have no cards.
+  return world.header ? cardShopPrice(world, seat, base) : base;
 }
 
 export function slotKindFor(mech: MechanismId): MechSlotKind {
@@ -73,19 +78,6 @@ export function slotAccepts(mech: MechanismId, kind: MechSlotKind | null, surviv
 
 /** Highest mechanism level (canon §8.3: levels 1–3). */
 export const MAX_LEVEL = MECHANISMS.upgrades.length + 1;
-
-/** Price of the next level from `level` (canon §8.3: 70 % then 100 % of the base price); null at the top or without data. */
-export function upgradePrice(mech: MechanismId, level: number): number | null {
-  const step = MECHANISMS.upgrades[level - 1];
-  const base = itemPrice(mech);
-  if (step === undefined || base === null) return null;
-  return Math.floor((base * step.pricePct) / 100);
-}
-
-/** Gold back on a sale (canon §8.3: 70 %, 100 % in the same break); the sim's number wins. */
-export function refundOf(paid: number, sameBreak: boolean): number {
-  return Math.floor((paid * (sameBreak ? MECHANISMS.refundSameBreakPct : MECHANISMS.refundPct)) / 100);
-}
 
 /** Shop mode and the strip are open in prep and breaks only (canon §14.3). */
 export function canShop(phase: Phase): boolean {
@@ -102,6 +94,8 @@ export interface ShopRow {
   readonly level: number;
   readonly paid: number;
   readonly sameBreak: boolean;
+  readonly upgradeCost: number | null;
+  readonly refund: number;
   readonly item: ConsumableId | null;
   readonly count: number;
 }
@@ -115,6 +109,7 @@ export function shopRows(world: World, seat: number): ShopRow[] {
   world.stage.field.mechSlots.forEach((slot, index) => {
     if (survival && index >= SURVIVAL.escort.slots) return;
     const state = states[index];
+    const cost = state?.mech ? cardShopPrice(world, seat, simUpgradePrice(state)) : 0;
     rows.push({
       kind: "mech",
       index,
@@ -123,7 +118,9 @@ export function shopRows(world: World, seat: number): ShopRow[] {
       mech: state?.mech ?? null,
       level: state?.level ?? 0,
       paid: state?.paid ?? 0,
-      sameBreak: state !== undefined && state.breakId === breakId && world.phase === "break",
+      sameBreak: state?.breakId === breakId,
+      upgradeCost: cost > 0 ? cost : null,
+      refund: state ? sellRefund(world, state) : 0,
       item: null,
       count: 0,
     });
@@ -132,7 +129,7 @@ export function shopRows(world: World, seat: number): ShopRow[] {
   const store = world.consumables?.seats?.[seat];
   for (let index = 0; index < CONSUMABLES.slots; index += 1) {
     const held = store?.slots[index];
-    rows.push({ kind: "item", index, slotKind: null, mech: null, level: 0, paid: 0, sameBreak: false, item: held?.item ?? null, count: held?.count ?? 0 });
+    rows.push({ kind: "item", index, slotKind: null, mech: null, level: 0, paid: 0, sameBreak: false, upgradeCost: null, refund: 0, item: held?.item ?? null, count: held?.count ?? 0 });
   }
   return rows;
 }
@@ -158,6 +155,7 @@ interface Confirm {
 }
 
 export interface ShopModeModelOptions {
+  readonly keymap?: () => Readonly<Record<string, string>>;
   /** Wall clock (ms) for the second-press window; performance.now by default. */
   readonly now?: () => number;
   /** The cursor moved to mechanism slot `index` (−1: no mechanism slot, or closed): the stage highlights it. */
@@ -189,6 +187,10 @@ export class ShopModeModel implements ShopModePanel {
     if (!canShop(world.phase) && this.isOpen) this.close();
   }
 
+  private slotKeys(): string {
+    return slotKeys(this.options.keymap?.() ?? {});
+  }
+
   rows(): ShopRow[] {
     return this.world === null ? [] : shopRows(this.world, this.seat);
   }
@@ -207,6 +209,12 @@ export class ShopModeModel implements ShopModePanel {
     this.isOpen = false;
     this.confirm = null;
     this.options.onCursor?.(-1);
+  }
+
+  accepts(row: ShopRow, item = this.item): boolean {
+    const id = shopItems()[item];
+    return id !== undefined && isMechanism(id) && row.kind === "mech" && row.mech === null &&
+      slotAccepts(id, row.slotKind, matchMode(this.world?.header ?? {}) === "survival");
   }
 
   handleLetter(_letter: string): boolean {
@@ -288,35 +296,37 @@ export class ShopModeModel implements ShopModePanel {
     const items = shopItems();
     const id = items[this.item];
     const row = this.rows()[this.row];
-    if (id === undefined || row === undefined) return;
+    if (id === undefined || row === undefined || !this.world) return;
+    const cost = " (" + uiNumber(itemPrice(this.world, this.seat, id)) + " " + CURRENCY_NAME + ")";
     if (!isMechanism(id)) {
-      this.send({ type: "buy", seat: this.seat, item: id }, "Buy " + itemName(id));
+      this.send({ type: "buy", seat: this.seat, item: id }, "Buy " + itemName(id) + cost);
       return;
     }
     if (row.kind !== "mech") {
-      this.message = "Choose a mechanism slot (↑ ↓): " + itemName(id);
+      this.message = "Choose a mechanism slot (" + this.slotKeys() + "): " + itemName(id);
       return;
     }
     if (row.mech !== null) {
-      this.message = "Slot " + (row.index + 1) + " contains " + itemName(row.mech) + ": = upgrade, - sell";
+      const map = this.options.keymap?.() ?? {};
+      this.message = "Slot " + (row.index + 1) + " contains " + itemName(row.mech) + ": " + keyCap(keyFor("upgrade", map)) + " upgrade, " + keyCap(keyFor("sell", map)) + " sell";
       return;
     }
     if (!slotAccepts(id, row.slotKind, matchMode(this.world?.header ?? {}) === "survival")) {
       this.message = itemName(id) + " requires " + SLOT_KIND_NAMES[slotKindFor(id)] + ", slot " + (row.index + 1) + " is " + SLOT_KIND_NAMES[row.slotKind ?? "post"];
       return;
     }
-    this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1));
+    this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1) + cost);
   }
 
   /** = and -: the first press asks, the second on the same slot within SHOP_MODE.confirmMs does it (canon §5.1, D45). */
   private twice(action: "upgrade" | "sell"): void {
     const row = this.rows()[this.row];
     if (row === undefined || row.kind !== "mech" || row.mech === null) {
-      this.message = "Choose a built mechanism (↑ ↓)";
+      this.message = "Choose a built mechanism (" + this.slotKeys() + ")";
       this.confirm = null;
       return;
     }
-    if (action === "upgrade" && row.level >= MAX_LEVEL) {
+    if (action === "upgrade" && row.upgradeCost === null) {
       this.message = itemName(row.mech) + " is at maximum level";
       this.confirm = null;
       return;
@@ -330,73 +340,162 @@ export class ShopModeModel implements ShopModePanel {
       return;
     }
     this.options.onSound?.("ui-confirm");
+    const cap = keyCap(keyFor(action, this.options.keymap?.() ?? {}));
     this.confirm = { action, row: this.row, until: now + SHOP_MODE.confirmMs };
     if (action === "upgrade") {
-      const price = upgradePrice(row.mech, row.level);
-      this.message = "Press = again to upgrade " + itemName(row.mech) + " to level " + (row.level + 1) + (price === null ? "" : " (" + viNumber(price) + " Gold)");
+      const price = row.upgradeCost;
+      this.message = "Press " + cap + " again to upgrade " + itemName(row.mech) + " to level " + (row.level + 1) + (price === null ? "" : " (" + uiNumber(price) + " " + CURRENCY_NAME + ")");
     } else {
-      this.message = "Press - again to sell " + itemName(row.mech) + " (refund " + viNumber(refundOf(row.paid, row.sameBreak)) + " Gold)";
+      this.message = "Press " + cap + " again to sell " + itemName(row.mech) + " (refund " + uiNumber(row.refund) + " " + CURRENCY_NAME + ")";
     }
   }
 }
 
 // ── The panel ───────────────────────────────────────────────────────────────
 
-export type ShopModeOptions = ShopModeModelOptions;
+export type ShopModeOptions = ShopModeModelOptions & { onOpen?: () => void };
 
 export type ShopModePresenter = ShopModePanel & Presenter & { readonly model: ShopModeModel };
 
-/** Keys line (canon §5.1 table). */
-export const SHOP_KEYS_TEXT = "← → item · ↑ ↓ slot · Enter buy/place · = upgrade twice · - sell twice · Esc close";
+function slotKeys(map: Readonly<Record<string, string>>): string {
+  return keyCap(keyFor("arrow-up", map)) + " " + keyCap(keyFor("arrow-down", map));
+}
+
+function shopKeysText(map: Readonly<Record<string, string>>): string {
+  const cap = (action: KeyAction) => keyCap(keyFor(action, map));
+  return `${cap("arrow-left")} ${cap("arrow-right")} item · ${slotKeys(map)} slot · ${cap("enter")} buy/place · ${cap("upgrade")} upgrade twice · ${cap("sell")} sell twice · Esc close`;
+}
+
+export const SHOP_KEYS_TEXT = shopKeysText({});
 
 export function createShopMode(host: HTMLElement, sink: CommandSink, seat: number, options: ShopModeOptions = {}): ShopModePresenter {
   const model = new ShopModeModel(sink, seat, options);
   const doc = host.ownerDocument;
   const root = el(doc, "section", "ic-panel ic-shop ic-shopmode");
+  root.setAttribute("data-theme-art", "panel");
+  trackFocus(root);
   root.dataset.ui = "shop-mode";
   root.dataset.keepout = "";
   root.hidden = true;
   root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", "Shop (keyboard)");
   const head = el(doc, "div", "ic-shop__head");
-  const title = el(doc, "span", "ic-shop__title", "Shop " + keyCap("Backquote"));
-  const money = el(doc, "span", "ic-shop__money");
-  head.append(title, money);
-  const items = el(doc, "div", "ic-shop__row");
-  const rows = el(doc, "div", "ic-shop__row");
-  const message = el(doc, "div", "ic-shop__msg");
-  const keys = el(doc, "div", "ic-shop__keys", SHOP_KEYS_TEXT);
-  root.append(head, items, rows, message, keys);
+  let map = options.keymap?.() ?? {};
+  const heading = () => doc.documentElement?.dataset.keyHints === "off" ? "Shop" : "Shop " + keyCap(keyFor("shop", map));
+  const title = el(doc, "span", "ic-shop__title", heading());
+  head.append(title);
+  const view=createShopView(root,head,{
+    tab(index){ held=-1; focusSlot=false; model.pick(index); model.message=""; moveFocus=true; options.onCursor?.(-1); },
+    item:selectItem,row:activate,
+    focusItem(index){ focusSlot=false; if(index!==model.item) model.pick(index); },
+    focusRow(index){
+      focusSlot=true;
+      if(held>=0 && model.item!==held)model.pick(held);
+      if(index!==model.row)model.point(index);
+    },
+  });
   host.append(root);
   let drawnKey = "";
+  let held = -1;
+  let focusSlot = false;
+  let moveFocus = false;
+
+  function selectItem(index: number): void {
+    model.pick(index);
+    const target = model.rows().findIndex(row => model.accepts(row));
+    focusSlot = target >= 0;
+    held = focusSlot ? index : -1;
+    if (focusSlot) {
+      model.point(target);
+      model.message = "";
+    } else model.handleAction("enter");
+    moveFocus = true;
+  }
+
+  function activate(index: number): void {
+    model.point(index);
+    if (held >= 0) model.pick(held);
+    // Built slots are for upgrade/sell. A consumable is only bought on its item.
+    if (held >= 0 || isMechanism(shopItems()[model.item]!)) model.handleAction("enter");
+    held = -1;
+    focusSlot = false;
+    moveFocus = true;
+  }
+
+  function navigate(action: KeyAction): boolean {
+    const active=doc.activeElement as HTMLElement|null;
+    if((action==="enter"||action==="ultimate") && active?.matches('[role="tab"]') && root.contains(active)){
+      active.click(); return true;
+    }
+    if (action === "escape") return model.handleAction(action);
+    if (action === "enter") {
+      if (focusSlot || (model.rows()[model.row]?.mech && !doc.activeElement?.matches(".ic-shop__item"))) activate(model.row);
+      else selectItem(model.item);
+      return true;
+    }
+    if (action === "arrow-left" || action === "arrow-right") {
+      held = -1;
+      focusSlot = false;
+      moveFocus = true;
+    }
+    if (action === "arrow-up" || action === "arrow-down") {
+      if (held >= 0 && model.item !== held) model.pick(held);
+      const rows = model.rows();
+      const direction = action === "arrow-up" ? -1 : 1;
+      const placing = rows.some(row => model.accepts(row));
+      for (let step = 1; step <= rows.length; step++) {
+        const next = (model.row + rows.length + direction * step) % rows.length;
+        const row = rows[next]!;
+        if (placing ? model.accepts(row) : row.mech !== null) {
+          held = placing ? model.item : -1;
+          focusSlot = moveFocus = true;
+          model.point(next);
+          model.message = "";
+          return true;
+        }
+      }
+      return true;
+    }
+    return model.handleAction(action);
+  }
 
   const draw = (world: World): void => {
-    const list = shopItems();
+    if (!model.isOpen) {
+      if (drawnKey !== "") setShown(root, false);
+      held = -1;
+      focusSlot = moveFocus = false;
+      drawnKey = "";
+      return;
+    }
+    const current = options.keymap?.() ?? map;
+    if (current !== map || title.textContent !== heading()) {
+      map = current;
+      setText(title, heading());
+      drawnKey="";
+    }
+    const list = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
     const rowList = model.rows();
     const wallet = linhSaOf(world, seat);
-    const key = [model.isOpen, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, list.join(","), rowList.map(rowLabel).join("|")].join("/");
-    if (key === drawnKey) return;
+    const key = [held, focusSlot, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, list.map(item => item.price).join(","), rowList.map(rowLabel).join("|")].join("/");
+    if (key === drawnKey && !moveFocus) return;
+    const restore = moveFocus || (doc.activeElement && root.contains(doc.activeElement));
+    moveFocus = false;
     drawnKey = key;
-    setShown(root, model.isOpen);
-    if (!model.isOpen) return;
-    setText(money, "Gold " + viNumber(wallet));
-    items.replaceChildren(
-      ...list.map((id, k) => {
-        const price = itemPrice(id);
-        const node = el(doc, "div", "ic-btn ic-shop__item" + (k === model.item ? " is-cursor" : "") + (price !== null && price > wallet ? " is-poor" : ""));
-        node.append(el(doc, "b", "", itemName(id)), el(doc, "span", "ic-shop__price", price === null ? "—" : viNumber(price)));
-        return node;
-      }),
-    );
-    rows.replaceChildren(
-      ...rowList.map((row, k) => {
-        const node = el(doc, "div", "ic-btn ic-shop__slot" + (k === model.row ? " is-cursor" : ""));
-        node.append(el(doc, "b", "", rowLabel(row)));
-        return node;
-      }),
-    );
-    setText(message, model.message);
-    setClass(message, "is-confirm", model.confirm !== null);
+    setShown(root, true);
+    const row=rowList[model.row];
+    if(focusSlot && (!row || (!row.mech && !model.accepts(row,held)))){
+      focusSlot=false;
+      options.onCursor?.(-1);
+    }
+    view.render({item:model.item,held,selected:focusSlot?model.row:-1,rows:rowList,wallet,
+      prices:list.map(i=>i.price),map,message:model.message,confirming:!!model.confirm});
+    if(restore){
+      const selector=focusSlot?'[data-row="'+model.row+'"]':'[data-item="'+shopItems()[model.item]+'"]';
+      const current=root.querySelector<HTMLElement>(selector);
+      current?.focus({preventScroll:true});
+      if(current)view.reveal(current);
+    }
   };
 
   return {
@@ -404,10 +503,10 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
     get isOpen() {
       return model.isOpen;
     },
-    open: () => model.open(),
-    close: () => model.close(),
+    open: () => { options.onOpen?.(); model.open(); moveFocus=true; },
+    close: () => { held=-1; focusSlot=false; model.close(); setShown(root, false); drawnKey = ""; },
     handleLetter: (letter) => model.handleLetter(letter),
-    handleAction: (action) => model.handleAction(action),
+    handleAction: navigate,
     onEvents(_events: readonly SimEvent[], world: World): void {
       model.setWorld(world);
     },
@@ -423,6 +522,7 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
     },
     dispose(): void {
       model.close();
+      view.dispose();
       root.remove();
     },
   };

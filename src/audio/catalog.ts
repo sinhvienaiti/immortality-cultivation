@@ -50,6 +50,8 @@ export interface SoundCard {
   readonly shortLengthMs?: number;
   /** UI files use −20 LUFS-M; grade/backlash files carry T5 levels. */
   readonly gainDb?: number;
+  /** Playback-rate range (default 0.97–1.03); voices keep a narrower 0.98–1.02. */
+  readonly pitch?: readonly [number, number];
 }
 
 const card = (id: string, purpose: string, shape: [string, string, string, string], size: SoundSize, lengthMs: number, bus: AudioBus, priority: SoundCard["priority"], milestone: SoundMilestone = "M0a", silent = true, gainDb = 0): SoundCard => ({
@@ -394,3 +396,25 @@ export const SOUNDS: readonly SoundCard[] = BASE_SOUNDS.map(card => {
   return { ...card, silent: false, files: source.files.slice(0, 3), gainDb: route.gainDb,
     lengthMs: Math.min(card.lengthMs, source.lengthMs) };
 });
+
+/**
+ * xa108: the four approved Firefly Speech callouts (docs/work/tasks/callouts.md), two
+ * mastered takes each (scripts/audio/build-callouts.py: -16 LUFS-I, <= -1 dBTP). They sit
+ * on the pronunciation bus (the voice slider) at the top priority, outside SOUNDS so the
+ * canon §22 groups keep their counts. The trims put each line ~3 LU above its kiem-* cue at
+ * the same instant (dash matches k1: the kiem-dash window is near silent). NOT LISTENED.
+ */
+const callout = (id: string, purpose: string, lengthMs: number, gainDb: number): SoundCard => ({
+  id, purpose, shape: { prepare: "—", attack: "recorded voice onset", body: "spoken line", tail: "short room tail" },
+  size: "medium", lengthMs, bus: "pronunciation", priority: 1, milestone: "M0a", silent: false, gainDb,
+  pitch: [.98, 1.02], files: [1, 2].map(n => `/assets/immortality-cultivation/audio/sfx/callouts/${id}-${n}.ogg`),
+});
+export const CALLOUT_SOUNDS: readonly SoundCard[] = [
+  callout("callout-k1", "Sword Qi, Strike! (ô 1)", 1930, -15.5),
+  callout("callout-dash", "Flash Step! (Lưu Quang Bộ)", 1360, -15.5),
+  callout("callout-ult", "Milky-Way Sword Rain! (tối thượng)", 1950, -8.3),
+  callout("callout-twin", "Twin Dragons, Seize the Pearl! (Song Long)", 2400, -12.5),
+];
+/** Which callout may cut a sounding one: higher rank wins, equal or lower is dropped. */
+export const CALLOUT_RANK: Readonly<Record<string, number>> = { "callout-k1": 1, "callout-dash": 2, "callout-ult": 3, "callout-twin": 3 };
+export const calloutCard = (id: string): SoundCard | undefined => CALLOUT_SOUNDS.find(card => card.id === id);

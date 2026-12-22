@@ -1,8 +1,9 @@
+import { cycle, rows } from "../../src/ui/settings/rows";
 import { describe, expect, it, vi } from "vitest";
 import { defaultValue, LETTER_TATTOOS, WORD_STYLES, saveKey, loadKey, migrate } from "../../src/app/storage";
 import { letterTattooPlacement, LETTER_TATTOO_NAMES, LETTER_TATTOO_SOURCES, tattooFaceColour, TATTOO_BACKGROUND } from "../../src/ui/letter-tattoo";
 import { textContrast } from "../../src/ui/hud-legibility";
-import { MenuModel, MENU_ITEMS } from "../../src/ui/menu";
+
 import { createWordFlight } from "../../src/ui/word-flight";
 import { wordInkCache, WORD_STYLE_RECIPES } from "../../src/ui/word-style";
 import { TestDocument } from "./word-fx-dom";
@@ -22,13 +23,11 @@ describe("xa65 per-letter engraving", () => {
   });
   it("exposes only the selected motifs and cycles the English Settings row both ways", () => {
     expect(Object.values(LETTER_TATTOO_SOURCES)).toEqual(["T-A", "T-C", "T-E", "T-H", "T-I", "T-J"]);
-    let settings = defaultValue("settings");
-    const model = new MenuModel({ settings: () => settings, onSettings: patch => { settings = { ...settings, ...patch }; } });
-    model.open(); model.cursor = MENU_ITEMS.findIndex(item => item.id === "letterTattoo");
-    expect(MENU_ITEMS[model.cursor]?.label).toBe("Letter Tattoo");
-    model.handleAction("arrow-left", 0); expect(settings.letterTattoo).toBe("butterfly");
-    model.handleAction("arrow-right", 0); expect(model.valueOf("letterTattoo")).toBe("None");
-    for (const id of LETTER_TATTOOS.slice(1)) { model.handleAction("enter", 0); expect(model.valueOf("letterTattoo")).toBe(LETTER_TATTOO_NAMES[id]); }
+    const row=rows.typing.find(r=>r.id==="letterTattoo")!;
+    expect(row.label).toBe("Letter tattoo");
+    expect(cycle(row,"none",-1)).toBe("butterfly");
+    expect(cycle(row,"butterfly",1)).toBe("none");
+    expect(LETTER_TATTOOS.map(id=>row.choices![id])).toEqual(Object.values(LETTER_TATTOO_NAMES));
   });
   it("varies by letter and position, stays seeded, and skips fragile strokes", () => {
     for (const thin of ["i", "l", "t", "j", "I", " ", "7"]) expect(letterTattooPlacement(thin, 3)).toBeNull();

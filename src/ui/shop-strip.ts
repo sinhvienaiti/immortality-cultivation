@@ -10,11 +10,15 @@
  * The click logic (`ShopStripModel`) is pure and tested in node.
  * Owner: Lane 6.
  */
+import { createShopView } from "./shop-view";
+import { trackFocus } from "./theme/art-css";
+
 import type { CommandSink, FrameInfo, Presenter } from "../app/contracts";
 import type { ShopModePanel } from "../app/input-router";
 import type { SimEvent, World } from "../content/types";
 import { canShop, isMechanism, itemName, itemPrice, linhSaOf, rowLabel, shopItems, ShopModeModel, type ShopModeModelOptions } from "./shop-mode";
-import { el, setClass, setShown, setText, uiButton, viNumber } from "./skin";
+import { keyFor } from "./menu";
+import { el, keyCap, setClass, setShown, setText } from "./skin";
 
 /** The strip's clicks over a ShopModeModel (pure). */
 export class ShopStripModel {
@@ -27,6 +31,7 @@ export class ShopStripModel {
   clickItem(index: number): void {
     const id = shopItems()[index];
     if (id === undefined) return;
+    this.selected = -1;
     this.shop.pick(index);
     if (isMechanism(id)) {
       this.armed = this.armed === index ? -1 : index;
@@ -68,11 +73,13 @@ export class ShopStripModel {
 
 export interface ShopStripOptions extends ShopModeModelOptions {
   /** Shop mode: the strip hides while it is open. */
+  readonly onOpen?: () => void;
   readonly mode?: ShopModePanel;
 }
 
 export interface ShopStripPresenter extends Presenter {
   readonly model: ShopStripModel;
+  close(restore?: boolean): void;
 }
 
 export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: number, options: ShopStripOptions = {}): ShopStripPresenter {
@@ -80,21 +87,52 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
   const model = new ShopStripModel(shop);
   const doc = host.ownerDocument;
   const root = el(doc, "section", "ic-panel ic-shop");
+  trackFocus(root);
   root.dataset.ui = "shop-strip";
   root.dataset.keepout = "";
   root.hidden = true;
   root.setAttribute("aria-label", "Shop");
   const head = el(doc, "div", "ic-shop__head");
   const title = el(doc, "span", "ic-shop__title", "Shop");
-  const money = el(doc, "span", "ic-shop__money");
-  const hint = el(doc, "span", "ic-shop__keys", "` keyboard shop");
-  head.append(title, money, hint);
-  const itemsRow = el(doc, "div", "ic-shop__row");
-  const slotsRow = el(doc, "div", "ic-shop__row");
-  const actions = el(doc, "div", "ic-shop__row");
-  const message = el(doc, "div", "ic-shop__msg");
-  root.append(head, itemsRow, slotsRow, actions, message);
-  host.append(root);
+  let map = options.keymap?.() ?? {};
+  head.append(title);
+  root.dataset.themeArt="panel";
+  const view=createShopView(root,head,{
+    tab(index){model.reset();shop.pick(index);shop.message="";redraw();root.querySelector<HTMLElement>("[data-item]")?.focus()},
+    item(index){model.clickItem(index);redraw()},
+    row(index){model.clickRow(index);redraw()},
+    act(action){model.act(action);redraw()},
+  });
+  view.legend(map);
+  const handle = el(doc,"button","ic-shop-handle");
+  handle.type = "button";
+  handle.dataset.keepout = "";
+  handle.dataset.tier = "quiet";
+  trackFocus(handle);
+  const cap = el(doc,"kbd","",keyCap(keyFor("shop",map)));
+  handle.append(el(doc,"span","","Shop"), cap);
+  handle.hidden = true;
+  handle.setAttribute("aria-expanded","false");
+  host.append(handle,root);
+  let expanded = false;
+  let phase: World["phase"] | undefined;
+  function close(restore = false): void {
+    expanded = false;
+    model.reset();
+    setShown(root, false);
+    drawnKey = "";
+    handle.setAttribute("aria-expanded","false");
+    if (restore) handle.focus();
+  }
+  handle.addEventListener("click", () => {
+    if (handle.hidden) return;
+    if (options.mode?.isOpen) { options.mode.close(); return close(true); }
+    if (expanded) return close(true);
+    options.onOpen?.();
+    expanded = true;
+    handle.setAttribute("aria-expanded","true");
+    redraw();
+  });
   let drawnKey = "";
   let lastWorld: World | null = null;
 
@@ -102,67 +140,54 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
     drawnKey = "";
     if (lastWorld !== null) draw(lastWorld, true);
   };
-  const upgradeButton = uiButton(doc, "ic-shop__act", () => {
-    model.act("upgrade");
-    redraw();
-  });
-  upgradeButton.textContent = "Upgrade";
-  const sellButton = uiButton(doc, "ic-shop__act", () => {
-    model.act("sell");
-    redraw();
-  });
-  sellButton.textContent = "Sell";
-  actions.append(upgradeButton, sellButton);
-
   function draw(world: World, shown: boolean): void {
-    const items = shopItems();
+    if (!shown) {
+      if (drawnKey !== "") setShown(root, false);
+      drawnKey = "";
+      return;
+    }
+    const items = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
     const rows = shop.rows();
     const wallet = linhSaOf(world, seat);
-    const key = [shown, model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, items.join(","), rows.map(rowLabel).join("|")].join("/");
+    const key = [model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, items.map(item => item.price).join(","), rows.map(rowLabel).join("|")].join("/");
     if (key === drawnKey) return;
     drawnKey = key;
-    setShown(root, shown);
+    setShown(root, true);
     setClass(root, "is-placing", model.armed >= 0);
-    if (!shown) return;
-    setText(money, "Gold " + viNumber(wallet));
-    itemsRow.replaceChildren(
-      ...items.map((id, k) => {
-        const price = itemPrice(id);
-        const button = uiButton(doc, "ic-shop__item" + (k === model.armed ? " is-cursor" : "") + (price !== null && price > wallet ? " is-poor" : ""), () => {
-          model.clickItem(k);
-          redraw();
-        });
-        button.dataset.item = id;
-        button.append(el(doc, "b", "", itemName(id)), el(doc, "span", "ic-shop__price", price === null ? "—" : viNumber(price)));
-        return button;
-      }),
-    );
-    slotsRow.replaceChildren(
-      ...rows.map((row, k) => {
-        const armed = model.armed >= 0 && row.kind === "mech" && row.mech === null;
-        const button = uiButton(doc, "ic-shop__slot" + (k === model.selected ? " is-cursor" : "") + (armed ? " is-armed" : ""), () => {
-          model.clickRow(k);
-          redraw();
-        });
-        button.dataset.row = String(k);
-        button.append(el(doc, "b", "", rowLabel(row)));
-        return button;
-      }),
-    );
-    setShown(actions, model.selected >= 0);
-    setText(message, shop.message);
-    setClass(message, "is-confirm", shop.confirm !== null);
+    const active = doc.activeElement as HTMLElement | null;
+    const restore = active && root.contains(active) ? active.dataset : null;
+    if(model.selected>=0 && !rows[model.selected]?.mech){model.selected=-1;options.onCursor?.(-1)}
+    view.render({item:shop.item,held:model.armed,selected:model.selected,rows,wallet,
+      prices:items.map(i=>i.price),map,message:shop.message,confirming:!!shop.confirm});
+    if(restore){
+      const attr=restore.action?"action":restore.row?"row":"item";
+      const target=root.querySelector<HTMLElement>('[data-'+attr+'="'+restore[attr]+'"]:enabled')
+        ??root.querySelector<HTMLElement>('[data-item="'+shopItems()[shop.item]+'"]');
+      target?.focus({preventScroll:true});
+      if(target)view.reveal(target);
+    }
   }
 
   return {
-    model,
+    model, close,
     onEvents(_events: readonly SimEvent[], world: World): void {
       shop.setWorld(world);
     },
     frame(world: World, _info: FrameInfo): void {
       shop.setWorld(world);
       lastWorld = world;
-      const shown = canShop(world.phase) && !(options.mode?.isOpen ?? false);
+      if (world.phase !== phase || (expanded && options.mode?.isOpen)) close();
+      phase = world.phase;
+      setShown(handle, canShop(phase));
+      const nextMap = options.keymap?.() ?? map;
+      if (nextMap !== map) {
+        map = nextMap;
+        setText(cap, keyCap(keyFor("shop",map)));
+        view.legend(map); drawnKey="";
+      }
+      const open = String(expanded || !!options.mode?.isOpen);
+      if (handle.getAttribute("aria-expanded") !== open) handle.setAttribute("aria-expanded",open);
+      const shown = expanded && !handle.hidden && !options.mode?.isOpen;
       if (!shown) model.reset();
       if (shop.confirm !== null && shop.confirm.until < (options.now?.() ?? globalThis.performance?.now() ?? 0)) {
         shop.confirm = null;
@@ -171,6 +196,8 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
       draw(world, shown);
     },
     dispose(): void {
+      handle.remove();
+      view.dispose();
       root.remove();
     },
   };

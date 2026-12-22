@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bindingsFor, createInputRouter, type KeyPanel, type RouterOptions, type ShopModePanel } from "../../src/app/input-router";
+import { KEYS } from "../../src/content/rules";
 import type { LocalInput, SimCommand } from "../../src/content/types";
 
 /** canon §5.1, D45, M0A_PLAN §6.9: the key router's order, shop mode on `, arrows to `local`. */
@@ -181,6 +182,16 @@ describe("input router", () => {
     t.down("KeyO", "ô");
     expect(t.commands).toEqual([]);
     expect(ime).toBe(2);
+  });
+
+  it("repairs one-sided swaps, keeps both default Enter keys and protects Escape", () => {
+    const map = bindingsFor({ shop: "Digit1", escape: "Digit4", sell: "Escape" });
+    expect(map.get("Digit1")).toBe("shop");
+    expect(map.get("Backquote")).toBe("item-1");
+    expect(map.get("Enter")).toBe("enter");
+    expect(map.get("NumpadEnter")).toBe("enter");
+    expect(map.get("Escape")).toBe("escape");
+    expect(new Set(map.values())).toEqual(new Set(KEYS.map(key => key.action)));
   });
 
   it("remaps command keys from settings; letters never bind", () => {

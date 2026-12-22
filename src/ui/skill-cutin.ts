@@ -28,7 +28,7 @@ export function createSkillCutin(host: HTMLElement, options: { readonly assets: 
     if (options.realmOpen?.()) doc.body.dataset.realm = "open";
     else delete doc.body.dataset.realm;
   };
-  Object.assign(root.style, { position: "fixed", inset: "0", zIndex: String(CUTIN_Z), display: "grid", placeItems: "center", pointerEvents: "none", fontFamily: "'Cormorant Garamond', Georgia, serif", backgroundColor: "rgba(5, 19, 26, 0.6)", backdropFilter: "blur(12px)" });
+  Object.assign(root.style, { position: "fixed", inset: "0", zIndex: String(CUTIN_Z), display: "grid", placeItems: "center", pointerEvents: "none", fontFamily: "'Cormorant Garamond', Georgia, serif", backgroundColor: "var(--th-cutin-veil-long)", backdropFilter: "blur(12px)" });
   root.hidden = true; host.append(root);
   let until = 0, started = 0, duration = 0, long = false;
   return {
@@ -40,7 +40,7 @@ export function createSkillCutin(host: HTMLElement, options: { readonly assets: 
       long = !!image && !request.quick && (request.grade === "heaven-sent" || request.grade === "mastery");
       const backlash = request.grade === "backlash";
       root.dataset.presentation = long ? "cutin" : backlash ? "backlash" : "finish";
-      root.style.backgroundColor = long ? "rgba(5, 19, 26, 0.6)" : "rgba(5, 19, 26, 0.18)";
+      root.style.backgroundColor = long ? "var(--th-cutin-veil-long)" : "var(--th-cutin-veil-short)";
       root.style.backdropFilter = long ? "blur(12px)" : "none";
       duration = long ? grade.cutInMs : backlash ? REALM_BACKLASH_MS : REALM_FINISH_MS; started = now; until = now + duration;
       if (long) {
@@ -60,11 +60,11 @@ export function createSkillCutin(host: HTMLElement, options: { readonly assets: 
         const seconds = request.sealMs !== undefined && Number.isFinite(request.sealMs) && request.sealMs > 0 ? ` · ${Math.ceil(request.sealMs / 1000)} s` : "";
         const label = node(doc, "div", "finish-label", backlash ? `Backlash · sealed${seconds}` : `${grade.name} · ${TALISMANS[request.talisman].name}`);
         dress(label, options.assets, "label-plaque");
-        Object.assign(label.style, { position: "absolute", display: "grid", placeItems: "center", borderWidth: "12px", color: "#f2e9ce", textShadow: "0 1px 2px #071b1d", whiteSpace: "nowrap", fontWeight: "700" }); root.append(label);
+        Object.assign(label.style, { position: "absolute", display: "grid", placeItems: "center", borderWidth: "12px", color: "var(--th-realm-metric-ivory)", textShadow: "0 1px 2px var(--th-cutin-shadow)", whiteSpace: "nowrap", fontWeight: "700" }); root.append(label);
       }
       const badge = node(doc, "div", "grade-badge", grade.name);
       Object.assign(badge.style, { backgroundImage: `url("${options.assets.url("grade-badge")}")`, backgroundSize: "100% 100%", backgroundRepeat: "no-repeat" });
-      Object.assign(badge.style, { position: "absolute", display: "grid", placeItems: "center", boxSizing: "border-box", whiteSpace: "nowrap", fontWeight: "700", color: request.grade === "backlash" ? "#df7664" : "#ffe298", textShadow: "0 2px 6px #000" });
+      Object.assign(badge.style, { position: "absolute", display: "grid", placeItems: "center", boxSizing: "border-box", whiteSpace: "nowrap", fontWeight: "700", color: request.grade === "backlash" ? "var(--th-realm-metric-cinnabar)" : "var(--th-realm-metric-gold)", textShadow: "0 2px 6px var(--th-cutin-badge-shadow)" });
       root.append(badge);
       this.frame(now);
     },

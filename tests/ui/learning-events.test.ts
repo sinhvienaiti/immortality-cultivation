@@ -245,3 +245,56 @@ describe("the match's word source (canon §17.1, §25)", () => {
     expect(fallback.gloss.get("good")?.vi).toBe("tốt; hay");
   });
 });
+
+
+describe("Always meaning reaches the simulation and learning events", () => {
+  it("marks every active word and reports a shown meaning as hintUsed", async () => {
+    const { makeWorld, key } = await import("../typing/world-fixture");
+    const { stepWords, typeKey } = await import("../../src/sim/words");
+    const { applyCommand } = await import("../../src/sim/world");
+    const { banQuyetView } = await import("../../src/ui/ban-quyet");
+    const fx = makeWorld({ phase: "wave" });
+    stepWords(fx.world);
+    applyCommand(fx.world, { type: "learn-meaning", seat: 0, enabled: true });
+    const active = fx.world.words.live.filter(e => e.kitSlot >= 0);
+    expect(active.length).toBeGreaterThan(0);
+    expect(active.every(e => e.hint)).toBe(true);
+    const view = banQuyetView(fx.world, 0, () => ({ vi: "nghĩa tiếng Việt", ipa: "" }), true);
+    expect(view.slots.filter(c => c.state === "ready").every(c => c.note === "nghĩa tiếng Việt")).toBe(true);
+    const entry = active[0]!;
+    for (const letter of entry.text) typeKey(fx.world, key(fx.world, letter));
+    const event = fx.of("word-complete")[0]!;
+    expect(event).toBeDefined();
+    expect(typedWordEvent(event, "2026-12-08T00:00:00Z").hintUsed).toBe(true);
+  });
+
+  it("applies Always before dealing and restores preset hints when switched Off", async () => {
+    const { makeWorld } = await import("../typing/world-fixture");
+    const { stepWords } = await import("../../src/sim/words");
+    const { applyCommand } = await import("../../src/sim/world");
+    const baseline = makeWorld({ phase: "wave" }).world;
+    const enabled = makeWorld({ phase: "wave" }).world;
+    applyCommand(enabled, { type: "learn-meaning", seat: 0, enabled: true });
+    stepWords(baseline);
+    stepWords(enabled);
+    expect(enabled.words.live.filter(e => e.kitSlot >= 0).every(e => e.hint)).toBe(true);
+    applyCommand(enabled, { type: "learn-meaning", seat: 0, enabled: false });
+    expect(enabled.words.live).toEqual(baseline.words.live);
+  });
+});
+
+
+it("replays Learning changes through the match runner", async () => {
+  const { createMatchRunner, replayCheck } = await import("../../src/app/match");
+  const { THANH_THACH_AI } = await import("../../src/content/data/stage-m0a");
+  const { makeWorld } = await import("../typing/world-fixture");
+  const header = { ...makeWorld().world.header, stageId: THANH_THACH_AI.id };
+  const runner = createMatchRunner(header, THANH_THACH_AI);
+  runner.send({ type: "learn-meaning", seat: 0, enabled: true });
+  runner.send({ type: "start" });
+  for (let k = 0; k < 10; k++) runner.tick();
+  expect(runner.world.words.live.filter(e => e.kitSlot >= 0).every(e => e.hint)).toBe(true);
+  runner.send({ type: "learn-meaning", seat: 0, enabled: false });
+  runner.tick();
+  expect(replayCheck(runner).same).toBe(true);
+});

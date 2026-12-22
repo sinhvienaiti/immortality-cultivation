@@ -166,3 +166,16 @@ it("604 pouch shares correct-letter, wrong-letter and reduced-motion feedback", 
   doc.documentElement.dataset.motion = "reduce"; frame(350); frame(550);
   expect(node.find(cls("ic-bq__word"))!.children.every(n => n.style.getPropertyValue("transform") === "scale(1)")).toBe(true);
 });
+
+it("does not add a second ready animation to talisman wings",()=>{
+  const {world,doc,host,frame}=setup();
+  const animate=vi.fn(()=>({}));
+  const create=doc.createElement.bind(doc);
+  doc.createElement=tag=>Object.assign(create(tag),{animate});
+  frame();
+  const entry=slotEntry(world,0,2)!;
+  entry.state="cooldown"; entry.until=world.tick+120; frame(10);
+  entry.state="ready";frame(2100);
+  expect(host.find(cls("ic-bq__ready"))).toBeUndefined();
+  expect(animate).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { menuIcon } from "./key-legend";
 import { installStyle, node } from "./learning-frame";
 
 const STYLE_ID = "ic-panel-style";
@@ -5,30 +6,40 @@ const STYLE_ID = "ic-panel-style";
 export const PANEL_CSS = `
 .ic-lpanel {
   position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 60; box-sizing: border-box;
-  width: min(92vw, calc(560px * var(--ui, 1))); padding: calc(18px * var(--ui, 1)) calc(24px * var(--ui, 1));
-  display: grid; justify-items: center; gap: calc(8px * var(--ui, 1)); pointer-events: auto;
-  background: rgba(14, 18, 24, 0.96); color: #F2EBDD; border: 2px solid rgba(242, 235, 221, 0.25); border-radius: calc(12px * var(--ui, 1));
-  font-family: var(--kit-font-battle); transform: none; animation: none;
+  width: min(92vw, calc(680px * var(--ui, 1))); padding: calc(20px * var(--ui, 1)) calc(30px * var(--ui, 1));
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(10px * var(--ui, 1)); pointer-events: auto;
+  color: var(--th-text); font-family: var(--kit-font-battle); text-align: center; outline: none;
+  --review-body: calc(max(18px, 18px * var(--ui, 1)) * var(--ic-text-scale, 1));
+  --review-caption: calc(max(14px, 14px * var(--ui, 1)) * var(--ic-text-scale, 1));
 }
 .ic-lpanel[hidden] { display: none; }
-.ic-lpanel__title { font-size: max(12px, calc(15px * var(--ui, 1))); font-weight: 700; letter-spacing: 0.04em; color: #CFC6B3; }
-.ic-lpanel__step { font-size: max(12px, calc(13px * var(--ui, 1))); color: #B9AE95; }
-.ic-lpanel__word { font-size: calc(40px * var(--ui, 1) * var(--ic-text-scale, 1)); font-weight: 700; }
-.ic-lpanel__ipa { font-family: var(--kit-font-ipa); font-size: calc(20px * var(--ui, 1)); color: #CFC6B3; }
-.ic-lpanel__word:empty, .ic-lpanel__ipa:empty, .ic-lpanel__mean:empty, .ic-lpanel__choices:empty { display: none; }
-.ic-lpanel__mean { font-size: calc(20px * var(--ui, 1)); text-align: center; }
+.ic-lpanel__title { font-size: calc(22px * var(--ui, 1) * var(--ic-text-scale, 1)); letter-spacing: .04em; }
+.ic-lpanel__step { font-size: var(--review-caption); color: var(--th-text-muted); }
+.ic-lpanel__word { font: 700 calc(40px * var(--ui, 1) * var(--ic-text-scale, 1))/1.2 var(--th-font-display); color: var(--th-text-title); }
+.ic-lpanel__ipa { font-family: var(--kit-font-ipa); color: var(--th-text-muted); }
+.ic-lpanel__word:empty, .ic-lpanel__ipa:empty, .ic-lpanel__mean:empty, .ic-lpanel__choices:empty, .ic-lpanel__result:empty { display: none; }
+.ic-lpanel__mean, .ic-lpanel__ipa, .ic-lpanel__result { font-size: var(--review-body); line-height: 1.3; }
 .ic-lpanel__answer { min-height: calc(44px * var(--ui, 1)); font-size: calc(32px * var(--ui, 1)); font-weight: 700; letter-spacing: 0.12em; color: var(--kit-typing); }
 .ic-lpanel__answer:empty { display: none; }
-.ic-lpanel__answer .b { color: rgba(242, 235, 221, 0.35); }
-.ic-lpanel__answer .x { color: #FFB4B4; text-decoration: underline wavy rgba(255, 140, 170, 0.8); }
-.ic-lpanel__choices { display: grid; gap: 6px; width: 100%; }
-.ic-lpanel__choice { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid rgba(242, 235, 221, 0.3); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: calc(18px * var(--ui, 1)); text-align: left; cursor: pointer; }
-.ic-lpanel__key { font-weight: 800; border: 1px solid rgba(242, 235, 221, 0.5); border-radius: 3px; padding: 0 5px; }
-.ic-lpanel__result { min-height: calc(22px * var(--ui, 1)); font-size: calc(17px * var(--ui, 1)); font-weight: 700; }
+.ic-lpanel__answer .b { color: var(--th-review-blank); }
+.ic-lpanel__answer .x { color: var(--th-review-wrong); text-decoration: underline wavy var(--th-review-wavy); }
+.ic-lpanel__choices { display: grid; gap: 7px; width: 100%; }
+.ic-lpanel button { display: flex; align-items: center; gap: 10px; font: 700 var(--review-body)/1.25 var(--kit-font-battle); }
+.ic-lpanel__choice { padding: 7px 18px; border: 0; text-align: left; }
+.ic-lpanel__result { font-weight: 700; }
 .ic-lpanel__result.is-right { color: var(--kit-typing); }
-.ic-lpanel__result.is-wrong { color: #FFB4B4; }
-.ic-lpanel__keys { font-size: max(12px, calc(13px * var(--ui, 1))); color: #B9AE95; }
-.ic-lpanel__listen { cursor: pointer; border: 1px solid rgba(242, 235, 221, 0.4); border-radius: 16px; background: transparent; color: #F2EBDD; padding: 2px 12px; font: inherit; }
+.ic-lpanel__result.is-wrong { color: var(--th-review-wrong); }
+.ic-lpanel__actions, .ic-lpanel__keys { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 22px; }
+.ic-lpanel__actions { margin-block: 10px; }
+.ic-lpanel__keys { font-size: var(--review-caption); color: var(--th-text-muted); gap: 5px 16px; }
+.ic-lpanel__keys span { white-space: nowrap; }
+@media (max-height: 800px) {
+  .ic-lpanel:has(.ic-lpanel__choice):has(.is-wrong) {
+    gap: 4px; padding-block: 12px;
+    & .ic-lpanel__actions { margin-block: 6px; }
+    & .ic-lpanel__choice { padding-block: 5px; }
+  }
+}
 `;
 
 export interface PanelBox {
@@ -42,6 +53,9 @@ export interface PanelBox {
   readonly answer: HTMLElement;
   readonly result: HTMLElement;
   readonly listen: HTMLButtonElement;
+  readonly actions: HTMLElement;
+  readonly submit: HTMLButtonElement;
+  readonly close: HTMLButtonElement;
   readonly keys: HTMLElement;
 }
 
@@ -51,10 +65,19 @@ export function panelBox(host: HTMLElement, label: string): PanelBox {
   installStyle(doc, STYLE_ID, PANEL_CSS);
   const root = node(doc, "div", "ic-lpanel");
   root.hidden = true;
+  root.tabIndex = -1;
+  root.dataset.themeArt = "panel";
   root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", label);
-  const listen = node(doc, "button", "ic-lpanel__listen", "Listen");
-  listen.type = "button";
+  const listen = node(doc, "button", "ic-lpanel__listen");
+  const submit = node(doc, "button", "ic-lpanel__submit");
+  const close = node(doc, "button", "ic-lpanel__close");
+  listen.type = submit.type = close.type = "button";
+  listen.dataset.tier = close.dataset.tier = "secondary";
+  submit.dataset.tier = "primary";
+  listen.setAttribute("aria-label", "Listen again");
+  listen.append(menuIcon(doc, "tab-audio"), doc.createTextNode("Listen"));
   const box: PanelBox = {
     root,
     title: node(doc, "div", "ic-lpanel__title"),
@@ -65,10 +88,11 @@ export function panelBox(host: HTMLElement, label: string): PanelBox {
     choices: node(doc, "div", "ic-lpanel__choices"),
     answer: node(doc, "div", "ic-lpanel__answer"),
     result: node(doc, "div", "ic-lpanel__result"),
-    listen,
+    listen, submit, close,
+    actions: node(doc, "div", "ic-lpanel__actions"),
     keys: node(doc, "div", "ic-lpanel__keys"),
   };
-  root.append(box.title, box.step, box.word, box.ipa, box.mean, box.listen, box.choices, box.answer, box.result, box.keys);
+  root.append(box.title, box.step, box.word, box.ipa, box.mean, box.listen, box.choices, box.answer, box.result, box.actions, box.keys);
   host.append(root);
   return box;
 }

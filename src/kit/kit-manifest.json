@@ -3,7 +3,7 @@
   "kit": "@typing-game/game-kit",
   "kitVersion": "0.1.0",
   "parentCommit": "1cbebb99070c2a701c7b3b10d8ef58a8f4c5c8ad",
-  "parentDirty": false,
+  "parentDirty": true,
   "pinned": null,
   "modules": [
     "platform",
@@ -106,7 +106,7 @@
     "ui/quick-settings/index.ts": "1886465e6ef5a638eeaab930b0fa3642811bd2e68193f1801a39537b6a19e262",
     "ui/quick-settings/keyboard-choices.ts": "51596bbabede738f2aa46ea337bf0df5717b6494e1da90b87ab5b31f9de8c18e",
     "ui/quick-settings/logic.ts": "4aa0a989d49d5c7926bbe813b6fec608636795db49d7266898926c15e0c03f87",
-    "ui/quick-settings/quick-settings.ts": "a3643d789cd65c7edf538f4cb80131ce5ddf2cfbafd8fa95d44dd0ea2b0b0c36",
+    "ui/quick-settings/quick-settings.ts": "d99edd00719267ffa8c10796d84b540d7705933e84a4a5c95f8557755f2d70d7",
     "ui/quick-settings/rows.ts": "364850c08166ae80a93a6028c10506f4f66a382535319589c026831897879827",
     "ui/quick-settings/types.ts": "11ac08e5a6aaa85337452a54cf3c27ee7d62e0374874d16496fa40b2745a0b3a",
     "ui/styles.ts": "5ac3d0b12ddeba0bc61a44a460bf7c6d93a4274e98528fe17df726470cc25b0f",

@@ -91,6 +91,11 @@ describe("when the card shows and what it says", () => {
   it("counts down and says what Enter does (canon §4.1, §5.1)", () => {
     const w = (phase: World["phase"], left: number, preset: World["preset"] = "balanced") => ({ phase, tick: 100, phaseEndsAt: 100 + left * 60, preset });
     expect(footerText(w("prep", 20))).toEqual({ when: "Starts in 20 s", enter: "Enter: start now" });
+    const map = { enter: "Slash" };
+    expect(footerText(w("prep", 20), map).enter).toBe("/: start now");
+    expect(footerText(w("break", 60, "relax"), map).enter).toBe("/: continue");
+    expect(footerText(w("prep", 20), {}).enter).toBe("Enter: start now");
+    expect(footerText(w("break", 60, "relax"), {}).enter).toBe("Enter: continue");
     expect(footerText(w("warning", 5)).when).toBe("Enemies in 5 s");
     expect(footerText(w("break", 12)).when).toBe("Next wave in 12 s");
     expect(PRESETS.relax.breakMs).toBe("enter");

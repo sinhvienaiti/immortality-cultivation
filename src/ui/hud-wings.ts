@@ -36,9 +36,9 @@ export function createHudWings(root: HTMLElement, cells: readonly HTMLElement[])
   const aegisBase = (import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + "/") + "assets/immortality-cultivation/fx/still-mind/";
   const aegisArt = paintedImage(doc, "ic-still-mind-badge-art", aegisBase + "slot-corona.png");
   const aegisNumber = doc.createElement("span");
-  aegis.style.cssText = "position:relative;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;flex:none;margin-left:6px;color:#def8ee;font-size:14px;line-height:1;vertical-align:middle";
+  aegis.style.cssText = "position:relative;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;flex:none;margin-left:6px;color:var(--th-aegis-text);font-size:14px;line-height:1;vertical-align:middle";
   aegisArt.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;mix-blend-mode:screen;opacity:.75;pointer-events:none";
-  aegisNumber.style.cssText = "position:relative;text-shadow:0 1px 3px #000";
+  aegisNumber.style.cssText = "position:relative;text-shadow:0 1px 3px var(--th-aegis-shadow)";
   aegis.append(aegisArt, aegisNumber);
   const flashes = new Map<number, number>();
   const pending = new Set<number>();

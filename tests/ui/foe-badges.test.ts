@@ -83,6 +83,21 @@ describe("approved foe art in one instanced sprite batch", () => {
     badges.dispose();
   });
 
+  it("uploads only the two live badge matrices and roles", () => {
+    const { badges, loads, frame } = fixture();
+    for (const load of loads.values()) load.ready();
+    frame();
+    expect(badges.mesh.count).toBe(2);
+    expect(badges.mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 32 }]);
+    const roles = badges.mesh.geometry.getAttribute("badgeRole") as THREE.InstancedBufferAttribute;
+    expect(roles.updateRanges).toEqual([{ start: 0, count: 2 }]);
+    loads.get(FOE_BADGE_ART.elite!)!.fail();
+    frame();
+    expect(badges.mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 16 }]);
+    expect(roles.updateRanges).toEqual([{ start: 0, count: 1 }]);
+    badges.dispose();
+  });
+
   it("does not load or draw fallback markers when no art is supplied", () => {
     const { badges, loads, frame } = fixture({});
     frame();

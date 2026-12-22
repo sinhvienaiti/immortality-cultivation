@@ -21,21 +21,21 @@ const header = (loadout: Loadout = REQUEST.loadout) => createReplayHeader({ ...R
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 
 describe("slot 4 world/app wiring", () => {
-  it("pins xa90 header and replay bytes for an omitted slot4", () => {
+  it("pins xa166 header and replay bytes for an omitted slot4", () => {
     const h = header();
     const runner = createMatchRunner(h);
     runner.send({ type: "loadout", seat: 0, guard: "ward", tamPhap: "tich-kiem" });
     runner.send({ type: "start" });
     while (runner.world.tick < 1200) runner.tick();
     runner.stop();
-    // Recomputed for xa90; omitted slot4 and simulation hashes remain unchanged.
-    expect(sha(JSON.stringify(h))).toBe("23aa12343b961ff6d8eb365cf38b4a626cb1c693731d60458fc47c8924a4a815");
-    expect(sha(JSON.stringify(runner.replay()))).toBe("5e5203cf4e7e7f0119de1bbb468fd1d39ea0befac7e426236c2c8b4707c335f6");
+    // Recomputed for xa166; omitted slot4 and simulation hashes remain unchanged.
+    expect(sha(JSON.stringify(h))).toBe("5e59b06496500e09ae6cfaa365b3a1ffdbe142fa81201a8326e11d6cbf70a107");
+    expect(sha(JSON.stringify(runner.replay()))).toBe("7458bdd4e0b33a3c275b1fac3a0e30ca180064544c43e136e28f8e2d3964a12a");
     expect(runner.hashes()).toEqual({ world: "9ed49564", local: "709e4606" });
     expect(Object.keys(h.loadout)).toEqual(["guard", "tamPhap"]);
     expect(Object.keys(runner.world.seats[0]!.loadout)).toEqual(["guard", "tamPhap"]);
     expect(replayCheck(runner).same).toBe(true);
-    expect(h.rulesHash).toBe("c62a636f");
+    expect(h.rulesHash).toBe("6b6e80f0");
   });
 
   it("passes an explicit Crescent header through to the seat and skill definition", () => {

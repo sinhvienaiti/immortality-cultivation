@@ -15,7 +15,7 @@
  * a beast → `soft-target` (on the ground: clears it).
  * Owner: step 0 / integration (LANES.md).
  */
-import { KEYS, quantizeOrigin, type KeyAction } from "../content/rules";
+import { KEYS, KEYS_UNUSED, quantizeOrigin, type KeyAction } from "../content/rules";
 import { ARROW_MASK, type BeastRef, type PointU, type SimCommand } from "../content/types";
 import { isComposingKey, typedLetter, vietnameseInputSign } from "../kit/input";
 import type { ActionHandler, CommandSink, LocalSink } from "./contracts";
@@ -124,16 +124,42 @@ const ITEMS: Readonly<Partial<Record<KeyAction, number>>> = { "item-1": 0, "item
 const REPEATING: ReadonlySet<KeyAction> = new Set(["backspace", "arrow-up", "arrow-down", "arrow-left", "arrow-right"]);
 const ACTIONS: ReadonlySet<string> = new Set(KEYS.map((binding) => binding.action));
 
-/** event.code → action, with settings overrides: a remapped action leaves its default key free. Letter keys never bind. */
-export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): ReadonlyMap<string, KeyAction> {
-  const map = new Map<string, KeyAction>();
-  const moved = new Set<string>();
-  for (const [action, code] of Object.entries(keymap)) {
-    if (!ACTIONS.has(action) || code.startsWith("Key")) continue;
-    map.set(code, action as KeyAction);
-    moved.add(action);
+export function bindable(code: string): boolean {
+  if (code === "" || code === "Escape" || code.startsWith("Key")) return false;
+  if (/^(Shift|Control|Alt|Meta|OS)/.test(code)) return false;
+  return !(KEYS_UNUSED as readonly string[]).includes(code);
+}
+
+/** First valid claim wins, including when loading an older settings file. */
+export function sanitizeKeymap(raw: Readonly<Record<string, unknown>>): Record<string, string> {
+  const result: Record<string, string> = {};
+  const claimed = new Set<string>();
+  for (const [action, code] of Object.entries(raw)) {
+    if (!ACTIONS.has(action) || action === "escape" || typeof code !== "string" || !bindable(code) || claimed.has(code)) continue;
+    result[action] = code;
+    claimed.add(code);
   }
-  for (const binding of KEYS) if (!moved.has(binding.action) && !map.has(binding.code)) map.set(binding.code, binding.action);
+  return result;
+}
+
+/** KEYS order makes Enter the primary code when both Enter keys are active. */
+export function primaryCode(bindings: ReadonlyMap<string, KeyAction>, action: KeyAction): string {
+  for (const [code, owner] of bindings) if (owner === action) return code;
+  throw new Error("Missing binding for " + action);
+}
+
+/** Replay overrides as swaps so even a one-sided legacy remap leaves every action reachable. */
+export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): ReadonlyMap<string, KeyAction> {
+  const map = new Map<string, KeyAction>(KEYS.map(({ code, action }) => [code, action]));
+  for (const [name, code] of Object.entries(sanitizeKeymap(keymap))) {
+    const action = name as KeyAction;
+    const other = map.get(code);
+    const oldCode = primaryCode(map, action);
+    // A rebound action has one code. Untouched actions retain their aliases.
+    for (const [key, owner] of map) if (owner === action || owner === other) map.delete(key);
+    if (other && other !== action) map.set(oldCode, other);
+    map.set(code, action);
+  }
   return map;
 }
 

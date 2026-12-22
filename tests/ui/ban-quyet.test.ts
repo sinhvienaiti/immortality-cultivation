@@ -8,7 +8,9 @@ import type { World } from "../../src/content/types";
 import { stepCasts } from "../../src/sim/cast";
 import { resolveCast } from "../../src/sim/skills";
 import { dealSeal, slotEntry, stepWords, typeKey } from "../../src/sim/words";
-import { banQuyetView, slotLabel, wordParts } from "../../src/ui/ban-quyet";
+import type { FrameInfo } from "../../src/app/contracts";
+import { TestDocument } from "./word-fx-dom";
+import { createBanQuyet, banQuyetView, slotLabel, wordParts } from "../../src/ui/ban-quyet";
 import { addBeast, key, makeWorld } from "../typing/world-fixture";
 
 /** canon §6.1–6.3, §12.1, §12.3, D42: what the Bàn Quyết shows. */
@@ -118,4 +120,57 @@ describe("the Bàn Quyết view", () => {
     expect(wordParts("stone", 2)).toEqual({ done: "st", first: "", rest: "one" });
     expect(wordParts("", 0)).toEqual({ done: "", first: "", rest: "" });
   });
+});
+
+it("refreshes a prepared ultimate and all three item keycaps without a new cast", () => {
+  const { world } = makeWorld({ phase: "wave" });
+  stepWords(world);
+  world.seats[0]!.chanNguyenPm = 100_000;
+  stepWords(world);
+  for (const char of slotEntry(world, 0, 5)!.text) typeKey(world, key(world, char));
+  let map: Record<string, string> = {};
+  const host = new TestDocument().createElement("main");
+  const bar = createBanQuyet(host as unknown as HTMLElement, 0, { keymap: () => map });
+  const check = (now: number, note: string, items: string[]) => {
+    bar.frame(world, { now } as FrameInfo);
+    const slot = host.find(n => n.dataset.wordKey === "slot-5")!;
+    expect(slot.find(n => n.classList.contains("ic-bq__note"))!.textContent).toBe(note);
+    expect(host.all(n => n.className === "ic-bq__key").map(n => n.textContent)).toEqual(items);
+  };
+  check(0, "Ultimate ready · Space", ["1", "2", "3"]);
+  map = { ultimate: "Digit9", "item-1": "Digit4", "item-2": "Digit5", "item-3": "Digit6" };
+  check(300, "Ultimate ready · 9", ["4", "5", "6"]);
+  bar.dispose();
+});
+
+it.each(["full","reduce"])("shows a single independent ready corona in %s motion", motion=>{
+  const doc=new TestDocument();
+  doc.documentElement.dataset.motion=motion;
+  const host=doc.createElement("main");
+  const bar=createBanQuyet(host as unknown as HTMLElement,0);
+  const animation={onfinish:()=>{}};
+  const animate=vi.fn(()=>animation);
+  const create=doc.createElement.bind(doc);
+  doc.createElement=tag=>Object.assign(create(tag),{animate});
+  const {world}=makeWorld({phase:"wave"});
+  stepWords(world);
+  const frame=(now:number,w=world)=>bar.frame(w,{now} as FrameInfo);
+  frame(0);
+  expect(animate).not.toHaveBeenCalled();
+  const entry=slotEntry(world,0,1)!;
+  entry.state="cooldown";entry.until=world.tick+30;frame(10);
+  entry.state="ready";frame(510);frame(530);
+  const pulse=host.find(n=>n.className==="ic-bq__ready")!;
+  expect(pulse.parent!.dataset.slot).toBe("1");
+  expect(pulse.parent!.find(n=>n.className==="ic-bq__ring")!.hidden).toBe(true);
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledWith(expect.any(Array),{duration:motion==="reduce"?120:320});
+  expect(JSON.stringify(animate.mock.calls).includes("scale")).toBe(motion==="full");
+  animation.onfinish();
+  expect(host.find(n=>n.className==="ic-bq__ready")).toBeUndefined();
+  entry.state="cooldown";frame(2000);
+  const other=makeWorld({phase:"wave"}).world;
+  stepWords(other);frame(2200,other);
+  expect(animate).toHaveBeenCalledTimes(1);
+  bar.dispose();
 });

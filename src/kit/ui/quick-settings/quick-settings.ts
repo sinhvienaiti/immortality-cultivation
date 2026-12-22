@@ -298,12 +298,12 @@ export class QuickSettings {
     if (!wasBlocking) this.options.onPause?.();
   }
 
-  /** Closes the open panel and starts the countdown to onResume. */
-  close(): void {
+  /** By default count down to onResume. A game taking over the pause can opt out. */
+  close(options?: { resume?: boolean }): void {
     if (this.destroyed || this.current === null) return;
     this.hidePanel(this.current);
     this.current = null;
-    this.resume();
+    if (options?.resume !== false) this.resume();
   }
 
   toggle(panel: QuickPanel): void {

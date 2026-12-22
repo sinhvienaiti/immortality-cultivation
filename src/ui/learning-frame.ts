@@ -117,8 +117,8 @@ const CSS = `
 .ic-learn.is-covered { visibility: hidden; }
 .ic-learn__top { display: flex; align-items: center; gap: calc(8px * var(--ui, 1)); }
 .ic-learn__check { color: var(--kit-typing); font-weight: 800; }
-.ic-learn__badge { font-size: max(11px, calc(11px * var(--ui, 1))); font-weight: 800; padding: 0 5px; border-radius: 3px; background: #E9F7D4; color: #1F3A12; }
-.ic-learn__speak { pointer-events: auto; cursor: pointer; border: 1px solid rgba(242, 235, 221, 0.4); border-radius: 50%; background: transparent; color: var(--kit-learning-muted); width: 26px; height: 26px; font-size: 14px; line-height: 1; }
+.ic-learn__badge { font-size: max(11px, calc(11px * var(--ui, 1))); font-weight: 800; padding: 0 5px; border-radius: 3px; background: var(--th-learn-badge-bg); color: var(--th-learn-badge-text); }
+.ic-learn__speak { pointer-events: auto; cursor: pointer; border: 1px solid var(--th-learn-speak-edge); border-radius: 50%; background: transparent; color: var(--kit-learning-muted); width: 26px; height: 26px; font-size: 14px; line-height: 1; }
 .ic-learn .${LEARNING_FRAME_CLASSES.ipa}:empty, .ic-learn .${LEARNING_FRAME_CLASSES.meaning}:empty, .ic-learn .${LEARNING_FRAME_CLASSES.recent}:empty { display: none; }
 .ic-learn .${LEARNING_FRAME_CLASSES.meaning} { max-width: 100%; text-align: center; }
 .ic-learn .${LEARNING_FRAME_CLASSES.recent} { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

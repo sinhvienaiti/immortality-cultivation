@@ -1,9 +1,8 @@
 import { WINGS_ART } from "../talisman-pouch";
-import { HUD_INK } from "../hud-legibility";
 
 export const HUD_WINGS_CSS = `
 .ic-bq.ic-hud-wings {
-  --hud-ink: ${HUD_INK};
+  --hud-ink: var(--th-hud-ink);
   inset: 0; padding: 0; min-height: 0; display: block; overflow: visible;
   background: none; border: 0; border-radius: 0; pointer-events: none;
 }
@@ -14,7 +13,7 @@ export const HUD_WINGS_CSS = `
 }
 .ic-hud-wings .ic-bq__cell:not(.ic-wing-slot):not(.ic-pouch-cell) { left: 8px; bottom: 10%; width: 180px; }
 .ic-bq.ic-hud-wings.is-dim .ic-bq__cell { opacity: 1; }
-.ic-hud-wings .ic-bq__name, .ic-hud-wings .ic-bq__badge, .ic-hud-wings .ic-bq__ring,
+.ic-hud-wings .ic-bq__name, .ic-hud-wings .ic-bq__badge, .ic-hud-wings .ic-bq__ring, .ic-hud-wings .ic-bq__ready,
 .ic-hud-wings .ic-slot-aura { display: none; }
 .ic-hud-wings .ic-wing-slot > canvas { display: none !important; }
 .ic-hud-wings .ic-bq__word-float { position: absolute; left: 0; top: calc(var(--icon-size) + 8px); width: 100%; z-index: 3; }
@@ -30,8 +29,8 @@ export const HUD_WINGS_CSS = `
 .ic-hud-wings .ic-bq__letter { opacity: 1 !important; }
 .ic-hud-wings .ic-bq__cell.is-preview .ic-bq__word,
 .ic-hud-wings .ic-bq__cell.is-held .ic-bq__word { opacity: 1; }
-.ic-hud-wings .ic-bq__note { font-size: max(14px, calc(14px * var(--ic-text-scale, 1))); color: #f4efe3;
-  position: absolute; top: calc(var(--icon-size) + 46px); width: 100%; z-index: 3; text-shadow: 0 2px 6px #10151b; }
+.ic-hud-wings .ic-bq__note { font-size: max(14px, calc(14px * var(--ic-text-scale, 1))); color: var(--th-hud-note);
+  position: absolute; top: calc(var(--icon-size) + 46px); width: 100%; z-index: 3; text-shadow: 0 2px 6px var(--th-hud-note-shadow); }
 .ic-hud-wings .ic-wing-slot .ic-bq__note { top: calc(var(--icon-size) + 14px + var(--wing-font) * var(--ic-text-scale, 1) * 1.1); }
 .ic-hud-wings .ic-wing-slot[data-unlocked="false"] .ic-bq__word-float,
 .ic-hud-wings .ic-wing-slot[data-unlocked="false"] .ic-bq__note { visibility: hidden; }
@@ -59,9 +58,9 @@ export const HUD_WINGS_CSS = `
 .ic-pouch-cell[data-arrival="true"] .ic-pouch-edge { transform: scale(1.15); filter: brightness(1.6) drop-shadow(0 0 7px var(--tier-color)); }
 .ic-pouch-cell[data-arrival="true"] .ic-pouch-halo { opacity: .9; }
 
-.ic-pouch-count { position: absolute; font-size: 14px; line-height: 20px; font-weight: 700; color: #d8e5ee; text-shadow: 0 2px 5px #080c14; }
-.ic-pouch-action { position: absolute; left: 0; top: calc(var(--pouch-frame) - 14px); width: 100%; font-size: 14px; line-height: 1; letter-spacing: .12em; color: var(--tier-color); text-shadow: 0 2px 5px #080c14; }
-.ic-pouch-quantity { position: absolute; left: calc(50% + var(--pouch-frame) * .38); top: calc(var(--pouch-frame) * .58); z-index: 4; font-size: 15px; font-weight: 800; color: #fff5dc; text-shadow: 0 1px 3px #080c14, 1px 0 3px #080c14; }
+.ic-pouch-count { position: absolute; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--th-pouch-count); text-shadow: 0 2px 5px var(--th-hud-ink); }
+.ic-pouch-action { position: absolute; left: 0; top: calc(var(--pouch-frame) - 14px); width: 100%; font-size: 14px; line-height: 1; letter-spacing: .12em; color: var(--tier-color); text-shadow: 0 2px 5px var(--th-hud-ink); }
+.ic-pouch-quantity { position: absolute; left: calc(50% + var(--pouch-frame) * .38); top: calc(var(--pouch-frame) * .58); z-index: 4; font-size: 15px; font-weight: 800; color: var(--th-pouch-quantity); text-shadow: 0 1px 3px var(--th-hud-ink), 1px 0 3px var(--th-hud-ink); }
 .ic-pouch-seal { z-index: 3; opacity: calc(.65 * var(--pouch-opacity, 1)); }
 .ic-pouch-halo { left: calc(50% - var(--pouch-frame) * .7); top: calc(var(--pouch-frame) * -.2); width: calc(var(--pouch-frame) * 1.4); height: calc(var(--pouch-frame) * 1.4); opacity: calc(.3 * var(--pouch-opacity, 1)); }
 [data-tier="spirit"] .ic-pouch-halo { opacity: calc(.55 * var(--pouch-opacity, 1)); }

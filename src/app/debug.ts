@@ -9,6 +9,7 @@
  * the world.
  * Owner: integration (LANES.md).
  */
+import { TextureUtils, type Texture, type Object3D, type Mesh, type ShaderMaterial, type WebGLRenderTarget } from "three";
 import type { ScreenPoint } from "./contracts";
 import type { LocalState, World } from "../content/types";
 import { uToM } from "../sim/fixed";
@@ -118,4 +119,84 @@ export function foeSizes(renderer: Renderer3D, actors: ActorsView, world: World,
   renderer.project(px + PLAYER_LOOK.radiusM, 0, pz, c);
   sizes.push({ species: "player", tier: "player", elite: false, general: false, px: Math.abs(a.y - b.y), widthPx: Math.abs(c.x - a.x) * 2, distM: Math.hypot(px, pz) });
   return sizes;
+}
+
+interface TextureRow {
+  name: string;
+  url: string;
+  width: number;
+  height: number;
+  format: number;
+  type: number;
+  mipmaps: boolean;
+  bytes: number;
+  module: string;
+  kind: "map" | "uniform" | "renderTarget";
+}
+
+/** One estimate per source. The capture can join live GL allocations by identity
+ * without mutating Three's property cache or serializing native objects. */
+export function textureAudit(scene: Object3D, renderer?: Pick<Renderer3D, "stage">): TextureRow[] {
+  const rows = new Map<string, TextureRow>();
+  const handles = Symbol.for("ic.textureHandles");
+  const properties = renderer?.stage.renderer?.properties;
+  function visit(value: unknown, module: string, slot: string, kind: TextureRow["kind"]): void {
+    const target = value as WebGLRenderTarget | undefined;
+    if (target?.isRenderTarget) {
+      target.textures.forEach((t, i) => visit(t, module, slot + "." + i, "renderTarget"));
+      if (target.depthTexture) visit(target.depthTexture, module, slot + ".depth", "renderTarget");
+      return;
+    }
+    const t = value as Texture | undefined;
+    if (!t?.isTexture) return;
+    const { uuid, data } = t.source;
+    let row = rows.get(uuid);
+    if (!row) {
+      const image = Array.isArray(data) ? data[0] : data;
+      const width = image?.videoWidth || image?.width || 0;
+      const height = image?.videoHeight || image?.height || 0;
+      const mipmaps = t.generateMipmaps || (t.mipmaps?.length ?? 0) > 1;
+      let base: number;
+      try { base = TextureUtils.getByteLength(width, height, t.format, t.type); }
+      catch { base = width * height * 4; } // Depth/stencil formats outside TextureUtils.
+      const url = image?.currentSrc || image?.src || t.userData.url || t.userData.src || t.userData.sourceUrl || "";
+      row = { name: t.name || slot, url: String(url), width, height, format: t.format, type: t.type,
+        mipmaps, bytes: Math.round(base * (mipmaps ? 4 / 3 : 1)), module,
+        kind: t.isRenderTargetTexture ? "renderTarget" : kind };
+      Object.defineProperty(row, handles, { value: new Set<WebGLTexture>() });
+      rows.set(uuid, row);
+    }
+    if (properties?.has(t)) {
+      const gl = (properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture;
+      if (gl) Reflect.get(row, handles).add(gl);
+    }
+  }
+  scene.traverse(object => {
+    const material = (object as Mesh).material;
+    if (!material) return;
+    const path: string[] = [];
+    for (let p: Object3D | null = object; p; p = p.parent) if (p.name) path.unshift(p.name);
+    for (const mat of Array.isArray(material) ? material : [material]) {
+      const module = path.join("/") || mat.name || object.type;
+      for (const [slot, value] of Object.entries(mat)) visit(value, module, slot, "map");
+      for (const [slot, uniform] of Object.entries((mat as ShaderMaterial).uniforms ?? {})) {
+        visit(uniform.value, module, slot, "uniform");
+      }
+    }
+  });
+  const composer = renderer?.stage.composer;
+  if (composer) {
+    visit(composer.readBuffer, "composer", "readBuffer", "renderTarget");
+    visit(composer.writeBuffer, "composer", "writeBuffer", "renderTarget");
+    for (const pass of composer.passes) {
+      for (const [key, value] of Object.entries(pass)) {
+        const inspect = (v: unknown, slot: string) => {
+          if ((v as WebGLRenderTarget | null)?.isRenderTarget) visit(v, pass.constructor.name, slot, "renderTarget");
+        };
+        if (Array.isArray(value)) value.forEach((v, i) => inspect(v, key + "." + i));
+        else inspect(value, key);
+      }
+    }
+  }
+  return [...rows.values()].sort((a, b) => b.bytes - a.bytes);
 }

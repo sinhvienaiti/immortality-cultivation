@@ -9,6 +9,15 @@ import { SEMANTIC_COLORS } from "../../kit/ui/tokens";
 
 export const SEMANTIC = SEMANTIC_COLORS;
 
+// Contrast probes use the sampled paper, never a CSS background.
+const ink = "#51320f";
+export const REALM_COLOURS = {
+  paper: { title: "#dead74", stats: "#f3d2ae" },
+  ink,
+  metrics: { ivory: "#f2e9ce", jade: "#80e2c1", amber: "#edb85b", cinnabar: "#df7664", gold: "#ffe298" },
+  paperInk: { ivory: ink, jade: "#24553d", amber: "#754a10", cinnabar: "#8b2e21", gold: "#6d4610" },
+} as const;
+
 export const PALETTE = {
   /** Ink panel behind HUD parts, cards and the shop (same family as the Bàn Quyết). */
   panel: "rgba(14, 18, 24, 0.86)",

@@ -33,7 +33,7 @@ const CSS = `
 .ic-ime {
   position: fixed; left: 50%; top: calc(12px * var(--ui, 1)); translate: -50% 0; z-index: 70; box-sizing: border-box;
   max-width: min(92vw, calc(760px * var(--ui, 1))); padding: calc(8px * var(--ui, 1)) calc(14px * var(--ui, 1));
-  display: grid; gap: 2px; background: rgba(255, 176, 32, 0.96); color: #1E1405; border-radius: calc(8px * var(--ui, 1));
+  display: grid; gap: 2px; background: var(--th-ime-bg); color: var(--th-ime-text); border-radius: calc(8px * var(--ui, 1));
   font-family: var(--kit-font-battle); font-size: max(13px, calc(15px * var(--ui, 1))); pointer-events: auto; cursor: pointer;
 }
 .ic-ime[hidden] { display: none; }

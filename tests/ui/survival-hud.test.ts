@@ -1,3 +1,4 @@
+import "./card-manifest-fetch";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createLocal } from "../../src/local";
@@ -13,7 +14,7 @@ describe("survival HUD", () => {
     Object.assign(local, { hp: 249, hpMax: 1000 });
     const view = hudView(world, local, 0);
     expect(view).toMatchObject({ hp: 249, hpMax: 1000, coreHidden: true, healthPrimary: true, healthLow: true, heartLow: false });
-    expect(lowHealthNotice(view, false)).toEqual({ text: "Health below 25 %", kind: "warn" });
+    expect(lowHealthNotice(view, false)).toEqual({ text: "Health below 25%", kind: "warn" });
     expect(lowHealthNotice(view, true)).toBeNull();
     local.hp = 250;
     expect(lowHealthNotice(hudView(world, local, 0), false)).toBeNull();
@@ -52,7 +53,7 @@ describe("survival HUD", () => {
     hud.frame(world, { ...info, now: 1016 });
     expect(Math.abs(Number(fill.style.getPropertyValue("opacity")) - firstOpacity)).toBeLessThan(.05);
     expect(host.all(node => node.className.includes("ic-notice "))).toHaveLength(1);
-    expect(host.textContent).toContain("Health below 25 %");
+    expect(host.textContent).toContain("Health below 25%");
     expect(host.textContent).not.toContain("Core below");
     hud.frame(world, { ...info, now: 5000 });
     expect(host.all(node => node.className.includes("ic-notice "))).toHaveLength(0);

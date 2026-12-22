@@ -10,14 +10,15 @@ import type { SoundHooks } from "../audio/hooks";
 import { dress, node, picture, type RealmAssets } from "./realm/assets";
 import { liveAccuracy, readProgress, type RealmProgress } from "./realm/session";
 import { createSkillCutin } from "./skill-cutin";
-import { layoutRealm, placeBox, REALM_INK, PAPER_METRIC_COLORS } from "./realm/layout";
+import { REALM_COLOURS } from "./styles/palette";
+import { layoutRealm, placeBox } from "./realm/layout";
 import { installRealmOverlayCss, REALM_Z } from "./styles/realm-overlay-css";
 export { buildRealmAssets, loadRealmAssets, type RealmAssets } from "./realm/assets";
 export const RULE_LINES = {
   scripture: "Copy the scripture. Two slips, no more.", mend: "Mend the verse. Fill every gap.",
   question: "Answer from the heart. Choose true.", truth: "Return each word to its true form.",
 } as const;
-export const METRIC_COLORS = { ivory: "#f2e9ce", jade: "#80e2c1", amber: "#edb85b", cinnabar: "#df7664", gold: "#ffe298" } as const;
+export const METRIC_COLORS = REALM_COLOURS.metrics;
 export function metricTone(value: number, target: number, higher = Infinity): keyof typeof METRIC_COLORS {
   if (value > higher) return "gold";
   if (value > target) return "jade";
@@ -48,13 +49,13 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
   installRealmOverlayCss(doc);
   const root = node(doc, "section", "realm");
   root.className = "ic-realm"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Realm of Insight");
-  Object.assign(root.style, { position: "fixed", inset: "0", zIndex: String(REALM_Z), display: "grid", placeItems: "center", pointerEvents: "auto", backdropFilter: "blur(12px)", backgroundColor: "rgba(5,19,26,.78)", color: METRIC_COLORS.ivory });
+  Object.assign(root.style, { position: "fixed", inset: "0", zIndex: String(REALM_Z), display: "grid", placeItems: "center", pointerEvents: "auto", backdropFilter: "blur(12px)", backgroundColor: "var(--th-realm-veil)", color: "var(--th-realm-metric-ivory)" });
   root.hidden = true; host.append(root);
   const shell = node(doc, "div", "shell");
   const frame = node(doc, "div", "shell-frame"); dress(frame, assets, "shell");
   Object.assign(frame.style, { position: "absolute", inset: "0", zIndex: "2", pointerEvents: "none", boxSizing: "border-box" });
   frame.style.borderImageSlice = "47 47 47 47";
-  Object.assign(shell.style, { position: "relative", boxSizing: "border-box", minHeight: "0", fontFamily: "'Cormorant Garamond', Georgia, serif", textShadow: "0 2px 4px #071b1d" }); root.append(shell);
+  Object.assign(shell.style, { position: "relative", boxSizing: "border-box", minHeight: "0", fontFamily: "'Cormorant Garamond', Georgia, serif", textShadow: "0 2px 4px var(--th-realm-shadow)" }); root.append(shell);
   const cutin = createSkillCutin(host, { assets, reduced: options.reduced, realmOpen: () => opened !== null });
   let opened: RealmOpen | null = null, keys: TrialKey[] = [], started = 0, submitted = false, lastSecond = 0, renderedSecond = -1;
   let progress: RealmProgress | null = null;
@@ -68,7 +69,7 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
   content.style.backgroundRepeat = "repeat"; content.style.backgroundSize = "200px 36px";
   Object.assign(content.style, { flex: "1", minHeight: "0", display: "flex", flexDirection: "column", justifyContent: "center", gap: "10px" });
   const stats = node(doc, "div", "stats"); dress(stats, assets, "stats-strip");
-  stats.style.color = REALM_INK; stats.style.textShadow = "none";
+  stats.style.color = "var(--th-realm-ink)"; stats.style.textShadow = "none";
   stats.style.backgroundSize = "36px 240px"; stats.style.backgroundRepeat = "repeat";
   Object.assign(stats.style, { display: "grid", gridTemplateColumns: "1fr 1.2fr 1fr", alignItems: "start", gap: "10px", padding: "10px 12px", flexShrink: "0", boxSizing: "border-box" });
   shell.append(titleRow, content, stats, frame); root.append(bubbleRow);
@@ -134,12 +135,12 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
     }
   };
   const paint = (el: HTMLElement, tone: keyof typeof METRIC_COLORS, paper = false) => {
-    el.dataset.tone = tone; el.style.color = (paper ? PAPER_METRIC_COLORS : METRIC_COLORS)[tone]; el.style.transition = "color 200ms linear";
+    el.dataset.tone = tone; el.style.color = paper ? `var(--th-realm-paper-ink-${tone})` : `var(--th-realm-metric-${tone})`; el.style.transition = "color 200ms linear";
   };
   function metric(label: string, role: string, value: string, target: string, unit: string, hero = false, tone: keyof typeof METRIC_COLORS = "ivory") {
     const group = node(doc, "div", `metric-${role}`); Object.assign(group.style, { position: "relative", textAlign: "center", minWidth: "0" });
     const plaque = text("div", "metric-label", label, 28); dress(plaque, assets, "label-plaque");
-    Object.assign(plaque.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", whiteSpace: "nowrap", color: METRIC_COLORS.ivory, textShadow: "0 1px 2px #071b1d" });
+    Object.assign(plaque.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", whiteSpace: "nowrap", color: "var(--th-realm-metric-ivory)", textShadow: "0 1px 2px var(--th-realm-shadow)" });
     const baseline = node(doc, "div", "metric-baseline"); Object.assign(baseline.style, { display: "flex", alignItems: "baseline", justifyContent: "center", gap: "5px", whiteSpace: "nowrap", height: "68px", boxSizing: "border-box" });
     const number = text("span", "metric-value", value, hero ? 64 : 32); number.dataset.hero = String(hero); number.dataset.metric = role;
     baseline.dataset.hero = String(hero); baseline.dataset.metric = role;
@@ -157,7 +158,7 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
   }
   function slips(p: RealmProgress, allowed: number) {
     const group = node(doc, "div", "metric-slips"); Object.assign(group.style, { textAlign: "center", position: "relative" });
-    const label = text("div", "metric-label", "SLIPS", 28); dress(label, assets, "label-plaque"); Object.assign(label.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", color: METRIC_COLORS.ivory, textShadow: "0 1px 2px #071b1d" });
+    const label = text("div", "metric-label", "SLIPS", 28); dress(label, assets, "label-plaque"); Object.assign(label.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", color: "var(--th-realm-metric-ivory)", textShadow: "0 1px 2px var(--th-realm-shadow)" });
     const tokens = node(doc, "div", "slips"); Object.assign(tokens.style, { display: "flex", justifyContent: "center", height: "68px", marginTop: "18px" });
     // With zero allowed slips, one intact token represents the no-error seal.
     for (let i = 0; i < Math.max(1, allowed); i++) {
@@ -167,7 +168,7 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
     tokens.setAttribute("aria-label", `${p.slips} slips; ${allowed} allowed`); group.append(label, tokens);
     if (p.corrected > 0) {
       const fixed = text("div", "fixed", `fixed ${p.corrected}`, 14, 12);
-      Object.assign(fixed.style, { color: REALM_INK, lineHeight: "1", position: "absolute", top: "38px", left: "0", right: "0" }); group.append(fixed);
+      Object.assign(fixed.style, { color: "var(--th-realm-ink)", lineHeight: "1", position: "absolute", top: "38px", left: "0", right: "0" }); group.append(fixed);
     }
     return group;
   }
@@ -188,10 +189,10 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
     ];
     for (const mark of marks) {
       const tick = node(doc, "span", "timer-mark", mark.label); tick.dataset.threshold = String(mark.at);
-      Object.assign(tick.style, { position: "absolute", fontSize: "14px", whiteSpace: "nowrap", color: REALM_INK, textShadow: "none", fontWeight: "700" });
-      if (bar) { tick.style.left = `${mark.at}%`; tick.style.top = "42px"; tick.style.borderLeft = `2px solid ${REALM_INK}`; }
+      Object.assign(tick.style, { position: "absolute", fontSize: "14px", whiteSpace: "nowrap", color: "var(--th-realm-ink)", textShadow: "none", fontWeight: "700" });
+      if (bar) { tick.style.left = `${mark.at}%`; tick.style.top = "42px"; tick.style.borderLeft = `2px solid var(--th-realm-ink)`; }
       else {
-        Object.assign(tick.style, { color: REALM_INK, textShadow: "none", fontFamily: "Georgia, serif", fontWeight: "700" });
+        Object.assign(tick.style, { color: "var(--th-realm-ink)", textShadow: "none", fontFamily: "Georgia, serif", fontWeight: "700" });
       }
       clock.append(tick);
     }
@@ -227,7 +228,7 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
     const glyph = node(doc, "span", "next-glyph", letter || "\u00a0");
     if (concealed) glyph.style.visibility = "hidden";
     const caret = picture(doc, assets, "caret-jade", "caret");
-    Object.assign(caret.style, { position: "absolute", width: "100%", height: "12px", minHeight: "10px", left: "0", bottom: "-12px", objectFit: "fill", pointerEvents: "none", filter: "drop-shadow(0 0 3px #80e2c1)" });
+    Object.assign(caret.style, { position: "absolute", width: "100%", height: "12px", minHeight: "10px", left: "0", bottom: "-12px", objectFit: "fill", pointerEvents: "none", filter: "drop-shadow(0 0 3px var(--th-realm-metric-jade))" });
     next.append(glyph, caret); return next;
   }
   function answerSlots(answer: string, current: string) {
@@ -297,12 +298,12 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
           plate.append(node(doc, "span", "typed", choice.slice(0, p.current.length)), nextLetter(choice[p.current.length] ?? " "), node(doc, "span", "remaining", choice.slice(p.current.length + 1)));
         }
         dress(plate, assets, selected ? "choice-plate-selected" : "choice-plate");
-        Object.assign(plate.style, { textAlign: "center", padding: "18px 10px", opacity: selected || p.current.length === 0 ? "1" : ".6", color: selected ? METRIC_COLORS.gold : METRIC_COLORS.ivory }); choices.append(plate);
+        Object.assign(plate.style, { textAlign: "center", padding: "18px 10px", opacity: selected || p.current.length === 0 ? "1" : ".6", color: selected ? "var(--th-realm-metric-gold)" : "var(--th-realm-metric-ivory)" }); choices.append(plate);
       }
       content.append(choices);
       if (!item.choices.some(choice => choice.toLowerCase().startsWith(p.current.toLowerCase()))) {
         const input = text("div", "question-input", p.current, 40);
-        Object.assign(input.style, { textAlign: "center", color: METRIC_COLORS.cinnabar });
+        Object.assign(input.style, { textAlign: "center", color: "var(--th-realm-metric-cinnabar)" });
         input.append(nextLetter(" ", true)); content.append(input);
       }
     } else {
@@ -344,13 +345,13 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
       root.hidden = false; root.dataset.submitted = "false"; if (doc.body) doc.body.dataset.realm = "open";
       titleRow.replaceChildren(text("div", "skill-title", TALISMANS[request.talisman].name, 50), text("div", "trial-title", TRIALS[request.sheet.kind].name, 38)); titleRow.style.textAlign = "center";
       const skillTitle = titleRow.querySelector<HTMLElement>('[data-role="skill-title"]')!;
-      Object.assign(skillTitle.style, { color: REALM_INK, fontWeight: "700", fontFamily: "'Cormorant Garamond', Georgia, serif", textShadow: "none" });
+      Object.assign(skillTitle.style, { color: "var(--th-realm-ink)", fontWeight: "700", fontFamily: "'Cormorant Garamond', Georgia, serif", textShadow: "none" });
       const trialTitle = titleRow.querySelector<HTMLElement>('[data-role="trial-title"]')!;
-      Object.assign(trialTitle.style, { color: REALM_INK, fontStyle: "italic", fontWeight: "700", textShadow: "none" });
+      Object.assign(trialTitle.style, { color: "var(--th-realm-ink)", fontStyle: "italic", fontWeight: "700", textShadow: "none" });
       bubbleRow.replaceChildren(); Object.assign(bubbleRow.style, { display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", flexShrink: "0" });
       const scribe = picture(doc, assets, "scribe-medallion", "scribe"); Object.assign(scribe.style, { width: "60px", height: "60px", borderRadius: "50%" });
       const rule = text("div", "rule", RULE_LINES[request.sheet.kind], 28, 18); dress(rule, assets, "speech-bubble");
-      Object.assign(rule.style, { borderWidth: "10px", padding: "6px 8px", whiteSpace: "nowrap", textAlign: "center", color: REALM_INK, fontStyle: "italic", fontWeight: "700", textShadow: "none", display: "grid", placeItems: "center", lineHeight: "1" });
+      Object.assign(rule.style, { borderWidth: "10px", padding: "6px 8px", whiteSpace: "nowrap", textAlign: "center", color: "var(--th-realm-ink)", fontStyle: "italic", fontWeight: "700", textShadow: "none", display: "grid", placeItems: "center", lineHeight: "1" });
       bubbleRow.append(scribe, rule); if (!options.voiceFromEvents) options.sound.playScribeVoice(); render();
     },
     handleKey(event: KeyboardEvent): boolean {

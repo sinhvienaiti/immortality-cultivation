@@ -18,7 +18,8 @@ import type { GlossOf } from "../app/learning";
 import type { ConsumableId, LiveWord, SimEvent, SlotId, World } from "../content/types";
 import { isBanQuyetLive, shownWord, slotEntry } from "../sim/words";
 import { WordFx, WORD_FX } from "./word-fx";
-import { motionReduced } from "./skin";
+import { keyFor } from "./menu";
+import { keyCap, motionReduced } from "./skin";
 import { installWordStyles, drawWordInk, wordInkCache, WORD_STYLE_RECIPES } from "./word-style";
 import type { WordStyleSetting, LetterEffectSetting, LetterTattooSetting, TypingFxSetting } from "../app/storage";
 import { WORD_FX_CSS } from "./styles/word-fx-css";
@@ -26,10 +27,11 @@ import { WordFxEvents, type WordSignal } from "./word-fx-events";
 import { createWordFlight } from "./word-flight";
 import type { Rect } from "./screen-zones";
 import { kiemSkill } from "../content/data/school-kiem";
-import { SlotAura, type SlotEffect } from "./slot-aura";
+import { rankMark, PETALS } from "./theme/rank";
+import { SlotAura, slotAuraStyle, type SlotEffect } from "./slot-aura";
 import { createTypingFxNodes, drawTypingFx, createTypingIdleNodes, drawTypingIdle, type TypingFxNodes, type TypingIdleNodes } from "./typing-fx-sprites";
 import { TypingHintClock, WordIdleHints } from "./typing-hints";
-import { createHudWings } from "./hud-wings";
+import { cooldownClip, createHudWings } from "./hud-wings";
 import { createTalismanPouch, place, pouchView } from "./talisman-pouch";
 import { TALISMANS } from "../content/data/talismans";
 import { hudTextColour } from "./hud-legibility";
@@ -97,7 +99,16 @@ function cooldownTicks(world: World, seat: number, slot: SlotId): number {
   return Math.max(1, ticksOf(ms));
 }
 
-function cellOf(world: World, seat: number, entry: LiveWord | null, key: string, label: string, live: boolean, gloss?: GlossOf, learnMeaning = false): WordCellView {
+function barKeys(map: Readonly<Record<string, string>>) {
+  return {
+    ultimate: keyCap(keyFor("ultimate", map)),
+    items: (["item-1", "item-2", "item-3"] as const).map(action => keyCap(keyFor(action, map))),
+  };
+}
+
+const defaultKeys = barKeys({});
+
+function cellOf(world: World, seat: number, entry: LiveWord | null, key: string, label: string, live: boolean, gloss?: GlossOf, learnMeaning = false, ultimateKey = defaultKeys.ultimate): WordCellView {
   if (entry === null) return { key, label, text: "", typed: 0, errors: 0, state: "empty", preview: false, cool: 0, fresh: false, note: "" };
   const isLive = entry.kitSlot >= 0;
   const word = shownWord(world, entry);
@@ -110,7 +121,7 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
   const prepared = ultimate && !!world.casts.prepared?.[seat];
   const state: CellState = prepared ? "ultimate-ready" : !live ? (entry.state === "held" ? "held" : "dim") : entry.state;
   const meaning = (learnMeaning || (entry.state === "typing" && entry.hint)) ? gloss?.(entry.wordId)?.vi ?? "" : "";
-  const note = prepared ? "Ultimate ready · Space" : state === "held" ? "Waiting for target" : state === "waiting" ? "Waiting for slot" : meaning || (ultimate && !isLive ? "Energy " + Math.floor(chanPm / 1000) + "/100" : "");
+  const note = learnMeaning && isLive && meaning ? meaning : prepared ? "Ultimate ready" + (ultimateKey ? " · " + ultimateKey : "") : state === "held" ? "Waiting for target" : state === "waiting" ? "Waiting for slot" : meaning || (ultimate && !isLive ? "Energy " + Math.floor(chanPm / 1000) + "/100" : "");
   return {
     key,
     label,
@@ -126,10 +137,10 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
 }
 
 /** What the bar shows for `seat` now (pure: reads the world, writes nothing). */
-export function banQuyetView(world: World, seat: number, gloss?: GlossOf, learnMeaning = false): BanQuyetView {
+export function banQuyetView(world: World, seat: number, gloss?: GlossOf, learnMeaning = false, ultimateKey = defaultKeys.ultimate): BanQuyetView {
   const live = isBanQuyetLive(world, seat) && world.words.awake?.[seat] !== false;
   const slots = ([1, 2, 3, 4, 5] as const).map((slot) => ({
-    ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss, learnMeaning),
+    ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss, learnMeaning, ultimateKey),
     effect: kiemSkill(slot, world.seats[seat]?.loadout.guard, world.seats[seat]?.loadout.slot4).effect.kind,
   }));
   const words = world.words.seats[seat];
@@ -173,6 +184,10 @@ const CSS = `
   transform: none; animation: none; filter: none; pointer-events: auto;
 }
 .ic-bq.is-dim .ic-bq__cell:not(.ic-bq__item) { opacity: 0.42; }
+/* Crescent Barrage w1 (16/12/2026): a sweep heading sideways or down the screen shows through the bar's lacquer;
+   words, letters and cells keep their own opacity. */
+.ic-bq { transition: background-color .25s ease, border-color .25s ease; }
+.ic-bq.is-see-through { background: color-mix(in srgb, var(--lacquer) 38%, transparent); border-color: color-mix(in srgb, var(--paper-ivory) 8%, transparent); }
 .ic-bq__words, .ic-bq__extras { display: contents; }
 .ic-bq__items { display: flex; gap: 2px; min-width: 0; }
 .ic-bq__extras:empty { display: none; }
@@ -199,12 +214,19 @@ const CSS = `
 .ic-bq__cell.is-held .ic-bq__word { opacity: 0.6; }
 .ic-bq__note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; font-size: max(12px, calc(12px * var(--ui, 1) * var(--ic-text-scale, 1))); color: color-mix(in srgb, var(--paper-ivory) 82%, transparent); min-height: 1.2em; white-space: nowrap; }
 .ic-bq__note:empty { visibility: hidden; }
-.ic-bq__badge { position: absolute; right: 3px; top: 3px; font-size: 10px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: var(--jade-celadon); color: var(--lacquer); }
+.ic-bq__badge { position: absolute; right: 3px; top: 3px; font-size: 12px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: var(--jade-celadon); color: var(--lacquer); }
 .ic-bq__badge[hidden] { display: none; }
-.ic-bq__ring {
-  position: absolute; right: 6px; bottom: 6px; width: calc(14px * var(--ui, 1)); height: calc(14px * var(--ui, 1)); border-radius: 50%;
-  background: conic-gradient(color-mix(in srgb, var(--paper-ivory) 75%, transparent) calc(var(--cool, 0) * 360deg), color-mix(in srgb, var(--paper-ivory) 12%, transparent) 0);
+.ic-bq__ring, .ic-bq__ready {
+  position:absolute; grid-row:1; align-self:center; justify-self:center; width:calc(56px * var(--ui, 1));
+  aspect-ratio:1; pointer-events:none; z-index:1;
 }
+.ic-bq__item .ic-bq__ring { grid-row:auto; width:min(28px, 40%); right:3px; bottom:3px; }
+.ic-bq__ring::before, .ic-bq__ring > i {
+  content:""; position:absolute; inset:0;
+  background:url("/assets/immortality-cultivation/ui/hud-wings/slot-edge-round.png") center / contain no-repeat;
+}
+.ic-bq__ring::before { opacity:.3; }
+.ic-bq__ready { width:calc(68px * var(--ui, 1)); background:url("/assets/immortality-cultivation/ui/realm/slot-corona.png") center / contain no-repeat; }
 .ic-bq__ring[hidden] { display: none; }
 .ic-bq__item { flex: 1; min-width: 0; }
 .ic-bq__item .ic-bq__name { font-size: 0; }
@@ -212,7 +234,7 @@ const CSS = `
 .ic-bq__cell.is-ultimate-ready { border-color: var(--jade-celadon); }
 .ic-bq__item .ic-bq__word { font-size: calc(20px * var(--ui, 1)); }
 .ic-bq__item.is-empty { opacity: 0.4; }
-.ic-bq__key { font-size: max(11px, calc(12px * var(--ui, 1))); font-weight: 800; color: var(--paper-ivory); border: 1px solid color-mix(in srgb, var(--paper-ivory) 50%, transparent); border-radius: 3px; padding: 0 4px; }
+.ic-bq__key { font-size: clamp(16px, calc(14px * var(--ui, 1) * var(--ic-text-scale, 1)), 17px); font-weight: 800; color: var(--paper-ivory); border: 1px solid color-mix(in srgb, var(--paper-ivory) 50%, transparent); border-radius: 3px; padding: 0 4px; }
 `;
 
 function installStyle(doc: Document): void {
@@ -232,6 +254,7 @@ interface CellNodes {
   readonly wordFloat: HTMLElement;
   readonly note: HTMLElement;
   readonly ring: HTMLElement;
+  readonly remaining: HTMLElement;
   readonly badge: HTMLElement;
   readonly fx: WordFx;
   readonly letters: HTMLElement[];
@@ -256,6 +279,8 @@ function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): Cel
   const ring = doc.createElement("i");
   ring.className = "ic-bq__ring";
   ring.hidden = true;
+  const remaining = doc.createElement("i");
+  ring.append(remaining);
   const badge = doc.createElement("span");
   badge.className = "ic-bq__badge";
   badge.textContent = "NEW";
@@ -284,7 +309,7 @@ function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): Cel
   });
   const sprites = capacity ? createTypingFxNodes(wordFloat) : [];
   const idleNodes = capacity ? createTypingIdleNodes(wordFloat) : null;
-  return { root, name, word, wordFloat, note, ring, badge, key: "", fx: new WordFx(), letters: [], glyphPool, sprites, idleNodes, idle: new WordIdleHints(), motes: [], generation: 0, lastAction: -1, letterAction: 0, captured: 0, captureText: "" };
+  return { root, name, word, wordFloat, note, ring, remaining, badge, key: "", fx: new WordFx(), letters: [], glyphPool, sprites, idleNodes, idle: new WordIdleHints(), motes: [], generation: 0, lastAction: -1, letterAction: 0, captured: 0, captureText: "" };
 }
 
 function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean, clock: TypingHintClock, effects: TypingFxSetting, wordStyle: WordStyleSetting, letterTattoo: LetterTattooSetting): void {
@@ -337,6 +362,7 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     }
     // Wrong-key feedback stays on the remaining live letter, never on a departure.
     const wrong = fx.error(now) > 0 && i === fx.typed;
+    glyph.classList.toggle("is-error", wrong);
     setStyle(ink, "visibility", wrong ? "hidden" : "inherit");
     glyph.classList.toggle("has-word-ink", !ink.hidden && !wrong);
     setStyle(glyph, "opacity", String(style.opacity));
@@ -418,7 +444,7 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
   nodes.badge.hidden = !view.fresh;
   // A note (ô 5's Chân Nguyên, "chờ đích") says it in words; the ring would sit on it.
   nodes.ring.hidden = view.cool <= 0 || view.note !== "";
-  nodes.ring.style.setProperty("--cool", view.cool.toFixed(3));
+  nodes.remaining.style.setProperty("clip-path", cooldownClip(view.cool));
 }
 
 function drawItem(nodes: CellNodes, view: ItemCellView, hotkey: string): void {
@@ -438,7 +464,7 @@ function drawItem(nodes: CellNodes, view: ItemCellView, hotkey: string): void {
   if (nodes.word.textContent !== count) nodes.word.textContent = count;
   nodes.root.classList.toggle("is-empty", view.empty);
   nodes.ring.hidden = view.cool <= 0;
-  nodes.ring.style.setProperty("--cool", view.cool.toFixed(3));
+  nodes.remaining.style.setProperty("clip-path", cooldownClip(view.cool));
 }
 
 export interface BanQuyetPresenter extends Presenter {
@@ -447,7 +473,22 @@ export interface BanQuyetPresenter extends Presenter {
 }
 
 /** The bar for this machine's `seat` in `host` (#ic-quyet). */
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
+/** True while one of this seat's Crescent Barrage sweeps flies sideways or toward the camera (screen down), plus a short tail. */
+const SWEEP_TAIL_TICKS = 30;
+function crescentSweepThrough(world: World, seat: number): boolean {
+  const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
+  if (effect.kind !== "crescent-barrage") return false;
+  for (const cast of world.skills.crescents ?? []) {
+    if (cast.seat !== seat) continue;
+    for (const blade of cast.blades) {
+      const end = blade.launchTick + (blade.heavy ? effect.heavyFlightTicks : effect.flightTicks) + SWEEP_TAIL_TICKS;
+      if (world.tick >= blade.launchTick && world.tick <= end && blade.dirZ1e6 > -200_000) return true;
+    }
+  }
+  return false;
+}
+
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly keymap?: () => Readonly<Record<string, string>>; readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
@@ -465,12 +506,52 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   host.append(root);
   const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic", options.onLetterDeparture, () => options.letterTattoo?.() ?? "none");
   const aura = new SlotAura(doc);
-  const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => makeCell(doc, "", aura.add(slot, kiemSkill(slot).effect.kind)));
+  const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => {
+    const effect = kiemSkill(slot).effect.kind;
+    const cell = makeCell(doc, "", aura.add(slot, effect));
+    cell.root.append(rankMark(doc, PETALS[slotAuraStyle(slot, effect).tier]));
+    return cell;
+  });
+  slotCells.forEach(({ root }, k) => { root.dataset.slot = String(k + 1); });
+  const cooling = new Set<number>();
+  const lastPulse = new Map<number, number>();
+  let pulseWorld: World | undefined;
+  function readyPulse(world: World, live: boolean, now: number, reduced: boolean): void {
+    if (world !== pulseWorld || !live) {
+      cooling.clear();
+      lastPulse.clear();
+      pulseWorld = world;
+    }
+    if (!live) return;
+    for (const slot of [1, 2, 3, 4] as const) {
+      const entry = slotEntry(world, seat, slot);
+      if (!entry) cooling.delete(slot);
+      else if (entry.state === "cooldown") cooling.add(slot);
+      else if (entry.state === "ready" && cooling.delete(slot) && now - (lastPulse.get(slot) ?? -Infinity) >= 1000) {
+        const corona = doc.createElement("i");
+        if (!corona.animate) continue;
+        lastPulse.set(slot, now);
+        corona.className = "ic-bq__ready";
+        slotCells[slot - 1]!.root.append(corona);
+        const token = (name: string) => doc.defaultView?.getComputedStyle(corona).getPropertyValue?.(name).trim();
+        const duration = parseFloat(token(reduced ? "--th-t-fade" : "--th-t-slow") ?? "") || (reduced ? 120 : 320);
+        const animation = corona.animate([
+          { opacity:0, easing:token("--th-ease-in") || "ease-out", ...(reduced ? {} : { transform:"scale(1)" }) },
+          { opacity:reduced ? .6 : .85, easing:token("--th-ease-out") || "ease-in", ...(reduced ? {} : { transform:"scale(1.08)" }) },
+          { opacity:0, ...(reduced ? {} : { transform:"scale(1)" }) },
+        ], { duration });
+        animation.onfinish = animation.oncancel = () => corona.remove();
+      }
+    }
+  }
   wordsRow.append(...slotCells.map((cell) => cell.root));
   const extraCells = new Map<string, CellNodes>();
+  let map = options.keymap?.() ?? {};
+  let caps = barKeys(map);
   const itemCells = [1, 2, 3].map(() => makeCell(doc, " ic-bq__item"));
   itemsRow.append(...itemCells.map((cell) => cell.root));
   let live: boolean | null = null;
+  let seeingThrough = false;
   let last: BanQuyetView | null = null;
   let extrasKey = "";
   let layoutKey = "";
@@ -497,7 +578,12 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
     },
     frame(world: World, info: FrameInfo): void {
       const talismanMode = world.header.skillMode === "talisman" && !!world.talismans;
-      const baseView = banQuyetView(world, seat, options.gloss, options.learnMeaning?.());
+      const current = options.keymap?.() ?? map;
+      if (current !== map) {
+        map = current;
+        caps = barKeys(map);
+      }
+      const baseView = banQuyetView(world, seat, options.gloss, options.learnMeaning?.(), doc.documentElement.dataset.keyHints === "off" ? "" : caps.ultimate);
       const view = talismanMode ? { ...baseView, slots: baseView.slots.map((cell, i) =>
         world.talismans?.slotState[seat]?.[i + 1]?.unlocked ? cell : { ...cell, text: "", typed: 0, note: "" }) } : baseView;
       if (talismanMode && !wings) {
@@ -512,8 +598,14 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       const effects = options.typingFx?.() ?? "full";
       const wordStyle = options.wordStyle?.() ?? "classic";
       const letterTattoo = options.letterTattoo?.() ?? "none";
+      readyPulse(world, !talismanMode && view.live, now, reduced);
       aura.setReducedMotion(reduced);
       last = view;
+      const seeThrough = crescentSweepThrough(world, seat);
+      if (seeThrough !== seeingThrough) {
+        seeingThrough = seeThrough;
+        root.classList.toggle("is-see-through", seeThrough);
+      }
       if (view.live !== live) {
         live = view.live;
         root.classList.toggle("is-dim", !view.live);
@@ -582,7 +674,7 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       eventFx.remember(world, view);
       pending = [];
       root.style.setProperty("--ic-word-count", String(view.slots.length + extras.length));
-      view.items.forEach((cell, k) => drawItem(itemCells[k]!, cell, String(k + 1)));
+      view.items.forEach((cell, k) => drawItem(itemCells[k]!, cell, caps.items[k]!));
       if (talismanMode) return;
       const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys, wordStyle, wordInkCache.epoch].join("|");
       if (nextLayout !== layoutKey) {

@@ -1,9 +1,10 @@
+import { cycle, rows } from "../../src/ui/settings/rows";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../src/sim/skills", () => ({ resolveCast: vi.fn(() => true) }));
 import { defaultValue, loadKey, migrate, saveKey, type SettingsV1 } from "../../src/app/storage";
 import { createInputRouter } from "../../src/app/input-router";
-import { MENU_ITEMS, MenuModel, type MenuSettings } from "../../src/ui/menu";
+import { MenuModel } from "../../src/ui/menu";
 import { TypingFxSprites, TYPING_FX } from "../../src/ui/typing-fx-sprites";
 import { WordFx } from "../../src/ui/word-fx";
 import { IC_CSS } from "../../src/ui/styles/game-css";
@@ -17,24 +18,16 @@ import { TestDocument } from "./word-fx-dom";
 
 describe("593 typing settings", () => {
   it("adds English menu choices and cycles Full / Soft / Off and Key sounds both ways", () => {
-    let settings: MenuSettings = { ...defaultValue("settings") };
-    const model = new MenuModel({ settings: () => settings, onSettings: patch => { settings = { ...settings, ...patch }; } });
-    expect(MENU_ITEMS.find(item => item.id === "typingFx")?.label).toBe("Typing effects");
-    expect(MENU_ITEMS.find(item => item.id === "keySounds")?.label).toBe("Key sounds");
-    model.open(); model.cursor = MENU_ITEMS.findIndex(item => item.id === "typingFx");
-    expect(model.valueOf("typingFx")).toBe("Full");
-    model.handleAction("enter", 0); expect(settings.typingFx).toBe("soft");
-    expect(model.valueOf("typingFx")).toBe("Soft");
-    model.handleAction("arrow-right", 0); expect(settings.typingFx).toBe("off");
-    model.handleAction("arrow-left", 0); expect(settings.typingFx).toBe("soft");
-    model.handleAction("arrow-left", 0); expect(settings.typingFx).toBe("full");
-    model.cursor = MENU_ITEMS.findIndex(item => item.id === "keySounds");
-    model.handleAction("enter", 0); expect(settings.keySounds).toBe(false);
-    expect(model.valueOf("keySounds")).toBe("Off");
-    model.handleAction("arrow-left", 0); expect(settings.keySounds).toBe(true);
-    expect(model.isOpen).toBe(true);
+    const strength=rows.typing.find(r=>r.id==="typingFx")!;
+    const sound=rows.audio.find(r=>r.id==="keyboard")!;
+    expect(Object.values(strength.choices!)).toEqual(["Full","Soft","Off"]);
+    expect(cycle(strength,"full",1)).toBe("soft");
+    expect(cycle(strength,"soft",1)).toBe("off");
+    expect(cycle(strength,"off",-1)).toBe("soft");
+    expect(cycle(strength,"soft",-1)).toBe("full");
+    expect(cycle(sound,"cultivation",1)).toBe("off");
+    expect(cycle(sound,"off",-1)).toBe("cultivation");
   });
-
   it("defaults old v1 saves without losing motion, scale, keymap or pacing, and rejects malformed new values", () => {
     const old = { v: 1, motion: "full", textScale: 150, keymap: { shop: "Backslash" }, pacing: false, quality: "high" };
     expect(migrate("settings", JSON.stringify(old))).toEqual({ ...defaultValue("settings"), ...old, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true });

@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
+import type { FrameInfo } from "../../src/app/contracts";
+import { createRequire } from "node:module";
+const { JSDOM }=createRequire(new URL("../../../monkeytype/frontend/package.json",import.meta.url))("jsdom");
+const shopHost=()=>new JSDOM().window.document.body as HTMLElement;
 import { createInputRouter } from "../../src/app/input-router";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
-import { MECHANISMS, SHOP_MODE } from "../../src/content/rules";
+import { SHOP_MODE } from "../../src/content/rules";
 import type { LocalInput, MechanismId, Phase, SimCommand, World } from "../../src/content/types";
-import { canShop, isMechanism, MAX_LEVEL, refundOf, rowLabel, shopItems, shopRows, ShopModeModel } from "../../src/ui/shop-mode";
-import { ShopStripModel } from "../../src/ui/shop-strip";
+import { createShopMode, canShop, isMechanism, MAX_LEVEL, rowLabel, shopItems, shopRows, ShopModeModel } from "../../src/ui/shop-mode";
+import { onBreakStart, place, sell, upgrade } from "../../src/sim/shop";
+import { makeWorld } from "../sim/combat-fixture";
+import { createShopStrip, ShopStripModel } from "../../src/ui/shop-strip";
 
 /** canon §5.1, §8.3, §14.3, D45, M0A_PLAN §6.6: shop mode by keys and the mouse strip, without a DOM. */
 
 function shopWorld(options: { phase?: Phase; built?: readonly (readonly [number, MechanismId, number])[]; linhSa?: number } = {}): World {
-  const slots = THANH_THACH_AI.field.mechSlots.map((slot) => ({ index: slot.index, mech: null as MechanismId | null, level: 0, paid: 0, breakId: 0, nextFire: 0 }));
-  for (const [index, mech, level] of options.built ?? []) Object.assign(slots[index]!, { mech, level, paid: 150 * level, breakId: 1 });
+  const slots = THANH_THACH_AI.field.mechSlots.map((slot) => ({ index: slot.index, mech: null as MechanismId | null, level: 0, paid: 0, paidInBreak: 0, breakId: 0, nextFire: 0 }));
+  for (const [index, mech, level] of options.built ?? []) Object.assign(slots[index]!, { mech, level, paid: 150 * level, paidInBreak: 150 * level, breakId: 1 });
   return {
+    header: {},
     stage: THANH_THACH_AI,
     phase: options.phase ?? "prep",
     tick: 100,
@@ -50,10 +57,32 @@ describe("the shop's stock and rows (canon §8.3, §12.3, §14.3)", () => {
     expect(rowLabel(rows[7]!)).toContain("empty");
   });
 
-  it("opens in prep and breaks only; refunds 70 %, 100 % in the same break; 3 levels", () => {
+  it.each(["prep", "break"] as const)("quotes the actual refund in %s", phase => {
+    const { world } = makeWorld({ phase });
+    const wallet = world.economy.wallets[0]!;
+    wallet.linhSa = 1000;
+    if (phase === "break") onBreakStart(world);
+    place(world, { type: "place", seat: 0, slot: 0, mech: "kiem-thung" });
+    expect(wallet.linhSa).toBe(850);
+    if (phase === "break") {
+      onBreakStart(world);
+      expect(shopRows(world, 0)[0]!.refund).toBe(105);
+      upgrade(world, { type: "upgrade", seat: 0, slot: 0 });
+      expect(wallet.linhSa).toBe(745);
+    }
+    const { model } = setup(world);
+    model.open();
+    model.handleAction("sell");
+    const before = wallet.linhSa;
+    expect(model.rows()[0]!.sameBreak).toBe(true);
+    sell(world, { type: "sell", seat: 0, slot: 0 });
+    const refund = wallet.linhSa - before;
+    expect(refund).toBe(phase === "prep" ? 150 : 105 + 105);
+    expect(model.message).toContain(`refund ${refund} Gold`);
+  });
+
+  it("opens in prep and breaks only and offers 3 levels", () => {
     expect((["prep", "warning", "wave", "break", "lull", "boss", "victory", "defeat"] as const).filter(canShop)).toEqual(["prep", "break"]);
-    expect(refundOf(300, false)).toBe(Math.floor((300 * MECHANISMS.refundPct) / 100));
-    expect(refundOf(300, true)).toBe(300);
     expect(MAX_LEVEL).toBe(3);
   });
 });
@@ -220,4 +249,172 @@ describe("the mouse strip (canon §14.3)", () => {
     strip.clickRow(0);
     expect(strip.selected).toBe(-1);
   });
+});
+
+it("refreshes both shop hints and confirmation keys from current settings", () => {
+  let map: Record<string, string> = {};
+  const options = { keymap: () => map };
+  const host = shopHost();
+  const root = host as unknown as HTMLElement;
+  const mode = createShopMode(root, () => {}, 0, options);
+  const strip = createShopStrip(root, () => {}, 0, options);
+  const world = shopWorld({ built: [[1, "loi-phu-tru", 1]] });
+  mode.model.setWorld(world);
+  mode.open();
+  mode.model.point(1);
+  const check = (shop: string, enter: string, upgrade: string, sell: string, arrows: string) => {
+    mode.frame(world, {} as FrameInfo);
+    strip.frame(world, {} as FrameInfo);
+    expect(host.querySelector(".ic-shop__title")!.textContent).toBe("Shop " + shop);
+    expect([...host.querySelectorAll(".ic-shop__legend")].map(n => [...n.children].map(c=>c.textContent).join(" · "))).toEqual([
+      `←→ Item · ${arrows.replace(" ","")} Slot · ${enter} Buy/Place · ${upgrade} Upgrade · ${sell} Sell · Esc Close`,
+      shop + " Keyboard shop",
+    ]);
+    (host.ownerDocument.activeElement as HTMLElement).blur();
+    mode.handleAction("enter");
+    expect(mode.model.message).toBe(`Slot 2 contains Thunder pillar: ${upgrade} upgrade, ${sell} sell`);
+    mode.handleAction("upgrade");
+    expect(mode.model.message).toBe(`Press ${upgrade} again to upgrade Thunder pillar to level 2 (${mode.model.rows()[1]!.upgradeCost} Gold)`);
+    mode.handleAction("sell");
+    expect(mode.model.message).toBe(`Press ${sell} again to sell Thunder pillar (refund 150 Gold)`);
+  };
+  check("`", "Enter", "=", "-", "↑ ↓");
+  map = { upgrade: "BracketRight", sell: "BracketLeft", shop: "Digit0", enter: "Slash", "arrow-up": "Digit7" };
+  check("0", "/", "]", "[", "7 ↓");
+  mode.dispose();
+  strip.dispose();
+});
+
+it("tracks a single cursor across items and legal targets and exposes shop messages", () => {
+  const host = shopHost();
+  const mode = createShopMode(host as unknown as HTMLElement, () => {}, 0);
+  const world = shopWorld();
+  mode.model.setWorld(world);
+  mode.open();
+  const check = (item: number | null, slot: number | null) => {
+    mode.frame(world, {} as FrameInfo);
+    for (const [name, index] of [["ic-shop__item", item], ["ic-shop__slot", slot]] as const) {
+      const nodes = [...host.querySelectorAll("."+name)];
+      const current = nodes.filter(n => n.hasAttribute("aria-current"));
+      if (index === null) { expect(current).toHaveLength(0); continue; }
+      expect(current).toHaveLength(1);
+      const node=name.endsWith("slot")?host.querySelector('[data-row="'+index+'"]'):nodes[index];
+      expect(current[0]).toBe(node);
+      expect(node!.getAttribute("aria-current")).toBe("true");
+      expect(node!.classList.contains("is-cursor")).toBe(true);
+    }
+  };
+  check(0, null);
+  expect(host.querySelector("[role=dialog]")?.getAttribute("aria-modal")).toBe("true");
+  const message = host.querySelector(".ic-shop__msg")!;
+  expect(message.getAttribute("role")).toBe("status");
+  expect(message.getAttribute("aria-live")).toBe("polite");
+  mode.handleAction("arrow-right");
+  check(1, null);
+  mode.handleAction("arrow-down");
+  check(null, 1);
+  mode.handleAction("arrow-up");
+  check(null, 5);
+  mode.handleAction("arrow-left");
+  check(0, null);
+  mode.handleAction("upgrade");
+  check(0, null);
+  expect(message.textContent).not.toBe("");
+  mode.dispose();
+});
+
+import { existsSync } from "node:fs";
+import { MECHANISM_DEFS } from "../../src/content/data/mechanisms";
+import { SHOP_CATEGORIES, categoryOf, itemDescription, itemIcon, itemUse, visibleRows, shortfall } from "../../src/ui/shop-view";
+it("classifies every shop id exactly once and ships both icon sizes",()=>{
+  for(const id of shopItems()){
+    expect(SHOP_CATEGORIES.filter(c=>c.ids.includes(id))).toHaveLength(1);
+    for(const size of [64,128] as const)expect(existsSync("public"+itemIcon(id,size))).toBe(true);
+  }
+  expect(shopItems().map(categoryOf)).toEqual(["mechanisms","mechanisms","mechanisms","pills","talismans","talismans"]);
+});
+it("formats all six base effects, units, fit and rebound pouch keys",()=>{
+  expect(shopItems().map(id=>itemDescription(id))).toEqual([
+    "Slows foes on a 4 × 2 m strip by 25% and wounds them each second.",
+    "Every 4 s, lightning arcs to up to 3 foes within 7 m.",
+    "Every 10 s, binds a foe within 7 m for 3 s and wears down its Posture.",
+    "Restores 25% Health over 2 s.",
+    "Shields 20% of your max Health for 8 s.",
+    "Blasts foes within 3 m of a point up to 14 m away.",
+  ]);
+  const effect=MECHANISM_DEFS["kiem-thung"].effect;
+  if(effect.kind!=="strip")throw Error("Expected strip");
+  expect(itemDescription("kiem-thung",{...effect,lengthMm:5750})).toContain("5.75 × 2");
+  expect(itemUse("hoi-xuan-dan",{"item-1":"Digit7"},false,3)).toBe("Use with 7 / 2 / 3");
+  expect(itemUse("kiem-thung",{},true)).toBe("Fits: any escort slot");
+});
+it("groups only empty rows and keeps original indices in both match modes",()=>{
+  const rows=shopRows(makeWorld({phase:"prep"}).world,0);
+  expect(visibleRows(rows,null)).toEqual([{group:"+6 empty slots"},{group:"+2 empty pouch slots"}]);
+  for(const id of ["kiem-thung","loi-phu-tru"] as const){
+    const list=visibleRows(rows,id);
+    expect(list.flatMap(r=>"index" in r?[r.index]:[])).toEqual(id==="kiem-thung"?[0,2]:[1,3,4,5]);
+    expect(list.at(-2)).toEqual({group:id==="kiem-thung"?"+4 other empty slots":"+2 other empty slots"});
+  }
+  const escorts=shopRows(makeWorld({phase:"prep",mode:"survival"}).world,0);
+  expect(visibleRows(escorts,null,true)).toEqual([{group:"+3 empty escort slots"}]);
+  expect(visibleRows(escorts,"kiem-thung",true)).toHaveLength(3);
+  expect(visibleRows(shopRows(shopWorld({built:[[5,"loi-phu-tru",1]]}),0),null).slice(0,2)).toMatchObject([{index:5},{index:6}]);
+});
+it("routes Enter and Space to tabs without a purchase or ultimate and follows arrows across categories",()=>{
+  const host=shopHost(),win=host.ownerDocument.defaultView!,commands:SimCommand[]=[];
+  const world=shopWorld({linhSa:200}),send=(c:SimCommand)=>{commands.push(c)};
+  const shop=createShopMode(host,send,0);
+  const router=createInputRouter(win,{command:send,local:()=>{}},{seat:0,origin:()=>({x:0,z:0}),shop:()=>shop,canShop:()=>true,banQuyetLive:()=>true});
+  const frame=()=>shop.frame(world,{} as FrameInfo);
+  const key=(code:string)=>{
+    for(const type of ["keydown","keyup"])win.dispatchEvent(new win.KeyboardEvent(type,{code,key:code==="Space"?" ":code,bubbles:true}));
+    frame();
+  };
+  frame();shop.open();frame();
+  expect(host.querySelectorAll('[role=tab]')).toHaveLength(3);
+  for(const [code,category] of [["Enter","pills"],["Space","talismans"]] as const){
+    host.querySelector<HTMLElement>("[data-category="+category+"]")!.focus();
+    key(code);
+    expect(host.querySelector("[aria-selected=true]")?.getAttribute("data-category")).toBe(category);
+    expect(commands).toEqual([]);
+  }
+  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(1);
+  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(3);
+  for(const [id,need] of [["phong-an-vong",50],["loi-phu-tru",100]] as const){
+    const button=host.querySelector<HTMLElement>('[data-item="'+id+'"]')!;
+    button.focus();frame();
+    expect(button.getAttribute("aria-label")).toContain("Need "+need+" more Gold");
+    expect(button.querySelector(".ic-shop__need")?.textContent).toBe("Need "+need+" more");
+    expect(button.querySelector('img[src$="state-lock.webp"]')).toBeTruthy();
+    expect(win.getComputedStyle(button.querySelector(".ic-shop__price")!).textDecorationLine).not.toBe("line-through");
+    expect(host.querySelector(".ic-shop__detail")?.textContent).toContain("Need "+need+" more Gold");
+  }
+  expect(shortfall(150,200)).toBe(0);
+  router.dispose();shop.dispose();win.close();
+});
+it("prioritizes held and built items over hover and restores focus after a sale",()=>{
+  const host=shopHost(),doc=host.ownerDocument,world=makeWorld({phase:"prep"}).world;
+  const cursors:number[]=[];
+  const mode=createShopMode(host,c=>{
+    if(c.type==="place")place(world,c);
+    if(c.type==="sell")sell(world,c);
+  },0,{onCursor:i=>cursors.push(i)});
+  const frame=()=>mode.frame(world,{} as FrameInfo);
+  const key=(k:Parameters<typeof mode.handleAction>[0])=>{mode.handleAction(k);frame()};
+  const card=()=>host.querySelector(".ic-shop__detail")!.textContent!;
+  const hover=()=>host.querySelector("[data-item=loi-phu-tru]")!.dispatchEvent(new doc.defaultView!.MouseEvent("mouseenter"));
+  frame();mode.open();frame();
+  hover();expect(card()).toContain("Thunder pillar");
+  key("enter");key("arrow-down");hover();
+  expect(card()).toContain("Sword stakes");
+  expect(doc.activeElement?.getAttribute("data-row")).toBe("2");
+  key("enter");expect(card()).not.toContain("Level");
+  for(let i=0;i<3;i++)key("arrow-right");
+  key("arrow-down");expect(card()).toContain("Level 1");
+  key("sell");expect(doc.activeElement?.getAttribute("data-row")).toBe("2");
+  key("sell");expect(doc.activeElement?.getAttribute("data-item")).toBe("hoi-xuan-dan");
+  expect(cursors.at(-1)).toBe(-1);
+  expect(host.querySelectorAll("[data-empty-group][tabindex]")).toHaveLength(0);
+  mode.dispose();doc.defaultView!.close();
 });

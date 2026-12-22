@@ -136,7 +136,7 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
         return true;
       }
       const devCommand = command.type === "dev-grant-talisman" || command.type === "dev-next-trial" || command.type === "dev-summon-boss" || command.type === "dev-damage-boss";
-      if (!devCommand && (world.talismans?.realm || (world.talismans && command.type === "talisman-open"))) return false;
+      if (!devCommand && command.type !== "learn-meaning" && (world.talismans?.realm || (world.talismans && command.type === "talisman-open"))) return false;
       ensureLocal();
       applyCommand(world, command);
       log.push({ tick: world.tick, command });

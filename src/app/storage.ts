@@ -10,9 +10,11 @@
  * Owner: step 0 / integration (LANES.md).
  */
 import { SKILL_VERSION, parseSkill, serializeSkill, type Audience, type SkillMode, type SkillProfile } from "../kit/balance/profile";
+import type { ThemeId } from "../ui/theme/tokens";
 import { safeLocalStorage, type SafeStorage } from "../kit/platform/safe-storage";
+import { sanitizeKeymap } from "./input-router";
 import { SAVE } from "../content/rules";
-import type { MechanismId, NewWordChannel, NewWordEntry, NewWordsSnapshot, Quality } from "../content/types";
+import type { MechanismId, NewWordChannel, NewWordEntry, NewWordsSnapshot, Preset, Quality } from "../content/types";
 
 // ── Shapes (canon §23.1) ────────────────────────────────────────────────────
 
@@ -36,7 +38,9 @@ export interface SaveV1 {
 export type NewWordsV1 = NewWordsSnapshot;
 
 export type MotionSetting = "system" | "full" | "reduce";
-export type TextScale = 100 | 125 | 150;
+// Keep both legacy zoom levels in the UI without changing the replay rules.
+export const TEXT_SCALES = [90, 100, 115, 125, 130, 150] as const;
+export type TextScale = typeof TEXT_SCALES[number];
 export type TypingFxSetting = "full" | "soft" | "off";
 export const WORD_STYLES = ["classic", "carved-jade", "imperial-gold", "molten-gold", "lightning-runes", "purple-qi", "dragon-pearl", "blood-moon", "sakura-dawn", "frost-crystal"] as const;
 export type WordStyleSetting = typeof WORD_STYLES[number];
@@ -45,10 +49,18 @@ export type LetterEffectSetting = typeof LETTER_EFFECTS[number];
 export const LETTER_TATTOOS = ["none", "peach-blossom", "lotus", "cloud", "flame", "frost", "butterfly"] as const;
 export type LetterTattooSetting = typeof LETTER_TATTOOS[number];
 
+export const PRESET_IDS: readonly Preset[] = ["relax", "balanced", "challenge", "learn"];
+
 /** `.settings` v1 (canon §23.1). `keymap`: action → event.code overrides of rules.ts KEYS. */
 export interface SettingsV1 {
+  readonly theme: ThemeId;
+  readonly preset: Preset | null;
   readonly v: 1;
   readonly motion: MotionSetting;
+  readonly highContrastWords: boolean;
+  readonly keyHints: boolean;
+  readonly hud: "full" | "minimal";
+  readonly damageNumbers: boolean;
   readonly textScale: TextScale;
   readonly typingFx: TypingFxSetting;
   readonly wordStyle: WordStyleSetting;
@@ -90,7 +102,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
     save: { v: 1, realm: 0, tuVi: 0, congPhap: [], daoQua: [], phapBao: null, mechLevels: {}, thuLau: 0, vanKhi: 0, thuHach: 0, stars: {}, wavesPaid: {} },
     skill: parseSkill(null),
     newwords: { v: 1, entries: [] },
-    settings: { v: 1, motion: "system", textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, learnMeaning: false, master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100, keymap: {}, pacing: true, quality: null },
+    settings: { v: 1, hud: "full", damageNumbers: true, theme: "lacquer", preset: null, motion: "system", highContrastWords: false, keyHints: true, textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, learnMeaning: false, master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100, keymap: {}, pacing: true, quality: null },
   };
   return values[name];
 }
@@ -153,22 +165,23 @@ function migrateNewWords(raw: unknown): NewWordsV1 | null {
 function migrateSettings(raw: unknown): SettingsV1 | null {
   if (!isRecord(raw) || raw.v !== 1) return null;
   const base = defaultValue("settings");
+  const preset = PRESET_IDS.find(value => value === raw.preset) ?? base.preset;
   const motion = (["system", "full", "reduce"] as const).find((value) => value === raw.motion) ?? base.motion;
-  const textScale = ([100, 125, 150] as const).find((value) => value === raw.textScale) ?? base.textScale;
+  const textScale = TEXT_SCALES.find((value) => value === raw.textScale) ?? base.textScale;
   const typingFx = (["full", "soft", "off"] as const).find((value) => value === raw.typingFx) ?? base.typingFx;
   const wordStyle = WORD_STYLES.find(value => value === raw.wordStyle) ?? base.wordStyle;
   const letterEffect = LETTER_EFFECTS.find(value => value === raw.letterEffect) ?? base.letterEffect;
   const letterTattoo = LETTER_TATTOOS.find(value => value === raw.letterTattoo) ?? base.letterTattoo;
   const keySounds = typeof raw.keySounds === "boolean" ? raw.keySounds : base.keySounds;
   const quality = raw.quality === null ? null : ((["low", "medium", "high"] as const).find((value) => value === raw.quality) ?? base.quality);
-  const keymap = isRecord(raw.keymap)
-    ? Object.fromEntries(Object.entries(raw.keymap).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""))
-    : base.keymap;
+  const keymap = isRecord(raw.keymap) ? sanitizeKeymap(raw.keymap) : base.keymap;
   const volume = (id: "master" | "music" | "effects" | "keyboardVolume" | "voice" | "ui"): number =>
     typeof raw[id] === "number" && Number.isFinite(raw[id]) ? Math.max(0, Math.min(100, raw[id])) : base[id];
   return { master: volume("master"), music: volume("music"), effects: volume("effects"), keyboardVolume: volume("keyboardVolume"), voice: volume("voice"), ui: volume("ui"),
     muted: typeof raw.muted === "boolean" ? raw.muted : false, learnMeaning: typeof raw.learnMeaning === "boolean" ? raw.learnMeaning : false,
-    v: 1, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
+    highContrastWords: raw.highContrastWords === true, keyHints: raw.keyHints !== false,
+    v: 1, hud: raw.hud === "minimal" ? "minimal" : "full", damageNumbers: typeof raw.damageNumbers === "boolean" ? raw.damageNumbers : true,
+    theme: raw.theme === "moon" || raw.theme === "scroll" ? raw.theme : "lacquer", preset, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
 }
 
 /**

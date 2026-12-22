@@ -2,53 +2,146 @@
 import type { CommandSink, Presenter } from "../app/contracts";
 import { kiemSkill } from "../content/data/school-kiem";
 import type { Slot4Choice, World } from "../content/types";
+import { uiScale } from "../kit/ui/tokens";
+import { keyFor } from "./settings/model";
+import { keyCap } from "./skin";
+import { trackFocus } from "./theme/art-css";
+import { quyetBand, slot4Bounds } from "./screen-zones";
 import { slotAuraStyle } from "./slot-aura";
 
 export const SLOT4_CHOICES: readonly Slot4Choice[] = ["lac-kiem-tran", "nguyet-nhan-lien-hoan", "frost-lance"];
 
-export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0): Presenter {
+export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0, options?: { keymap?: () => Readonly<Record<string, string>>; art?: boolean; onOpen?: () => void }): Presenter & { readonly isOpen:boolean; close():void } {
+  const art = options?.art === true;
   const doc = host.ownerDocument;
   const panel = doc.createElement("fieldset");
-  panel.className = "ic-panel ic-slot4-choice";
-  // Keep the prep HUD/timer above and the shop drawer to the right unobstructed.
-  panel.style.cssText = "position:absolute;left:16px;top:220px;z-index:50;box-sizing:border-box;max-width:calc(100% - clamp(260px, 21vw, 400px) - 40px);padding:10px;pointer-events:auto";
+  if (art) panel.dataset.themeArt = "panel";
+  panel.className = "ic-panel ic-slot4-choice" + (art ? " slot4-art" : "");
+  const trigger = doc.createElement("button");
+  trigger.className = "ic-change-skill";
+  trigger.type = "button";
+  trigger.dataset.keepout = panel.dataset.keepout = "";
+  trigger.dataset.tier = "quiet";
+  panel.id = "ic-slot4-options";
+  trigger.setAttribute("aria-controls", panel.id);
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.hidden = true;
+  const image = doc.createElement("img");
+  image.alt = "";
+  trigger.append(image, doc.createTextNode("Change skill"));
+  trackFocus(trigger);
+  trackFocus(panel);
+  const win = doc.defaultView;
+  const band = doc.querySelector?.<HTMLElement>("#ic-quyet .ic-bq");
+  const slot = band?.querySelector<HTMLElement>('[data-slot="4"]');
+  function place(): void {
+    if (!win || !band || !slot) return;
+    const { innerWidth:w, innerHeight:h } = win;
+    const scale = parseFloat(doc.documentElement.style.getPropertyValue("--ic-text-scale")) || 1;
+    const top = band.getBoundingClientRect().top || h - quyetBand(w,h,scale * 100);
+    doc.documentElement.style.setProperty("--ic-quyet-top", top + "px");
+    const cell = slot.getBoundingClientRect();
+    trigger.style.width = Math.max(0, Math.min(224, cell.width - 10)) + "px";
+    const pos = slot4Bounds(w, top, cell, trigger.offsetHeight, panel.offsetWidth, uiScale(w,h));
+    trigger.style.left = pos.center + "px";
+    trigger.style.top = pos.buttonTop + "px";
+    panel.style.left = pos.panelLeft + "px";
+    panel.style.bottom = h - pos.panelBottom + "px";
+  }
+  const observer = win?.ResizeObserver ? new win.ResizeObserver(place) : null;
+  for (const node of [band,slot,trigger,panel]) if (node) observer?.observe(node);
+  win?.addEventListener?.("resize",place);
+  function close(): void {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    trigger.setAttribute("aria-expanded","false");
+    if (!trigger.hidden) trigger.focus?.();
+  }
+  function outside(event: Event): void {
+    if (!panel.hidden && !panel.contains(event.target as Node) && !trigger.contains(event.target as Node)) close();
+  }
+  doc.addEventListener?.("click", outside, true);
   const legend = doc.createElement("legend");
   legend.textContent = "Slot 4";
   panel.append(legend);
   let current: World | null = null;
-  const buttons = SLOT4_CHOICES.map(choice => {
+  const updateKeys: (() => void)[] = [];
+  let previousChoice: Slot4Choice | undefined;
+  const buttons = SLOT4_CHOICES.map((choice, index) => {
     const def = kiemSkill(4, "ward", choice);
     const button = doc.createElement("button");
     button.type = "button";
-    button.style.cssText = "display:inline-flex;align-items:center;gap:8px;margin:4px;padding:8px;color:inherit;background:#172333;border:1px solid #859cba;border-radius:6px;font:inherit";
+    button.dataset.tier = "quiet";
+    const key = doc.createElement("kbd");
+    const copy = doc.createElement("span");
+    const name = doc.createElement("strong");
+    const cooldown = doc.createElement("small");
+    const seconds = def.cooldownMs / 1000;
+    name.textContent = def.name;
+    cooldown.textContent = "Base cooldown " + seconds + " s";
+    copy.append(name, cooldown);
+    updateKeys.push(() => {
+      const action = (["item-1", "item-2", "item-3"] as const)[index]!;
+      key.textContent = keyCap(keyFor(action, options?.keymap?.() ?? {}));
+      button.setAttribute("aria-label", def.name + ", base cooldown " + seconds + " seconds, key " + key.textContent);
+    });
     const icon = doc.createElement("img");
     icon.src = slotAuraStyle(4, def.effect.kind).icon;
     icon.alt = "";
     icon.width = icon.height = 42;
-    button.append(icon, doc.createTextNode(def.name + " · " + def.cooldownMs / 1000 + " s"));
+    button.append(key, icon, copy);
     button.addEventListener("click", () => {
-      if (current?.phase !== "prep") return;
+      if (current?.phase !== "prep" || panel.hidden) return;
       const loadout = current.seats[seat]?.loadout;
       if (loadout === undefined) return;
       send({ type: "loadout", seat, guard: loadout.guard, tamPhap: loadout.tamPhap, slot4: choice });
+      close();
     });
-    panel.append(button);
+    if (art) {
+      const card = doc.createElement("span");
+      card.className = "slot4-card";
+      card.append(button);
+      panel.append(card);
+    } else panel.append(button);
     return button;
   });
-  host.append(panel);
+  trigger.addEventListener("click", () => {
+    if (current?.phase !== "prep") return;
+    if (!panel.hidden) return close();
+    options?.onOpen?.();
+    updateKeys.forEach(update => update());
+    panel.hidden = false;
+    trigger.setAttribute("aria-expanded","true");
+    place();
+    buttons.find(b => b.getAttribute("aria-pressed") === "true")?.focus?.();
+  });
+  host.append(trigger, panel);
   panel.hidden = true;
   return {
+    close,
+    get isOpen() { return !panel.hidden; },
     onEvents() {},
     frame(world): void {
       current = world;
-      panel.hidden = world.phase !== "prep";
+      const entering = trigger.hidden && world.phase === "prep";
+      if (trigger.hidden !== (world.phase !== "prep")) trigger.hidden = world.phase !== "prep";
+      if (trigger.hidden) close();
+      if (entering) place();
       const choice = world.seats[seat]?.loadout.slot4 ?? "lac-kiem-tran";
+      if (choice === previousChoice) return;
+      previousChoice = choice;
+      const src = slotAuraStyle(4, kiemSkill(4, "ward", choice).effect.kind).icon;
+      if (image.getAttribute("src") !== src) image.src = src;
       buttons.forEach((button, index) => {
         const chosen = SLOT4_CHOICES[index] === choice;
         button.setAttribute("aria-pressed", String(chosen));
-        button.style.borderColor = chosen ? "#e6d5a1" : "#859cba";
       });
     },
-    dispose(): void { current = null; panel.remove(); },
+    dispose(): void {
+      observer?.disconnect();
+      win?.removeEventListener?.("resize",place);
+      doc.removeEventListener?.("click",outside,true);
+      current = null; trigger.remove(); panel.remove();
+    },
   };
 }

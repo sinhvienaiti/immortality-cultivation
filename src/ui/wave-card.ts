@@ -20,8 +20,9 @@ import { uToM } from "../sim/fixed";
 import type { BeastDef, GateId, Gait, Phase, SimEvent, SpeciesId, StageDef, World } from "../content/types";
 import { speciesName } from "./hud";
 import { CROWD_LOOKS } from "../view/crowd";
-import { chooseSpot, keepoutRects, overlapArea, publishZones, screenZones, type Rect } from "./screen-zones";
-import { el, icon, setShown, setText, type CardMark } from "./skin";
+import { chooseSpot, keepoutRects, overlapArea, publishZones, quyetTop, screenZones, type Rect } from "./screen-zones";
+import { keyFor } from "./menu";
+import { el, keyCap, icon, setShown, setText, type CardMark } from "./skin";
 
 // ── Pure summary ────────────────────────────────────────────────────────────
 
@@ -149,16 +150,16 @@ export function peakStrip(summary: Pick<WaveSummary, "durationMs" | "peaks" | "b
 }
 
 /** The footer line: when the wave starts and what Enter does (canon §4.1, §5.1). */
-export function footerText(world: Pick<World, "phase" | "phaseEndsAt" | "tick" | "preset">): { readonly when: string; readonly enter: string } {
+export function footerText(world: Pick<World, "phase" | "phaseEndsAt" | "tick" | "preset">, keymap: Readonly<Record<string, string>> = {}): { readonly when: string; readonly enter: string } {
   const left = world.phaseEndsAt >= 0 ? Math.max(0, Math.ceil((world.phaseEndsAt - world.tick) / SIM.tickHz)) : -1;
   const waits = PRESETS[world.preset]?.breakMs === "enter";
   switch (world.phase) {
     case "prep":
-      return { when: left >= 0 ? "Starts in " + left + " s" : "", enter: "Enter: start now" };
+      return { when: left >= 0 ? "Starts in " + left + " s" : "", enter: keyCap(keyFor("enter", keymap)) + ": start now" };
     case "warning":
       return { when: left >= 0 ? "Enemies in " + left + " s" : "", enter: "" };
     case "break":
-      return { when: left >= 0 ? (waits ? "Auto-continue in " + left + " s" : "Next wave in " + left + " s") : "", enter: waits ? "Enter: continue" : "" };
+      return { when: left >= 0 ? (waits ? "Auto-continue in " + left + " s" : "Next wave in " + left + " s") : "", enter: waits ? keyCap(keyFor("enter", keymap)) + ": continue" : "" };
     case "lull":
       return { when: left >= 0 ? "Boss in " + left + " s" : "", enter: "" };
     default:
@@ -174,6 +175,7 @@ export interface WaveCardPresenter extends Presenter {
 }
 
 export interface WaveCardOptions {
+  readonly keymap?: () => Readonly<Record<string, string>>;
   /** The stage (field zones); default the world's. */
   readonly stage?: StageDef;
   /** The renderer's Projector: the card keeps off corridors and slots. Without it, it stays top right. */
@@ -207,7 +209,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
   strip.title = "Wave schedule: blocks show peaks, ticks show arriving groups";
   const foot = el(doc, "div", "ic-wave__foot");
   const when = el(doc, "span");
-  const enter = el(doc, "span");
+  const enter = el(doc, "span", "ic-key-hint");
   foot.append(when, enter);
   card.append(head, gates, strip, foot);
   host.append(card);
@@ -276,12 +278,15 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
       const rect = node.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) shops.push({ x: rect.left, y: rect.top, w: rect.width, h: rect.height });
     }
-    const spots = waveCardSpots(width, quyet.y, w, h, shops, cardZone.y);
+    const bottom = quyetTop(doc, quyet.y);
+    const keepouts = keepoutRects(host, card);
+    const spots = waveCardSpots(width, bottom, w, h, shops, Math.min(cardZone.y, bottom - h - 8))
+      .filter(candidate => keepouts.every(other => overlapArea(candidate, other) === 0));
     if (!spots.length) return;
     let choice = 0;
     if (options.project) {
       const zones = publishZones(host, options.stage ?? world.stage, options.project, { survival: matchMode(world.header ?? {}) === "survival", hero: { x: uToM(info.local.x), z: uToM(info.local.z) } });
-      choice = chooseSpot(spots, zones, keepoutRects(host, card), { w: width, h: height - zone("quyet").height }, spot);
+      choice = chooseSpot(spots, zones, keepouts, { w: width, h: bottom }, spot);
     }
     spot = choice;
     const chosen = spots[choice]!;
@@ -309,7 +314,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
         spot = -1;
       }
       if (summary === null) return;
-      const foot = footerText(world);
+      const foot = footerText(world, options.keymap?.());
       setText(when, foot.when);
       setText(enter, foot.enter);
       // The spot is checked a few times a second (layout reads are not free).

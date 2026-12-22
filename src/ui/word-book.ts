@@ -26,15 +26,15 @@ export function wordBookSections(entries: readonly WordBookEntry[]): WordBookSec
 
 const STYLE_ID = "ic-word-book-style";
 const CSS = `
-.ic-book { display: grid; gap: 10px; font-family: var(--kit-font-battle); color: #F2EBDD; }
-.ic-book__title { font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: #CFC6B3; margin: 0; }
+.ic-book { display: grid; gap: 10px; font-family: var(--kit-font-battle); color: var(--th-text); }
+.ic-book__title { font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: var(--th-text-muted); margin: 0; }
 .ic-book__list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ic-book__word { display: grid; gap: 1px; padding: 4px 10px; border: 1px solid rgba(242, 235, 221, 0.3); border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ic-book__word { display: grid; gap: 1px; padding: 4px 10px; border: 1px solid var(--th-book-edge); border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ic-book__en { font-size: 18px; font-weight: 700; }
-.ic-book__ipa { font-family: var(--kit-font-ipa); font-size: 13px; color: #CFC6B3; }
+.ic-book__ipa { font-family: var(--kit-font-ipa); font-size: 13px; color: var(--th-text-muted); }
 .ic-book__vi { font-size: 13px; }
 .ic-book__ipa:empty, .ic-book__vi:empty { display: none; }
-.ic-book__empty { color: #CFC6B3; }
+.ic-book__empty { color: var(--th-text-muted); }
 `;
 
 /** Draws the Sổ Từ into `host` (its old content goes); `speak` makes each word a button that plays it. */

@@ -1,0 +1,230 @@
+[
+  {
+    "file": "panel.png",
+    "w": 960,
+    "h": 640,
+    "slice": [
+      50,
+      60,
+      50,
+      60
+    ],
+    "content": [
+      45,
+      72,
+      45,
+      72
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "row.png",
+    "w": 1120,
+    "h": 112,
+    "slice": [
+      27,
+      52,
+      27,
+      52
+    ],
+    "content": [
+      31,
+      65,
+      31,
+      65
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "row-selected.png",
+    "w": 1120,
+    "h": 112,
+    "slice": [
+      28,
+      55,
+      28,
+      55
+    ],
+    "content": [
+      36,
+      84,
+      36,
+      84
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "row-focus.png",
+    "w": 1120,
+    "h": 112,
+    "slice": [
+      38,
+      85,
+      38,
+      85
+    ],
+    "content": [
+      43,
+      88,
+      43,
+      88
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "btn-primary.png",
+    "w": 720,
+    "h": 128,
+    "slice": [
+      48,
+      224,
+      48,
+      224
+    ],
+    "content": [
+      43,
+      230,
+      43,
+      230
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "btn-secondary.png",
+    "w": 720,
+    "h": 128,
+    "slice": [
+      37,
+      44,
+      37,
+      44
+    ],
+    "content": [
+      34,
+      58,
+      34,
+      58
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "plaque.png",
+    "w": 960,
+    "h": 144,
+    "slice": [
+      58,
+      171,
+      58,
+      171
+    ],
+    "content": [
+      51,
+      174,
+      51,
+      174
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "divider.png",
+    "w": 1120,
+    "h": 32,
+    "slice": [
+      30,
+      215,
+      1,
+      215
+    ],
+    "content": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "tab.png",
+    "w": 400,
+    "h": 96,
+    "slice": [
+      44,
+      58,
+      9,
+      58
+    ],
+    "content": [
+      42,
+      74,
+      29,
+      74
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "empty-slot.png",
+    "w": 192,
+    "h": 192,
+    "slice": [
+      17,
+      17,
+      17,
+      17
+    ],
+    "content": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "icon-frame.png",
+    "w": 192,
+    "h": 192,
+    "slice": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "content": [
+      37,
+      37,
+      37,
+      37
+    ],
+    "repeat": "stretch",
+    "fill": true
+  },
+  {
+    "file": "mark-selected.png",
+    "w": 48,
+    "h": 48,
+    "slice": [
+      24,
+      23,
+      23,
+      24
+    ],
+    "content": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "repeat": "stretch",
+    "fill": true
+  }
+]

@@ -98,6 +98,18 @@ describe("save keys: migrate the v1 samples", () => {
     expect(loadKey("newwords", store)).toEqual({ value: snapshot, from: "key" });
   });
 
+  it("keeps only the first valid claim to each command key", () => {
+    const keymap = { bogus: "F1", unknown: "Digit4", shop: "KeyA", "item-1": "Digit5", "item-2": "Digit5", sell: "Tab", escape: "Digit6", upgrade: "Escape" };
+    expect(migrate("settings", JSON.stringify({ v: 1, keymap }))?.keymap).toEqual({ "item-1": "Digit5" });
+  });
+
+  it("keeps valid presets and treats missing or unknown difficulty as unset", () => {
+    expect(defaultValue("settings").preset).toBeNull();
+    expect(migrate("settings", SETTINGS_SAMPLE)?.preset).toBeNull();
+    expect(migrate("settings", JSON.stringify({ v: 1, preset: "hard" }))?.preset).toBeNull();
+    expect(migrate("settings", JSON.stringify({ v: 1, preset: "challenge" }))?.preset).toBe("challenge");
+  });
+
   it(".settings: valid values kept, empty keymap codes dropped, bad values back to defaults", () => {
     expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ ...defaultValue("settings"), v: 1, motion: "reduce", textScale: 125, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
     expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "ultra" }))).toEqual({ ...defaultValue("settings") });
@@ -147,4 +159,43 @@ describe("save keys: read, write, backup slot", () => {
     saveSettings({ ...defaultValue("settings"), pacing: false }, store);
     expect(loadSettings(store).pacing).toBe(false);
   });
+});
+
+it("persists Always and defaults legacy settings without learnMeaning to Off", () => {
+  const store = memoryStore({ [storageKey("settings")]: SETTINGS_SAMPLE });
+  expect(loadSettings(store).learnMeaning).toBe(false);
+  const settings = { ...loadSettings(store), learnMeaning: true };
+  saveSettings(settings, store);
+  expect(loadSettings(store).learnMeaning).toBe(true);
+});
+
+
+describe("pause volume persistence", () => {
+  it.each(["master", "music", "effects", "voice"] as const)("defaults, clamps and round-trips %s", id => {
+    expect(migrate("settings", SETTINGS_SAMPLE)?.[id]).toBe(100);
+    for (const [value, expected] of [[150, 100], [-5, 0], ["x", 100], [null, 100], [NaN, 100]] as const) {
+      expect(migrate("settings", JSON.stringify({ v: 1, [id]: value }))?.[id]).toBe(expected);
+    }
+    const store = memoryStore();
+    saveSettings({ ...defaultValue("settings"), [id]: 80 }, store);
+    expect(loadSettings(store)[id]).toBe(80);
+  });
+});
+
+it("migrates legacy and invalid HUD preferences without changing v1", () => {
+  for (const extra of [{}, { hud:"invalid", damageNumbers:0 }]) {
+    const settings = loadSettings(memoryStore({ [storageKey("settings")]: JSON.stringify({ v:1, textScale:150, ...extra }) }));
+    expect(settings).toMatchObject({ v:1, textScale:150, hud:"full", damageNumbers:true });
+  }
+  expect(loadSettings(memoryStore({ [storageKey("settings")]: '{"v":1,"hud":"minimal","damageNumbers":false}' })))
+    .toMatchObject({ v:1, hud:"minimal", damageNumbers:false });
+});
+
+it("keeps C11 zoom levels and both legacy sizes, defaulting malformed reading preferences",()=>{
+  for (const textScale of [90,100,115,125,130,150]) {
+    const values = {v:1,textScale,highContrastWords:true,keyHints:false};
+    expect(migrate("settings",JSON.stringify(values))).toMatchObject(values);
+  }
+  expect(migrate("settings",JSON.stringify({v:1,highContrastWords:1,keyHints:"false"})))
+    .toMatchObject({highContrastWords:false,keyHints:true});
 });

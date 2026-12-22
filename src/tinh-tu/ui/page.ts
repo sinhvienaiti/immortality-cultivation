@@ -9,6 +9,7 @@
  * performance.now) lives here, never in src/tinh-tu/sim.
  * Owner: Lane 8.
  */
+import { trackFocus, watchScrollEdges } from "../../ui/theme/art-css";
 import { MeditationAudio } from "../../audio/meditation";
 import { gameStorage, loadKey, loadSkill, saveKey } from "../../app/storage";
 import { GAME_ID, NEW_WORDS, SIM, TINH_TU } from "../../content/rules";
@@ -52,10 +53,13 @@ import { ICONS } from "./icons";
 import { loadRecords } from "./records";
 import { createLearningSender } from "./sender";
 import { SPEED_CHOICES, UNKNOWN_WPM, choiceSpeed, eEffX10, flagSpeed, profileSpeed, type Speed } from "./speed";
+import { installKitStyles } from "../../kit/ui/styles";
+import "@fontsource/cinzel/700.css";
+import { applyTheme } from "../../ui/theme/tokens";
 import { TT_CSS } from "./styles";
 
 const STEP_MS = 1000 / SIM.tickHz;
-const TIER_NAME: Readonly<Record<TinhTuTier, string>> = { "nhap-mon": "Nhập Môn", "tham-ngo": "Tham Ngộ" };
+const TIER_NAME: Readonly<Record<TinhTuTier, string>> = { "nhap-mon": "Initiate", "tham-ngo": "Seeker" };
 const ABANDON_MS = 2000;
 const IME_NOTICE_MS = 6000;
 /** Rows of Tĩnh Thất: the lessons, the review session, the tier, the speed (when not measured). */
@@ -130,17 +134,32 @@ export function startTinhTu(doc: Document): void {
   const seedFlag = Number(search.get("seed"));
   const seedBase = Number.isInteger(seedFlag) && seedFlag > 0 ? seedFlag >>> 0 : Date.now() >>> 0;
 
+  const settings = loadKey("settings").value;
+  applyTheme(doc, settings.theme);
+  doc.documentElement.dataset.keyHints = settings.keyHints ? "on" : "off";
+  doc.documentElement.style.fontSize = settings.textScale + "%";
+  installKitStyles(doc as unknown as Parameters<typeof installKitStyles>[0]);
   const style = doc.createElement("style");
   style.textContent = TT_CSS;
   doc.head.append(style);
   const app = doc.getElementById("tt-app") ?? doc.body.appendChild(doc.createElement("div"));
   app.id = "tt-app";
-  app.className = "tt-app" + (motionReduced(win, search) ? " tt-reduce" : "");
+  app.className = "tt-app";
+  const media = win.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const syncMotion = () => {
+    const reduce = motionReduced(win, search);
+    doc.documentElement.dataset.motion = reduce ? "reduce" : "full";
+    app.classList.toggle("tt-reduce", reduce);
+  };
+  syncMotion();
+  media?.addEventListener?.("change", syncMotion);
+  win.addEventListener("pagehide", event => { if (!event.persisted) media?.removeEventListener?.("change", syncMotion); });
   app.innerHTML =
-    '<header class="tt-top"><span><b>Tu Tiên Thủ Ải</b> · Tĩnh Tu (bản thử)</span><span class="tt-top-status"></span></header>' +
-    '<div class="tt-ime" role="status" hidden>Bộ gõ tiếng Việt đang bật (Unikey, EVKey hoặc bộ gõ của máy): chuyển sang chế độ E (tiếng Anh) rồi gõ tiếp.</div>' +
-    '<main class="tt-main"></main><footer class="tt-keys"></footer>';
+    '<header class="tt-top"><span><b>Immortality Cultivation</b> · Meditation (trial)</span><span class="tt-top-status"></span></header>' +
+    '<div class="tt-ime" role="status" hidden>Vietnamese input is on. Switch Unikey, EVKey or your system keyboard to English (E) to keep typing.</div>' +
+    '<main class="tt-main" data-theme-art="panel"></main><footer class="tt-keys"></footer>';
   const main = app.querySelector<HTMLElement>(".tt-main")!;
+  trackFocus(main);
   const keysBar = app.querySelector<HTMLElement>(".tt-keys")!;
   const topStatus = app.querySelector<HTMLElement>(".tt-top-status")!;
   const imeBanner = app.querySelector<HTMLElement>(".tt-ime")!;
@@ -157,6 +176,7 @@ export function startTinhTu(doc: Document): void {
 
   let screen: Screen = "loading";
   let row = 0;
+  let sessionRow = 0;
   let tier: TinhTuTier = search.get("tier") === "tham-ngo" ? "tham-ngo" : "nhap-mon";
   let speedChoice = 0;
   let notice = "";
@@ -179,9 +199,9 @@ export function startTinhTu(doc: Document): void {
 
   const speed = (): Speed => fixedSpeed ?? choiceSpeed(SPEED_CHOICES[speedChoice] ?? 0);
   const speedLabel = (): string => {
-    if (fixedSpeed !== null) return Math.round(fixedSpeed.wpm) + " WPM (" + (fixedSpeed.source === "flag" ? "?wpm=" : "hồ sơ gõ") + ")";
+    if (fixedSpeed !== null) return Math.round(fixedSpeed.wpm) + " WPM (" + (fixedSpeed.source === "flag" ? "?wpm=" : "typing profile") + ")";
     const choice = SPEED_CHOICES[speedChoice] ?? 0;
-    return choice === 0 ? "chưa biết (dùng " + UNKNOWN_WPM + " WPM)" : choice + " WPM";
+    return choice === 0 ? "Unknown (using " + UNKNOWN_WPM + " WPM)" : choice + " WPM";
   };
   const groupVi = (group: string | null): string => (group === null ? "—" : topicGroup(group).vi);
   const lessonProgress = (lesson: LessonDef): LessonProgress => progress.get(lesson.id) ?? NEW_PROGRESS;
@@ -197,33 +217,65 @@ export function startTinhTu(doc: Document): void {
 
   function renderStatus(): void {
     const left = ledger.remaining(Date.now());
-    topStatus.textContent = "Sổ từ mới: còn " + left + "/" + NEW_WORDS.perWindow + " từ trong 20 phút";
+    topStatus.textContent = "New words left: " + left + "/" + NEW_WORDS.perWindow + " in 20 minutes";
   }
 
   // ── Tĩnh Thất ─────────────────────────────────────────────────────────────
 
+  function revealRow(selector: string): void {
+    const list = main.querySelector<HTMLElement>(selector);
+    if (!list) return;
+    watchScrollEdges(list);
+    list.querySelector(".is-selected, .is-current")?.scrollIntoView?.({ block: "nearest" });
+  }
+
   function renderHome(): void {
+    const restore = doc.activeElement && main.contains(doc.activeElement);
     screen = "home";
     renderStatus();
     const rows: string[] = TRIAL_LESSONS.map((lesson, index) => {
       const done = lessonProgress(lesson);
       return (
-        '<li class="tt-row" data-row="' + index + '"><span class="tt-num">' + (index + 1) + '</span><span><span class="tt-title">' + escapeHtml(lesson.name) +
-        " (ô " + lesson.slot + ')</span><br><span class="tt-detail">Bài "' + escapeHtml(lesson.topicLabel) + '" · nhóm ' + escapeHtml(groupVi(lesson.group)) +
-        (isOpened(lesson) ? "" : " · bài mới: 6 từ") + '</span></span><span class="tt-progress">' + done.points + "/" + TINH_TU.full +
-        (done.linhNgo ? ' <span class="tt-done">Lĩnh ngộ</span>' : "") + "</span></li>"
+        '<li class="tt-row tt-row--lesson" data-row="' + index + '"><span class="tt-num">' + (index + 1) + '</span><span><span class="tt-title">' + escapeHtml(lesson.name) +
+        " (slot " + lesson.slot + ')</span><br><span class="tt-detail">Lesson "' + escapeHtml(lesson.topicLabel) + '" · group ' + escapeHtml(groupVi(lesson.group)) +
+        (isOpened(lesson) ? "" : " · new lesson: 6 words") + '</span></span><span class="tt-progress">' + done.points + "/" + TINH_TU.full +
+        (done.linhNgo ? ' <span class="tt-done">Mastered</span>' : "") + "</span></li>"
       );
     });
-    rows.push('<li class="tt-row" data-row="' + REVIEW_ROW + '"><span class="tt-num">' + (REVIEW_ROW + 1) + '</span><span><span class="tt-title">Phiên ôn</span><br><span class="tt-detail">Chỉ Thường (từ đến hạn), không có từ mới</span></span></li>');
-    rows.push('<li class="tt-row" data-row="' + TIER_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Bậc: ‹ <b>' + TIER_NAME[tier] + "</b> ›</span>" +
-      '<span class="tt-detail">' + (tier === "nhap-mon" ? "mọi lá phù có nhãn" : "hiện chủ đề của bài; 1/3 Tâm ma không nhãn") + "</span></li>");
-    rows.push('<li class="tt-row" data-row="' + SPEED_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Tốc độ gõ: ' + (fixedSpeed === null ? "‹ " : "") + "<b>" + escapeHtml(speedLabel()) + "</b>" + (fixedSpeed === null ? " ›" : "") + "</span></li>");
+    rows.push('<li class="tt-row tt-row--lesson" data-row="' + REVIEW_ROW + '"><span class="tt-num">' + (REVIEW_ROW + 1) + '</span><span><span class="tt-title">Review session</span><br><span class="tt-detail">Only words due for review. No new words.</span></span></li>');
+    rows.push('<li class="tt-row" data-row="' + TIER_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Tier: ‹ <b>' + TIER_NAME[tier] + "</b> ›</span>" +
+      '<span class="tt-detail">' + (tier === "nhap-mon" ? "All talismans are labeled" : "Lesson topic shown. One in three inner demons is unlabeled.") + "</span></li>");
+    rows.push('<li class="tt-row" data-row="' + SPEED_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Typing speed: ' + (fixedSpeed === null ? "‹ " : "") + "<b>" + escapeHtml(speedLabel()) + "</b>" + (fixedSpeed === null ? " ›" : "") + "</span></li>");
     main.innerHTML =
-      '<section class="tt-home" data-screen="home"><h1>Tĩnh Thất</h1><p class="tt-muted">Lĩnh ngộ công pháp: 100 điểm Tĩnh Tu, cộng dồn qua các phiên. Phiên 60 s; gõ Minh và Thường, tránh Tâm ma.</p>' +
-      '<p class="tt-source">' + (recordSource === "portal" ? "Bản ghi học: từ portal." : "Bộ thử dự phòng (không có portal): độ thuộc của Thường và Tâm ma là giả định, chỉ để thử.") + "</p>" +
+      '<section class="tt-home" data-screen="home"><h1>Meditation Hall</h1><p class="tt-muted">Earn 100 Meditation points across sessions to master a technique. Each session lasts 60 seconds. Type new and review words. Avoid inner demons.</p>' +
+      '<p class="tt-source">' + (recordSource === "portal" ? "Learning records from the portal." : "Portal unavailable. This trial uses sample mastery levels for review words and inner demons.") + "</p>" +
       '<ol class="tt-rows">' + rows.join("") + '</ol><p class="tt-note" role="status">' + escapeHtml(notice) + "</p></section>";
-    main.querySelector('[data-row="' + row + '"]')?.classList.add("is-selected");
-    setKeys("<kbd>↑</kbd><kbd>↓</kbd> chọn · <kbd>←</kbd><kbd>→</kbd> đổi bậc, tốc độ · <kbd>1</kbd>–<kbd>4</kbd> chọn nhanh · <kbd>Enter</kbd> vào");
+    const controls = main.querySelectorAll?.<HTMLElement>(".tt-row") ?? [];
+    const sync = () => {
+      if (row <= REVIEW_ROW) sessionRow = row;
+      controls.forEach((control, index) => {
+        control.dataset.tier = index === sessionRow ? "primary" : "quiet";
+        control.classList.toggle("is-selected", index === row);
+        if (index <= REVIEW_ROW) control.setAttribute("aria-pressed", String(index === sessionRow));
+      });
+    };
+    controls.forEach((control, index) => {
+      control.tabIndex = 0;
+      control.setAttribute("role", "button");
+      control.onfocus = () => {
+        row = index;
+        sync();
+        control.scrollIntoView?.({ block: "nearest" });
+      };
+      control.onclick = () => {
+        row = index;
+        startSelected();
+      };
+    });
+    sync();
+    if (restore) controls[row]?.focus({ preventScroll: true });
+    setKeys("<kbd>↑</kbd><kbd>↓</kbd> select · <kbd>←</kbd><kbd>→</kbd> change tier or speed · <kbd>1</kbd>–<kbd>4</kbd> quick select · <kbd>Enter</kbd> start");
+    revealRow(".tt-rows");
   }
 
   function startSelected(): void {
@@ -243,7 +295,7 @@ export function startTinhTu(doc: Document): void {
       if (!canOpenLesson(left)) {
         const minutes = minutesUntilWords(ledger.snapshot(), now);
         cue("ui-notify");
-        notice = "Sổ từ mới còn " + left + " từ: còn " + minutes + " phút nữa đủ " + TINH_TU.lessonWords + " từ cho bài mới. Trong lúc chờ, chọn Phiên ôn (chỉ Thường).";
+        notice = "New words left: " + left + ". Wait " + minutes + " min to unlock the " + TINH_TU.lessonWords + " words needed for a new lesson. Try a review session while you wait.";
         row = REVIEW_ROW;
         renderHome();
         return;
@@ -263,9 +315,18 @@ export function startTinhTu(doc: Document): void {
     renderHome();
   }
 
+  function controlsTab(back: boolean): void {
+    const controls = [...main.querySelectorAll<HTMLElement>(".tt-row")];
+    const current = controls.findIndex(control => control === doc.activeElement);
+    controls[back ? (current <= 0 ? controls.length - 1 : current - 1) : (current + 1) % controls.length]?.focus();
+  }
+
   function homeKey(event: KeyboardEvent): boolean {
     const rowCount = SPEED_ROW + 1;
     switch (event.code) {
+      case "Tab":
+        controlsTab(event.shiftKey);
+        return true;
       case "ArrowUp":
         row = (row + rowCount - 1) % rowCount;
         renderHome();
@@ -290,6 +351,7 @@ export function startTinhTu(doc: Document): void {
         row = Number(event.code.slice(5)) - 1;
         renderHome();
         return true;
+      case "Space":
       case "Enter":
       case "NumpadEnter":
         startSelected();
@@ -324,11 +386,12 @@ export function startTinhTu(doc: Document): void {
       })
       .join("");
     main.innerHTML =
-      '<section class="tt-card" data-screen="khau-quyet"><h1>Khẩu Quyết · ' + escapeHtml(card.lesson.name) + "</h1>" +
-      '<p class="tt-muted">Bài "' + escapeHtml(card.lesson.topicLabel) + '" · nhóm ' + escapeHtml(groupVi(card.lesson.group)) + ". 6 từ mới: đọc nghĩa, IPA rồi gõ lại mỗi từ một lần. Không tính giờ.</p>" +
+      '<section class="tt-card" data-screen="khau-quyet"><h1>Mantra · ' + escapeHtml(card.lesson.name) + "</h1>" +
+      '<p class="tt-muted">Lesson "' + escapeHtml(card.lesson.topicLabel) + '" · group ' + escapeHtml(groupVi(card.lesson.group)) + ". Read the meaning and IPA for each of the 6 new words, then type each word once. Take your time.</p>" +
       '<ol class="tt-kq">' + items + "</ol>" +
-      '<p class="tt-note" role="status">' + (finished ? "Đã gõ đủ 6 từ. Enter: vào phiên 60 s (" + TIER_NAME[tier] + ")." : "Phát âm: bản thử M0a không phát âm (hộp xám im lặng).") + "</p></section>";
-    setKeys(finished ? "<kbd>Enter</kbd> vào phiên · <kbd>Esc</kbd> về Tĩnh Thất" : "Gõ từ đang sáng · <kbd>Backspace</kbd> xóa một chữ · <kbd>Esc</kbd> về Tĩnh Thất");
+      '<p class="tt-note" role="status">' + (finished ? "All 6 words typed. Press Enter to start a 60-second session (" + TIER_NAME[tier] + ")." : "Pronunciation audio is unavailable in the M0a trial.") + "</p></section>";
+    setKeys(finished ? "<kbd>Enter</kbd> start session · <kbd>Esc</kbd> return to Meditation Hall" : "Type the highlighted word · <kbd>Backspace</kbd> delete one letter · <kbd>Esc</kbd> return to Meditation Hall");
+    revealRow(".tt-kq");
   }
 
   function khauQuyetKey(event: KeyboardEvent, letter: string | null): boolean {
@@ -386,20 +449,20 @@ export function startTinhTu(doc: Document): void {
     // A review session has Thường only (canon §6.4): its legend says so and nothing else.
     const legend =
       lesson === null
-        ? "<span><i></i> Giấy trơn: Thường (từ đến hạn), +2</span><span>Phiên ôn: không có từ mới, không có Tâm ma; không tính vào lĩnh ngộ.</span>"
-        : '<span><i class="look-minh"></i>' + ICONS.sun + " Minh: từ mới của bài, +5</span>" +
-          "<span><i></i> Giấy trơn: Thường" + (tier === "tham-ngo" ? " cùng chủ đề" : "") + ", +2</span>" +
-          '<span><i class="look-other"></i>' + ICONS.drop + " Thường khác chủ đề, +2</span>" +
-          '<span><i class="look-tamma"></i>' + ICONS.crackedEye + " Tâm ma: đừng gõ, −3</span>" +
-          (tier === "tham-ngo" ? "<span>Tham Ngộ: 1/3 Tâm ma trông như giấy trơn; xét từ có thuộc chủ đề của bài không.</span>" : "");
+        ? "<span><i></i> Plain paper: words due for review, +2</span><span>Review session: no new words or inner demons. Scores do not count toward mastery.</span>"
+        : '<span><i class="look-minh"></i>' + ICONS.sun + " New lesson words, +5</span>" +
+          "<span><i></i> Plain paper: review words" + (tier === "tham-ngo" ? " on this topic" : "") + ", +2</span>" +
+          '<span><i class="look-other"></i>' + ICONS.drop + " Review words on other topics, +2</span>" +
+          '<span><i class="look-tamma"></i>' + ICONS.crackedEye + " Inner demons: avoid typing these, −3</span>" +
+          (tier === "tham-ngo" ? "<span>Seeker: one in three inner demons looks like plain paper. Check whether the word fits the lesson topic.</span>" : "");
     main.innerHTML =
       '<section class="tt-session" data-screen="session"><div class="tt-hud"><span class="tt-time"></span><span class="tt-score"></span>' +
-      (lesson !== null ? '<span>Minh: <span class="tt-minh-dots"></span></span>' : "") + "<span>" + (lesson === null ? "Phiên ôn" : escapeHtml(lesson.name)) + " · " + TIER_NAME[tier] + "</span></div>" +
-      (lesson !== null ? '<div class="tt-topic">Chủ đề của bài: <b>' + escapeHtml(groupVi(lesson.group)) + "</b> (" + escapeHtml(lesson.topicLabel) + ")</div>" : "") +
+      (lesson !== null ? '<span>New words: <span class="tt-minh-dots"></span></span>' : "") + "<span>" + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[tier] + "</span></div>" +
+      (lesson !== null ? '<div class="tt-topic">Lesson topic: <b>' + escapeHtml(groupVi(lesson.group)) + "</b> (" + escapeHtml(lesson.topicLabel) + ")</div>" : "") +
       '<div class="tt-water" style="--points:' + session.points + '">' +
       Array.from({ length: session.points }, (_, point) => '<div class="tt-point" data-point="' + point + '"></div>').join("") +
       '</div><div class="tt-legend">' + legend + '</div><p class="tt-note" role="status"></p></section>';
-    setKeys("Gõ chữ trên lá phù · <kbd>Backspace</kbd> xóa · <kbd>Esc</kbd> nhả khóa (Esc hai lần: bỏ phiên) · đồng hồ không dừng");
+    setKeys("Type the word on a talisman · <kbd>Backspace</kbd> delete · <kbd>Esc</kbd> release target (press Esc twice to quit) · the timer keeps running");
     lastFrame = win.performance.now();
     acc = 0;
     loop = runFrameLoop({ update: updateSession, draw: drawSession });
@@ -437,7 +500,7 @@ export function startTinhTu(doc: Document): void {
     if (s === null || screen !== "session") return;
     const left = Math.max(0, Math.ceil((s.endTick - s.tick) / SIM.tickHz));
     main.querySelector(".tt-time")!.textContent = left + " s";
-    main.querySelector(".tt-score")!.textContent = "Điểm phiên: " + currentResult(s).score;
+    main.querySelector(".tt-score")!.textContent = "Session score: " + currentResult(s).score;
     const dots = main.querySelector(".tt-minh-dots");
     if (dots !== null) dots.innerHTML = s.minhWords.map((word) => '<span class="' + (s.typedCount[word]! > 0 ? "is-typed" : "") + '"></span>').join("");
     const live = new Set<number>();
@@ -472,7 +535,7 @@ export function startTinhTu(doc: Document): void {
       paperEls.delete(serial);
     }
     const note = main.querySelector(".tt-note");
-    if (note !== null) note.textContent = abandonUntil > win.performance.now() ? "Esc lần nữa để bỏ phiên (không tính điểm)." : "";
+    if (note !== null) note.textContent = abandonUntil > win.performance.now() ? "Press Esc again to quit without scoring." : "";
   }
 
   function stopLoop(): void {
@@ -498,7 +561,7 @@ export function startTinhTu(doc: Document): void {
     stopLoop();
     if (s !== null) for (const record of sessionDrafts(s, drainEvents(s), author())) send(record);
     session = null;
-    notice = "Đã bỏ phiên: không tính điểm.";
+    notice = "Session canceled. No points earned.";
     renderHome();
   }
 
@@ -536,48 +599,48 @@ export function startTinhTu(doc: Document): void {
     const missing = result.minhMissing;
     const status =
       lesson === null
-        ? "Phiên ôn: không tính vào lĩnh ngộ."
+        ? "Review sessions do not count toward mastery."
         : result.completed
-          ? "Hoàn thành phiên: đã gõ đủ 6 từ Minh (điểm từ 40 tới 100)."
-          : "Chưa hoàn thành: còn " + missing.length + " từ Minh chưa gõ (" + missing.join(", ") + "), không có sàn 40.";
+          ? "Session complete. You typed all 6 new words and earned between 40 and 100 points."
+          : "Incomplete. New words missed: " + missing.length + " (" + missing.join(", ") + "). The 40-point minimum does not apply.";
     const minhList =
       lesson === null
         ? ""
-        : "<h2>Từ Minh của bài</h2><ul class=\"tt-words\">" +
+        : "<h2>New lesson words</h2><ul class=\"tt-words\">" +
           lesson.words
             .map((word) => {
               const typed = result.minhTyped.includes(word.text);
-              return '<li class="' + (typed ? "" : "is-missed") + '"><b>' + escapeHtml(word.text) + "</b> " + (typed ? "✓" : "· chưa gõ") + '<br><span class="tt-ipa">' + escapeHtml(word.ipa) + "</span> " + escapeHtml(shortGloss(word.vi)) + "</li>";
+              return '<li class="' + (typed ? "" : "is-missed") + '"><b>' + escapeHtml(word.text) + "</b> " + (typed ? "✓" : "· missed") + '<br><span class="tt-ipa">' + escapeHtml(word.ipa) + "</span> " + escapeHtml(shortGloss(word.vi)) + "</li>";
             })
             .join("") +
           "</ul>";
     const thuongList =
       result.thuongTyped.length === 0
         ? ""
-        : '<h2>Thường đã gõ</h2><ul class="tt-words">' +
+        : '<h2>Review words typed</h2><ul class="tt-words">' +
           result.thuongTyped.map((text) => "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(glosses.get(text)?.vi ?? "")) + "</li>").join("") +
           "</ul>";
     const wrongList =
       result.wrongWords.length === 0
         ? lesson === null
           ? ""
-          : '<h2>Chọn nhầm</h2><p class="tt-muted">Không có: bạn đã tránh mọi Tâm ma.</p>'
-        : '<h2>Chọn nhầm (Tâm ma đã gõ, −3 mỗi lần; không ghi vào sổ học)</h2><ul class="tt-words">' +
+          : '<h2>Mistakes</h2><p class="tt-muted">None. You avoided every inner demon.</p>'
+        : '<h2>Mistakes (inner demons typed, −3 each, excluded from learning records)</h2><ul class="tt-words">' +
           result.wrongWords
             .map((text) => {
               const gloss = glosses.get(text);
-              const away = lesson !== null && gloss?.group != null ? " · nhóm " + groupVi(gloss.group) + ", cách bài " + tamMaDistance(lesson, gloss.group) + " bậc" : "";
+              const away = lesson !== null && gloss?.group != null ? " · group " + groupVi(gloss.group) + ", distance from lesson: " + tamMaDistance(lesson, gloss.group) + " steps" : "";
               return "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(gloss?.vi ?? "")) + '<br><span class="tt-muted">' + escapeHtml(away) + "</span></li>";
             })
             .join("") +
           "</ul>";
     main.innerHTML =
-      '<section class="tt-end" data-screen="end"><h1>Kết phiên · ' + (lesson === null ? "Phiên ôn" : escapeHtml(lesson.name)) + " · " + TIER_NAME[result.tier] + "</h1>" +
-      '<p class="tt-end-score">Điểm phiên: ' + result.score + "</p><p>" + escapeHtml(status) + "</p>" +
-      "<p>Minh ×" + TINH_TU.minhPoints + ": " + result.minh + " · Thường ×" + TINH_TU.thuongPoints + ": " + result.thuong + " · Chọn nhầm ×−" + TINH_TU.wrongPoints + ": " + result.wrong + "</p>" +
-      (done === null ? "" : '<p class="tt-progress">Tiến độ lĩnh ngộ: <b>' + done.points + "/" + TINH_TU.full + "</b> sau " + done.sessions + " phiên" + (done.linhNgo ? '<span class="tt-linh-ngo">Lĩnh ngộ</span>' : "") + "</p>") +
+      '<section class="tt-end" data-screen="end"><h1>Session results · ' + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[result.tier] + "</h1>" +
+      '<p class="tt-end-score">Session score: ' + result.score + "</p><p>" + escapeHtml(status) + "</p>" +
+      "<p>New words ×" + TINH_TU.minhPoints + ": " + result.minh + " · Review words ×" + TINH_TU.thuongPoints + ": " + result.thuong + " · Mistakes ×−" + TINH_TU.wrongPoints + ": " + result.wrong + "</p>" +
+      (done === null ? "" : '<p class="tt-progress">Mastery: <b>' + done.points + "/" + TINH_TU.full + "</b> · Sessions: " + done.sessions + (done.linhNgo ? '<span class="tt-linh-ngo">Mastered</span>' : "") + "</p>") +
       minhList + thuongList + wrongList + "</section>";
-    setKeys((lesson !== null && done !== null && !done.linhNgo ? "<kbd>Enter</kbd> phiên tiếp (cùng bài) · " : "<kbd>Enter</kbd> về Tĩnh Thất · ") + "<kbd>Esc</kbd> về Tĩnh Thất");
+    setKeys((lesson !== null && done !== null && !done.linhNgo ? "<kbd>Enter</kbd> next session (same lesson) · " : "<kbd>Enter</kbd> return to Meditation Hall · ") + "<kbd>Esc</kbd> return to Meditation Hall");
     renderStatus();
   }
 
@@ -662,7 +725,7 @@ export function startTinhTu(doc: Document): void {
     };
   }
 
-  main.innerHTML = '<p class="tt-muted" data-screen="loading">Đang mở Tĩnh Thất…</p>';
+  main.innerHTML = '<p class="tt-muted" data-screen="loading">Opening Meditation Hall…</p>';
   void loadRecords(bridge, TRIAL_WORDS, TRIAL_LESSONS, Date.now()).then((result) => {
     records = result.records;
     recordSource = result.source;
