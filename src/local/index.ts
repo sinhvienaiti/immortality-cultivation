@@ -1,3 +1,4 @@
+import { EVENT_RULES } from "../content/data/run-events";
 /**
  * The `local` layer (canon §9.1, D28, D34): this machine's player only:
  * position, Sinh lực, shield, down. Pure, deterministic, in the replay
@@ -41,7 +42,7 @@ function readWorld(local: LocalState, world: World): void {
     switch (event.type) {
       case "hero-strike":
         if (event.seat === local.seat) {
-          damagePlayer(local, event.hp, world, event.tick);
+          damagePlayer(local, event.hp, world, event.tick, false, event.species);
           if (local.survival && local.hp <= 0) stepDown(local);
         }
         break;
@@ -106,6 +107,10 @@ export function stepLocal(local: LocalState, world: World, inputs: readonly Loca
   stepLocalCards(local, world);
   stepDown(local);
   stepAuto(local, world);
+  if (world.runEvents) {
+    const band = local.hp * 1000 < local.hpMax * EVENT_RULES.hpFloorPm ? 1 : 0;
+    if (world.runEvents.hpBand !== band) local.outbox.push({ type: "hero-hp-band", seat: local.seat, band });
+  }
   if (world.talismans !== undefined) {
     const band = local.hp * 1000 < local.hpMax * TALISMAN_RULES.lowHp.guaranteedGuardBelowPm ? 2
       : local.hp * 1000 < local.hpMax * TALISMAN_RULES.lowHp.guardBelowPm ? 1 : 0;

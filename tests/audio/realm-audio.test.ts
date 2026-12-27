@@ -2,7 +2,10 @@ import { BACKLOG_WIRING, BACKLOG_SOUNDS, CALLOUT_SOUNDS } from "../../src/audio/
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
 import { ARRAY_SOUNDS } from "../../src/audio/sword-array-v3";
 import { GUARD_SOUNDS } from "../../src/audio/sword-guard-r16";
+import { GUARD_V17_SOUNDS } from "../../src/audio/sword-guard-v17";
 import { ICE_METEOR_SOUNDS } from "../../src/audio/ice-meteor-v13";
+import { BEAST_SOUNDS, METEOR_SOUNDS, VOID_SOUNDS, BELL_SOUNDS, EARTH_SOUNDS, WATER_SOUNDS, SWORD_RAIN_SOUNDS, ONE_THOUGHT_SOUNDS, TEMPEST_PALMS_SOUNDS, FLAME_DECREE_SOUNDS, BLOOD_MOON_SOUNDS, FIRE_SEA_SOUNDS } from "../../src/audio/forge";
+import { VAN_SOUNDS } from "../../src/audio/van-kiem-v13";
 import { CRESCENT_SOUNDS } from "../../src/audio/crescent-w1";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -172,7 +175,7 @@ async function setup(random = () => .5) {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })));
   const audio = new RecordedCardAudio(() => ctx as unknown as AudioContext, new EventTarget(), random);
   audio.preload();
-  await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+  await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
   return { ctx, audio, hooks: createSoundHooks({ audio }), w: world() };
 }
 describe("582 audio clock, bus and disposal", () => {

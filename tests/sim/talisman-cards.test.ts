@@ -48,12 +48,12 @@ function graded(w: World, id: TalismanId = "cloudpiercer", grade: GradeId = "mas
 }
 
 describe("T7 catalogue, draw and view boundaries", () => {
-  it("keeps the original 39-card catalogue while the art manifest adds two dedicated icons", () => {
+  it("keeps the original 39-card catalogue while the art manifest adds five dedicated icons", () => {
     const w = makeWorld({ mode: "survival" }).world;
     expect(cardDefsFor(w)).toBe(CARDS);
     expect(cardDefsFor(makeWorld().world)).toBe(CARDS);
     const manifest = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8"));
-    expect(Object.keys(manifest.icons).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker"].sort());
+    expect(Object.keys(manifest.icons).sort()).toEqual([...Object.keys(CARDS), ...Object.keys(TALISMAN_CARD_ICON_FALLBACK)].sort());
     expect(Object.keys(CARDS)).toHaveLength(39);
   });
   it.each(Object.keys(TALISMAN_CARD_OVERRIDES) as BaseCardId[])("overlays %s only in talisman; legacy params/text stay intact", id => {
@@ -82,14 +82,13 @@ describe("T7 catalogue, draw and view boundaries", () => {
       expect(defs[id]!.rarity).not.toBe("legendary"); expect(defs[id]!.passiveDamage).toBe(false);
     }
   });
-  it("resolves two dedicated talisman icons and keeps the other three reused icons", () => {
+  it("resolves the five dedicated talisman icons", () => {
     const manifest = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8"));
     for (const [id, base] of Object.entries(TALISMAN_CARD_ICON_FALLBACK)) {
       expect(cardIconId(id as CardId)).toBe(base); expect(manifest.icons[base]).toBeTruthy();
       expect(cardIconScale(id as CardId)).toBeGreaterThan(0);
-      if (id === "talisman-pouch" || id === "talisman-seeker") {
-        expect(base).toBe(id); expect(manifest.icons[id]).toBe(`/assets/immortality-cultivation/ui/cards/${id}.webp`);
-      } else expect(manifest.icons[id]).toBeUndefined();
+      expect(base).toBe(id);
+      expect(manifest.icons[id]).toMatch(new RegExp("/cards/(crystal/)?" + id + "[.]webp$"));
     }
   });
 });

@@ -53,3 +53,28 @@ it("retries the embedded GLB if the sidecar cannot be loaded", async () => {
   await loadBlade(path, load);
   expect(load.mock.calls).toEqual([[path.replace(".glb", ".uastc.glb")], [path]]);
 });
+
+it("keeps original blade luminance even without a CanvasImageSource", async () => {
+  mockLoader();
+  const model = new THREE.Group(), m = new THREE.MeshStandardMaterial();
+  m.map = new THREE.CompressedTexture();
+  m.normalMap = new THREE.CompressedTexture();
+  m.metalnessMap = m.roughnessMap = new THREE.CompressedTexture();
+  model.add(new THREE.Mesh(new THREE.BufferGeometry(),m));
+  const load = vi.fn<Parameters<typeof loadBlade>[1]>().mockResolvedValue({scene:model} as Awaited<ReturnType<typeof loadBlade>>);
+  const path = "/assets/immortality-cultivation/fx/forge/swords/c003.glb";
+  await loadBlade(path, load);
+  expect(load).toHaveBeenCalledWith(path.replace(".glb", ".uastc.glb"));
+  expect(m.map.userData.bladeTones).toEqual([0.028991186547107816,0.5333947554655267]);
+});
+
+it("retries an original GLB when one compressed map failed silently", async () => {
+  mockLoader();
+  const model = new THREE.Group(), m = new THREE.MeshStandardMaterial();
+  m.map = new THREE.CompressedTexture();
+  model.add(new THREE.Mesh(new THREE.BufferGeometry(),m));
+  const load = vi.fn<Parameters<typeof loadBlade>[1]>().mockResolvedValue({scene:model} as Awaited<ReturnType<typeof loadBlade>>);
+  const path = "/assets/immortality-cultivation/hero/sword.glb";
+  await loadBlade(path, load);
+  expect(load.mock.calls).toEqual([[path.replace(".glb", ".uastc.glb")], [path]]);
+});

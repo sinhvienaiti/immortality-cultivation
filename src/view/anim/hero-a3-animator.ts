@@ -10,7 +10,7 @@
  */
 import * as THREE from "three";
 import { HERO_ASSETS } from "../../content/hero-assets";
-import { loadModel } from "../../kit/three/model-loader";
+import { loadGameModel as loadModel } from "../game-assets";
 import { prepareModelMaps } from "../model-maps";
 import { Animator, type AnimatorClip, type ClipKey } from "./animator";
 import { resampleClip } from "./resample";

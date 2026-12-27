@@ -9,10 +9,14 @@
  * Length inside a slot's band follows E (canon §6.3: ℓ̄ 4.5 under 45 WPM, 5.5
  * at 45–64, 6.0 from 65): the window ⌊ℓ̄⌋ − 1 … ⌈ℓ̄⌉ + 1 kept inside the band
  * (the nearest edge when they miss each other). Pure.
+ *
+ * A four-slot match puts the lane rule of the slot's skill in `ask.rule`
+ * (typing/skill-lanes.ts); without one the canon's slot table above decides.
  * Owner: Lane 3.
  */
 import { CLEANSE_WORDS, LEARNING_LEVELS, LENGTH_BY_E, NEW_WORDS, PRESETS, SEAL_WORDS, SLOTS } from "../content/rules";
 import type { DeckWord, Preset, SlotId, WordGroup, WordSlotKind } from "../content/types";
+import type { SlotWordRule } from "./skill-lanes";
 
 export interface SlotAsk {
   readonly kind: WordSlotKind;
@@ -22,6 +26,8 @@ export interface SlotAsk {
   readonly wpm: number;
   /** Current wave (ô 4 new words only in waves 1–2). */
   readonly wave: number;
+  /** The slot's lane in a four-slot match; absent: rules.ts SLOTS. */
+  readonly rule?: SlotWordRule;
 }
 
 /** Familiarity ladder of canon §6.2's fallback: new → learning → due (weak with it) → known; base words are known. */
@@ -35,10 +41,10 @@ export function meanLengthX10(wpm: number): number {
 }
 
 /** The rules' band [min, max] of a slot, Ấn (by preset) or Tẩy. */
-export function slotBand(ask: Pick<SlotAsk, "kind" | "slot" | "preset">): readonly [number, number] {
+export function slotBand(ask: Pick<SlotAsk, "kind" | "slot" | "preset" | "rule">): readonly [number, number] {
   if (ask.kind === "seal") return SEAL_WORDS.lengths[ask.preset];
   if (ask.kind === "cleanse") return [CLEANSE_WORDS.minLen, CLEANSE_WORDS.maxLen];
-  const rule = SLOTS[ask.slot ?? 1];
+  const rule = ask.rule ?? SLOTS[ask.slot ?? 1];
   return [rule.minLen, rule.maxLen];
 }
 
@@ -54,30 +60,30 @@ export function slotLengths(ask: SlotAsk): readonly [number, number] {
 }
 
 /** Word groups the ask takes as they are (base words aside). */
-export function slotGroups(ask: Pick<SlotAsk, "kind" | "slot">): readonly WordGroup[] {
+export function slotGroups(ask: Pick<SlotAsk, "kind" | "slot" | "rule">): readonly WordGroup[] {
   if (ask.kind === "seal") return SEAL_WORDS.groups;
   if (ask.kind === "cleanse") return CLEANSE_WORDS.groups;
-  return SLOTS[ask.slot ?? 1].groups;
+  return (ask.rule ?? SLOTS[ask.slot ?? 1]).groups;
 }
 
 /** Ô gấp: never a new word (canon §6.3): ô 1, ô 3, ô 5, Ấn, Tẩy. */
-export function isFolded(ask: Pick<SlotAsk, "kind" | "slot">): boolean {
-  return ask.kind !== "slot" || SLOTS[ask.slot ?? 1].folded;
+export function isFolded(ask: Pick<SlotAsk, "kind" | "slot" | "rule">): boolean {
+  return ask.kind !== "slot" || (ask.rule ?? SLOTS[ask.slot ?? 1]).folded;
 }
 
 /** Base words go straight to ô 1, ô 3 and Tẩy (D35). */
-export function takesBaseWords(ask: Pick<SlotAsk, "kind" | "slot">): boolean {
-  return ask.kind === "cleanse" || (ask.kind === "slot" && (ask.slot === 1 || ask.slot === 3));
+export function takesBaseWords(ask: Pick<SlotAsk, "kind" | "slot" | "rule">): boolean {
+  return ask.kind === "cleanse" || (ask.kind === "slot" && (ask.rule?.base ?? (ask.slot === 1 || ask.slot === 3)));
 }
 
 /** This match's new words come back (as "đang học") in ô 2 and ô 4 only (canon §6.4). */
-export function takesRemeetings(ask: Pick<SlotAsk, "kind" | "slot">): boolean {
-  return ask.kind === "slot" && (ask.slot === 2 || ask.slot === 4);
+export function takesRemeetings(ask: Pick<SlotAsk, "kind" | "slot" | "rule">): boolean {
+  return ask.kind === "slot" && (ask.rule?.remeet ?? (ask.slot === 2 || ask.slot === 4));
 }
 
 /** Ô 4 may bring a new word in this wave (canon §6.3: waves 1–2). */
-export function takesFreshNew(ask: Pick<SlotAsk, "kind" | "slot" | "wave">): boolean {
-  return ask.kind === "slot" && ask.slot === 4 && ask.wave >= 1 && ask.wave <= NEW_WORDS.slot4LastWave;
+export function takesFreshNew(ask: Pick<SlotAsk, "kind" | "slot" | "wave" | "rule">): boolean {
+  return ask.kind === "slot" && (ask.rule?.fresh ?? ask.slot === 4) && ask.wave >= 1 && ask.wave <= NEW_WORDS.slot4LastWave;
 }
 
 /** The kind rule alone (no length): `meetings` is how often this match met the word. */

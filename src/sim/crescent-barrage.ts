@@ -5,15 +5,16 @@
  * clock. Runs and widths are integer tables of the lab's formulas at 60 Hz
  * (tests/sim/crescent-barrage.test.ts checks them against the formulas).
  */
-import { kiemSkill } from "../content/data/school-kiem";
+import { skillById } from "../content/data/skill-registry";
 import { SURVIVAL } from "../content/rules";
-import type { BeastState, CardWordEffect, Cast, Grade, PointU, SimEvent, SkillEffect, World } from "../content/types";
+import type { BeastState, CardWordEffect, Cast, Grade, PointU, SimEvent, SkillEffect, SkillId, World } from "../content/types";
 import { areaClusterLeft, createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { isqrt, mmToU, mulDiv, mulDivSym, uToM } from "./fixed";
 import { pushBeast } from "./survival-seek";
 import { primeGradedArea, speciesDef } from "./targeting";
 
+const W1: SkillId = "nguyet-nhan-lien-hoan";
 type Effect = Extract<SkillEffect, { kind: "crescent-barrage" }>;
 type FxCrescent = NonNullable<Extract<SimEvent, { type: "skill-fx" }>["crescent"]>;
 interface Blade {
@@ -36,6 +37,10 @@ interface Blade {
   readonly victims: number[];
 }
 export interface CrescentCast {
+  /** A self of the hero casts it (mirror.ts): which, and where it stands from him. */
+  readonly echo?: Cast["echo"];
+  /** Absent: Crescent Barrage w1. */
+  readonly skill?: SkillId;
   readonly slotDamagePm?: number;
   readonly slotSizePm?: number;
   readonly gradeDamagePm?: number;
@@ -136,11 +141,8 @@ export function crescentSagU(widthU: number, acrossU: number): number {
 }
 
 /** The curved edge passes a point (along, across) in the flight ticks after `from`, up to `to`. */
-function crosses(effect: Effect, blade: Blade, sizePm: number, along: number, across: number, from: number, to: number): boolean {
-  const now = crescentReach(effect, blade.heavy, sizePm, to);
+function crosses(old: ReturnType<typeof crescentReach>, now: ReturnType<typeof crescentReach>, along: number, across: number): boolean {
   if (2 * Math.abs(across) > now.widthU || along > now.apexU - crescentSagU(now.widthU, across)) return false;
-  // Before its first tick the same curve stands with its apex on the launch point.
-  const old = from < 0 ? { apexU: 0, widthU: crescentReach(effect, blade.heavy, sizePm, 0).widthU } : crescentReach(effect, blade.heavy, sizePm, from);
   let back = old.apexU - crescentSagU(old.widthU, across);
   // Newly covered by a widening edge: a horn may open backwards faster than it flies.
   if (2 * Math.abs(across) > old.widthU) back = Math.min(back, now.apexU - crescentSagU(now.widthU, now.widthU));
@@ -159,7 +161,7 @@ const flightOf = (effect: Effect, heavy: boolean): number => (heavy ? effect.hea
 /** The seat's hero now (survival), else where the word was cast. */
 function launchPoint(world: World, state: CrescentCast): PointU {
   const hero = world.heroes?.[world.seats.findIndex((row) => row.seat === state.seat)] ?? state.origin;
-  return { x: hero.x, z: hero.z };
+  return { x: hero.x + (state.echo?.dx ?? 0), z: hero.z + (state.echo?.dz ?? 0) };
 }
 
 function bladeFx(world: World, state: CrescentCast, effect: Effect, blade: Blade, stage: "crescent-launch" | "crescent-hit" | "crescent-end", extra: Partial<FxCrescent> = {}, to?: PointU): void {
@@ -167,13 +169,13 @@ function bladeFx(world: World, state: CrescentCast, effect: Effect, blade: Blade
   const reach = crescentReach(effect, blade.heavy, state.sizePm, flightOf(effect, blade.heavy)).apexU;
   const end = to ?? { x: at.x + mulDivSym(blade.dirX1e6, reach, 1_000_000), z: at.z + mulDivSym(blade.dirZ1e6, reach, 1_000_000) };
   emit(world, {
-    type: "skill-fx", seat: state.seat, skill: "nguyet-nhan-lien-hoan", stage, x: uToM(at.x), z: uToM(at.z), toX: uToM(end.x), toZ: uToM(end.z), count: 1,
+    type: "skill-fx", seat: state.seat, skill: state.skill ?? W1, stage, x: uToM(at.x), z: uToM(at.z), toX: uToM(end.x), toZ: uToM(end.z), count: 1,
     crescent: { castId: state.id, castTick: state.tick, shot: blade.index, wave: blade.index, angleMdeg: blade.angleMdeg, launchTick: blade.launchTick,
       widthMm: blade.widthMm, sizePm: state.sizePm, dirX1e6: blade.dirX1e6, dirZ1e6: blade.dirZ1e6, ...extra },
   });
 }
 
-export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: Effect): boolean {
+export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: Effect, id: SkillId = W1): boolean {
   let dx = aim.x - cast.origin.x;
   let dz = aim.z - cast.origin.z;
   if (dx === 0 && dz === 0) dz = -1;
@@ -201,6 +203,8 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
     };
   });
   const state: CrescentCast = {
+    ...(id !== W1 ? { skill: id } : {}),
+    ...(cast.echo !== undefined ? { echo: cast.echo } : {}),
     ...(cast.slotDamagePm !== undefined ? { slotDamagePm: damagePm, slotSizePm: growPm } : {}),
     ...(graded ? { gradeDamagePm: cast.gradeDamagePm, gradeSizePm: cast.gradeSizePm } : {}),
     ...(cast.card ? { card: cast.card } : {}),
@@ -209,14 +213,14 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
   };
   (world.skills.crescents ??= []).push(state);
   emit(world, {
-    type: "skill-fx", seat: cast.seat, skill: "nguyet-nhan-lien-hoan", stage: "crescent-charge", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(aim.x), toZ: uToM(aim.z), count: blades.length,
-    crescent: { castId: state.id, castTick: state.tick, shot: -1, wave: -1, angleMdeg: 0, launchTick: blades[0]!.launchTick, widthMm: blades[0]!.widthMm, sizePm, dirX1e6: dx, dirZ1e6: dz },
+    type: "skill-fx", seat: cast.seat, skill: id, stage: "crescent-charge", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(aim.x), toZ: uToM(aim.z), count: blades.length,
+    crescent: { castId: state.id, castTick: state.tick, ...(cast.echo !== undefined ? { echo: cast.echo.i } : {}), shot: -1, wave: -1, angleMdeg: 0, launchTick: blades[0]!.launchTick, widthMm: blades[0]!.widthMm, sizePm, dirX1e6: dx, dirZ1e6: dz },
   });
   return true;
 }
 
-const effectNow = (): Effect => {
-  const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
+const effectNow = (id: SkillId = W1): Effect => {
+  const effect = skillById(id).def.effect;
   if (effect.kind !== "crescent-barrage") throw new Error("crescent: effect");
   return effect;
 };
@@ -229,7 +233,7 @@ function cancelUnlaunched(world: World, state: CrescentCast, effect: Effect): vo
 
 /** The match is over: no later step will launch what is left. */
 export function cancelCrescents(world: World): void {
-  for (const state of world.skills.crescents ?? []) cancelUnlaunched(world, state, effectNow());
+  for (const state of world.skills.crescents ?? []) cancelUnlaunched(world, state, effectNow(state.skill));
 }
 
 const seatFell = (world: World, seat: number): boolean => world.survival?.heroDown === true || (world.seats.find((row) => row.seat === seat)?.downUntil ?? -1) > world.tick;
@@ -237,9 +241,9 @@ const seatFell = (world: World, seat: number): boolean => world.survival?.heroDo
 export function stepCrescents(world: World): void {
   const casts = world.skills.crescents;
   if (casts === undefined) return;
-  const effect = effectNow();
   let keep = 0;
   for (const state of casts) {
+    const effect = effectNow(state.skill);
     if (seatFell(world, state.seat)) cancelUnlaunched(world, state, effect);
     let ended = 0;
     for (const blade of state.blades) {
@@ -281,10 +285,13 @@ function launch(world: World, state: CrescentCast, effect: Effect, blade: Blade)
   blade.pool = Math.max(0, mulDiv(castHp(world, state, effect.castCapW100), effect.budgetPm[blade.index]!, 1000) - held);
   let targets = 0;
   const flight = flightOf(effect, blade.heavy);
+  // All targets see the same flight. Index zero is the edge before launch.
+  const path = [{ apexU: 0, widthU: crescentReach(effect, blade.heavy, state.sizePm, 0).widthU }];
+  for (let age = 0; age <= flight; age += 1) path.push(crescentReach(effect, blade.heavy, state.sizePm, age));
   for (const beast of world.beasts.list) {
     if (!beast.alive || beastLeft(world, state, effect, beast) === 0 || (beast.cluster >= 0 && areaClusterLeft(world, state.area, beast.cluster) === 0)) continue;
     const { along, across } = placeOf(blade, blade.at, beast);
-    for (let age = 0; age <= flight; age += 1) if (crosses(effect, blade, state.sizePm, along, across, age - 1, age)) { targets += 1; break; }
+    for (let age = 0; age <= flight; age += 1) if (crosses(path[age]!, path[age + 1]!, along, across)) { targets += 1; break; }
   }
   targets = Math.max(1, targets);
   blade.share = Math.floor(blade.pool / targets);
@@ -295,11 +302,14 @@ function launch(world: World, state: CrescentCast, effect: Effect, blade: Blade)
 function sweep(world: World, state: CrescentCast, effect: Effect, blade: Blade): void {
   const flight = flightOf(effect, blade.heavy);
   const age = Math.min(flight, world.tick - blade.launchTick);
+  const now = crescentReach(effect, blade.heavy, state.sizePm, age);
+  const old = crescentReach(effect, blade.heavy, state.sizePm, Math.max(0, blade.age));
+  if (blade.age < 0) old.apexU = 0;
   const met: { beast: BeastState; along: number }[] = [];
   for (const beast of world.beasts.list) {
     if (!beast.alive || blade.victims.includes(beast.serial)) continue;
     const { along, across } = placeOf(blade, blade.at!, beast);
-    if (crosses(effect, blade, state.sizePm, along, across, blade.age, age)) met.push({ beast, along });
+    if (crosses(old, now, along, across)) met.push({ beast, along });
   }
   met.sort((a, b) => a.along - b.along || a.beast.serial - b.beast.serial);
   for (const { beast } of met) {
@@ -309,7 +319,7 @@ function sweep(world: World, state: CrescentCast, effect: Effect, blade: Blade):
     const amount = scaleHit(world, state.seat, castHp(world, state, w100), state.grade, "slot4", speciesDef(beast.species).element, state.card, beast);
     primeGradedArea(world, state.area, beast, state.gradeDamagePm ?? state.slotDamagePm);
     const dealt = damageBeast(world, beast, amount, "typed", {
-      seat: state.seat, source: "slot4", grade: state.grade, scaled: true, area: state.area, limit: Math.min(blade.share + (blade.extra > 0 ? 1 : 0), blade.pool, beastLeft(world, state, effect, beast)), card: state.card,
+      seat: state.seat, source: "slot4", skill: state.skill ?? W1, grade: state.grade, scaled: true, area: state.area, limit: Math.min(blade.share + (blade.extra > 0 ? 1 : 0), blade.pool, beastLeft(world, state, effect, beast)), card: state.card,
       strikeId: world.talismans ? `crescent:${state.id}:${blade.index}` : undefined, talisman: state.gradeDamagePm !== undefined,
     });
     if (dealt > 0) {

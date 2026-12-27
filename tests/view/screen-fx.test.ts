@@ -38,6 +38,31 @@ describe("screen effects by tier (power pass)", () => {
     expect(h.overlays).toBe(1);
   });
 
+  it.each([true, false])("clears a long ice rain immediately at Results (composer %s)", composer => {
+    const h = host();
+    let quad!: { dark: number };
+    const fx = new ScreenFx({ ...h, composerOn: () => composer, addOverlay(overlay) {
+      quad = overlay as typeof overlay & { dark: number };
+      return h.addOverlay(overlay);
+    } });
+    const cam = new THREE.PerspectiveCamera();
+    const pass = h.passes[2] as { enabled: boolean };
+    fx.darken(0.45, 628 / 60);
+    fx.update(0.1, cam);
+    expect(pass.enabled || quad.dark > 0).toBe(true);
+    // The skill releases its light before the shared screen is reset.
+    fx.liftDark();
+    fx.reset();
+    expect(fx.debugPoolCounts().live).toBe(0);
+    expect(fx.darkness).toBe(0);
+    expect(pass.enabled).toBe(false);
+    expect(quad.dark).toBe(0);
+    expect(fx.shown.dark).toBe(0);
+    fx.update(1 / 60, cam);
+    expect(fx.darkness).toBe(0);
+    fx.dispose();
+  });
+
   it("holds the world in a hit-stop, and a new release cuts it", () => {
     const fx = new ScreenFx(host());
     fx.impact("skill", "primary");

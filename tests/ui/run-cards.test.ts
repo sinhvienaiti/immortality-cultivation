@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createInputRouter, type KeyPanel } from "../../src/app/input-router";
 import { createMatchRunner } from "../../src/app/match";
 import { CARDS } from "../../src/content/data/cards";
+import { cardDefsFor } from "../../src/content/data/talisman-cards";
+import { BATTLE_HUD_CSS } from "../../src/ui/styles/battle-hud";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import type { CardOffer, SimCommand } from "../../src/content/types";
 import { checkWaves } from "../../src/sim/waves";
@@ -21,9 +23,62 @@ function type(input: RunCardsInput, text: string, tick: number, renew = true) {
 }
 
 describe("wave card layout and art (557)", () => {
-  it.each([[1280, 720], [1920, 1080], [800, 600]])("fits three 2:3 cards at %i × %i", (width, height) => {
+  const cardCss = readFileSync("src/ui/run-cards.css", "utf8");
+
+  it("keeps cards and renew/pass above the skill bar and clear of Settings and Sound", () => {
+    const bar = readFileSync("src/ui/ban-quyet.ts", "utf8");
+    const skillLayer = Number(bar.match(/\.ic-bq\s*\{[^}]*z-index:\s*(\d+)/)?.[1]);
+    const offerLayer = Number(cardCss.match(/\.ic-overlay:has\(\.ic-run-cards:not\(\[hidden\]\)\)\s*\{\s*z-index:\s*(\d+)/)?.[1]);
+    expect(offerLayer).toBeGreaterThan(skillLayer);
+    // Quick settings has its own stacking context. Its two corner buttons stay above the lifted cards.
+    const maxTop = Number(BATTLE_HUD_CSS.match(/--top-edge:clamp\([^)]*,\s*(\d+)px\)/)?.[1]);
+    const button = Number(BATTLE_HUD_CSS.match(/\.kit-qs__bar \.kit-qs__corner\s*\{[^}]*height:(\d+)px/)?.[1]);
+    const lift = Number(cardCss.match(/translate:\s*0 -(\d+)px/)?.[1]);
+    for (const [width, height] of [[1280, 720], [1920, 1080]] as const) {
+      const layout = runCardsLayout(width, height);
+      expect(maxTop + button).toBeLessThan(layout.top - lift);
+      const bottom = layout.top + layout.cardHeight;
+      const footerCenter = (height + bottom) / 2;
+      const body = Math.min(16, Math.max(14, height * .015)) * 1.5;
+      const footerHalf = body * (2 * 1.36 + .56) / 2; // renew/pass, gap, status
+      expect(footerCenter - footerHalf).toBeGreaterThan(bottom);
+      expect(footerCenter + footerHalf).toBeLessThan(height);
+    }
+  });
+
+  it("fits the longest card copy at 1280 × 720 with 150% text and a 14px minimum", () => {
+    const { cardWidth, cardHeight } = runCardsLayout(1280, 720);
+    const deck = cardDefsFor({ header: { mode: "survival", skillMode: "talisman" } });
+    const descriptions = [...Object.values(CARD_DESCRIPTION), ...Object.values(deck).map(c => c.description ?? "")];
+    const longest = descriptions.sort((a, b) => b.length - a.length)[0]!;
+    expect(longest).toBe(deck["insight-resonance"]!.description);
+    expect(longest).toHaveLength(114);
+    expect(cardCss).toContain("grid-template-rows: minmax(0,1fr) auto auto auto auto auto");
+    expect(cardCss).toContain("padding-inline: 5%");
+    expect(cardCss).toContain("overflow-wrap: anywhere");
+    expect((cardWidth - 2) * .9).toBeGreaterThanOrEqual(295.68);
+    const body = Number(cardCss.match(/--body:\s*calc\(clamp\((\d+)px,1\.5vh,16px\)/)?.[1]);
+    const large = Number(cardCss.match(/--large:\s*calc\(clamp\((\d+)px,3vh,32px\)/)?.[1]);
+    expect(body).toBeGreaterThanOrEqual(14);
+    expect(large).toBeGreaterThanOrEqual(14);
+    const bodyLine = Number(cardCss.match(/var\(--body\)\/([\d.]+)/)?.[1]);
+    const nameLine = Number(cardCss.match(/\.ic-run-cards__name\s*\{[^}]*line-height:\s*([\d.]+)/)?.[1]);
+    const wordLine = Number(cardCss.match(/\.ic-run-cards__word\s*\{[^}]*line-height:\s*([\d.]+)/)?.[1]);
+    const wordGap = Number(cardCss.match(/\.ic-run-cards__word\s*\{[^}]*margin-top:\s*([\d.]+)em/)?.[1]);
+    const padding = Number(cardCss.match(/padding-bottom:\s*clamp\(14px,([\d.]+)vh,32px\)/)?.[1]);
+    const sceneGap = Number(cardCss.match(/\.ic-run-cards__scene\s*\{[^}]*margin: 0 0 (\d+)px/)?.[1]);
+    // At 295.68px, Be Vietnam Pro wraps Insight Resonance's description in five lines.
+    // Allow five more for the gloss. The two-line title Heaven-Splitting Prose has four description lines.
+    for (const [names, lines] of [[1, 5], [2, 4]] as const) {
+      const text = 1.5 * (body * bodyLine * (1 + lines + 5) + large * (names * nameLine + wordGap + wordLine));
+      const scene = cardHeight - 2 - 720 * padding / 100 - sceneGap - text;
+      expect(scene).toBeGreaterThan(0);
+    }
+  });
+
+  it.each([[1280, 720], [1920, 1080], [800, 600]])("fits three 392:574 cards at %i × %i", (width, height) => {
     const layout = runCardsLayout(width, height);
-    expect(layout.cardWidth / layout.cardHeight).toBeCloseTo(2 / 3);
+    expect(layout.cardWidth / layout.cardHeight).toBeCloseTo(392 / 574);
     expect(layout.positions).toHaveLength(3);
     for (const p of layout.positions) {
       expect(p.x).toBeGreaterThanOrEqual(0);
@@ -34,21 +89,26 @@ describe("wave card layout and art (557)", () => {
     expect(layout.positions[0]!.x + layout.cardWidth).toBeLessThan(layout.positions[1]!.x);
   });
 
-  it("uses 39 base icons plus two dedicated talisman icons and actual frames/atlases", () => {
+  it("uses 39 base icons plus five dedicated talisman icons without legacy frames", () => {
     const CARD_ART = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8")) as CardArtManifest;
-    expect(Object.keys(CARD_ART.icons).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker"].sort());
+    expect(Object.keys(CARD_ART.icons).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker", "scribes-blessing", "afterglow-blades", "insight-resonance"].sort());
     for (const def of Object.values(CARDS)) {
       expect(existsSync(resolve("public" + CARD_ART.icons[def.id as keyof typeof CARDS]))).toBe(true);
       expect(CARD_DESCRIPTION[def.id as keyof typeof CARDS]).toBeTruthy();
       expect(CARD_ART.sources[def.id]).toBeTruthy();
     }
-    for (const src of [...Object.values(CARD_ART.frames), CARD_ART.back, ...Object.values(CARD_ART.auras).map(a => a.image)]) expect(existsSync(resolve("public" + src))).toBe(true);
-    expect(CARD_ART.sources["frame-common"]).toContain("common.v2-try3");
-    expect(CARD_ART.sources["frame-legendary"]).toContain("legendary.v2-try5");
+    const presenter = readFileSync("src/ui/run-cards.ts","utf8");
+    expect(presenter).not.toMatch(/\.(frames|auras|back)\b/);
   });
 
-  it.each(["tide-crescent", "glass-meridian", "talisman-pouch", "scholars-echo", "heaven-seal", "talisman-seeker"])("ships approved 629i bytes and matching manifest paths for %s", id => {
+  it.each(["tide-crescent", "glass-meridian", "talisman-pouch", "scholars-echo", "heaven-seal", "talisman-seeker"])("ships crystal art or the approved 629i bytes for %s", id => {
     const art = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8"));
+    if (art.icons[id].includes("/crystal/")) {
+      expect(art.icons[id]).toBe(`/assets/immortality-cultivation/ui/cards/crystal/${id}.webp`);
+      expect(art.sources[id]).toBe(`art-src/ui/icons-crystal-v1/cards/${id}.v1-try1.png`);
+      expect(readFileSync("public" + art.icons[id]).toString("ascii", 8, 12)).toBe("WEBP");
+      return;
+    }
     expect(art.icons[id]).toBe(`/assets/immortality-cultivation/ui/cards/${id}.webp`);
     expect(art.sources[id]).toBe(`art-src/ui/card-icons-v2/${id}.final.webp`);
     const shipped = readFileSync("public" + art.icons[id]);
@@ -64,14 +124,14 @@ describe("wave card layout and art (557)", () => {
     expect(readFileSync(path.replace(/\.png$/, ".prompt.txt"), "utf8")).toContain("art-src/ui/talismans-v8-mortal-hud/mortal-hud-b.v1-alpha.png");
   });
 
-  it("flies for 0.35 s, staggers flips by 0.12 s, and grows aura for 0.4 s without a pulse", () => {
-    expect(cardRevealAt(0, 0)).toEqual({ rise: 110, turn: 180, aura: 0 });
-    expect(cardRevealAt(350, 0).rise).toBe(0);
-    expect(cardRevealAt(470, 0).turn).toBeCloseTo(90);
-    expect(cardRevealAt(470, 1).turn).toBe(180);
-    expect(cardRevealAt(590 + 200, 0).aura).toBeCloseTo(.5);
-    expect(cardRevealAt(590 + 400, 0).aura).toBe(1);
-    expect(cardRevealAt(9000, 0).aura).toBe(1);
+  it("preserves the input window with 420 ms flips staggered by 80 ms", () => {
+    expect(runCardsLayout(1920,1080)).toMatchObject({cardWidth:392,cardHeight:574,gap:52,top:256});
+    expect(CARD_REVEAL_TICKS).toBe(50);
+    expect(cardRevealAt(0,0)).toEqual({ rise:14, turn:180 });
+    expect(cardRevealAt(250,0).rise).toBe(0);
+    expect(cardRevealAt(460,0).turn).toBeCloseTo(90);
+    expect(cardRevealAt(330,1).turn).toBe(180);
+    expect(cardRevealAt(830,2).turn).toBe(0);
     expect(cardRevealAt(0, 0, true)).toMatchObject({ rise: 0, turn: 0 });
   });
 });

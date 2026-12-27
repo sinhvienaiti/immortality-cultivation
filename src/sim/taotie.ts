@@ -34,7 +34,7 @@ export function stepTaotie(world: World, boss: BeastState): void {
   if (!hero) return;
   const id = TAOTIE.sequence[(world.boss.strikes ?? 0) % 3]!;
   // Leave room for the whole sequence (including waves/swallow) before the next scheduled meal.
-  const lengthMs = id === TAOTIE.stomp ? 2200 + TAOTIE.flightMs + 2 * TAOTIE.lobStaggerMs + TAOTIE.waveMs : id === TAOTIE.cone ? 800 + TAOTIE.flightMs + TAOTIE.swallowMs : 1500 + TAOTIE.pullMs;
+  const lengthMs = id === TAOTIE.stomp ? TAOTIE.stompChargeMs + TAOTIE.flightMs + 2 * TAOTIE.lobStaggerMs + TAOTIE.waveMs : id === TAOTIE.cone ? TAOTIE.beamChargeMs + TAOTIE.beamFlightMs + TAOTIE.swallowMs : TAOTIE.pullChargeMs + TAOTIE.pullMs;
   if (world.boss.phase === 3 && state?.serial === boss.serial && world.tick + msToTicks(lengthMs) >= state.nextDevour) return;
   const dx = hero.x - boss.x, dz = hero.z - boss.z, len = isqrt(dx * dx + dz * dz);
   const offset = Math.min(mmToU(TAOTIE.mouthForwardMm), Math.max(0, len - mmToU(1000)));
@@ -121,6 +121,11 @@ export function resolveTaotie(world: World, t: ActiveTelegraph, boss: BeastState
     return;
   }
   if (t.def.startsWith("taotie-lob-")) {
+    if (t.def === "taotie-lob-3") {
+      // The third cauldron closes the triangle: a moment later all three toll and the ground between them goes up.
+      const [dx, dz] = TAOTIE.lobOffsetsMm[2], mid = { x: t.to.x - mmToU(dx), z: t.to.z - mmToU(dz) };
+      telegraph(world, telegraphDef(TAOTIE.toll), boss, mid, mid);
+    }
     boss.telegraph = telegraph(world, telegraphDef(`taotie-wave-${t.def.slice(-1)}`), boss, t.to, t.to).id;
     return;
   }

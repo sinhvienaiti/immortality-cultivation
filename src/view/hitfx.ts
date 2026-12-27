@@ -12,6 +12,7 @@
  * Owner: Lane 1.
  */
 import * as THREE from "three";
+import { screenShot } from "./skill-camera";
 import { uploadLivePrefix } from "./buffer-upload";
 import { NUMBER_ATLAS, NumberField, STYLE, digitCellWidth, type Rect } from "../kit/feedback/numbers";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
@@ -797,7 +798,7 @@ export class IcNumberSprites {
   }
 
   /** Writes the field's glyphs for a view `width` × `height` CSS px (NumberSprites.write, same layout). */
-  write(field: NumberField, width: number, height: number): void {
+  write(field: NumberField, width: number, height: number, bottom = Infinity): void {
     this.screen.x = width;
     this.screen.y = height;
     const W = A.width;
@@ -810,6 +811,10 @@ export class IcNumberSprites {
     let n = 0;
     for (let i = 0; i < field.alive.length; i += 1) {
       if (field.alive[i] === 0) continue;
+      if (bottom < height) {
+        const box = field.box(i, SCRATCH_A);
+        if (box.y + box.h >= bottom) continue;
+      }
       const text = field.text(i);
       let row = 0;
       this.tk = 0;
@@ -891,6 +896,7 @@ export class IcNumberSprites {
     try { renderer.setRenderTarget(null); compiled = renderer.compileAsync(this.scene, this.camera); }
     finally { renderer.setRenderTarget(previous); }
     await compiled;
+    if (renderer.getContext?.()?.isContextLost?.()) return;
     const state = renderer.properties.get(this.mesh.material) as { currentProgram?: { getUniforms(): unknown } };
     state.currentProgram?.getUniforms();
     renderer.initTexture(this.mesh.material.uniforms.uAtlas!.value as THREE.Texture);
@@ -978,7 +984,7 @@ class DamageNumbersImpl implements DamageNumbers, Overlay {
     this.height = height;
     if (this.field.live === 0) return;
     this.sprites ??= new IcNumberSprites(IC_NUMBERS);
-    this.sprites.write(this.field, width, height);
+    this.sprites.write(this.field, width, height, screenShot(this.renderer.camera)?.bottom);
     this.sprites.render(gl);
   }
 
@@ -1213,13 +1219,15 @@ class SkillNumbersImpl implements SkillNumbers, Overlay {
     if (!this.screen.visible) return;
     // Never above the field's far edge over this point (numbers spilled off the board in round 1).
     this.renderer.project(x, 0, FIELD_FAR_Z, this.edge);
-    const top = this.edge.visible ? this.edge.y + 10 : 0;
+    // The play field's north/west/east edges no longer mean top/left/right on a reverse shot.
+    const moving = screenShot(this.renderer.camera) !== undefined;
+    const top = !moving && this.edge.visible ? this.edge.y + 10 : 0;
     // And inside the field's side edges at the beast's depth.
     this.renderer.project(-FIELD_HALF_X, 0, z, this.edge);
     const inX = this.width * EDGE_INSET;
-    const left = this.edge.visible ? Math.max(inX, this.edge.x) : inX;
+    const left = !moving && this.edge.visible ? Math.max(inX, this.edge.x) : inX;
     this.renderer.project(FIELD_HALF_X, 0, z, this.edge);
-    const right = this.edge.visible ? Math.min(this.width - inX, this.edge.x) : this.width - inX;
+    const right = !moving && this.edge.visible ? Math.min(this.width - inX, this.edge.x) : this.width - inX;
     const size = row.number.size * (crit ? CRIT_SIZE : 1);
     const sx = Math.min(right - 16, Math.max(left + 16, this.screen.x + 14));
     const sy = Math.min(this.height * (1 - EDGE_INSET) - 24, Math.max(top + 20, this.screen.y + 6));
@@ -1355,7 +1363,7 @@ class SkillNumbersImpl implements SkillNumbers, Overlay {
     this.height = height;
     if (this.field.live === 0) return;
     this.sprites ??= new IcNumberSprites(IC_SKILL_NUMBERS, this.look);
-    this.sprites.write(this.field, width, height);
+    this.sprites.write(this.field, width, height, screenShot(this.renderer.camera)?.bottom);
     this.sprites.render(gl);
   }
 

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { FrameInfo } from "../../app/contracts";
-import { kiemSkill } from "../../content/data/school-kiem";
-import type { SimEvent, SkillDef, World } from "../../content/types";
+import { skillById, skillIn } from "../../content/data/skill-registry";
+import type { SimEvent, SkillDef, SkillId, World } from "../../content/types";
 import { uToM } from "../../sim/fixed";
 import { HeroFormations } from "./hero-formations";
 
@@ -24,6 +24,9 @@ export function formationTimeline(def: SkillDef): { last: number; beats: readonl
   }
 }
 
+/** What scene-dim.ts leaves on the disc while the idle ward yields: its own opacity and the level. */
+interface WardYield { readonly opacity: number; readonly level: number }
+
 /** Main-host adapter: typing and resolved casts share one two-array pool for the local hero. */
 export class HeroFormationView {
   private readonly fx: HeroFormations;
@@ -38,7 +41,10 @@ export class HeroFormationView {
   private floor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | undefined;
   private floorOpacity = 1;
   private floorEmission = 0;
-  constructor(layer: THREE.Object3D, private readonly seat: number, private readonly actors?: THREE.Object3D, private readonly ground?: THREE.Object3D) { this.fx = new HeroFormations(layer); }
+  constructor(layer: THREE.Object3D, private readonly seat: number, private readonly actors?: THREE.Object3D, private readonly ground?: THREE.Object3D) {
+    // The live registry has no flame-slash slot. Elemental skills supply their own formations.
+    this.fx = new HeroFormations(layer, false);
+  }
   preload(renderer: THREE.WebGLRenderer): Promise<void> { return this.fx.preload(renderer); }
   onEvents(events: readonly SimEvent[], world: World): void {
     for (const event of events) {
@@ -55,8 +61,7 @@ export class HeroFormationView {
         continue;
       }
       if (event.state !== "resolved") continue;
-      const loadout = world.seats[this.seat]!.loadout;
-      const def = kiemSkill(event.slot, loadout.guard, loadout.slot4);
+      const { def } = event.skill !== undefined ? skillById(event.skill as SkillId) : skillIn(world.seats[this.seat]!.loadout, event.slot);
       const key = matchesTyping && this.typingKey ? this.typingKey : `cast:${event.actionId}`;
       const timeline = formationTimeline(def);
       const age = matchesTyping ? Math.max(this.typingAge, event.tick / 60 - this.typingStart) : heldAge ?? 0;
@@ -70,8 +75,7 @@ export class HeroFormationView {
     const word = world.words?.live.find(w => w.seat === this.seat && w.slot !== null && w.state === "typing");
     let key = "";
     if (word && word.slot !== null) {
-      const loadout = world.seats[this.seat]!.loadout;
-      const def = kiemSkill(word.slot, loadout.guard, loadout.slot4);
+      const { def } = skillIn(world.seats[this.seat]!.loadout, word.slot);
       key = `word:${word.index}:${word.firstKeyTick}`;
       if (this.typingKey && this.typingKey !== key) this.fx.cancel(this.typingKey, time);
       this.typingKey = key; this.typingSkill = def.id; this.typingAge = Math.max(0, time - word.firstKeyTick / 60);
@@ -93,13 +97,13 @@ export class HeroFormationView {
     if (!this.floor) {
       const floor = this.ground?.getObjectByName("open-formation-disc");
       if (floor instanceof THREE.Mesh && floor.material instanceof THREE.MeshStandardMaterial) {
-        this.floor = floor; this.floorOpacity = floor.material.opacity;
+        this.floor = floor; this.floorOpacity = (floor.userData.ward as WardYield | undefined)?.opacity ?? floor.material.opacity;
       }
     }
     if (this.floor) {
       // The permanent gold map disc also yields to the cast; its source art stays unchanged.
       this.floorEmission = this.floor.material.emissiveIntensity;
-      this.floor.material.opacity = this.floorOpacity * this.backdropWeight;
+      this.floor.material.opacity = this.floorOpacity * this.backdropWeight * ((this.floor.userData.ward as WardYield | undefined)?.level ?? 1);
       this.floor.material.emissiveIntensity *= this.backdropWeight;
     }
   }

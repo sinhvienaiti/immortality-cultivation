@@ -204,8 +204,12 @@ function selectFanSpawn(world: World, group: Pick<WaveGroupDef, "count" | "clust
 }
 
 /** Translate the entire group into the north strip at the camera's far ground edge. */
-function selectFrontSpawn(world: World, group: Pick<WaveGroupDef, "count" | "cluster">): SurvivalPlacement {
-  const rng = world.rng.spawn, band = FRONT_SPAWN_BAND;
+function selectFrontSpawn(world: World, group: Pick<WaveGroupDef, "count" | "cluster" | "gate">): SurvivalPlacement {
+  const rng = world.rng.spawn;
+  // The pass has two approaches in the existing front band, including the side switch in wave four.
+  const band = !world.stage.battle || group.gate === "sky" ? FRONT_SPAWN_BAND : {
+    ...FRONT_SPAWN_BAND, minXMm: group.gate === "A" ? -30000 : 8000, maxXMm: group.gate === "A" ? -8000 : 30000,
+  };
   const spread = mmToU(group.cluster === true ? FIELD.clusterSpreadMm : FIELD.packSpreadMm);
   const offsets = Array.from({ length: group.count }, () => group.count > 1 ? { x: rng.int(-spread, spread), z: rng.int(0, spread) } : { x: 0, z: 0 });
   const left = mmToU(band.minXMm) - Math.min(0, ...offsets.map(p => p.x));

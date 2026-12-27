@@ -105,7 +105,7 @@ describe("593 typing settings", () => {
       .every(node => node.style.getPropertyValue("opacity") === "0")).toBe(true);
     const word = host.find(node => node.dataset.wordKey === "slot-1")!.find(node => node.classList.contains("ic-bq__word"))!;
     expect(word.children.every(node => node.style.getPropertyValue("transform") === "scale(1)")).toBe(true);
-    expect(word.children[0]!.style.getPropertyValue("color")).toBe("#E3BC66");
+    expect(word.children[0]!.style.getPropertyValue("visibility")).toBe("hidden");
     mode = "full"; frame(800); press(1000); expect(active("halo")).toHaveLength(1);
     expect(doc.created).toBe(nodes);
     presenter.dispose();
@@ -119,7 +119,7 @@ describe("593 typing settings", () => {
     expect(WORD_FX_CSS).toContain("font-variant-ligatures: none");
     expect(WORD_FX_CSS).toContain('font-feature-settings: "liga" 0, "clig" 0');
     expect(source).toMatch(/Math\.max\(28,/);
-    expect(source).toMatch(/\.ic-bq__note[^}]+font-size: max\(12px,/);
+    expect(source).toMatch(/\.ic-bq__note[^}]+font-size: max\(14px,/);
     expect(ACCESS.textScales).toEqual([100, 125, 150]);
   });
 });

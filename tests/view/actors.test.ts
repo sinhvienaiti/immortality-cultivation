@@ -7,6 +7,7 @@ import type { BeastState, LocalState, SimEvent, SpeciesId, World } from "../../s
 import { quyetBand } from "../../src/ui/screen-zones";
 import { clipOf, createActors, drawnLift, drawSize, FLY_DRAW_M, layerOf, strideOf, tintMixOf, tintOf, type Point3 } from "../../src/view/actors";
 import { CLIP, CROWD_LOOKS, TINT } from "../../src/view/crowd";
+import { dropTouch, takeTouch } from "../../src/view/world-touch";
 import { PLAYER_LOOK } from "../../src/view/player-view";
 import { fitCamera, VIEW, type Renderer3D } from "../../src/view/renderer";
 
@@ -91,6 +92,30 @@ describe("beast look rules", () => {
 });
 
 describe("the actors view", () => {
+  it.each([
+    [.001, 3, 0], [1, 3, 0], [1, 0, 2], [.5, .4, 0],
+  ] as const)("returns a carried survivor on retreat (scale %s, slide %s, lift %s)", (scale, slide, lift) => {
+    const actors = createActors(fakeRenderer(), { capacity: 8 });
+    const wolf = beast(0), w = world(72, [wolf]);
+    const top = { x: 0, y: 0, z: 0 };
+    let size = 0, x = 0, y = 0;
+    const set = actors.crowd.set.bind(actors.crowd);
+    actors.crowd.set = (id, state) => {
+      x = state.x + (state.knockX ?? 0);
+      y = state.lift ?? 0;
+      size = state.size;
+      set(id, state);
+    };
+    const slot = takeTouch({ pose(_, body) { body.size *= scale; body.knockX = slide; body.lift = lift; } });
+    try {
+      actors.frame(w, info(1 / 60));
+      expect([x, y, size]).toEqual([slide, lift, scale]);
+      actors.clear();
+      expect(actors.locate(wolf.slot, wolf.serial, "top", top)).toBe(true);
+      expect([top.x, x, y, size]).toEqual([0, 0, 0, 1]);
+    } finally { dropTouch(slot); actors.dispose(); }
+  });
+
   it("starts a surviving Cloudpiercer victim at contact, then lifts and lands at the pushed position", () => {
     const actors = createActors(fakeRenderer(), { capacity: 8 });
     const wolf = beast(0), w = world(72, [wolf]);

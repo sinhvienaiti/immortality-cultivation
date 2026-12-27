@@ -1,5 +1,6 @@
 // Source: games/.wt-ic-lab-all/src/lab/slot-sparkle.ts @deb5902 (adapted: five DOM slots, cached art layers, shared rAF, cooldown and reduced motion)
-import type { SkillDef, SlotId } from "../content/types";
+import { BASE_SKILLS, SKILL_REGISTRY, skillById, type AnySkillEntry } from "../content/data/skill-registry";
+import type { BaseSkillId, SkillDef, SkillId, SlotId } from "../content/types";
 
 export type SlotEffect = SkillDef["effect"]["kind"];
 export type SlotShape = "round" | "square";
@@ -12,25 +13,32 @@ export const SLOT_AURA = {
   padding: 1.85, iconCrop: 0.72, metal: [0.80, 0.86, 0.95],
 } as const;
 
-const ICON: Readonly<Record<SlotEffect, string>> = {
-  auto: "flying-sword", "line-volley": "sword-qi-strike", line: "crescent-metal",
-  ward: "returning-sword-guard", dash: "flowing-light-step",
-  "frost-lance": "ult-ice-cold-silence", "crescent-barrage": "crescent-metal", zone: "falling-sword-array", ultimate: "myriad-edges-hear-the-edict",
-};
+/** A skill of the registry: its row, its id, or (older callers) its effect kind. */
+export type SlotSkill = AnySkillEntry | SkillId | BaseSkillId | SlotEffect;
 
-export function slotAuraStyle(slot: SlotId, effect: SlotEffect) {
-  const shape: SlotShape = slot === 5 ? "square" : "round";
-  const tier: SlotTier = slot === 1 ? "common" : slot === 5 ? "legendary" : "rare";
-  const icon = ICON[effect];
-  const take = effect === "line" || effect === "crescent-barrage" || effect === "dash" ? "try2" : "try1";
+function entryOf(skill: SlotSkill): AnySkillEntry {
+  if (typeof skill !== "string") return skill;
+  const entry = skillById(skill) ?? [...BASE_SKILLS, ...SKILL_REGISTRY].find((row) => row.def.effect.kind === skill);
+  if (entry === undefined) throw new Error("slot-aura: no skill " + skill);
+  return entry;
+}
+
+/** Frame, tier and icon follow the skill (its role and its registry icon), never the slot that holds it. */
+export function skillAuraStyle(skill: SlotSkill) {
+  const { role, icon } = entryOf(skill);
+  const shape: SlotShape = role === "energy" ? "square" : "round";
+  const tier: SlotTier = role === "basic" ? "common" : role === "energy" ? "legendary" : "rare";
   return {
     shape, tier,
     frame: `${BASE}slot-${shape}.v1-a.png`,
     atlas: tier === "common" ? null : `${BASE}slot-energy-v8medium-${shape}${tier === "rare" ? "-grey" : ""}.atlas.png`,
     edge: tier === "common" ? null : `${BASE}slot-edge-${shape}.v1.png`,
-    icon: `${BASE}icons/jewel-crest-${icon}.v1-${take}.png`,
+    icon: `${BASE}icons/${icon}`,
   };
 }
+
+/** `skillAuraStyle` for callers that still name the slot. */
+export const slotAuraStyle = (_slot: SlotId, skill: SlotSkill): ReturnType<typeof skillAuraStyle> => skillAuraStyle(skill);
 
 /** Atlas coordinates relative to the frame centre, in backing pixels. */
 export function slotAuraGeometry(width: number) {
@@ -45,18 +53,28 @@ export function slotAuraPhase(timestamp: number, reduced: boolean) {
   };
 }
 
-export function slotAuraLevels(slot: SlotId, cooling: boolean, ultimateReady: boolean) {
-  return { opacity: cooling ? 0.5 : 1, aura: slot === 5 && !ultimateReady ? 0.35 : 1 };
+/** An energy skill's aura waits for its own readiness; `energy` defaults to ô 5 for older loadouts. */
+export function slotAuraLevels(slot: SlotId, cooling: boolean, ultimateReady: boolean, energy: boolean = slot === 5) {
+  return { opacity: cooling ? 0.5 : 1, aura: energy && !ultimateReady ? 0.35 : 1 };
 }
 
 // Shared across presenters/restarts: each URL is loaded once, including failures.
 type SlotImage = HTMLImageElement | ImageBitmap;
 const images = new Map<string, Promise<SlotImage | null>>();
+async function decodeAtlas(src: string): Promise<ImageBitmap> {
+  if (!src.endsWith("-square.atlas.png")) return createImageBitmap(await (await fetch(src)).blob());
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return createImageBitmap(image);
+}
 function loadImage(src: string): Promise<SlotImage | null> {
   let pending = images.get(src);
   if (!pending) {
     pending = typeof createImageBitmap === "function" && src.endsWith(".atlas.png")
-      ? fetch(src).then(r => r.blob()).then(blob => createImageBitmap(blob)).catch(() => null)
+      // The card picker uses this same <img>. Keep a single browser image request and
+      // still decode the full atlas off the frame before it is drawn by the HUD.
+      ? decodeAtlas(src).catch(() => null)
       : new Promise(resolve => {
       const image = new Image();
       // Decode off the main thread before first use: a lazy decode inside drawImage stalled break frames 50-117 ms (xa93).
@@ -110,7 +128,7 @@ export class SlotAura {
     doc.addEventListener("visibilitychange", this.onVisibility);
   }
 
-  add(slot: SlotId, effect: SlotEffect): HTMLCanvasElement {
+  add(slot: SlotId, skill: SlotSkill): HTMLCanvasElement {
     const canvas = this.doc.createElement("canvas");
     canvas.className = "ic-bq__slot-icon";
     canvas.setAttribute("aria-hidden", "true");
@@ -120,8 +138,8 @@ export class SlotAura {
     const tint = this.doc.createElement("canvas"), edge = this.doc.createElement("canvas"), sweep = this.doc.createElement("canvas");
     const tintCtx = tint.getContext("2d"), edgeCtx = edge.getContext("2d"), sweepCtx = sweep.getContext("2d");
     if (!tintCtx || !edgeCtx || !sweepCtx) return canvas;
-    const style = slotAuraStyle(slot, effect);
-    this.cells.set(slot, { slot, style, canvas, ctx, tint, tintCtx, edge, edgeCtx, sweep, sweepCtx, frame: -1, edgeReady: false, vignette: null, aura: slot === 5 ? 0.35 : 1 });
+    const style = skillAuraStyle(skill);
+    this.cells.set(slot, { slot, style, canvas, ctx, tint, tintCtx, edge, edgeCtx, sweep, sweepCtx, frame: -1, edgeReady: false, vignette: null, aura: style.tier === "legendary" ? 0.35 : 1 });
     canvas.dataset.shape = style.shape;
     canvas.dataset.tier = style.tier;
     canvas.dataset.icon = style.icon;
@@ -132,20 +150,29 @@ export class SlotAura {
     return canvas;
   }
 
-  update(slot: SlotId, effect: SlotEffect, cooling: boolean, ultimateReady: boolean): void {
+  update(slot: SlotId, skill: SlotSkill, cooling: boolean, ultimateReady: boolean): void {
     const cell = this.cells.get(slot);
     if (!cell) return;
-    const levels = slotAuraLevels(slot, cooling, ultimateReady);
+    const style = skillAuraStyle(skill);
+    const levels = slotAuraLevels(slot, cooling, ultimateReady, style.tier === "legendary");
     const opacity = String(levels.opacity);
     if (cell.canvas.style.opacity !== opacity || cell.aura !== levels.aura) {
       cell.canvas.style.opacity = opacity;
       cell.aura = levels.aura;
       this.request();
     }
-    const style = slotAuraStyle(slot, effect);
-    if (cell.style.icon === style.icon) return;
+    if (cell.style.icon === style.icon && cell.style.tier === style.tier) return;
+    if (cell.style.tier !== style.tier) {
+      // Another frame, vignette strength and tint: the cached layers belong to the old tier.
+      cell.vignette = null;
+      cell.frame = -1;
+      cell.edgeReady = false;
+      this.resize = true;
+    }
     cell.style = style;
     cell.canvas.dataset.icon = style.icon;
+    cell.canvas.dataset.shape = style.shape;
+    cell.canvas.dataset.tier = style.tier;
     this.prepare(style);
     this.request();
   }
@@ -197,7 +224,7 @@ export class SlotAura {
 
   private resizeCell(cell: Cell): void {
     const px = Math.max(1, Math.round(cell.canvas.getBoundingClientRect().width * Math.min(2, this.win?.devicePixelRatio || 1)));
-    if (cell.canvas.width === px && cell.canvas.height === px) return;
+    if (cell.canvas.width === px && cell.canvas.height === px && cell.vignette) return;
     cell.canvas.width = cell.canvas.height = px;
     const width = px / SLOT_AURA.padding, diameter = Math.ceil(slotAuraGeometry(width).diameter);
     cell.tint.width = cell.tint.height = diameter;

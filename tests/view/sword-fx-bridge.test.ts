@@ -68,6 +68,24 @@ describe("xa60 authoritative sword bridge", () => {
     fx.stopSwordWorld(0); fx.disposeWorld(); texture.dispose();
   });
 
+  it("keeps the automatic sword's hit small while a big skill plays (owner 22/12)", () => {
+    const camera = new THREE.PerspectiveCamera(28, 16 / 9, 1, 400), texture = new THREE.Texture(), flash = vi.fn();
+    const textures = Object.fromEntries(["glow", "flare", "star", "spark", "trace", "slash", "mote", "smoke", "splash", "scorch", "ring", "shock", "halo", "twirl"].map(k => [k, texture])) as unknown as SwordSkillTextures;
+    const none = () => 0;
+    const fx = new SwordSkillFx({ layer: new THREE.Group(), camera, targets: { size: 0, hit: () => false, nearest: () => -1, alive: () => false, x: none, z: none, midY: none, radius: none, tier: () => 1, inCircle: none, inCapsule: none },
+      hand: out => { out.set(0, 1.2, 0); }, caster: out => { Object.assign(out, { x: 0, z: 0, fx: 0, fz: -1 }); },
+      flash, impulse() {}, hitStop() {}, play() {}, moveCaster() {} }, textures, "medium", { externalSwords: 2 });
+    const parts = fx as unknown as Record<"groundShockAt" | "hitSparks" | "slashAt" | "rays", () => void>;
+    const ring = vi.spyOn(parts, "groundShockAt"), sparks = vi.spyOn(parts, "hitSparks"), cut = vi.spyOn(parts, "slashAt"), rays = vi.spyOn(parts, "rays");
+    const at = new THREE.Vector3(0, 1, -8);
+    fx.impactWorld("auto", at, 0, -1, false, true);
+    expect(sparks).toHaveBeenCalledTimes(1); expect(cut).toHaveBeenCalledTimes(1);
+    expect(ring).not.toHaveBeenCalled(); expect(rays).not.toHaveBeenCalled(); expect(flash).not.toHaveBeenCalled();
+    fx.impactWorld("auto", at, 0, -1, false);
+    expect(ring).toHaveBeenCalled(); expect(rays).toHaveBeenCalled(); expect(flash).toHaveBeenCalled();
+    fx.disposeWorld(); texture.dispose();
+  });
+
   it("observes the existing pool matrix exactly and distinguishes a reused sword slot", () => {
     const renderer = { layers: { fx: new THREE.Group() } } as unknown as Renderer3D;
     const swords = createSwords(renderer, 1, { trails: false });

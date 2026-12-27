@@ -54,7 +54,9 @@ import {
   type VatAsset,
 } from "./vat";
 import { loadBeastModels, type BeastModel } from "./beast-models";
+import { LIFE_REDUCED, LIFE_VERTEX, addLifeMasks, fitLife, lifeUniforms, lungeAt, type LifeUniforms } from "./beast-life";
 import { uploadLivePrefix } from "./buffer-upload";
+import { burnsFor, type BurnMark } from "./skills/forge/lab/herd";
 import { IMPOSTOR, MODE_SWITCH, bakeImpostorAtlas, createImpostorMaterial, type ImpostorAtlas, type ImpostorSubject } from "./impostor";
 
 export type CrowdDrawMode = CrowdMode | "bones";
@@ -64,10 +66,10 @@ export type CrowdShape = "box" | "capsule" | "sphere" | "cone";
 export const CLIP = { idle: 0, move: 1, attack: 2, death: 3 } as const;
 
 /** Status tints (never a semantic colour of canon §21.1). */
-export const TINT = { none: 0, slow: 1, held: 2, broken: 3, aura: 4, elite: 5, seal: 6, frost: 7 } as const;
+export const TINT = { none: 0, slow: 1, held: 2, broken: 3, aura: 4, elite: 5, seal: 6, frost: 7, /** Black: it stands or falls in a fire (world-touch.ts). */ soot: 8 } as const;
 export type TintId = (typeof TINT)[keyof typeof TINT];
 /** frost (xa7 v4): a foe frozen by the Frost rain reads ice-blue for its freeze. */
-export const TINT_HEX: readonly string[] = ["#ffffff", "#9cc3e0", "#8fd0b0", "#f1ead6", "#c9b3e6", "#d9c79a", "#b5d6f0", "#a4dcff"];
+export const TINT_HEX: readonly string[] = ["#ffffff", "#9cc3e0", "#8fd0b0", "#f1ead6", "#c9b3e6", "#d9c79a", "#b5d6f0", "#a4dcff", "#000000"];
 
 /** View-only contrast on the open arena; never changes the formation or collision. */
 export const OPEN_BEAST_CONTACT_ALPHA = 0.55;
@@ -143,6 +145,7 @@ export interface CrowdInstance {
   squash: number;
   /** 0 whole … 1 gone (death: ink eats the body, ivory sparks on the edge). */
   dissolve: number;
+  burn?: BurnMark;
   /** TINT id (0 none). */
   tint: number;
   /** Drawn scale on the look (elite 1.25, canon §10.3). */
@@ -158,6 +161,9 @@ export interface CrowdInstance {
   knockZ?: number;
   /** Outline strength 0–1 on top of the look's. */
   outline?: number;
+  /** Cold rim, drawn while setRim(true): the standing edge 0–1, and 1 at a blow … 0 (lab ice-meteor-v13/foe-rim.ts). */
+  rimCold?: number;
+  rimStruck?: number;
   /** A tinh anh (canon §10.3): the impostor ladder keeps it on VAT (L4, L5). */
   elite?: boolean;
 }
@@ -183,6 +189,8 @@ export type ImpostorRule = { readonly kind: "none" } | { readonly kind: "swarm" 
 export interface CrowdOptions {
   /** Current arena from the stage hook; absent keeps legacy presentation. */
   openArena?: () => boolean;
+  /** Reduced motion: the bodies breathe less and look about less. */
+  reduced?: () => boolean;
   /** Instances per species layer (default 360: 300 for the bench plus room). */
   capacity?: number;
   /** Blob shadows (default true). */
@@ -226,6 +234,8 @@ export interface Crowd {
   /** Ground rings drawn with this frame's shadows; replaces the last list. */
   setRings(rings: readonly CrowdRing[]): void;
   setOutlines(on: boolean): void;
+  /** Shows the cold rim over every body (one more draw per layer in use; impostors go without). Off by default. */
+  setRim(on: boolean): void;
   /** vat: another impostor ladder step (canon §20.3); beasts move over with the 1 s / 0.2 s switch. */
   setImpostorRule(rule: ImpostorRule): void;
   /** Builds a species layer now (empty, its bakes done), so a warm-up compile covers it. */
@@ -266,6 +276,7 @@ attribute vec4 aLook;
 uniform float uTime;
 varying vec3 vTint;
 varying vec4 vState;
+varying vec2 vSlice;
 varying vec4 vLook;
 varying vec3 vLocal;
 varying vec3 vViewN;
@@ -289,6 +300,20 @@ ${TINT_HEX.slice(1)
 /** Shared by the bodies of every kind: the varyings from the instance attributes (rest position for the dissolve noise). */
 const CROWD_VARYINGS = /* glsl */ `
 vState = aState;
+vSlice = vec2(1.);
+if (aState.z < 0.) {
+  // During a burning death the two unused tint channels carry half height, mark and direction.
+  float mark = floor(aState.w / 10. + .5), angle = aState.w - 10. * mark;
+  float h = -aState.z;
+  vec3 n = normalize(vec3(-sin(angle), .6, cos(angle)));
+  vec3 p = mat3(instanceMatrix) * transformed - vec3(0., h, 0.);
+  vSlice.x = dot(p, n) / (1.9 * h);
+  if (mark > 2.5) {
+    vSlice.y = sign(vSlice.x);
+    transformed += inverse(mat3(instanceMatrix)) * (n * vSlice.y * h * 1.15 * smoothstep(.05, .22, aState.y));
+  }
+  vState.zw = vec2(-mark, 0.);
+}
 vHit = aHit.rgb;
 vLook = aLook;
 vTint = crowdTint(aState.z);
@@ -297,16 +322,18 @@ vColorCrowd = aColor;
 `;
 
 // Object-space gait on the unit body (aAnim: x gait id, y phase 0–1, z stride 0–1, w clip time; aLook.z clip id).
+// A reused model (uBody.w 1) is moved by beast-life.ts instead; the block stand-ins keep the simple gait.
 const CROWD_BEGIN =
   /* glsl */ `
-#include <begin_vertex>
+vec3 transformed = crowdP;
 ` +
   CROWD_VARYINGS +
   /* glsl */ `
 float gaitPhase = aAnim.y * 6.2831;
 float stride = aAnim.z;
 float gait = aAnim.x;
-if (gait > 0.5 && gait < 1.5) {
+if (uBody.w > 0.5) {
+} else if (gait > 0.5 && gait < 1.5) {
   // Biped: waddle side to side, leaning from the feet.
   transformed.x += sin(uTime * 4.6 + gaitPhase) * 0.09 * stride * transformed.y;
 } else if (gait > 1.5 && gait < 2.5) {
@@ -317,7 +344,7 @@ if (gait > 0.5 && gait < 1.5) {
   float wing = smoothstep(0.12, 0.5, abs(transformed.x));
   transformed.y += wing * sin(uTime * 17.0 + gaitPhase) * 0.55;
 }
-if (aLook.z > 1.5 && aLook.z < 2.5) {
+if (uBody.w < 0.5 && aLook.z > 1.5 && aLook.z < 2.5) {
   // Attack clip: a lunge forward and back over 0.45 s.
   float lunge = sin(clamp(aAnim.w / 0.45, 0.0, 1.0) * 3.14159);
   transformed.z += lunge * 0.22;
@@ -325,9 +352,10 @@ if (aLook.z > 1.5 && aLook.z < 2.5) {
 }
 `;
 
-// World-space bob after the instance transform (metres, whatever the size).
+// World-space bob after the instance transform (metres, whatever the size); a model on legs keeps its feet down.
 const CROWD_BOB = /* glsl */ `
-if (gait > 0.5 && gait < 1.5) {
+if (uBody.w > 0.5 && !(gait > 2.5 && gait < 3.5)) {
+} else if (gait > 0.5 && gait < 1.5) {
   mvPosition.y += abs(sin(uTime * 4.6 + gaitPhase)) * 0.08 * stride;
 } else if (gait > 1.5 && gait < 2.5) {
   mvPosition.y += max(0.0, sin(uTime * 11.0 + gaitPhase)) * 0.09 * stride;
@@ -379,6 +407,16 @@ gl_Position = projectionMatrix * mvPosition;
 `;
 }
 
+/** The living pose once per vertex, before the normal: `crowdP` and `crowdN0` feed the position and the normal. */
+const CROWD_LIFE_POSE = /* glsl */ `
+vec3 crowdP = position;
+vec3 crowdN0 = normal;
+crowdLife(crowdP, crowdN0);
+`;
+const CROWD_LIFE_NORMAL = CROWD_LIFE_POSE + /* glsl */ `
+vec3 objectNormal = crowdN0;
+`;
+
 /** Interleaved-gradient noise on the pixel: a VAT body keeps the pixels below its fade, its impostor the others. */
 const FADE_NOISE = "fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))";
 
@@ -391,6 +429,40 @@ const OUTLINE_CLIP_FADE =
   /* glsl */ `
 if (vLook.w < 0.999 && ${FADE_NOISE} >= vLook.w) discard;
 `;
+
+/**
+ * The ice rain's cold rim (lab ice-meteor-v13/foe-rim.ts, owner-approved v16s1): an additive edge on the body's own pose, drawn over
+ * the ground frost, so foes stay readable in the thick of the rain; it flares when a blow lands. aRim: standing edge, blow.
+ */
+const RIM_VERTEX = (head: string, pose: string, normal: string, bob: string): string => /* glsl */ `
+#include <common>
+${CROWD_VERTEX_HEAD}${head}
+attribute vec2 aRim;
+varying vec2 vRim;
+varying vec3 vRimN;
+varying vec3 vRimW;
+void main() {
+${pose}
+vRim = aRim;
+vRimN = mat3(modelMatrix) * crowdLean(mat3(instanceMatrix) * ${normal});
+${CROWD_PROJECT.replace(CROWD_BOB, bob + "vRimW = (modelMatrix * mvPosition).xyz;\n")}
+}`;
+const RIM_FRAGMENT = (clip: string): string => /* glsl */ `
+#include <common>
+varying vec2 vRim;
+varying vec3 vRimN;
+varying vec3 vRimW;
+${CROWD_FRAGMENT_HEAD}
+void main() {
+${clip}
+vec3 n = normalize(vRimN + vec3(1e-5));
+vec3 v = normalize(cameraPosition - vRimW);
+float edge = pow(max(0.0, 1.0 - abs(dot(n, v))), 1.5);
+float top = 0.5 + 0.5 * n.y;
+gl_FragColor = vec4(vec3(0.20, 0.72, 1.05) * (edge * (0.7 + 1.1 * top) + 0.05) * vRim.x + vec3(0.55, 0.95, 1.15) * (0.22 + 1.1 * edge) * vRim.y, 1.0);
+}`;
+/** Above the ground's frost and cracks, under the flashes. */
+const RIM_ORDER = 14.1;
 
 /** Ink outline colour and its width in CSS px at 1080p (canon §21.1: 1.5–2 px). */
 const OUTLINE_COLOR = "#15171c";
@@ -412,9 +484,12 @@ vViewN = normalize(transformedNormal);
 
 const CROWD_FRAGMENT_HEAD = /* glsl */ `
 uniform float uOpenArena;
+uniform vec3 uBurnHot, uBurnMid, uBurnDeep;
+uniform float uBurnChar;
 varying vec3 vHit;
 varying vec3 vTint;
 varying vec4 vState;
+varying vec2 vSlice;
 varying vec4 vLook;
 varying vec3 vLocal;
 varying vec3 vViewN;
@@ -437,6 +512,10 @@ float crowdNoise(vec3 x) {
 const CROWD_CLIP = /* glsl */ `
 #include <clipping_planes_fragment>
 float crowdN = crowdNoise(vLocal * 7.0) * 0.75 + crowdNoise(vLocal * 19.0) * 0.25;
+if (vState.z < 0.) {
+  crowdN = abs(vSlice.x) * .82 + crowdN * .18 + .05 - vState.y * .02;
+  if (abs(vSlice.y) < .97) discard;
+}
 if (vState.y > 0.001 && crowdN < vState.y * 1.08) discard;
 `;
 const CROWD_CLIP_FADE =
@@ -449,6 +528,8 @@ const CROWD_COLOR = /* glsl */ `
 #include <color_fragment>
 diffuseColor.rgb *= vColorCrowd;
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vTint * 1.25, vState.w * 0.75);
+float crowdSoot = vTint.r + vTint.g + vTint.b < 0.004 ? vState.w : 0.0; // soot: 1 black of what is left of its colour
+diffuseColor.rgb *= 1.0 - 0.8 * crowdSoot;
 float crowdInk = vState.y > 0.001 ? 1.0 - smoothstep(0.0, 0.14, crowdN - vState.y * 1.08) : 0.0;
 diffuseColor.rgb *= 1.0 - 0.8 * crowdInk;
 `;
@@ -461,13 +542,21 @@ float crowdRim = pow(max(0.0, 1.0 - crowdViewZ), mix(mix(2.2, 3.2, uOpenArena), 
 // A rim in the body's own colour lifted toward ivory, so every body reads against the ground on its shaded side.
 float crowdIvory = mix(0.55, 0.9, uOpenArena * (1.0 - step(0.001, vState.w)));
 vec3 crowdRimTint = mix(vColorCrowd, vec3(1.0, 0.97, 0.88), crowdIvory);
+crowdRimTint = mix(crowdRimTint, vec3(0.62, 0.075, 0.006), crowdSoot);
 crowdRimTint = mix(crowdRimTint, min(crowdRimTint, vec3(0.9)), crowdHit);
 totalEmissiveRadiance += crowdRimTint * vLook.y * mix(1.0, 2.5, uOpenArena) * crowdRim;
 totalEmissiveRadiance += vTint * vState.w * 0.12;
 totalEmissiveRadiance += (vHit.r < 0.0 ? vec3(1.6, 1.55, 1.4) : vHit) * vState.x;
-if (vState.y > 0.001) {
+if (vState.z < 0.) {
+  float w = (crowdN - vState.y * 1.08) * (vState.z < -1.5 ? 3. : 1.);
+  totalEmissiveRadiance += uBurnHot * (1. - smoothstep(0.,.025,w)) + uBurnMid * smoothstep(0.,.02,w) * (1. - smoothstep(.03,.075,w)) + uBurnDeep * smoothstep(.05,.08,w) * (1. - smoothstep(.09,.17,w));
+  diffuseColor.rgb *= mix(1. - uBurnChar, 1., smoothstep(.1,.3,w));
+  if (vState.z < -2.5) totalEmissiveRadiance += (diffuseColor.rgb + .02) * uBurnHot * .22;
+  else if (vState.z < -1.5) diffuseColor.rgb *= .05;
+} else if (vState.y > 0.001) {
   float edge = 1.0 - smoothstep(0.0, 0.05, crowdN - vState.y * 1.08);
-  totalEmissiveRadiance += vec3(0.96, 0.93, 0.84) * edge * 1.8;
+  float burnt = crowdN - vState.y * 1.08;
+  totalEmissiveRadiance += mix(vec3(0.96, 0.93, 0.84) * edge * 1.8, vec3(3.6, 1.9, 0.3) * (1.0 - smoothstep(0.0, 0.016, burnt)) + vec3(1.9, 0.42, 0.02) * (1.0 - smoothstep(0.012, 0.045, burnt)) + vec3(0.62, 0.04, 0.004) * (1.0 - smoothstep(0.04, 0.10, burnt)), crowdSoot);
 }
 `;
 
@@ -633,6 +722,9 @@ interface Part {
   readonly kind: number;
   readonly mesh: THREE.InstancedMesh;
   readonly outline: THREE.InstancedMesh | null;
+  /** The cold rim over the body (procedural, vat) and its aRim. */
+  readonly rim: THREE.InstancedMesh | null;
+  readonly rimTone: THREE.InstancedBufferAttribute | null;
   readonly colour: THREE.InstancedBufferAttribute | null;
   readonly state: THREE.InstancedBufferAttribute;
   readonly hit: THREE.InstancedBufferAttribute;
@@ -640,6 +732,8 @@ interface Part {
   readonly anim: THREE.InstancedBufferAttribute;
   /** procedural, vat: aLook (outline, rim, clip, fade). */
   readonly look: THREE.InstancedBufferAttribute | null;
+  /** procedural: aLife (steps walked, walking, bite, vigour; beast-life.ts). */
+  readonly life: THREE.InstancedBufferAttribute | null;
   /** vat: aVatBlend (weight of the current clip). */
   readonly blend: THREE.InstancedBufferAttribute | null;
   readonly owner: (Rec | null)[];
@@ -659,6 +753,9 @@ interface Layer {
   colour: string;
   /** The reused model drawn by this layer's procedural part (null: the stand-in primitive). */
   model: BeastModel | null;
+  /** The living body's shader numbers, and the metres one step cycle covers at size 1 (0: a stand-in). */
+  readonly body: LifeUniforms;
+  strideM: number;
   /** Feet offset of a metric source, at size 1 (m). */
   readonly yOffset: number;
   /** Parts by KIND (null when this crowd never draws the kind). */
@@ -702,6 +799,17 @@ interface Rec {
   lift: number;
   footprint: number;
   dissolve: number;
+  /** Living body: the ground point last frame, steps walked (cycles), walking 0–1, bite, vigour and what it goes to. */
+  baseX: number;
+  baseZ: number;
+  walkX: number;
+  walkZ: number;
+  size: number;
+  steps: number;
+  walk: number;
+  bite: number;
+  vigour: number;
+  awake: number;
 }
 
 /** The crowd on `renderer` (its actors layer). "bones" is a type only (canon §20.3). */
@@ -722,6 +830,8 @@ class CrowdImpl implements Crowd {
   private readonly pool: Rec[] = [];
   private readonly time = new FloatUniform();
   private readonly openArena = new FloatUniform();
+  /** Share of breath and attention (1; reduced motion LIFE_REDUCED). */
+  private readonly calm = new FloatUniform(1);
   private readonly contactOpacity = new FloatUniform(0.72);
   private openDiscTexture: THREE.Texture | null = null;
   private readonly outlineK = new FloatUniform(0.0011);
@@ -731,6 +841,7 @@ class CrowdImpl implements Crowd {
   private readonly ramp = rampTexture();
   private readonly tintColours = TINT_HEX.map((hex) => new THREE.Color(hex));
   private outlinesOn: boolean;
+  private rimOn = false;
   private rule: ImpostorRule;
   private readonly sizeScratch = new THREE.Vector2();
   private readonly colourScratch = new THREE.Color();
@@ -836,7 +947,7 @@ class CrowdImpl implements Crowd {
       for (let p = 0; p < 3; p += 1) {
         const part = parts[p];
         if (part === null || part === undefined || part.count === 0) continue;
-        calls += part.outline !== null && this.outlinesOn ? 2 : 1;
+        calls += (part.outline !== null && this.outlinesOn ? 2 : 1) + (part.rim !== null && this.rimOn ? 1 : 0);
       }
     }
     return calls;
@@ -849,7 +960,7 @@ class CrowdImpl implements Crowd {
       for (let p = 0; p < 3; p += 1) {
         const part = parts[p];
         if (part === null || part === undefined) continue;
-        tris += part.count * part.tris * (part.outline !== null && this.outlinesOn ? 2 : 1);
+        tris += part.count * part.tris * ((part.outline !== null && this.outlinesOn ? 2 : 1) + (part.rim !== null && this.rimOn ? 1 : 0));
       }
     }
     return tris;
@@ -963,7 +1074,7 @@ class CrowdImpl implements Crowd {
       }
     }
     const clipS = vat !== null ? BEAST_CLIP_NAMES.map((_, k) => (vat!.data.clips[k] !== undefined ? clipSeconds(vat!.data.clips[k]!) : 1)) : placeholderClips(look.gait).map((c) => c.seconds);
-    const layer: Layer = { species, look, sx, sy, sz, colour: look.colour, model: null, yOffset, parts, vat, atlas, clipS, cycleS: atlas?.cycleS ?? clipS[CLIP.move] ?? 1, ownsVat, ownsAtlas: false };
+    const layer: Layer = { species, look, sx, sy, sz, colour: look.colour, model: null, body: lifeUniforms(), strideM: 0, yOffset, parts, vat, atlas, clipS, cycleS: atlas?.cycleS ?? clipS[CLIP.move] ?? 1, ownsVat, ownsAtlas: false };
     if (this.mode === "procedural") {
       const model = this.models?.get(species) ?? null;
       if (model !== null) this.fitModel(layer, model);
@@ -1000,7 +1111,7 @@ class CrowdImpl implements Crowd {
     return part;
   }
 
-  private newPart(kind: number, name: string, geometry: THREE.BufferGeometry, material: THREE.Material, outlineMaterial: THREE.Material | null, attrs: { colour: boolean; state: number; anim: number; look: boolean; blend: boolean }): Part {
+  private newPart(kind: number, name: string, geometry: THREE.BufferGeometry, material: THREE.Material, outlineMaterial: THREE.Material | null, rimMaterial: THREE.Material | null, attrs: { colour: boolean; state: number; anim: number; look: boolean; blend: boolean }): Part {
     const capacity = this.capacity;
     const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage);
     const colour = attrs.colour ? dyn(3) : null;
@@ -1009,12 +1120,14 @@ class CrowdImpl implements Crowd {
     const anim = dyn(attrs.anim);
     const look = attrs.look ? dyn(4) : null;
     const blend = attrs.blend ? dyn(1) : null;
+    const life = kind === KIND.procedural ? dyn(4) : null;
     if (colour !== null) geometry.setAttribute("aColor", colour);
     geometry.setAttribute("aState", state);
     geometry.setAttribute("aHit", hit);
     geometry.setAttribute(kind === KIND.procedural ? "aAnim" : kind === KIND.vat ? "aVatAnim" : "aImp", anim);
     if (look !== null) geometry.setAttribute("aLook", look);
     if (blend !== null) geometry.setAttribute("aVatBlend", blend);
+    if (life !== null) geometry.setAttribute("aLife", life);
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
@@ -1032,7 +1145,20 @@ class CrowdImpl implements Crowd {
       outline.onBeforeRender = this.outlineWidth;
       this.group.add(outline);
     }
-    return { kind, mesh, outline, colour, state, hit, anim, look, blend, owner: new Array<Rec | null>(capacity).fill(null), tris: kind === KIND.impostor ? 2 : triangleCount(geometry), count: 0, dirty: true };
+    let rim: THREE.InstancedMesh | null = null;
+    const rimTone = rimMaterial !== null ? dyn(2) : null;
+    if (rimMaterial !== null && rimTone !== null) {
+      geometry.setAttribute("aRim", rimTone);
+      rim = new THREE.InstancedMesh(geometry, rimMaterial, capacity);
+      rim.instanceMatrix = mesh.instanceMatrix;
+      rim.count = 0;
+      rim.frustumCulled = false;
+      rim.visible = this.rimOn;
+      rim.renderOrder = RIM_ORDER;
+      rim.name = name.replace(/^crowd-/, "crowd-rim-");
+      this.group.add(rim);
+    }
+    return { kind, mesh, outline, rim, rimTone, colour, state, hit, anim, look, blend, life, owner: new Array<Rec | null>(capacity).fill(null), tris: kind === KIND.impostor ? 2 : triangleCount(geometry), count: 0, dirty: true };
   }
 
   /** About OUTLINE_PX at 1080p whatever the distance: width = k × distance (shared by every hull). */
@@ -1048,14 +1174,20 @@ class CrowdImpl implements Crowd {
   private proceduralPart(layer: Layer): Part {
     const model = layer.model;
     const geometry = model !== null ? model.geometry.clone() : this.lodGeometry !== null ? this.lodGeometry.clone() : primitive(layer.look.shape);
+    if (model === null) addLifeMasks(geometry, null);
     const material = new THREE.MeshToonMaterial({ color: "#ffffff", gradientMap: this.ramp, map: model?.map ?? null });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
+      shader.uniforms.uCalm = this.calm;
+      Object.assign(shader.uniforms, layer.body);
       shader.uniforms.uOpenArena = this.openArena;
+      Object.assign(shader.uniforms, burnsFor(this.renderer.scene).uniforms);
       shader.vertexShader =
         CROWD_VERTEX_HEAD +
         "attribute vec4 aAnim;\n" +
+        LIFE_VERTEX +
         shader.vertexShader
+          .replace("#include <beginnormal_vertex>", CROWD_LIFE_NORMAL)
           .replace("#include <begin_vertex>", CROWD_BEGIN)
           .replace("#include <defaultnormal_vertex>", CROWD_NORMAL)
           .replace("#include <project_vertex>", CROWD_PROJECT);
@@ -1066,19 +1198,32 @@ class CrowdImpl implements Crowd {
           .replace("#include <color_fragment>", CROWD_COLOR)
           .replace("#include <emissivemap_fragment>", CROWD_EMISSIVE);
     };
-    material.customProgramCacheKey = () => "ic-crowd-v2";
-    const outlineMaterial = this.proceduralOutline(model !== null);
-    return this.newPart(KIND.procedural, "crowd-" + layer.species, geometry, material, outlineMaterial, { colour: true, state: 4, anim: 4, look: true, blend: false });
+    material.customProgramCacheKey = () => "ic-crowd-v3-life";
+    const outlineMaterial = this.proceduralOutline(model !== null, layer.body);
+    return this.newPart(KIND.procedural, "crowd-" + layer.species, geometry, material, outlineMaterial, this.rimMaterial(RIM_VERTEX("attribute vec4 aAnim;" + LIFE_VERTEX, CROWD_LIFE_POSE + CROWD_BEGIN, "crowdN0", CROWD_BOB), CROWD_CLIP, { uCalm: this.calm, ...layer.body }), { colour: true, state: 4, anim: 4, look: true, blend: false });
+  }
+
+  private rimMaterial(vertexShader: string, clip: string, uniforms: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: this.time, uOpenArena: this.openArena, ...uniforms },
+      vertexShader, fragmentShader: RIM_FRAGMENT(clip),
+      transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
   }
 
   /** The procedural hull: pushed from the centre for the blocks, along the normal for a reused model (thin legs, wings). */
-  private proceduralOutline(model: boolean): THREE.MeshBasicMaterial {
-    return this.outlineMaterial(model ? "ic-crowd-outline-model-v1" : "ic-crowd-outline-v1", (shader) => {
+  private proceduralOutline(model: boolean, body: LifeUniforms): THREE.MeshBasicMaterial {
+    return this.outlineMaterial(model ? "ic-crowd-outline-model-v2-life" : "ic-crowd-outline-v2-life", (shader) => {
       shader.vertexShader =
         CROWD_VERTEX_HEAD +
         "attribute vec4 aAnim;\nuniform float uOutlineK;\nuniform vec3 uCenter;\n" +
-        shader.vertexShader.replace("#include <begin_vertex>", CROWD_BEGIN).replace("#include <project_vertex>", outlineProject(CROWD_BOB, model ? "normal" : undefined));
-    }, OUTLINE_CLIP);
+        LIFE_VERTEX +
+        shader.vertexShader.replace("#include <begin_vertex>", CROWD_LIFE_POSE + CROWD_BEGIN).replace("#include <project_vertex>", outlineProject(CROWD_BOB, model ? "crowdN0" : undefined));
+    }, OUTLINE_CLIP, (shader) => {
+      shader.uniforms.uCalm = this.calm;
+      Object.assign(shader.uniforms, body);
+    });
   }
 
   /** A reused model keeps its proportions: the look's longest side on the model's longest side. */
@@ -1089,6 +1234,7 @@ class CrowdImpl implements Crowd {
     layer.sz = model.aspect[2] * k;
     layer.colour = model.tint;
     layer.model = model;
+    layer.strideM = fitLife(layer.body, layer.species, layer.sx, layer.sy, layer.sz);
   }
 
   /** A layer built before its model arrived: same instance buffers, the model's geometry, map and hull. */
@@ -1098,18 +1244,19 @@ class CrowdImpl implements Crowd {
     this.fitModel(layer, model);
     const old = part.mesh.geometry;
     const geometry = model.geometry.clone();
-    for (const name of ["aColor", "aState", "aHit", "aAnim", "aLook"]) {
+    for (const name of ["aColor", "aState", "aHit", "aAnim", "aLook", "aLife", "aRim"]) {
       const attr = old.getAttribute(name);
       if (attr !== undefined) geometry.setAttribute(name, attr);
     }
     part.mesh.geometry = geometry;
+    if (part.rim !== null) part.rim.geometry = geometry;
     const material = part.mesh.material as THREE.MeshToonMaterial;
     material.map = model.map;
     material.needsUpdate = true;
     if (part.outline !== null) {
       part.outline.geometry = geometry;
       (part.outline.material as THREE.Material).dispose();
-      part.outline.material = this.proceduralOutline(true);
+      part.outline.material = this.proceduralOutline(true, layer.body);
     }
     old.dispose();
     part.tris = triangleCount(geometry);
@@ -1165,6 +1312,7 @@ class CrowdImpl implements Crowd {
           .replace("#include <color_fragment>", CROWD_COLOR)
           .replace("#include <emissivemap_fragment>", CROWD_EMISSIVE);
       shader.uniforms.uOpenArena = this.openArena;
+      Object.assign(shader.uniforms, burnsFor(this.renderer.scene).uniforms);
     };
     material.customProgramCacheKey = () => "ic-crowd-vat-v2";
     // The hull pushes out from the body's middle (a metric model's middle in its own units).
@@ -1186,7 +1334,7 @@ class CrowdImpl implements Crowd {
         (shader.uniforms.uCenter!.value as THREE.Vector3).set(0, middle, 0);
       },
     );
-    return this.newPart(KIND.vat, "crowd-vat-" + layer.species, geometry, material, outlineMaterial, { colour: true, state: 4, anim: 4, look: true, blend: true });
+    return this.newPart(KIND.vat, "crowd-vat-" + layer.species, geometry, material, outlineMaterial, this.rimMaterial(RIM_VERTEX(VAT_VERTEX_HEAD, VAT_POSE + VAT_BEGIN + CROWD_VARYINGS, "vatNormal", ""), CROWD_CLIP_FADE, uniforms), { colour: true, state: 4, anim: 4, look: true, blend: true });
   }
 
   private impostorPart(layer: Layer, atlas: ImpostorAtlas): Part {
@@ -1199,7 +1347,7 @@ class CrowdImpl implements Crowd {
     // Keep the shared impostor module untouched: only this crowd receives source-colour flashes.
     material.vertexShader = "attribute vec4 aHit;\nvarying vec3 vHit;\n" + material.vertexShader.replace("vState = aState;", "vState = aState; vHit = aHit.rgb;");
     material.fragmentShader = "varying vec3 vHit;\n" + material.fragmentShader.replace("vec3(1.6, 1.55, 1.4) * vState.x", "(vHit.r < 0.0 ? vec3(1.6, 1.55, 1.4) : vHit) * vState.x");
-    return this.newPart(KIND.impostor, "crowd-imp-" + layer.species, geometry, material, null, { colour: false, state: 4, anim: 4, look: false, blend: false });
+    return this.newPart(KIND.impostor, "crowd-imp-" + layer.species, geometry, material, null, null, { colour: false, state: 4, anim: 4, look: false, blend: false });
   }
 
   /**
@@ -1265,6 +1413,8 @@ class CrowdImpl implements Crowd {
       // The temporary VAT part only served the bake.
       part.mesh.removeFromParent();
       part.outline?.removeFromParent();
+      part.rim?.removeFromParent();
+      (part.rim?.material as THREE.Material | undefined)?.dispose();
       part.mesh.geometry.dispose();
       (part.mesh.material as THREE.Material).dispose();
       (part.outline?.material as THREE.Material | undefined)?.dispose();
@@ -1306,6 +1456,12 @@ class CrowdImpl implements Crowd {
     rec.lift = layer.look.hoverM;
     rec.footprint = Math.max(layer.look.sizeM[0], layer.look.sizeM[2]) * 1.1;
     rec.dissolve = 0;
+    rec.walkX = rec.walkZ = NaN;
+    rec.size = 1;
+    rec.steps = rec.offset * 0.5; // Fractional start; the two halves of a pack step on other feet.
+    rec.walk = 0;
+    rec.bite = 0;
+    rec.vigour = rec.awake = 1;
     this.liveList.push(rec);
     this.recs.set(id, rec);
     this.claim(rec, part);
@@ -1335,6 +1491,16 @@ class CrowdImpl implements Crowd {
       lift: 0.5,
       footprint: 0.5,
       dissolve: 0.5,
+      baseX: 0.5,
+      baseZ: 0.5,
+      walkX: 0.5,
+      walkZ: 0.5,
+      size: 0.5,
+      steps: 0.5,
+      walk: 0.5,
+      bite: 0.5,
+      vigour: 0.5,
+      awake: 0.5,
     };
   }
 
@@ -1362,6 +1528,11 @@ class CrowdImpl implements Crowd {
       a[index * 4 + 1] = rec.offset;
       a[index * 4 + 2] = 1;
       a[index * 4 + 3] = 0;
+      const life = part.life!.array as Float32Array;
+      life[index * 4] = rec.steps;
+      life[index * 4 + 1] = rec.walk;
+      life[index * 4 + 2] = rec.bite;
+      life[index * 4 + 3] = rec.vigour;
     } else a.fill(0, index * 4, index * 4 + 4);
     if (part.look !== null) {
       const o = part.look.array as Float32Array;
@@ -1371,6 +1542,7 @@ class CrowdImpl implements Crowd {
       o[index * 4 + 3] = 1;
     }
     if (part.blend !== null) (part.blend.array as Float32Array)[index] = 1;
+    if (part.rimTone !== null) (part.rimTone.array as Float32Array).fill(0, index * 2, index * 2 + 2);
     const m = part.mesh.instanceMatrix.array as Float32Array;
     m.fill(0, index * 16, index * 16 + 16);
     m[index * 16 + 15] = 1;
@@ -1390,6 +1562,8 @@ class CrowdImpl implements Crowd {
       copyItem(part.anim.array as Float32Array, 4, last, index);
       if (part.look !== null) copyItem(part.look.array as Float32Array, 4, last, index);
       if (part.blend !== null) copyItem(part.blend.array as Float32Array, 1, last, index);
+      if (part.rimTone !== null) copyItem(part.rimTone.array as Float32Array, 2, last, index);
+      if (part.life !== null) copyItem(part.life.array as Float32Array, 4, last, index);
       const moved = part.owner[last]!;
       part.owner[index] = moved;
       moved.slot[part.kind] = index;
@@ -1462,6 +1636,10 @@ class CrowdImpl implements Crowd {
     s[1] = dissolve;
     s[2] = instance.tint;
     s[3] = instance.tint !== 0 ? (instance.tintMix ?? 0.85) : 0;
+    if (instance.burn && size > 0 && this.mode !== "impostor") {
+      s[2] = -Math.max(.001, (.5 * look.sizeM[1] - layer.yOffset) * squash * size);
+      s[3] = instance.burn.kind * 10 + instance.burn.angle;
+    }
     if (instance.clip !== rec.clip) {
       rec.prevClip = rec.clip;
       rec.prevTime = rec.time;
@@ -1482,6 +1660,11 @@ class CrowdImpl implements Crowd {
       hit[slot * 4 + 1] = instance.hitTint?.[1] ?? -1;
       hit[slot * 4 + 2] = instance.hitTint?.[2] ?? -1;
       hit[slot * 4 + 3] = part.kind === KIND.impostor ? 0 : instance.lean ?? 0;
+      if (part.rimTone !== null) {
+        const r = part.rimTone.array as Float32Array;
+        r[slot * 2] = instance.rimCold ?? 0;
+        r[slot * 2 + 1] = instance.rimStruck ?? 0;
+      }
       if (part.look !== null) {
         const o = part.look.array as Float32Array;
         o[slot * 4] = (look.outline ?? 1) * (instance.outline ?? 1);
@@ -1500,6 +1683,11 @@ class CrowdImpl implements Crowd {
     rec.lift = lift;
     rec.footprint = Math.max(look.sizeM[0], look.sizeM[2]) * drawn * 1.1;
     rec.dissolve = dissolve;
+    rec.size = drawn;
+    rec.baseX = instance.x;
+    rec.baseZ = instance.z;
+    // Stunned, frozen or thrown down: a shallow breath; dead: none.
+    rec.awake = instance.clip === CLIP.death ? 0 : instance.stride === 0 ? 0.35 : 1;
   }
 
   readHit(id: number, out: Float32Array): boolean {
@@ -1538,6 +1726,11 @@ class CrowdImpl implements Crowd {
   setOutlines(on: boolean): void {
     this.outlinesOn = on;
     for (const layer of this.layerList) for (const part of layer.parts) if (part !== null && part.outline !== null) part.outline.visible = on;
+  }
+
+  setRim(on: boolean): void {
+    this.rimOn = on;
+    for (const layer of this.layerList) for (const part of layer.parts) if (part !== null && part.rim !== null) part.rim.visible = on;
   }
 
   /** Writes ground mark `n` of `kind` from the mark fields (mx … mHeight); false when the batch is full. */
@@ -1596,7 +1789,9 @@ class CrowdImpl implements Crowd {
     this.contactOpacity.value = this.openArena.value ? OPEN_BEAST_CONTACT_ALPHA : 0.72;
     this.time.value += Math.max(0, dt);
     this.dt = Math.max(0, dt);
+    this.calm.value = this.options.reduced?.() ? LIFE_REDUCED : 1;
     if (this.mode !== "procedural") this.stepKinds();
+    else this.stepLife();
     for (let k = 0; k < this.layerList.length; k += 1) {
       const parts = this.layerList[k]!.parts;
       for (let p = 0; p < 3; p += 1) {
@@ -1604,6 +1799,7 @@ class CrowdImpl implements Crowd {
         if (part === null || part === undefined) continue;
         part.mesh.count = part.count;
         if (part.outline !== null) part.outline.count = part.count;
+        if (part.rim !== null) part.rim.count = part.count;
         if (!part.dirty) continue;
         part.dirty = false;
         uploadLivePrefix(part.mesh.instanceMatrix, part.count);
@@ -1613,9 +1809,52 @@ class CrowdImpl implements Crowd {
         uploadLivePrefix(part.anim, part.count);
         if (part.look !== null) uploadLivePrefix(part.look, part.count);
         if (part.blend !== null) uploadLivePrefix(part.blend, part.count);
+        if (part.rimTone !== null && this.rimOn) uploadLivePrefix(part.rimTone, part.count);
+        if (part.life !== null) uploadLivePrefix(part.life, part.count);
       }
     }
     this.updateShadows();
+  }
+
+  /**
+   * The living bodies' clocks: steps from the ground really covered (so a planted foot stays put whatever the speed
+   * or the frame rate), walking, bite and vigour eased, so no clip change snaps the pose.
+   */
+  private stepLife(): void {
+    const dt = this.dt;
+    if (dt <= 0) return;
+    const list = this.liveList;
+    const walkEase = 1 - Math.exp(-dt / 0.11), biteEase = Math.exp(-dt / 0.07), wakeEase = 1 - Math.exp(-dt / 0.2);
+    for (let k = 0; k < list.length; k += 1) {
+      const rec = list[k]!;
+      const strideM = rec.layer.strideM;
+      const slot = rec.slot[KIND.procedural]!;
+      if (strideM <= 0 || slot < 0) continue;
+      // The body's own ground point: a hit's fake recoil slides a braced body, it does not run.
+      let went = 0;
+      if (rec.walkX === rec.walkX) {
+        const dx = rec.baseX - rec.walkX, dz = rec.baseZ - rec.walkZ;
+        went = Math.sqrt(dx * dx + dz * dz);
+      }
+      rec.walkX = rec.baseX;
+      rec.walkZ = rec.baseZ;
+      const speed = went / dt;
+      // A shove or a relocation is not a run.
+      if (speed < 9) rec.steps = (rec.steps + went / (strideM * rec.size)) % 1;
+      const wantWalk = speed >= 9 || speed < 0.05 ? 0 : speed > 0.6 ? 1 : (speed - 0.05) / 0.55;
+      rec.walk += (wantWalk - rec.walk) * walkEase;
+      rec.vigour += (rec.awake - rec.vigour) * wakeEase;
+      const bite = rec.clip === CLIP.attack ? lungeAt(rec.time) : 0;
+      const left = rec.bite * biteEase;
+      rec.bite = Math.abs(bite) > Math.abs(left) ? bite : left;
+      const part = rec.layer.parts[KIND.procedural]!;
+      const life = part.life!.array as Float32Array;
+      life[slot * 4] = rec.steps;
+      life[slot * 4 + 1] = rec.walk;
+      life[slot * 4 + 2] = rec.bite;
+      life[slot * 4 + 3] = rec.vigour;
+      part.dirty = true;
+    }
   }
 
   /** VAT clocks and blends, impostor phases, and the 1 s / 0.2 s kind switch of the ladder. */
@@ -1757,10 +1996,10 @@ class CrowdImpl implements Crowd {
         this.mAlpha = 0.55 * fade;
         this.mHeight = rec.lift;
         if (this.mark(n, 2, null)) n += 1;
-      } else {
+      } else if (rec.lift > -1) { // Whoever sinks into a hole (Earthsplitter) leaves his shadow on the rim: it fades out.
         this.my = rec.gy + 0.04;
-        this.mSize = footprint * ((1 / (1 + rec.lift * 0.35)) * 0.45 + 0.55);
-        this.mAlpha = fade;
+        this.mSize = footprint * ((1 / (1 + Math.max(0, rec.lift) * 0.35)) * 0.45 + 0.55);
+        this.mAlpha = fade * Math.min(1, 1 + rec.lift);
         if (this.mark(n, 0, null)) n += 1;
       }
     }
@@ -1788,11 +2027,14 @@ class CrowdImpl implements Crowd {
         if (part === null) continue;
         part.mesh.removeFromParent();
         part.outline?.removeFromParent();
+        part.rim?.removeFromParent();
         part.mesh.geometry.dispose();
         (part.mesh.material as THREE.Material).dispose();
         (part.outline?.material as THREE.Material | undefined)?.dispose();
+        (part.rim?.material as THREE.Material | undefined)?.dispose();
         part.mesh.dispose();
         part.outline?.dispose();
+        part.rim?.dispose();
       }
       if (layer.ownsVat && layer.vat !== null) disposeVat(layer.vat);
       if (layer.ownsAtlas && layer.atlas !== null) layer.atlas.dispose();

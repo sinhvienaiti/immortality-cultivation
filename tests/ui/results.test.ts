@@ -241,10 +241,40 @@ function artFixture(search: string, outcome: "victory" | "defeat" | "retreat") {
   return { host, results, onAgain, onMenu };
 }
 
+it.each([1, 2, 3] as const)("renders %i full lotuses and clears them on defeat and retreat", stars => {
+  const { host, results } = resultsFixture({ reduced: () => true });
+  const rank = host.find(n => n.className === "ic-results__stars")!;
+  try {
+    for (const outcome of ["defeat", "retreat"] as const) {
+      results.onEvents!([{ tick: 1, type: "victory", stars }], endWorld());
+      results.frame(endWorld(), {} as FrameInfo);
+      expect(rank.getAttribute("role")).toBe("img");
+      expect(rank.getAttribute("aria-label")).toBe(`Victory rank ${stars} of 3`);
+      expect(rank.children).toHaveLength(3);
+      rank.children.forEach((img, i) => {
+        const path = "/scenes/lotus-" + (i < stars ? "full" : "empty");
+        expect(img.tag).toBe("span");
+        expect(img.dataset.earned).toBe(String(i < stars));
+        expect(img.getAttribute("aria-hidden")).toBe("true");
+        expect(img.style.getPropertyValue("--mark")).toContain(path + ".webp");
+      });
+      expect(host.textContent).not.toMatch(/[★☆]/);
+      results.show(outcome);
+      results.frame(endWorld(), {} as FrameInfo);
+      expect(rank.hidden).toBe(true);
+      expect(rank.children).toHaveLength(0);
+      expect(host.textContent).not.toMatch(/[★☆]/);
+    }
+  } finally { results.dispose(); }
+});
+
 it.each(["", "?resultsArt=0"])("preserves the original DOM without the art flag (%s)", search => {
   const { host, results } = artFixture(search, "victory");
   try {
-    expect(host.all(node => node.tag === "img")).toHaveLength(2);
+    expect(host.all(node => node.className === "ic-results__icon")).toHaveLength(2);
+    expect(host.all(node => node.className === "ic-results__icon").map(icon => icon.style.getPropertyValue("--mark")))
+      .toEqual([expect.stringContaining("/scenes/beast-core.webp"), expect.stringContaining("/scenes/spirit-sand.webp")]);
+    expect(host.find(n => n.dataset.score === "true")?.textContent).toContain("Words typed");
     expect(host.find(node => node.classList.contains("ic-results--art"))).toBeUndefined();
     expect(host.find(node => node.tag === "h2")!.className).toBe("ic-results__title");
   } finally { results.dispose(); }
@@ -254,6 +284,7 @@ it.each(["victory", "defeat", "retreat"] as const)("wires gated %s artwork and r
   const { host, results, onAgain, onMenu } = artFixture("?debug=1&resultsArt=1", outcome);
   try {
     expect(host.find(node => node.classList.contains("ic-results--art"))).toBeDefined();
+    expect(host.find(n => n.className === "ic-results__stars")!.children).toHaveLength(outcome === "victory" ? 3 : 0);
     const look = outcome === "victory" ? "victory" : "defeat";
     expect(host.find(node => node.className === "ic-results__background")!.getAttribute("src")).toContain(`results-bg.v1-${look}.webp`);
     const banner = host.find(node => node.className === "ic-results__banner")!;

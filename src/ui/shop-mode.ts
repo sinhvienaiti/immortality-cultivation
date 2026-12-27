@@ -12,7 +12,7 @@
  * (the HUD shows it). The sim quotes purchases, upgrades and refunds.
  * Owner: Lane 6.
  */
-import { createShopView } from "./shop-view";
+import { carriedRows, createShopView } from "./shop-view";
 import { trackFocus } from "./theme/art-css";
 import { CURRENCY_NAME } from "./currency";
 import type { UiSound } from "../audio/hooks";
@@ -151,6 +151,9 @@ export function rowLabel(row: ShopRow): string {
 interface Confirm {
   readonly action: "upgrade" | "sell";
   readonly row: number;
+  readonly mech: MechanismId;
+  readonly level: number;
+  readonly price: number;
   readonly until: number;
 }
 
@@ -170,6 +173,7 @@ export class ShopModeModel implements ShopModePanel {
   row = 0;
   message = "";
   confirm: Confirm | null = null;
+  private refusal = "";
   private world: World | null = null;
   private readonly now: () => number;
 
@@ -185,6 +189,26 @@ export class ShopModeModel implements ShopModePanel {
   setWorld(world: World): void {
     this.world = world;
     if (!canShop(world.phase) && this.isOpen) this.close();
+  }
+
+  /** The line shown is a refusal (the HUD's own notice lies behind the open Shop). */
+  get refused(): boolean {
+    return this.message !== "" && this.message === this.refusal;
+  }
+
+  private short(price: number): string {
+    const need = price - (this.world ? linhSaOf(this.world, this.seat) : 0);
+    return need > 0 ? "Need " + uiNumber(need) + " more " + CURRENCY_NAME : "";
+  }
+
+  /** Why the sim will refuse this purchase, in its order: room first, then Gold. */
+  private purchaseRefusal(id: ShopItemId, price: number): string {
+    const slots = isMechanism(id) ? undefined : this.world?.consumables?.seats?.[this.seat]?.slots;
+    if (slots && !slots.some(slot => slot.item === id && slot.count < CONSUMABLES.stack)) {
+      if (slots.some(slot => slot.item === id)) return "Stack full";
+      if (!slots.some(slot => slot.item === null || slot.count <= 0)) return "Pouch full";
+    }
+    return this.short(price);
   }
 
   private slotKeys(): string {
@@ -286,9 +310,11 @@ export class ShopModeModel implements ShopModePanel {
     this.options.onCursor?.(this.isOpen && row !== undefined && row.kind === "mech" ? row.index : -1);
   }
 
-  private send(command: SimCommand, message: string): void {
+  /** The sim still decides; `refusal` only words what it will answer. */
+  private send(command: SimCommand, message: string, refusal = ""): void {
     this.sink(command);
-    this.message = message;
+    this.refusal = refusal;
+    this.message = refusal || message;
     this.confirm = null;
   }
 
@@ -297,9 +323,11 @@ export class ShopModeModel implements ShopModePanel {
     const id = items[this.item];
     const row = this.rows()[this.row];
     if (id === undefined || row === undefined || !this.world) return;
-    const cost = " (" + uiNumber(itemPrice(this.world, this.seat, id)) + " " + CURRENCY_NAME + ")";
+    const price = itemPrice(this.world, this.seat, id);
+    const cost = " (" + uiNumber(price) + " " + CURRENCY_NAME + ")";
+    const refusal = this.purchaseRefusal(id, price);
     if (!isMechanism(id)) {
-      this.send({ type: "buy", seat: this.seat, item: id }, "Buy " + itemName(id) + cost);
+      this.send({ type: "buy", seat: this.seat, item: id }, "Buy " + itemName(id) + cost, refusal);
       return;
     }
     if (row.kind !== "mech") {
@@ -315,10 +343,10 @@ export class ShopModeModel implements ShopModePanel {
       this.message = itemName(id) + " requires " + SLOT_KIND_NAMES[slotKindFor(id)] + ", slot " + (row.index + 1) + " is " + SLOT_KIND_NAMES[row.slotKind ?? "post"];
       return;
     }
-    this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1) + cost);
+    this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1) + cost, refusal);
   }
 
-  /** = and -: the first press asks, the second on the same slot within SHOP_MODE.confirmMs does it (canon §5.1, D45). */
+  /** Shared slots can change between presses. Confirm only the same trap and quote (canon §5.1, D45). */
   private twice(action: "upgrade" | "sell"): void {
     const row = this.rows()[this.row];
     if (row === undefined || row.kind !== "mech" || row.mech === null) {
@@ -326,27 +354,31 @@ export class ShopModeModel implements ShopModePanel {
       this.confirm = null;
       return;
     }
-    if (action === "upgrade" && row.upgradeCost === null) {
+    const price = action === "upgrade" ? row.upgradeCost : row.refund;
+    if (price === null) {
       this.message = itemName(row.mech) + " is at maximum level";
       this.confirm = null;
       return;
     }
+    const refusal = action === "upgrade" ? this.short(price) : "";
     const now = this.now();
     const pending = this.confirm;
-    if (pending !== null && pending.action === action && pending.row === this.row && now <= pending.until) {
+    if (pending !== null && pending.action === action && pending.row === this.row && now <= pending.until &&
+        pending.mech === row.mech && pending.level === row.level && pending.price === price) {
       const name = itemName(row.mech);
-      if (action === "upgrade") this.send({ type: "upgrade", seat: this.seat, slot: row.index }, "Upgrade " + name + " to level " + (row.level + 1));
+      if (action === "upgrade") this.send({ type: "upgrade", seat: this.seat, slot: row.index }, "Upgrade " + name + " to level " + (row.level + 1), refusal);
       else this.send({ type: "sell", seat: this.seat, slot: row.index }, "Sell " + name);
       return;
     }
     this.options.onSound?.("ui-confirm");
     const cap = keyCap(keyFor(action, this.options.keymap?.() ?? {}));
-    this.confirm = { action, row: this.row, until: now + SHOP_MODE.confirmMs };
-    if (action === "upgrade") {
-      const price = row.upgradeCost;
-      this.message = "Press " + cap + " again to upgrade " + itemName(row.mech) + " to level " + (row.level + 1) + (price === null ? "" : " (" + uiNumber(price) + " " + CURRENCY_NAME + ")");
+    this.confirm = { action, row: this.row, mech: row.mech, level: row.level, price, until: now + SHOP_MODE.confirmMs };
+    if (refusal) {
+      this.message = this.refusal = refusal;
+    } else if (action === "upgrade") {
+      this.message = "Press " + cap + " again to upgrade " + itemName(row.mech) + " to level " + (row.level + 1) + " (" + uiNumber(price) + " " + CURRENCY_NAME + ")";
     } else {
-      this.message = "Press " + cap + " again to sell " + itemName(row.mech) + " (refund " + uiNumber(row.refund) + " " + CURRENCY_NAME + ")";
+      this.message = "Press " + cap + " again to sell " + itemName(row.mech) + " (refund " + uiNumber(price) + " " + CURRENCY_NAME + ")";
     }
   }
 }
@@ -369,7 +401,7 @@ function shopKeysText(map: Readonly<Record<string, string>>): string {
 export const SHOP_KEYS_TEXT = shopKeysText({});
 
 export function createShopMode(host: HTMLElement, sink: CommandSink, seat: number, options: ShopModeOptions = {}): ShopModePresenter {
-  const model = new ShopModeModel(sink, seat, options);
+  const model = new ShopModeModel(command => { view.attempt(command); sink(command); }, seat, options);
   const doc = host.ownerDocument;
   const root = el(doc, "section", "ic-panel ic-shop ic-shopmode");
   root.setAttribute("data-theme-art", "panel");
@@ -382,13 +414,19 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
   root.setAttribute("aria-label", "Shop (keyboard)");
   const head = el(doc, "div", "ic-shop__head");
   let map = options.keymap?.() ?? {};
-  const heading = () => doc.documentElement?.dataset.keyHints === "off" ? "Shop" : "Shop " + keyCap(keyFor("shop", map));
-  const title = el(doc, "span", "ic-shop__title", heading());
+  const title = el(doc, "span", "ic-shop__title", "Shop");
+  const shortcut = el(doc, "span", "ic-shop__sr");
+  title.append(shortcut);
   head.append(title);
   const view=createShopView(root,head,{
     tab(index){ held=-1; focusSlot=false; model.pick(index); model.message=""; moveFocus=true; options.onCursor?.(-1); },
-    item:selectItem,row:activate,
-    focusItem(index){ focusSlot=false; if(index!==model.item) model.pick(index); },
+    item:selectItem,row:activate,close:closeShop,
+    act(action){ model.handleAction(action); moveFocus=!model.confirm; },
+    focusItem(index){
+      focusSlot=false;
+      if(index!==model.item){ model.pick(index); model.message=""; }
+      if(held!==index)held=-1;
+    },
     focusRow(index){
       focusSlot=true;
       if(held>=0 && model.item!==held)model.pick(held);
@@ -398,6 +436,17 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
   host.append(root);
   let drawnKey = "";
   let held = -1;
+  let returnFocus: HTMLElement | null = null;
+  function closeShop(): void {
+    held = -1;
+    focusSlot = false;
+    model.close();
+    view.reset();
+    setShown(root, false);
+    drawnKey = "";
+    returnFocus?.focus();
+    returnFocus = null;
+  }
   let focusSlot = false;
   let moveFocus = false;
 
@@ -414,6 +463,13 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
   }
 
   function activate(index: number): void {
+    if (held < 0 && model.rows()[index]?.mech) {
+      model.point(index);
+      focusSlot = moveFocus = true;
+      if (isMechanism(shopItems()[model.item]!)) model.handleAction("enter");
+      else model.message = "";
+      return;
+    }
     model.point(index);
     if (held >= 0) model.pick(held);
     // Built slots are for upgrade/sell. A consumable is only bought on its item.
@@ -425,10 +481,15 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
 
   function navigate(action: KeyAction): boolean {
     const active=doc.activeElement as HTMLElement|null;
-    if((action==="enter"||action==="ultimate") && active?.matches('[role="tab"]') && root.contains(active)){
+    if((action==="enter"||action==="ultimate") && active?.matches('[role="tab"],button[data-action]') && root.contains(active)){
       active.click(); return true;
     }
-    if (action === "escape") return model.handleAction(action);
+    if (action === "escape") { closeShop(); return true; }
+    if ((action === "upgrade" || action === "sell") && !focusSlot) {
+      model.confirm = null;
+      model.message = "Pick a trap first";
+      return true;
+    }
     if (action === "enter") {
       if (focusSlot || (model.rows()[model.row]?.mech && !doc.activeElement?.matches(".ic-shop__item"))) activate(model.row);
       else selectItem(model.item);
@@ -462,24 +523,28 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
 
   const draw = (world: World): void => {
     if (!model.isOpen) {
-      if (drawnKey !== "") setShown(root, false);
+      if (drawnKey !== "") { view.reset(); setShown(root, false); }
       held = -1;
       focusSlot = moveFocus = false;
       drawnKey = "";
       return;
     }
     const current = options.keymap?.() ?? map;
-    if (current !== map || title.textContent !== heading()) {
+    const hint = doc.documentElement.dataset.keyHints === "off" ? "" : " " + keyCap(keyFor("shop", current));
+    if (current !== map || shortcut.textContent !== hint) {
+      setText(shortcut, hint);
       map = current;
-      setText(title, heading());
       drawnKey="";
     }
     const list = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
-    const rowList = model.rows();
+    const rowList = carriedRows(model.rows(), world, seat);
     const wallet = linhSaOf(world, seat);
-    const key = [held, focusSlot, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, list.map(item => item.price).join(","), rowList.map(rowLabel).join("|")].join("/");
-    if (key === drawnKey && !moveFocus) return;
-    const restore = moveFocus || (doc.activeElement && root.contains(doc.activeElement));
+    const key = [held, focusSlot, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, list.map(item => item.price).join(","), rowList.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
+    view.clock(world);
+    if (!view.pending && key === drawnKey && !moveFocus) return;
+    const active = doc.activeElement as HTMLElement | null;
+    const restore = moveFocus || (active && root.contains(active));
+    const pressed = moveFocus ? undefined : active?.dataset.action;
     moveFocus = false;
     drawnKey = key;
     setShown(root, true);
@@ -489,12 +554,13 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
       options.onCursor?.(-1);
     }
     view.render({item:model.item,held,selected:focusSlot?model.row:-1,rows:rowList,wallet,
-      prices:list.map(i=>i.price),map,message:model.message,confirming:!!model.confirm});
+      prices:list.map(i=>i.price),map,message:model.message,confirming:!!model.confirm,refused:model.refused});
     if(restore){
       const selector=focusSlot?'[data-row="'+model.row+'"]':'[data-item="'+shopItems()[model.item]+'"]';
-      const current=root.querySelector<HTMLElement>(selector);
-      current?.focus({preventScroll:true});
-      if(current)view.reveal(current);
+      // A redraw keeps a pressed action's button until the player confirms or leaves it.
+      const target=(pressed ? root.querySelector<HTMLElement>('[data-action="'+pressed+'"]:enabled') : null)
+        ??root.querySelector<HTMLElement>(selector);
+      if(target!==doc.activeElement)target?.focus({preventScroll:true});
     }
   };
 
@@ -503,8 +569,13 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
     get isOpen() {
       return model.isOpen;
     },
-    open: () => { options.onOpen?.(); model.open(); moveFocus=true; },
-    close: () => { held=-1; focusSlot=false; model.close(); setShown(root, false); drawnKey = ""; },
+    open: () => {
+      options.onOpen?.();
+      returnFocus = doc.activeElement?.closest<HTMLElement>(".ic-shop-handle, .ic-change-skill") ?? null;
+      model.open();
+      moveFocus = true;
+    },
+    close: closeShop,
     handleLetter: (letter) => model.handleLetter(letter),
     handleAction: navigate,
     onEvents(_events: readonly SimEvent[], world: World): void {

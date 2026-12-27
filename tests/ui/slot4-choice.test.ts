@@ -50,7 +50,7 @@ describe("prep slot 4 choice", () => {
     expect(banQuyetView(world, 0).slots[3]!.label).toBe("Sword field");
     world.seats[0]!.loadout = { ...world.seats[0]!.loadout, slot4: "frost-lance" };
     expect(banQuyetView(world, 0).slots[3]).toMatchObject({ label: "Frost Lance", effect: "frost-lance" });
-    expect(slotAuraStyle(4, "frost-lance").icon).toBe("/assets/immortality-cultivation/ui/slots/icons/jewel-crest-ult-ice-cold-silence.v1-try1.png");
+    expect(slotAuraStyle(4, "frost-lance").icon).toBe("/assets/immortality-cultivation/ui/slots/icons/crystal/frost-lance.webp");
   });
 
   it("shows the equipped Crescent name, 11-second cooldown and approved crescent icon", () => {
@@ -61,7 +61,7 @@ describe("prep slot 4 choice", () => {
     const cell = banQuyetView(world, 0).slots[3]!;
     expect(cell.cool).toBeCloseTo(0.5, 9);
     expect(cell).toMatchObject({ label: "Crescent Barrage", effect: "crescent-barrage" });
-    expect(slotAuraStyle(4, "crescent-barrage").icon).toBe("/assets/immortality-cultivation/ui/slots/icons/jewel-crest-crescent-metal.v1-try2.png");
+    expect(slotAuraStyle(4, "crescent-barrage").icon).toBe("/assets/immortality-cultivation/ui/slots/icons/crystal/nguyet-nhan-lien-hoan.webp");
   });
 });
 
@@ -119,15 +119,13 @@ describe("xa135 slot-4 panel art", () => {
     } finally { f.dom.window.close(); }
   });
 
-  it("takes its slices from the public JSON and builds the CSS from them", () => {
+  it("keeps source metadata but uses the skin for the trigger", () => {
     const frame = JSON.parse(readFileSync(new URL("slot4-panel-frame.slice.json", publicArt), "utf8"));
     const option = JSON.parse(readFileSync(new URL("slot4-option.slice.json", publicArt), "utf8"));
     expect(SLOT4_FRAME_SLICE).toMatchObject({ left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom });
     expect(SLOT4_OPTION_SLICE).toMatchObject({ left: option.left, right: option.right });
-    expect(IC_CSS).toContain(`0 ${option.right} 0 ${option.left} fill`);
-    for (const token of ["panel", "plaque", "row", "row-selected", "row-focus", "mark-selected", "icon-frame"]) {
-      expect(IC_CSS).toContain("--th-" + token + "-img");
-    }
+    expect(IC_CSS).not.toContain("slot4-option-normal.webp");
+    expect(IC_CSS).toMatch(/button.ic-change-skill[^}]*border: 1px solid var\(--th-edge-dim\)/);
     for (const name of ["slot4-panel-frame", "slot4-option-normal", "slot4-option-hover", "slot4-option-selected", "slot4-option-glow"]) {
       expect(readFileSync(new URL(name + ".webp", publicArt)).length).toBeGreaterThan(0);
     }
@@ -194,6 +192,8 @@ it.each(["Enter","Space"])("routes %s through the real key listener and keeps th
     change.focus(); press(code);
     expect(f.ui.isOpen).toBe(true);
     expect(doc.activeElement).toBe(node(".slot4-card button"));
+    press("Tab"); press("Tab"); press("Tab");
+    expect(doc.activeElement).toBe(node(".slot4-card button"));
     press("ArrowRight"); press(code);
     expect(f.sent).toEqual([{type:"loadout",seat:0,guard:"ward",tamPhap:"kiem-tam",slot4:"nguyet-nhan-lien-hoan"}]);
     expect(doc.activeElement).toBe(change);
@@ -204,14 +204,16 @@ it.each(["Enter","Space"])("routes %s through the real key listener and keeps th
     press(code); handle.focus(); press(code);
     expect(f.ui.isOpen).toBe(false);
     expect(drawer.hidden).toBe(false);
-    node(".ic-shop:not(.ic-shopmode) button").focus();press("Escape");
+    expect(doc.activeElement).toBe(drawer.querySelector("[data-item]"));
+    press("Escape");
     expect(drawer.hidden).toBe(true);expect(doc.activeElement).toBe(handle);
     handle.click();expect(drawer.hidden).toBe(false);
     handle.click();expect(drawer.hidden).toBe(true);
     change.focus();press(code);press("Backquote");
     expect(mode.isOpen).toBe(true);expect(f.ui.isOpen).toBe(false);
-    expect(f.host.querySelector(".ic-shop__money")).toBeNull();
+    expect(f.host.querySelector(".ic-shopmode .ic-shop__money")).not.toBeNull();
     press("Escape");expect(mode.isOpen).toBe(false);
+    expect(doc.activeElement).toBe(change);
     press("Escape");expect(pauses).toBe(1);
     expect(f.sent).toHaveLength(1);
     change.click(); f.world.phase="wave";frame();

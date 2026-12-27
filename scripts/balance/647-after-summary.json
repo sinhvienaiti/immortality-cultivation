@@ -1,0 +1,378 @@
+{
+  "phase": "after",
+  "ticket": 647,
+  "tuning": {
+    "beastHpPm": 1050
+  },
+  "signature": "635d4cfa3102a642a1534822aa1bd8eec7c45cdcb0a4eba9d9ea5bb41ffe24ed",
+  "matches": 970,
+  "expected": 970,
+  "attempted": 970,
+  "complete": true,
+  "failures": [],
+  "elapsedSeconds": 154.56777645799997,
+  "slots": [
+    {
+      "id": "CB1 · Cân bằng",
+      "value": "20/20 thua đúng hạn",
+      "threshold": "20/20 trước khi hết đợt 3 (SURVIVAL.gates)",
+      "pass": true
+    },
+    {
+      "id": "CB2 · Cân bằng",
+      "value": "76.06 %",
+      "threshold": "≥ 55 % tổng sát thương (gộp 20 seed)",
+      "pass": true
+    },
+    {
+      "id": "CB3 · Cân bằng",
+      "value": "37.09 %; so ngưỡng cũ 30 %: FAIL",
+      "threshold": "≤ 45 % sát thương gõ (SURVIVAL_PIVOT §6)",
+      "pass": true
+    },
+    {
+      "id": "CB4 · Cân bằng",
+      "value": "5.00 điểm % (đứng 0.00 %, đi 5.00 %)",
+      "threshold": "≤ 15 điểm % (SURVIVAL.gates)",
+      "pass": true
+    },
+    {
+      "id": "CB9 · Cân bằng",
+      "value": "trung vị 13.00 phút; TB 12.91; min–max 12.24–13.00",
+      "threshold": "9–10.5 phút; mọi seed trong dải",
+      "pass": false
+    },
+    {
+      "id": "CB10 · thắng",
+      "value": "0.00 %",
+      "threshold": "60–80 % (SURVIVAL.gates)",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 1",
+      "value": "96.50 %; 20/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": true
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 2",
+      "value": "85.40 %; 20/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": true
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 3",
+      "value": "90.20 %; 20/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": true
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 4",
+      "value": "85.80 %; 20/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": true
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 5",
+      "value": "80.40 %; 20/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": true
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 6",
+      "value": "0.00 %; 1/20 hoàn thành đợt",
+      "threshold": "trung vị ≥ 35 %; chưa tới/chưa xong = 0",
+      "pass": false
+    },
+    {
+      "id": "Cơ quan · Cân bằng",
+      "value": "14.25 %",
+      "threshold": "≤ 25 % tổng sát thương",
+      "pass": true
+    },
+    {
+      "id": "Linh Sa · Cân bằng",
+      "value": "còn/dùng 17.75 %; còn/kiếm 18.51 %; còn 3251, dùng 18315",
+      "threshold": "còn/dùng 15–35 % (gộp seed)",
+      "pass": true
+    },
+    {
+      "id": "Khống chế · Cân bằng",
+      "value": "đỉnh mỗi thú 35.00 %; gộp 0.65 %",
+      "threshold": "≤ 35 % tuổi sống mỗi thú, kiểm mỗi tick",
+      "pass": true
+    },
+    {
+      "id": "CB1 · Thử thách",
+      "value": "20/20 thua đúng hạn",
+      "threshold": "20/20 trước khi hết đợt 3 (SURVIVAL.gates)",
+      "pass": true
+    },
+    {
+      "id": "CB2 · Thử thách",
+      "value": "75.97 %",
+      "threshold": "≥ 55 % tổng sát thương (gộp 20 seed)",
+      "pass": true
+    },
+    {
+      "id": "CB3 · Thử thách",
+      "value": "35.43 %; so ngưỡng cũ 30 %: FAIL",
+      "threshold": "≤ 45 % sát thương gõ (SURVIVAL_PIVOT §6)",
+      "pass": true
+    },
+    {
+      "id": "CB4 · Thử thách",
+      "value": "20.00 điểm % (đứng 0.00 %, đi 20.00 %)",
+      "threshold": "≤ 15 điểm % (SURVIVAL.gates)",
+      "pass": false
+    },
+    {
+      "id": "CB9 · Thử thách",
+      "value": "trung vị 11.85 phút; TB 11.88; min–max 11.32–12.58",
+      "threshold": "9–10.5 phút; mọi seed trong dải",
+      "pass": false
+    },
+    {
+      "id": "Cơ quan · Thử thách",
+      "value": "14.38 %",
+      "threshold": "≤ 25 % tổng sát thương",
+      "pass": true
+    },
+    {
+      "id": "Linh Sa · Thử thách",
+      "value": "còn/dùng 12.86 %; còn/kiếm 14.13 %; còn 2349, dùng 18270",
+      "threshold": "còn/dùng 15–35 % (gộp seed)",
+      "pass": false
+    },
+    {
+      "id": "Khống chế · Thử thách",
+      "value": "đỉnh mỗi thú 35.00 %; gộp 0.65 %",
+      "threshold": "≤ 35 % tuổi sống mỗi thú, kiểm mỗi tick",
+      "pass": true
+    }
+  ],
+  "talisman": [
+    {
+      "id": "CB1",
+      "value": "20/20 chết trước hết đợt 3; không phím/kích phù",
+      "threshold": "20/20 chết trước hết đợt 3, không kích phù (§5)",
+      "pass": true
+    },
+    {
+      "id": "CB9",
+      "value": "tick 12.58–13.00 phút; thật 14.89–16.36 phút",
+      "threshold": "mọi seed: tick 9–10,5 phút; thời gian thật ≤12 phút",
+      "pass": false
+    },
+    {
+      "id": "CB10 · thắng",
+      "value": "0/20: 0.00 %",
+      "threshold": "65–80 % Chuẩn đứng, Cân bằng (phiếu 641)",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 1",
+      "value": "trung vị 95.95 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 2",
+      "value": "trung vị 86.20 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 3",
+      "value": "trung vị 87.60 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 4",
+      "value": "trung vị 87.35 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 5",
+      "value": "trung vị 82.45 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "CB10 · Sinh lực đợt 6",
+      "value": "trung vị 0.00 %",
+      "threshold": "≥35 %; chưa hoàn thành = 0",
+      "pass": false
+    },
+    {
+      "id": "NĐ1",
+      "value": "trung vị 15.70 %; gộp 15.98 %",
+      "threshold": "trung vị thời gian thử thách/thời gian thật 10–16 %",
+      "pass": false
+    },
+    {
+      "id": "NĐ2 · rơi",
+      "value": "TB 13.35; min–max 11.00–16.00",
+      "threshold": "TB 10–14 phù/trận",
+      "pass": false
+    },
+    {
+      "id": "NĐ2 · kích",
+      "value": "217/267: 81.27 %; tổng 217 lượt mở/nâng/đầy",
+      "threshold": "≥70 % UID rơi được kích thành công",
+      "pass": false
+    },
+    {
+      "id": "NĐ2 · bảo đảm",
+      "value": "TB 0.60 lần/trận; min–max 0.00–1.00",
+      "threshold": "TB 2–3 phù rơi do thanh bảo đảm được kích/trận",
+      "pass": false
+    },
+    {
+      "id": "NĐ3 · heaven-sent",
+      "value": "3/235: 1.28 %",
+      "threshold": "10–20 %",
+      "pass": false
+    },
+    {
+      "id": "NĐ3 · mastery",
+      "value": "101/235: 42.98 %",
+      "threshold": "30–40 %",
+      "pass": false
+    },
+    {
+      "id": "NĐ3 · adept",
+      "value": "87/235: 37.02 %",
+      "threshold": "25–35 %",
+      "pass": false
+    },
+    {
+      "id": "NĐ3 · novice",
+      "value": "26/235: 11.06 %",
+      "threshold": "~10 % (quy ước đo 5–15 %)",
+      "pass": false
+    },
+    {
+      "id": "NĐ3 · backlash",
+      "value": "18/235: 7.66 %",
+      "threshold": "0–10 %",
+      "pass": false
+    },
+    {
+      "id": "NĐ4",
+      "value": "15/104: 14.42 %",
+      "threshold": "Trẻ em, relax: Backlash ≤20 %",
+      "pass": true
+    },
+    {
+      "id": "NĐ5",
+      "value": "trung vị 27.34 %; min–max 22.28–34.21",
+      "threshold": "2 người: mọi seed ≤18 %; elapsedMs cộng từng ghế theo phiếu",
+      "pass": false
+    },
+    {
+      "id": "641 · Cân bằng · mobile",
+      "value": "0.00 % (0/20)",
+      "threshold": "80–100 %; 20 seed (phiếu 641)",
+      "pass": false
+    },
+    {
+      "id": "641 · Thử thách · stand",
+      "value": "40.00 % (8/20)",
+      "threshold": "80–90 %; 20 seed (phiếu 641)",
+      "pass": false
+    },
+    {
+      "id": "641 · Thử thách · mobile",
+      "value": "20.00 % (4/20)",
+      "threshold": "95–100 %; 20 seed (phiếu 641)",
+      "pass": false
+    },
+    {
+      "id": "CB2 · Cân bằng",
+      "value": "75.01 %",
+      "threshold": "≥ 55 % tổng sát thương (gộp 20 seed)",
+      "pass": true
+    },
+    {
+      "id": "CB4 · Cân bằng",
+      "value": "0.00 điểm % (đứng 0.00 %, đi 0.00 %)",
+      "threshold": "≤ 20 điểm % (Ngộ Đạo Cảnh §5)",
+      "pass": true
+    },
+    {
+      "id": "Linh Sa · Cân bằng",
+      "value": "còn/dùng 17.27 %; còn/kiếm 18.10 %; còn 3163, dùng 18310",
+      "threshold": "còn/dùng 15–35 % (gộp seed)",
+      "pass": true
+    },
+    {
+      "id": "CB2 · Thử thách",
+      "value": "75.73 %",
+      "threshold": "≥ 55 % tổng sát thương (gộp 20 seed)",
+      "pass": true
+    },
+    {
+      "id": "CB4 · Thử thách",
+      "value": "20.00 điểm % (đứng 40.00 %, đi 20.00 %)",
+      "threshold": "≤ 15 điểm % (Ngộ Đạo Cảnh §5)",
+      "pass": false
+    },
+    {
+      "id": "Linh Sa · Thử thách",
+      "value": "còn/dùng 21.58 %; còn/kiếm 21.74 %; còn 3871, dùng 17935",
+      "threshold": "còn/dùng 15–35 % (gộp seed)",
+      "pass": true
+    },
+    {
+      "id": "NĐ7",
+      "value": "trung vị đợt ô 3 3.00, ô 4 4.00; đủ trước Thú Vương 18/20 (90.00 %)",
+      "threshold": "ô 3: đợt 2–3; ô 4: đợt 3–5; ≥80 % đủ bốn ô trước Thú Vương; chưa mở = đợt 7",
+      "pass": false
+    },
+    {
+      "id": "NĐ8",
+      "value": "trung vị 9.00/9; chạm 9: 55.00 %",
+      "threshold": "trung vị tổng bậc ô 2–4: 3–6; ≤20 % chạm 9",
+      "pass": false
+    },
+    {
+      "id": "NĐ9",
+      "value": "ô 1–4 / HP gõ: 48.98 / 31.90 / 0.00 / 19.12 %; ô 2–4 51.02 %; nền/tổng 9.84 %; gõ theo ký tự ô 1–4: 44.81 / 38.86 / 4.52 / 11.81 %; ô 2–4 55.19 %",
+      "threshold": "ký tự: ô 1 40–65 %, ô 2–4 gộp 30–50 %; HP tham khảo (§5.3c)",
+      "pass": false
+    },
+    {
+      "id": "NĐ10 · always-novice",
+      "value": "thắng Chuẩn/ép: 2/0, 50 cặp; Δ 4.00 điểm %; CI90 [0.00, 8.00]; không ép được 0/561",
+      "threshold": "50 seed ghép cặp; cận dưới CI90 (Chuẩn − Novice) ≥10 điểm %",
+      "pass": false
+    },
+    {
+      "id": "NĐ10 · always-heaven",
+      "value": "thắng Chuẩn/ép: 2/4, 50 cặp; Δ 4.00 điểm %; CI90 [-2.00, 10.00]; không ép được 0/563",
+      "threshold": "50 seed ghép cặp; cận trên CI90 (Heaven − Chuẩn) ≤15 điểm %",
+      "pass": false
+    }
+  ],
+  "arena": {
+    "medianArrivalSeconds": 32.166666666666664,
+    "spawned": 64818,
+    "arrived": 18717,
+    "edges": {
+      "top": 31753,
+      "left": 16259,
+      "right": 16806
+    }
+  },
+  "legacyMatches": 200,
+  "mismatches": [],
+  "fanMatches": 200,
+  "fanMismatches": [],
+  "talismanOpen": {
+    "rulesHash": "c282b1e2",
+    "headerSha256": "dd96a1e5e7ee9a169bde3158dcfd8142606daefa799e1387744e5c8f40af1fc3"
+  }
+}

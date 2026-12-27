@@ -2956,12 +2956,12 @@ export class SwordSkillFx {
     }
   }
 
-  /** Original auto and K2 recipes, with the live sim's locked target. Their lab damage path is disabled. */
-  autoWorld(target: number): void {
+  /** Original auto and K2 recipes, with the live sim's locked target. Their lab damage path is disabled. `quiet`: see impactWorld. */
+  autoWorld(target: number, quiet = false): void {
     if (target < 0) return;
     this.host.caster(this.c); this.use("auto"); this.host.hand(this.v);
     this.launch(HERO.auto + this.pickAutoSlot(), this.v.x, this.v.y, this.v.z, target, T_AUTO_HIT, 0.9, 0.35, -1, 0.24, false, "auto");
-    this.releaseFlash(0.7, 3.5, 1.2, 1);
+    if (quiet) this.releaseFlash(0.35, 1.2, 0.5, 1); else this.releaseFlash(0.7, 3.5, 1.2, 1);
   }
   lineWorld(tx: number, tz: number): void {
     this.host.caster(this.c); this.use("k2");
@@ -2980,9 +2980,18 @@ export class SwordSkillFx {
     for (let layer = 1; layer <= 3; layer++) this.ribbons.stop(RIBBONS + id * 4 + layer, 0.55);
   }
 
-  /** A real sim contact. This emits only artwork; actors and the existing feedback profile own the reaction. */
-  impactWorld(slot: SwordSlot, at: THREE.Vector3, dx: number, dz: number, light: boolean): void {
+  /**
+   * A real sim contact. This emits only artwork; actors and the existing feedback profile own the reaction.
+   * `quiet` (owner 22/12): the automatic sword's hit while a big skill plays, a small cut and its sparks,
+   * without the wide gold rings, the ray sheet, the shards and the flash that covered that skill.
+   */
+  impactWorld(slot: SwordSlot, at: THREE.Vector3, dx: number, dz: number, light: boolean, quiet = false): void {
     this.use(slot);
+    if (quiet) {
+      this.slashAt(at, this.cutAngle(dx, dz), 1.8);
+      this.hitSparks(at.x, at.y, at.z, dx, dz, this.n(6), 0.9, false);
+      return;
+    }
     if (light) {
       this.u.copy(at);
       this.areaHitMetal(dx, dz, 0.5, true);
@@ -2999,10 +3008,11 @@ export class SwordSkillFx {
       this.groundShockAt(at.x, at.z, 0.15, 7, 0.8, 0.55);
       this.host.flash(at, this.pal.flash, 1.4);
       this.darkDisc(at.x, at.z, 6.5, 0.32, 0.7);
-      const rays = this.impactRays.spec.reset();
-      rays.x = at.x; rays.y = at.y; rays.z = at.z; rays.life = 0.32;
-      rays.size0 = 8; rays.size1 = 18; rays.rot = angle; rays.rotV = 0.2;
-      rays.a = 0.32; rays.fadeIn = 0.05; this.col(rays, this.pal.rim, 1); this.impactRays.emit();
+      // Torn sword-qi strokes, never a sheet of rays: that picture ran to its edges and read as a square (owner 27/12).
+      const burst = this.impactRays.spec.reset();
+      burst.x = at.x; burst.y = at.y; burst.z = at.z; burst.life = 0.24;
+      burst.size0 = size * 1.1; burst.size1 = size * 1.9; burst.rot = this.rand.range(0, Math.PI * 2);
+      burst.a = 0.62; burst.fadeIn = 0.01; this.col(burst, this.pal.core, 1); this.impactRays.emit();
       // Painted streak fragments separate into depth after the three-frame white contact.
       for (let j = 0; j < 12; j++) {
         const a = j * Math.PI / 6 + angle, speed = 7 + j % 4 * 2;
@@ -3099,7 +3109,8 @@ export class SwordSkillFx {
   /** Release instance-owned resources; the cached approved weapon geometry/material/maps stay shared. */
   disposeWorld(): void {
     this.reset();
-    for (const object of [...this.pools.map(p => p.mesh), this.beams.mesh, this.ribbons.mesh, ...this.sigils.map(s => s.mesh)]) {
+    this.ribbons.dispose();
+    for (const object of [...this.pools.map(p => p.mesh), this.beams.mesh, ...this.sigils.map(s => s.mesh)]) {
       object.removeFromParent(); object.geometry.dispose();
       for (const mat of Array.isArray(object.material) ? object.material : [object.material]) mat.dispose();
     }

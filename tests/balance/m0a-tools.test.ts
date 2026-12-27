@@ -49,6 +49,22 @@ describe('M0a measurement tools', () => {
     expect(run.outcome).not.toBe('quit');
     expect(run.endTick).toBeLessThan(216000);
   });
+  it('closes the gap to Sword Command when the four picks give no reach against the boss', () => {
+    const run = runM0a({
+      seed: 223036, preset: 'balanced', bot: 'standard', pacing: true, iceRain: 'lotus',
+      skills: ['thien-thach', 'doc-long', 'frost-lance', 'kiem-tho'],
+    }, 72000);
+    expect(run.endState.phase).toBe('victory');
+    expect(run.endState.beastsLive).toBe(0);
+  });
+  it('reaches the last point of swarm HP with Flying Sword after the boss falls', () => {
+    const run = runM0a({
+      seed: 223372, preset: 'balanced', bot: 'standard', pacing: true, iceRain: 'lotus',
+      skills: ['thien-thach', 'doc-long', 'lac-kiem-tran', 'nguyet-nhan-man-nguyet'],
+    }, 72000);
+    expect(run.endState.phase).toBe('victory');
+    expect(run.endState.beastsLive).toBe(0);
+  });
   it('verifies without overwriting; detects either local or world drift', async () => {
     const folder = await mkdtemp(join(tmpdir(),'xa92-'));
     try {

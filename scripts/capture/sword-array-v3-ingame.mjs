@@ -32,7 +32,7 @@ async function until(expression, { virtual = true, maxFrames = 3600, timeoutMs =
 }
 async function press(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
 async function boot(virtual) {
-  const url = `${base}/?debug=1&mode=survival&wpm=35&seed=1&q=${mode === "movie" ? "high" : process.env.Q ?? "high"}`;
+  const url = `${base}/?debug=1&mode=survival&wpm=35&seed=1&q=${mode === "movie" ? "high" : process.env.Q ?? "high"}&four=nguyet-nhan-lien-hoan,hoi-kiem-ho-than,lac-kiem-tran,van-kiem`;
   if (!virtual) await navigateCapture(capture, url);
   else {
     // The scene warm-up waits on animation frames: step the virtual clock while it loads.
@@ -48,7 +48,7 @@ async function boot(virtual) {
   if (mode === "movie") await evaluate(`(${observeAudio.toString()})()`);
   await send("Page.bringToFront"); await press(960, 540);
   await until("window.__ic.state().phase === 'prep' && !window.__ic.state().paused", { virtual });
-  await until("(__ic.world().seats[0].loadout.slot4 ?? 'lac-kiem-tran') === 'lac-kiem-tran'", { virtual });
+  await until("__ic.world().seats[0].loadout.skills?.[2] === 'lac-kiem-tran'", { virtual });
   await sleep(6000); if (virtual) await tick(3);
   const gpu = await evaluate("window.__ic.state().gpu");
   if (!gpu || /swiftshader|llvmpipe|software/i.test(gpu)) throw new Error("Hardware WebGL required: " + gpu);

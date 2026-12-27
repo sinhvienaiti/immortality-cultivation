@@ -99,3 +99,30 @@ it("shakes and zooms for a finishing blow that wins the match on its own tick, i
   expect(n).toBeGreaterThan(640); expect(n).toBeLessThan(700); // The aftermath still ends by itself.
   fx.dispose(); actors.dispose();
 });
+
+it("holds the gold pad back and the foes' cold edge up for the whole slow lotus rain, then lets both go", async () => {
+  const { world, scene, actors, fx, cast } = await setup();
+  Object.assign(world.header, { iceRain: "lotus" });
+  const pad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: { uAlpha: { value: 1 } } }));
+  pad.name = "still-mind-lotus-pad-t1"; scene.add(pad);
+  const padAlpha = (): number => { const a = [null, scene, null, pad.geometry, pad.material] as unknown as Parameters<THREE.Object3D["onBeforeRender"]>; pad.onBeforeRender(...a); const shown = pad.material.uniforms.uAlpha!.value as number; pad.onAfterRender(...a); return shown; };
+  const rim = new Map<number, number>(), set = actors.crowd.set.bind(actors.crowd);
+  vi.spyOn(actors.crowd, "set").mockImplementation((id, s) => { rim.set(id, s.rimCold ?? 0); set(id, s); });
+  world.events.drain(); cast();
+  const seen = new Map<number, { pad: number; low: number; high: number }>();
+  for (let n = 0; n <= 800; n += 1) {
+    advance(world, 1, [stepSkills]);
+    const events = world.events.drain() as SimEvent[];
+    for (const v of [actors, fx]) v.onEvents(events, world);
+    for (const v of [actors, fx]) v.frame(world, frameInfo(n));
+    seen.set(n, { pad: padAlpha(), low: Math.min(...rim.values()), high: Math.max(...rim.values()) });
+  }
+  expect(rim.size).toBe(12);
+  // The edge stays until 1.37 s after the burst (tick 564); the ice glaze alone gives at most 0.45.
+  for (const n of [400, 640]) expect(seen.get(n)!.low, "rim at " + n).toBeGreaterThan(0.6);
+  expect(seen.get(725)!.high).toBe(0);
+  // Back only over the cast's last 40 ticks: 701 to 741.
+  for (const n of [400, 690]) expect(seen.get(n)!.pad, "pad at " + n).toBeCloseTo(0.2, 2);
+  expect(seen.get(800)!.pad).toBeGreaterThan(0.99);
+  fx.dispose(); actors.dispose();
+});

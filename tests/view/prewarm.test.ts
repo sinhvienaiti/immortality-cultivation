@@ -48,6 +48,17 @@ it("waits for chained image requests and warms hidden geometry without changing 
   expect(manager.itemStart).toBe(start); expect(manager.itemEnd).toBe(end);
 });
 
+it("without bloom (Low) compiles for the canvas: its colour space and tone mapping, not the composer's linear target", async () => {
+  const { view, gl } = fixture();
+  Object.assign(view.stage, { bloom: { enabled: false } });
+  Object.assign(gl, { outputColorSpace: THREE.SRGBColorSpace, getDrawingBufferSize: (v: THREE.Vector2) => v.set(20, 10), getContext: vi.fn(() => ({ finish: vi.fn(), getContextAttributes: () => ({ antialias: true }) })) });
+  await beginSceneWarmup(view)!();
+  const target = vi.mocked(gl.setRenderTarget).mock.calls[0]![0]! as THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+  // three.js reads this flag for the program key; null would do too, but would draw the snapshot on the visible canvas.
+  expect(target.isXRRenderTarget).toBe(true); expect(target.texture.colorSpace).toBe(THREE.SRGBColorSpace);
+  expect([target.width, target.height]).toEqual([20, 10]);
+});
+
 it("prepares phase-culled materials and restores their live visibility", async () => {
   const { view, gl, mesh } = fixture();
   const material = mesh.material as THREE.Material;
@@ -359,4 +370,23 @@ it.each(["no extension", "no compileAsync"])("warms each group in order before r
   release();
   await done;
   expect(ready).toBe(true);
+});
+
+it("does not retain retired skill surfaces or their warp targets in a boss warm-up", async () => {
+  const { view, mesh, gl, target } = fixture();
+  const original = mesh.material, boss = new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  boss.name = "boss-model-taotie";
+  view.scene.add(boss);
+  const pass = { scene: new THREE.Scene(), camera: view.camera, material: new THREE.ShaderMaterial(), target, render: vi.fn() };
+  view.stage.composer.passes.push(pass as unknown as typeof view.stage.composer.passes[number]);
+  await beginSceneWarmup(view, true)!();
+  // Only the boss's own surfaces are linked and drawn, solid and faded; the copy holds nothing of the retired skill.
+  expect(gl.compileAsync).not.toHaveBeenCalled();
+  expect(vi.mocked(gl.compile).mock.calls.map(([object]) => (object as THREE.Mesh).material)).toEqual([boss.material, boss.material]);
+  const copy = vi.mocked(gl.compile).mock.calls[0]![2]!;
+  expect((copy as THREE.Scene).children.map((child: THREE.Object3D) => child.name)).toEqual(["boss-model-taotie"]);
+  expect(gl.render).toHaveBeenCalledTimes(2);
+  expect(boss.material.transparent).toBe(false);
+  expect(mesh.material).toBe(original);
+  expect(pass.render).not.toHaveBeenCalled();
 });

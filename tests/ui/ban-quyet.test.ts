@@ -92,6 +92,8 @@ describe("the Bàn Quyết view", () => {
     stepCasts(fx.world);
     const cooling = banQuyetView(fx.world, 0).slots[1]!;
     expect(cooling.state).toBe("cooldown");
+    const learned = banQuyetView(fx.world, 0, () => ({ vi: "kiếm", ipa: "" }), true);
+    expect(learned.slots[1]?.note).toMatch(/^Cooldown /);
     expect(cooling.preview).toBe(true);
     expect(cooling.text).not.toBe("");
     expect(cooling.cool).toBeCloseTo(1, 1);
@@ -112,6 +114,7 @@ describe("the Bàn Quyết view", () => {
       ["item-2", "", 0, true],
       ["item-3", "", 0, true],
     ]);
+    expect(view.items[0]!.item).toBe("hoi-xuan-dan");
     expect(view.items[0]!.cool).toBeCloseTo(0.5, 5);
   });
 
@@ -172,5 +175,26 @@ it.each(["full","reduce"])("shows a single independent ready corona in %s motion
   const other=makeWorld({phase:"wave"}).world;
   stepWords(other);frame(2200,other);
   expect(animate).toHaveBeenCalledTimes(1);
+  bar.dispose();
+});
+
+it("keeps five skill captions and all three item keys in view with two Seals at 1040px", () => {
+  const { world } = makeWorld({ phase: "wave" });
+  stepWords(world);
+  dealSeal(world, 0, addBeast(world));
+  dealSeal(world, 0, addBeast(world));
+  const doc = new TestDocument();
+  doc.defaultView.innerWidth = 1040;
+  doc.defaultView.innerHeight = 650;
+  const host = doc.createElement("main");
+  const bar = createBanQuyet(host as unknown as HTMLElement, 0);
+  const root = host.find(node => node.classList.contains("ic-bq"))!;
+  root.clientWidth = 1022;
+  bar.frame(world, { now: 0 } as FrameInfo);
+  // The two Seals now occupy a separate row above the five fixed tracks.
+  expect(root.classList.contains("is-stacked")).toBe(true);
+  for (const [row, count] of [["words", 5], ["extras", 2], ["items", 3]] as const) {
+    expect(root.find(n => n.classList.contains("ic-bq__" + row))!.children).toHaveLength(count);
+  }
   bar.dispose();
 });

@@ -23,7 +23,7 @@ vi.mock("../../src/app/loop", () => ({
 vi.mock("../../src/view/renderer", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/view/renderer")>(),
   createRenderer: () => ({
-    quality: "medium", info: () => ({ gpu: "test" }), setViewInsets() {},
+    quality: "medium", info: () => ({ gpu: "test" }), setViewInsets() {}, resetMatchResolution() {},
     camera: new THREE.PerspectiveCamera(), stage: { size: { width: 1280, height: 720 } },
     layers: { ground: new THREE.Group(), actors: new THREE.Group(), fx: new THREE.Group() },
     project() {}, addOverlay() { return () => {}; }, updateCamera() {}, render() {}, dispose() {},
@@ -52,14 +52,14 @@ vi.mock("../../src/ui/ime-banner", () => ({ createImeBanner: () => ({ dispose() 
 vi.mock("../../src/app/quick", () => ({ createQuickSettings: () => ({ blocking: false, panel: null, destroy() {} }) }));
 vi.mock("../../src/ui/menu", () => ({ createMenu: () => harness.ui() }));
 vi.mock("../../src/ui/ban-quyet", () => ({ createBanQuyet: () => harness.ui() }));
-vi.mock("../../src/ui/hud", () => ({ createHud: () => harness.ui() }));
+vi.mock("../../src/ui/hud", () => ({ createHud: () => ({ ...harness.ui(), notify() {} }) }));
 vi.mock("../../src/ui/foe-badges", () => ({ createFoeBadges: () => harness.ui() }));
 vi.mock("../../src/ui/wave-card", () => ({ createWaveCard: () => harness.ui() }));
 vi.mock("../../src/ui/shop-mode", () => ({ createShopMode: () => harness.ui() }));
 vi.mock("../../src/ui/shop-strip", () => ({ createShopStrip: () => harness.ui() }));
 vi.mock("../../src/ui/review-card", () => ({ createReviewCard: () => harness.ui() }));
 vi.mock("../../src/ui/results", () => ({ createResults: () => ({ ...harness.ui(), onEvents(events: { type: string }[]) { if (events.some(e => e.type === "defeat" || e.type === "victory")) this.isOpen = true; } }) }));
-vi.mock("../../src/audio/hooks", () => ({ createSoundHooks: () => harness.ui() }));
+vi.mock("../../src/audio/hooks", async importOriginal => ({ ...await importOriginal<typeof import("../../src/audio/hooks")>(), createUiAudio: () => ({ mixer: {}, playUi() {}, preview() {}, setLevels() {}, setKeySounds() {}, pause() {}, resume() {}, dispose() {} }), createSoundHooks: () => harness.ui() }));
 
 class AppNode extends TestNode {
   private clickHandler: (() => void) | undefined;

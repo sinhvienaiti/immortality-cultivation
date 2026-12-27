@@ -6,27 +6,27 @@ import { makeWorld } from "../typing/world-fixture";
 
 describe("approved slot art", () => {
   it.each([
-    [1, "round", "common", "sword-qi-strike", "try1"],
-    [2, "round", "rare", "crescent-metal", "try2"],
-    [3, "round", "rare", "returning-sword-guard", "try1"],
-    [4, "round", "rare", "falling-sword-array", "try1"],
-    [5, "square", "legendary", "myriad-edges-hear-the-edict", "try1"],
-  ] as const)("maps equipped slot %i to its frame, tier and full-size icon take", (slot, shape, tier, icon, take) => {
+    [1, "round", "common", "crystal/ngu-kiem-quyet.webp"],
+    [2, "round", "rare", "crystal/nhat-tuyen-xuyen-van.webp"],
+    [3, "round", "rare", "crystal/hoi-kiem-ho-than.webp"],
+    [4, "round", "rare", "crystal/lac-kiem-tran.webp"],
+    [5, "square", "legendary", "crystal/thien-ha-kiem-vu.webp"],
+  ] as const)("maps equipped slot %i to its frame, tier and icon", (slot, shape, tier, icon) => {
     const style = slotAuraStyle(slot, kiemSkill(slot).effect.kind);
     expect(style).toMatchObject({ shape, tier });
     expect(style.frame).toMatch(new RegExp(`slot-${shape}\\.v1-a\\.png$`));
-    expect(style.icon).toMatch(new RegExp(`/icons/jewel-crest-${icon}\\.v1-${take}\\.png$`));
+    expect(style.icon).toBe(`/assets/immortality-cultivation/ui/slots/icons/${icon}`);
     expect(style.atlas).toBe(tier === "common" ? null : `/assets/immortality-cultivation/ui/slots/slot-energy-v8medium-${shape}${tier === "rare" ? "-grey" : ""}.atlas.png`);
     expect(style.edge).toBe(tier === "common" ? null : `/assets/immortality-cultivation/ui/slots/slot-edge-${shape}.v1.png`);
   });
 
   it.each([
-    ["auto", "flying-sword", "try1"], ["line-volley", "sword-qi-strike", "try1"],
-    ["line", "crescent-metal", "try2"], ["ward", "returning-sword-guard", "try1"],
-    ["dash", "flowing-light-step", "try2"], ["zone", "falling-sword-array", "try1"],
-    ["ultimate", "myriad-edges-hear-the-edict", "try1"],
-  ] satisfies readonly (readonly [SlotEffect, string, string])[])("uses the approved icon for %s", (effect, icon, take) => {
-    expect(slotAuraStyle(1, effect).icon).toContain(`jewel-crest-${icon}.v1-${take}.png`);
+    ["auto", "crystal/phi-kiem.webp"], ["line-volley", "crystal/ngu-kiem-quyet.webp"],
+    ["line", "crystal/nhat-tuyen-xuyen-van.webp"], ["ward", "crystal/hoi-kiem-ho-than.webp"],
+    ["dash", "crystal/luu-quang-bo.webp"], ["zone", "crystal/lac-kiem-tran.webp"],
+    ["ultimate", "crystal/thien-ha-kiem-vu.webp"],
+  ] satisfies readonly (readonly [SlotEffect, string])[])("uses the approved icon for %s", (effect, icon) => {
+    expect(slotAuraStyle(1, effect).icon).toBe(`/assets/immortality-cultivation/ui/slots/icons/${icon}`);
   });
 
   it("reads the equipped effects through the view, including a guard loadout change", () => {
@@ -193,7 +193,7 @@ describe("slot animation lifecycle", () => {
     expect(port.loads).toHaveLength(loaded);
     second.aura.update(3, "dash", false, false);
     await settleImages();
-    expect(second.icons[2]?.dataset.icon).toContain("flowing-light-step.v1-try2.png");
+    expect(second.icons[2]?.dataset.icon).toContain("luu-quang-bo.webp");
     second.aura.dispose();
   });
 });

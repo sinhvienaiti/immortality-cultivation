@@ -50,7 +50,7 @@ describe("ice meteor rain in fx.ts", () => {
     const other = await make(false, "nguyet-nhan-lien-hoan-none");
     expect(skill.host).toBeNull(); other.fx.dispose();
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" }), event({ stage: "frost-impact", k: 0 }), event({ stage: "frost-impact", k: 5 }, 1), event({ stage: "frost-end" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx), event({ stage: "frost-impact", k: 0 }), event({ stage: "frost-impact", k: 5 }, 1), event({ stage: "frost-end" })], world(11));
     fx.frame(world(11), info(100, 1 / 60, 0.01));
     expect(skill.calls).toEqual([["charge", 7], ["impact", 0], ["end", 7], ["update", 11, 0, 0.01]]);
     fx.dispose();
@@ -108,7 +108,7 @@ describe("ice meteor rain in fx.ts", () => {
   it("feels a finishing blow that wins the match: the app clears first, then plays out the same batch", async () => {
     const win = (k: number, tick: number, of = 0) => ({ ...event({ stage: "frost-impact", k, castTick: 10 }, of), tick }) as SimEvent;
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(11));
     fx.clear(true); skill.calls.length = 0;
     fx.playOut(world(505, "victory"), info(5000), [win(40, 429), win(5, 504, 1), win(5, 504)]);
     expect(skill.calls.map(c => c[0])).toEqual(["impact", "update"]); expect(skill.calls[0]).toEqual(["impact", 5]);
@@ -129,7 +129,7 @@ describe("ice meteor rain in fx.ts", () => {
 
   it("drops everything on a defeat; a win keeps a landed blast and plays it on real time", async () => {
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(11));
     fx.onEvents([], world(20, "defeat"));
     expect(skill.calls.at(-1)).toEqual(["clear", false]); expect(fx.playingOut).toBe(false);
     fx.clear();
@@ -142,7 +142,7 @@ describe("ice meteor rain in fx.ts", () => {
     const n = skill.calls.length;
     fx.playOut(world(600, "victory"), info(5016)); expect(skill.calls).toHaveLength(n);
     // A cast named in the same batch as the end never starts.
-    fx.onEvents([event({ stage: "frost-charge" })], world(601, "victory")); expect(skill.live).toBe(0);
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(601, "victory")); expect(skill.live).toBe(0);
     fx.dispose();
   });
 });

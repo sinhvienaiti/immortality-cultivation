@@ -20,7 +20,7 @@ function decode(image: HTMLImageElement): Promise<void> {
   return job;
 }
 
-export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>): Promise<void> {
+export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>, resume?: () => Promise<void>): Promise<void> {
   const batch = [...textures];
   for (const { image } of batch) {
     if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) void decode(image);
@@ -31,7 +31,7 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
   });
   return queueGpuWarmup(gl, async () => {
     await uploadSpread(batch, async texture => {
-      if (!texture.image) return;
+      if (!texture.image || gl.getContext?.()?.isContextLost?.()) return;
       const image: unknown = texture.image;
       if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) {
         await decode(image);
@@ -39,9 +39,12 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
       // Decode can resume in the same task as other loader completions. Give
       // large, indivisible WebGL uploads a fresh task and the entire slice.
       const size = image as { width?: number; height?: number };
-      if ((size.width ?? 0) * (size.height ?? 0) >= 2048 * 2048) {
+      // KTX2 already has GPU-ready blocks. uploadSpread still enforces its slice
+      // budget, including uploads delayed by driver work.
+      if (!texture.mipmaps?.length && (size.width ?? 0) * (size.height ?? 0) >= 2048 * 2048) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      if (gl.getContext?.()?.isContextLost?.()) return;
       if (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap &&
           image.width * image.height >= 4096 * 2048 && texture.source.dataReady &&
           Math.max(image.width, image.height) <= gl.capabilities.maxTextureSize &&
@@ -54,6 +57,7 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
         const mipmaps = texture.generateMipmaps;
         for (let y = 0; y < image.height; y += 1024) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (gl.getContext?.()?.isContextLost?.()) return;
           const end = Math.min(image.height, y + 1024);
           region.min.set(0, y); region.max.set(image.width, end);
           texture.generateMipmaps = mipmaps && end === image.height;
@@ -61,6 +65,6 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
           finally { texture.generateMipmaps = mipmaps; }
         }
       } else gl.initTexture(texture);
-    }, frame);
+    }, resume ?? frame);
   });
 }

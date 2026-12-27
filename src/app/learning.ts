@@ -30,6 +30,7 @@ import { loadVocabularyIndex, loadVocabularyLevel } from "../kit/vocab/vocabular
 import { groupForRecord, isDeckText } from "../typing/deck";
 import type { NewWordLedger } from "../typing/new-word-ledger";
 import { TRIAL_DECK_WORDS } from "../content/data/trial-set";
+import { answerPattern, keyPattern, type ErrorPattern } from "./word-book-model";
 import { gameStorage } from "./storage";
 import type { TrialSheet } from "./trial-build";
 import { scoreItems, type TrialItemScore } from "./trial-score";
@@ -225,6 +226,7 @@ export interface DeckSource {
 
 /** A learning-core record as the game needs it. */
 export interface CoreRecord {
+  readonly retry?: true;
   readonly mastery: number;
   readonly due: boolean;
   readonly recalls: number;
@@ -252,7 +254,10 @@ export function parseLookup(value: unknown, nowMs: number): Map<string, CoreReco
       const s = sample as Record<string, unknown> | null;
       return s !== null && typeof s === "object" && isRightRecall(s["activityType"], s["result"], s["hintUsed"]);
     }).length;
-    out.set(normalizeLearningEntityId(id), { mastery, due: Number.isFinite(next) && next <= nowMs, recalls });
+    const wrong = typeof record["lastWrongAt"] === "string" ? Date.parse(record["lastWrongAt"]) : NaN;
+    const correct = typeof record["lastCorrectAt"] === "string" ? Date.parse(record["lastCorrectAt"]) : NaN;
+    const retry = Number.isFinite(wrong) && (!Number.isFinite(correct) || wrong > correct);
+    out.set(normalizeLearningEntityId(id), { mastery, due: Number.isFinite(next) && next <= nowMs, recalls, ...(retry ? { retry: true } : {}) });
   }
   return out;
 }
@@ -296,7 +301,7 @@ export function recordsFrom(entries: readonly (VocabularyEntry & { readonly leve
     if (!isDeckText(text) || seen.has(text) || textHasBlockedWord(text, { excludeMature })) continue;
     seen.add(text);
     const record = core.get(text) ?? null;
-    records.push({ wordId: text, text, group: groupForRecord(record), level: entry.level, mastery: record?.mastery ?? 0, recalls: record?.recalls ?? 0 });
+    records.push({ wordId: text, text, group: groupForRecord(record), level: entry.level, mastery: record?.mastery ?? 0, recalls: record?.recalls ?? 0, ...(record?.retry ? { retry: true } : {}) });
     gloss.set(text, { vi: entry.vi, ipa: entry.ipa });
   }
   return { records, gloss };
@@ -349,6 +354,10 @@ export interface MatchWord {
   sloppy: boolean;
   hintUsed: boolean;
   errors: number;
+  seenAt?: number;
+  missedAt?: number;
+  pattern?: ErrorPattern;
+  answerErrors?: number;
 }
 
 export type ReviewKind = "listening" | "meaning-type" | "meaning-pick";
@@ -424,8 +433,8 @@ export function wordBookEntries(words: readonly MatchWord[], gloss: GlossOf): Wo
     out.push({ wordId: word.wordId, text: word.text, kind, ...(g ? { vi: g.vi, ipa: g.ipa } : {}) });
   };
   for (const word of words) if (word.isNew) add(word, "new");
-  for (const word of words) if (!word.isNew && (word.errors > 0 || word.sloppy)) add(word, "mistyped");
-  for (const word of words) if (!word.isNew && word.errors === 0 && !word.sloppy && word.wasDue) add(word, "due");
+  for (const word of words) if (!word.isNew && (word.errors > 0 || word.answerErrors || word.sloppy)) add(word, "mistyped");
+  for (const word of words) if (!word.isNew && word.errors === 0 && !word.answerErrors && !word.sloppy && word.wasDue) add(word, "due");
   return out;
 }
 
@@ -441,6 +450,8 @@ export interface LearningOptions {
   readonly bot?: boolean;
   /** Where real events go; default the portal bridge (bridgeSender). Never used in a dry run. */
   readonly send?: (event: IcLearningEvent) => void;
+  /** A retried hunt leg keeps its own set of scored combat words. */
+  readonly scoreWord?: (wordId: string) => boolean;
   readonly gloss?: GlossOf;
   /** The ledger took a word: the app saves `.newwords` (storage.ts). */
   readonly onLedgerChange?: (ledger: NewWordLedger) => void;
@@ -481,6 +492,7 @@ export function createLearning(options: LearningOptions): LearningSession {
   const drafts: IcLearningEvent[] = [];
   const pending: IcLearningEvent[] = [];
   const words = new Map<string, MatchWord>();
+  const slips = new Map<string, { position: number; letter: number; count: number }>();
   let deck: readonly DeckWord[] = [];
   let deckIds: string[] = [];
   let wave = 0;
@@ -511,8 +523,19 @@ export function createLearning(options: LearningOptions): LearningSession {
       };
       words.set(wordId, word);
     }
+    word.seenAt = now();
     return word;
   };
+
+  function noteAnswer(item: { wordId: string; text: string }, correct: boolean, answer: string) {
+    const word = matchWord(item.wordId, item.text);
+    word.answerErrors ??= 0;
+    if (!correct) {
+      word.missedAt = word.seenAt;
+      word.answerErrors++;
+      word.pattern = answerPattern(item.text, answer.trim().toLowerCase());
+    }
+  }
 
   return {
     get drafts() {
@@ -546,15 +569,34 @@ export function createLearning(options: LearningOptions): LearningSession {
             }
             break;
           }
+          case "word-assigned":
+            slips.delete(event.seat + ":" + event.word);
+            break;
+          case "word-progress": {
+            if (event.result !== "wrong") break;
+            const id = event.seat + ":" + event.word;
+            slips.set(id, { position: event.typed, letter: event.letter, count: (slips.get(id)?.count ?? 0) + 1 });
+            break;
+          }
           case "word-complete": {
             const word = matchWord(event.wordId, event.text);
+            const id = event.seat + ":" + event.word;
+            const slip = slips.get(id);
+            slips.delete(id);
+            if (event.errors || event.grade === "sloppy") {
+              word.missedAt = word.seenAt;
+              // The word was on screen, so only a slip to the next key says anything here; spelling is judged in recall.
+              const pattern = event.errors === 1 && slip?.count === 1
+                ? keyPattern(event.text, slip.position, String.fromCharCode(97 + slip.letter)) : undefined;
+              word.pattern = pattern?.kind === "neighbor" ? pattern : undefined;
+            }
             word.wave = wave;
             word.count += 1;
             word.sloppy ||= event.grade === "sloppy";
             word.hintUsed ||= event.hintUsed;
             word.errors += event.errors;
             // One scored event per word per match (canon §17); later ones stay local (Sổ Từ, Thẻ Ôn picks).
-            if (event.scored) out(typedWordEvent(event, occurredAt(), marks()));
+            if (event.scored && (options.scoreWord?.(event.wordId) ?? true)) out(typedWordEvent(event, occurredAt(), marks()));
             break;
           }
           case "wave-end":
@@ -569,12 +611,14 @@ export function createLearning(options: LearningOptions): LearningSession {
     },
 
     learnAhead(word, correct, responseMs, answer) {
-      matchWord(word.wordId, word.text);
+      noteAnswer(word, correct, answer);
       take(word.wordId, "learn-ahead");
       return out(recallEvent(word, correct, { activity: "review-card", hintUsed: true, responseMs, userAnswer: answer, occurredAt: occurredAt() }, marks()));
     },
 
     review(question, correct, responseMs, answer) {
+      if (question.kind === "meaning-pick") matchWord(question.wordId, question.text);
+      else noteAnswer(question, correct, answer);
       return out(recallEvent(question, correct, { activity: REVIEW_ACTIVITY[question.kind], hintUsed: false, responseMs, userAnswer: answer, occurredAt: occurredAt() }, marks()));
     },
 

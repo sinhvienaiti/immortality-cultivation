@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCapture, clockSource, closeProcess, key, sleep } from './lib/capture-core.mjs';
+import { createCapture, clockSource, closeProcess, key, sleep, takeSkill } from './lib/capture-core.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const reviewRoot = resolve(root, '../../../typing-game-review');
 const out = join(reviewRoot, 'owner-review/2026-12-02/tu-tien/hud-resolutions');
@@ -81,7 +81,7 @@ try {
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x:960,y:540,button:'left',clickCount:1});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:960,y:540,button:'left',clickCount:1});
   await until("__ic.state().phase==='prep'&&!__ic.state().paused");
-  await evaluate(`(()=>{const w=__ic.world();w.header.devTools=true;__ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'});for(const s of Object.values(w.talismans.slotState[0]))s.unlocked=true;})()`);
+  await evaluate(`(()=>{const w=__ic.world();w.header.devTools=true;${takeSkill()};for(const s of Object.values(w.talismans.slotState[0]))s.unlocked=true;})()`);
   await until('__ic.ready',2400);
   await sleep(1500); await key(send,'Enter');
   await evaluate("__ic.send({type:'start'})");

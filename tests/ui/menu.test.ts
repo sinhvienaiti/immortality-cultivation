@@ -18,6 +18,19 @@ it("wraps through only navigation, resumes and returns from Know-How",()=>{
   model.handleAction("escape",0); expect(model.page).toBe("main");
   model.handleAction("escape",0); expect(onContinue).toHaveBeenCalledTimes(2);
 });
+it.each([3,4])("cancels confirmation %i before leaving pause", i => {
+  const onContinue = vi.fn();
+  const model = new MenuModel({onContinue});
+  model.open(i);
+  model.handleAction("enter", 0);
+  model.handleAction("escape", 1);
+  expect(model.isOpen).toBe(true);
+  expect(model.cursor).toBe(i);
+  expect(model.hint).toBe("");
+  expect(onContinue).not.toHaveBeenCalled();
+  model.handleAction("escape", 2);
+  expect(onContinue).toHaveBeenCalledOnce();
+});
 it.each([3,4])("confirms destructive navigation %i only inside the window",i=>{
   const onRestart=vi.fn(),onRetreat=vi.fn();
   const model=new MenuModel({onRestart,onRetreat});
@@ -40,7 +53,7 @@ it("cycles all supported sizes, motion, quality and difficulty both ways",()=>{
     });
   }
   expect(cycle(rows.display[1]!,"",1)).toBe("low");
-  expect(cycle(rows.display[1]!,"",-1)).toBe("high");
+  expect(cycle(rows.display[1]!,"",-1)).toBe("ultra");
 });
 
 describe("Đổi phím (canon §5.1: every command key but the letters)", () => {

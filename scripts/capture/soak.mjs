@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { createCapture, closeProcess, key, sleep } from "./lib/capture-core.mjs";
+import { createCapture, closeProcess, key, sleep, takeSkill } from "./lib/capture-core.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const reviewRoot = resolve(root, "../../../typing-game-review");
@@ -205,7 +205,7 @@ try {
   await capture.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${meter.toString()})()` });
   await capture.send("Page.navigate", { url: result.url });
   await capture.waitFor("window.__ic?.ready === true", { timeoutMs: 20000 });
-  await capture.evaluate("window.__ic.world().header.devTools = true; window.__ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'})");
+  await capture.evaluate(`window.__ic.world().header.devTools = true; ${takeSkill()}`);
   await capture.evaluate("for (const slot of [3,4]) window.__ic.world().talismans.slotState[0][slot].unlocked = true");
   await capture.waitFor("window.__ic.ready", { timeoutMs: 20000 });
   if (/swiftshader|llvmpipe|software/i.test(await capture.evaluate("window.__ic.state().gpu"))) throw Error("Hardware GPU required");

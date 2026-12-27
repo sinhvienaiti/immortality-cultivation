@@ -1,3 +1,4 @@
+import { gameModels } from "./game-assets";
 /**
  * Reused beast models for the crowd (owner 23/11: "về quái tạm thời dùng quái
  * sẵn có"; MONSTER_MODEL_INVENTORY.md, ART_AUDIO_VFX_PLAN.md §7): Tripo
@@ -15,17 +16,19 @@
  * The boss uses boss-model.ts; its crowd stand-in stays until that GLB is ready.
  * Files live under public/assets (Drive, never Git). Each geometry is
  * normalised to the crowd's unit body (feet at y = 0, nose +z, 1 × 1 × 1 box)
- * so the procedural gait shader animates it like the placeholder blocks.
+ * and gets its part masks (beast-life.ts), so the vertex shader breathes, looks
+ * and walks it.
  */
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { SpeciesId } from "../content/types";
+import { addLifeMasks } from "./beast-life";
 
 export const BEAST_MODEL_BASE = "/assets/immortality-cultivation/beasts/";
 
 /** One loader implementation for crowd and rigged boss assets. */
 export function loadBeastGltf(url: string): Promise<GLTF> {
-  return new GLTFLoader().loadAsync(url);
+  return gameModels.loadAsync(url);
 }
 
 export interface BeastModelDef {
@@ -75,14 +78,14 @@ export function loadBeastModels(base: string = BEAST_MODEL_BASE): Promise<Map<Sp
         byFile.set(def.file, file);
       }
       const scene = await file;
-      if (scene !== null) out.set(species, normalise(scene, def));
+      if (scene !== null) out.set(species, normalise(scene, def, species));
     }
     return out;
   })();
   return pending;
 }
 
-function normalise(scene: THREE.Group, def: BeastModelDef): BeastModel {
+function normalise(scene: THREE.Group, def: BeastModelDef, species: SpeciesId): BeastModel {
   scene.updateMatrixWorld(true);
   let mesh: THREE.Mesh | null = null;
   scene.traverse((o) => {
@@ -105,6 +108,7 @@ function normalise(scene: THREE.Group, def: BeastModelDef): BeastModel {
   geometry.scale(1 / Math.max(w, 1e-6), 1 / Math.max(h, 1e-6), 1 / Math.max(l, 1e-6));
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+  addLifeMasks(geometry, species);
   const material = (Array.isArray(src.material) ? src.material[0] : src.material) as THREE.MeshStandardMaterial | undefined;
   const map = material?.map ?? null;
   if (map !== null) map.colorSpace = THREE.SRGBColorSpace;

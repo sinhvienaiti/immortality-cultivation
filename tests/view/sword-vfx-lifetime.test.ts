@@ -74,3 +74,17 @@ describe("xa68 sword VFX lifetimes", () => {
     swords.dispose();
   });
 });
+
+it("releases both ribbon programs even when prewarm restored the light material", () => {
+  const { fx, dispose } = rainFixture();
+  const ribbon = fx.ribbonMesh as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  const light = ribbon.material;
+  let silk = light;
+  fx.prewarmAura({ compile() { silk = ribbon.material; } } as unknown as THREE.WebGLRenderer, new THREE.Camera());
+  expect(silk).not.toBe(light);
+  expect(ribbon.material).toBe(light);
+  const releases = [0, 0];
+  [light, silk].forEach((mat, i) => mat.addEventListener("dispose", () => { releases[i] = releases[i]! + 1; }));
+  dispose();
+  expect(releases).toEqual([1, 1]);
+});

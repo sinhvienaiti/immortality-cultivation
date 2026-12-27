@@ -8,19 +8,22 @@ import { createLearningFrame } from "../../src/ui/learning-frame";
 import { makeWorld } from "../typing/world-fixture";
 import { drawAnswer, panelBox } from "../../src/ui/review-panel";
 import { renderWordBook } from "../../src/ui/word-book";
-import { themeArt } from "../../src/ui/theme/kits";
+import { themeArt, KITS, FAMILY, SKINS } from "../../src/ui/theme/kits";
 import { TT_CSS } from "../../src/tinh-tu/ui/styles";
 import { IC_CSS } from "../../src/ui/styles/game-css";
 import { HUD_WINGS_CSS } from "../../src/ui/styles/hud-wings-css";
-import { applyTheme, FIXED_TOKENS, THEMES, themeTokenCss, type ThemeTokens } from "../../src/ui/theme/tokens";
+import { applyTheme, FIXED_TOKENS, THEMES, themeTokenCss, HUD_TOKENS, skinVars, MEANING } from "../../src/ui/theme/tokens";
 
 const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
 
 // UI-06 updates the lacquer palette except title ink (xn34b contrast).
-const original: ThemeTokens = {
+const original = {
   "--th-bg-panel": "rgba(16,16,20,.92)",
+  "--th-panel-top": "rgba(34,29,28,.99)",
+  "--th-panel-low": "rgba(12,12,17,.99)",
+  "--th-panel-shade": "rgba(0,0,0,.56)",
   "--th-review-wrong": "#FFB4B4",
-  "--th-review-blank": "rgba(242,235,221,.35)",
+  "--th-review-blank": "rgba(242,235,221,.56)",
   "--th-review-wavy": "rgba(255,140,170,.8)",
   "--th-bg-panel-solid": "#11161d",
   "--th-bg-row": "rgba(255,240,210,.03)",
@@ -151,8 +154,8 @@ const original: ThemeTokens = {
 };
 
 describe("UI-05 theme tokens", () => {
-  it("keeps every lacquer colour exactly as shipped", () => {
-    expect(THEMES.lacquer).toEqual(original);
+  it("keeps combat HUD and typing colours stable", () => {
+    expect(original).toMatchObject(HUD_TOKENS);
     expect(FIXED_TOKENS).toMatchObject({
       "--th-life": "#78b98a", "--th-shield": "#cfe3ff", "--th-heart": "#e8dcc0",
       "--th-money-glow": "rgba(255, 200, 58, 0.7)",
@@ -163,11 +166,15 @@ describe("UI-05 theme tokens", () => {
     });
   });
 
-  it.each(["lacquer", "moon", "scroll"] as const)("%s supplies valid colours and installs idempotently", id => {
+  it.each(SKINS)("%s supplies valid colours and installs idempotently", id => {
     const dom = new JSDOM();
     try {
       const doc: Document = dom.window.document;
       const root = doc.documentElement;
+      const kit = KITS[id], family = FAMILY[kit.family];
+      expect(Object.keys(kit.tokens)).toHaveLength(17);
+      const vars = skinVars(id) as Record<string,string>;
+      for (const [key,value] of Object.entries({...MEANING,...family})) expect(vars["--"+key]).toBe(value);
       const probe = doc.createElement("span").style;
       expect(Object.keys(THEMES[id]).sort()).toEqual(Object.keys(original).sort());
       for (const value of Object.values(THEMES[id])) {
@@ -176,11 +183,11 @@ describe("UI-05 theme tokens", () => {
         expect(probe.color, value).not.toBe("");
       }
       applyTheme(doc);
-      expect(root.dataset.theme).toBe("lacquer");
+      expect(root.dataset.theme).toBe("moonlight");
       applyTheme(doc, id);
       applyTheme(doc, id);
-      expect(root.getAttribute("data-theme")).toBe("lacquer");
-      const tokens = { ...THEMES.lacquer, ...themeArt(id), ...FIXED_TOKENS };
+      expect(root.getAttribute("data-theme")).toBe(id);
+      const tokens = { ...THEMES[id], ...skinVars(id), ...themeArt(id), ...FIXED_TOKENS };
       expect(root.style.length).toBe(Object.keys(tokens).length);
       const css = themeTokenCss(id);
       for (const [key, value] of Object.entries(tokens)) {
@@ -194,8 +201,8 @@ describe("UI-05 theme tokens", () => {
 
   it("binds every Realm tone to its dark and paper colours", () => {
     for (const tone of Object.keys(METRIC_COLORS) as (keyof typeof METRIC_COLORS)[]) {
-      expect(THEMES.lacquer[`--th-realm-metric-${tone}`]).toBe(METRIC_COLORS[tone]);
-      expect(THEMES.lacquer[`--th-realm-paper-ink-${tone}`]).toBe(PAPER_METRIC_COLORS[tone]);
+      expect(THEMES.moonlight[`--th-realm-metric-${tone}`]).toBe(METRIC_COLORS[tone]);
+      expect(THEMES.moonlight[`--th-realm-paper-ink-${tone}`]).toBe(PAPER_METRIC_COLORS[tone]);
     }
   });
 
@@ -211,7 +218,7 @@ describe("UI-05 theme tokens", () => {
       panel.root.hidden = false;
       expect(book.querySelector(".ic-book__word")).toBeTruthy();
       expect(doc.querySelector(".ic-lpanel")).toBe(panel.root);
-      for (const id of ["moon", "scroll"] as const) {
+      for (const id of SKINS) {
         applyTheme(doc, id);
         const style = dom.window.getComputedStyle(doc.documentElement);
         for (const key of Object.keys(original)) expect(style.getPropertyValue(key).trim(), key).not.toBe("");
@@ -252,11 +259,11 @@ describe("UI-05 theme tokens", () => {
   it("has no hard-coded colours or unresolved theme references in UI sources and emitted CSS", () => {
     const paths = [
       "ui/styles/game-css.ts", "ui/styles/hud-wings-css.ts", "tinh-tu/ui/styles.ts", "ui/menu.ts",
-      "ui/review-panel.ts", "ui/run-cards.ts", "ui/realm-of-insight.ts", "ui/realm/layout.ts",
+      "ui/review-panel.ts", "ui/run-cards.ts", "ui/run-cards.css", "ui/realm-of-insight.ts", "ui/realm/layout.ts",
       "ui/word-book.ts", "ui/skill-cutin.ts", "ui/learning-frame.ts", "ui/ime-banner.ts", "ui/hud-wings.ts",
     ];
     const sources = paths.map(path => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8"));
-    const tokens = { ...THEMES.lacquer, ...themeArt("lacquer"), ...FIXED_TOKENS };
+    const tokens = { ...THEMES.moonlight, ...themeArt("moonlight"), ...FIXED_TOKENS };
     for (const text of [...sources, IC_CSS, HUD_WINGS_CSS, TT_CSS]) {
       expect(text).not.toMatch(/#[0-9a-f]{3,8}|(?:rgba?|hsla?)\s*\(/i);
       for (const [, key] of text.matchAll(/var\(\s*(--th-[\w-]+)/g)) {

@@ -1,7 +1,6 @@
+import { gameModels, gameImages } from "../game-assets";
 // Source: games/.wt-ic-lab-all/src/lab/sword-array-v3.ts @deb5902 (xa158c r7, adapted to sim events and the play camera).
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { BeastRef, SimEvent } from "../../content/types";
 import { uToM } from "../../sim/fixed";
 import { CardPool } from "./crescent-w1-cards";
@@ -870,8 +869,8 @@ export class SwordArrayV3 {
   private disposed = false;
 
   constructor(host: Host) {
-    const loader = new THREE.TextureLoader();
-    const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = gameImages;
+    const gltf = gameModels;
     const maps = new Map<string, THREE.Texture>();
     const paths = new Set<string>(Object.values(parts).map(p => p[0]));
     paths.add("../tex/trace_06.png");

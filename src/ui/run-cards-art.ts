@@ -1,16 +1,18 @@
 import { CARDS } from "../content/data/cards";
+import { equippedSkills, visibleSkills } from "../content/data/skill-registry";
 import { cardDefsFor } from "../content/data/talisman-cards";
-import type { BaseCardId, CardId, CardRarity, TalismanNewCardId, World } from "../content/types";
+import type { BaseCardId, CardId, HitSource, TalismanNewCardId, World } from "../content/types";
 
-type CardIconId = BaseCardId | "talisman-pouch" | "talisman-seeker";
+type CardIconId = CardId;
 
-interface CardAuraArt { readonly image: string; readonly cols: number; readonly rows: number; readonly frames: number; readonly fps: number; readonly centre: number[]; readonly rim: number }
+const framedIcons = new Set(["piercing-thread", "lotus-ward", "heaven-seal", "wide-sky-volley", "tide-crescent"]);
+export function hasLegacyFrame(id: CardIconId, src: string): boolean {
+  return framedIcons.has(id) && !src.includes("/crystal/");
+}
+
 export interface CardArtManifest {
-  readonly frames: Record<CardRarity, string>;
-  readonly back: string;
   readonly icons: Record<CardIconId, string>;
   readonly sources: Record<string, string>;
-  readonly auras: Record<"rare" | "legendary", CardAuraArt>;
 }
 let artRequest: Promise<CardArtManifest> | undefined;
 export function loadCardArt(): Promise<CardArtManifest> {
@@ -18,41 +20,36 @@ export function loadCardArt(): Promise<CardArtManifest> {
   return artRequest ??= fetch(base + "assets/immortality-cultivation/ui/cards/manifest.json").then(async response => {
     if (!response.ok) throw new Error("Missing card manifest");
     const art = await response.json() as CardArtManifest;
-    if (!Object.keys(CARDS).every(id => art.icons?.[id as BaseCardId]) || !art.back || !art.auras?.rare || !art.auras.legendary
-      || !["common", "rare", "legendary"].every(rarity => art.frames?.[rarity as CardRarity])) throw new Error("Incomplete card manifest");
+    if (!Object.keys(CARDS).every(id => art.icons?.[id as BaseCardId])) throw new Error("Incomplete card manifest");
     // The published manifest stores paths relative to the site root.
-    if (base === "/") return art;
+    if (base === "/") return { icons: art.icons, sources: art.sources };
     const asset = (path: string) => base + path.replace(/^\//, "");
     const paths = <K extends string>(entries: Record<K, string>) => {
       const result = { ...entries };
       for (const key in result) result[key] = asset(entries[key]);
       return result;
     };
-    const aura = (a: CardAuraArt) => ({ ...a, image: asset(a.image) });
-    return {
-      ...art, back: asset(art.back), frames: paths(art.frames), icons: paths(art.icons),
-      auras: { rare: aura(art.auras.rare), legendary: aura(art.auras.legendary) },
-    };
+    return { sources: art.sources, icons: paths(art.icons) };
   });
 }
 
 /** Alpha > 0 bounds, measured by tools/measure-card-icons.mjs; longest axis fills 88%. */
 export const CARD_ICON_SCALE: Readonly<Record<BaseCardId, number>> = {
-  "wide-sky-volley": .8987, "piercing-thread": .8893, "lotus-ward": .8987, "tide-crescent": .894, "heaven-seal": .9035,
-  "echo-thread": 1.1416, "qi-circulation": 1.1494, "flawless-edge": 1.408, "calm-mind": 1.1983, "severing-truth": 1.1573,
+  "wide-sky-volley": 0.9754, "piercing-thread": .8893, "lotus-ward": 0.9778, "tide-crescent": .894, "heaven-seal": .9035,
+  "echo-thread": 1.1416, "qi-circulation": 1.1494, "flawless-edge": 1.408, "calm-mind": 0.9849, "severing-truth": 1.1573,
   "mirror-focus": 1.1043, "flowing-qi": 1.1116, "rhythm-step": 1.1733, "unbroken-barrier": 1.1116, "swift-brush": 1.1573,
   "deep-incantation": 1.3964, "scholars-echo": .9035, "grand-lexicon": 1.0302, "ember-ink": 1.0831, "cull-the-weak": 1.1416,
-  "arcing-qi": 1.0901, "shatter-armor": 1.1416, "tribulation-conduit": 1.0831, "iron-skin": 1.1189, "jade-dew": 1.0762,
-  "blood-drinker": 1.1043, "rest-pavilion": 1.1189, "golden-body-seal": 1.0494, "merchants-seal": 1.28, "spirit-reserve": 1.2333,
-  "array-resonance": 1.1416, "formation-gift": 1.2333, "binding-lattice": 1.1416, "glass-meridian": .8893, "blood-ink": 1.0901,
-  "avarice-incense": 1.0831, "storm-verse": 1.0901, "eternal-flow": 1.1494, "heaven-splitting-prose": 1.0971,
+  "arcing-qi": 0.9754, "shatter-armor": 1.1416, "tribulation-conduit": 1.0831, "iron-skin": 1.1189, "jade-dew": 1.0762,
+  "blood-drinker": 0.9778, "rest-pavilion": 1.1189, "golden-body-seal": 1.0494, "merchants-seal": 1.28, "spirit-reserve": 1.2333,
+  "array-resonance": 0.9731, "formation-gift": 1.2333, "binding-lattice": 0.9731, "glass-meridian": .8893, "blood-ink": 1.0901,
+  "avarice-incense": 0.9754, "storm-verse": 1.0901, "eternal-flow": 1.1494, "heaven-splitting-prose": 1.0971,
 };
 const CARD_ART_ICON_SCALE: Readonly<Record<CardIconId, number>> = {
-  ...CARD_ICON_SCALE, "talisman-pouch": .88, "talisman-seeker": .9035,
+  ...CARD_ICON_SCALE, "scribes-blessing": 0.9731, "afterglow-blades": 0.9754, "insight-resonance": 0.9731, "talisman-pouch": .88, "talisman-seeker": 0.9778,
 };
 
 
-/** English benefit text, shared by the choice face and owned-card tooltip. */
+/** English benefit text, shared by the choice face and owned-card tooltip. The slot cards' texts are for matches without four free slots (see familyText). */
 export const CARD_DESCRIPTION: Readonly<Record<BaseCardId, string>> = {
   "wide-sky-volley": "Slot 1: wider volley and +2 m reach.",
   "piercing-thread": "Slot 2: +15% damage and +2 m range.",
@@ -95,10 +92,10 @@ export const CARD_DESCRIPTION: Readonly<Record<BaseCardId, string>> = {
   "heaven-splitting-prose": "7+ letter skill words always land a critical hit.",
 };
 
-/** Dedicated approved icons for Pouch/Seeker; the other three reuse base art. */
+/** The talisman deck now has dedicated art for all five cards. */
 export const TALISMAN_CARD_ICON_FALLBACK: Readonly<Record<TalismanNewCardId, CardIconId>> = {
-  "talisman-seeker": "talisman-seeker", "scribes-blessing": "jade-dew", "afterglow-blades": "wide-sky-volley",
-  "talisman-pouch": "talisman-pouch", "insight-resonance": "deep-incantation",
+  "talisman-seeker": "talisman-seeker", "scribes-blessing": "scribes-blessing", "afterglow-blades": "afterglow-blades",
+  "talisman-pouch": "talisman-pouch", "insight-resonance": "insight-resonance",
 };
 export function cardIconId(id: CardId): CardIconId {
   return (TALISMAN_CARD_ICON_FALLBACK as Readonly<Partial<Record<CardId, CardIconId>>>)[id] ?? id as BaseCardId;
@@ -107,6 +104,31 @@ export const cardIconScale = (id: CardId): number => CARD_ART_ICON_SCALE[cardIco
 export const TALISMAN_NEW_CARD_DESCRIPTION: Readonly<Record<TalismanNewCardId, string>> = Object.fromEntries(
   Object.keys(TALISMAN_CARD_ICON_FALLBACK).map(id => [id, cardDefsFor({ header: { mode: "survival", skillMode: "talisman" } })[id as TalismanNewCardId]!.description!]),
 ) as Record<TalismanNewCardId, string>;
+/** Cards that act on one skill family, whatever slot holds it (sim/cards.ts offerDefs, sim/skills.ts). */
+const FAMILY: Readonly<Partial<Record<CardId, HitSource>>> = { "piercing-thread": "slot2", "echo-thread": "slot2", "lotus-ward": "slot3", "tide-crescent": "slot4", "heaven-seal": "slot5" };
+const list = (names: readonly string[]): string => names.length < 2 ? names.join() : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+
+/** In a four-slot match a family card names the player's own skills it helps; null: the card's text says it already. */
+function familyText(world: World, id: CardId, seat = 0): string | null {
+  const loadout = world.seats?.[seat]?.loadout, family = FAMILY[id];
+  if (loadout?.skills === undefined || world.talismans || family === undefined) return null;
+  const held = equippedSkills(loadout).filter(entry => entry.source === family);
+  // Offers never bring a card without its skill; a text asked for anyway names the family.
+  const rows = held.length > 0 ? held : visibleSkills().filter(entry => entry.source === family);
+  const names = list(rows.map(entry => entry.shortName));
+  switch (id) {
+    case "piercing-thread": return names + ": +15% damage and +2 m range.";
+    case "echo-thread": return names + (rows.length > 1 ? " echo" : " echoes") + " after 0.3 s for 40% damage.";
+    case "lotus-ward": return names + ": +1 block and stronger knockback.";
+    case "tide-crescent": return names + ": +12% damage and −1 s cooldown.";
+    default: {
+      // Myriad Swords keeps its own radii (sim/van-kiem.ts); only Sword Rain grows.
+      const rain = rows.find(entry => entry.id === "thien-ha-kiem-vu");
+      if (rain === undefined) return names + ": +15% damage.";
+      return rows.length === 1 ? names + ": +15% damage and +1 m radius." : `${names}: +15% damage. ${rain.shortName}: +1 m radius.`;
+    }
+  }
+}
 export function cardDescription(world: World, id: CardId): string {
-  return cardDefsFor(world)[id]?.description ?? CARD_DESCRIPTION[cardIconId(id) as BaseCardId];
+  return familyText(world, id) ?? cardDefsFor(world)[id]?.description ?? CARD_DESCRIPTION[cardIconId(id) as BaseCardId];
 }

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCapture, clockSource, closeProcess, key, run, sleep } from "./lib/capture-core.mjs";
+import { createCapture, FOUR, clockSource, closeProcess, key, run, sleep } from "./lib/capture-core.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."), repo = resolve(root, "../..");
 const reviewRoot = resolve(repo, "../typing-game-review"), out = join(reviewRoot, "owner-review/2026-11-30/tu-tien/audio-new-skills");
 const work = join(reviewRoot, "captures/tu-tien/audio-new-skills");
@@ -51,7 +51,7 @@ async function click(expression) {
 }
 async function type(text, interval = 3) { for (const letter of text) { await key(send, letter); await tick(interval); } }
 async function boot(talisman = false) {
-  await send("Page.navigate", { url: `${base}/?debug=1&mode=survival&wpm=35&seed=1${talisman ? "&skills=talisman" : ""}` });
+  await send("Page.navigate", { url: `${base}/?debug=1&mode=survival&wpm=35&seed=1${talisman ? "&skills=talisman" : "&four=" + FOUR}` });
   for (let i = 0; i < 300; i++) { if (await evaluate("!!window.__ic?.ready")) break; await sleep(100); }
   await evaluate(`(async()=>{
     const {RecordedCardAudio}=await import('/src/audio/hooks.ts');const old=RecordedCardAudio.prototype.play;
@@ -63,7 +63,7 @@ async function boot(talisman = false) {
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 960, y: 540, button: "left", clickCount: 1 });
   await until("__ic.state().phase==='prep'&&!__ic.state().paused");
   await tick(3);
-  if (!talisman) { await click("[...document.querySelectorAll('.ic-slot4-choice button')].find(b=>b.textContent.includes('Frost Lance'))"); await until("__ic.world().seats[0].loadout.slot4==='frost-lance'",120); }
+  if (!talisman) { await until("__ic.world().seats[0].loadout.skills?.[2]==='frost-lance'",120); }
   await sleep(5000); await tick(3); await key(send, "Enter");
   await until("__ic.state().phase==='wave'&&!__ic.state().countdown&&!__ic.state().paused");
   await sleep(1500); console.log("boot", talisman, await evaluate("__ic.state().gpu"));

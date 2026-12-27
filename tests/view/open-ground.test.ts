@@ -62,8 +62,8 @@ describe("615 open-field kit", () => {
     updateOpenGround(ground, 1.5, true); expect(disc.material.emissiveIntensity).toBeCloseTo(0.8 * 0.9);
     const camera = new THREE.PerspectiveCamera(28, 1920/1080); placeOpenArenaCamera(camera);
     const left = new THREE.Vector3(-5.5, 0, -18).project(camera), right = new THREE.Vector3(5.5, 0, -18).project(camera);
-    // 647p: preserve the disc's 11 m world size while exposing an 8 s approach.
-    expect((right.x - left.x) * 1920 / 2).toBeCloseTo(341.52, 2);
+    // The 11 m disc at the lab's angle and distance (owner, 27/12/2026).
+    expect((right.x - left.x) * 1920 / 2).toBeCloseTo(504.86, 2);
   });
 
   it("compiles broad stone variation, polygon vignette and the existing emissive art's ring mask", () => {

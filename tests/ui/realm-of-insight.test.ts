@@ -96,7 +96,7 @@ describe("Realm of Insight (596)", () => {
     const { key, find, doc } = setup(); key("x");
     expect(find("accuracy").dataset.tone).toBe("cinnabar");
     expect((doc.defaultView.getComputedStyle(find("accuracy")) as unknown as CSSStyleDeclaration).color).toBe("var(--th-realm-paper-ink-cinnabar)");
-    expect(THEMES.lacquer["--th-realm-paper-ink-cinnabar"]).toBe(PAPER_METRIC_COLORS.cinnabar);
+    expect(THEMES.moonlight["--th-realm-paper-ink-cinnabar"]).toBe(PAPER_METRIC_COLORS.cinnabar);
   });
   it.each([[20, 20, "gold"], [19, 20, "jade"], [18, 20, "ivory"], [17, 20, "amber"], [10, 20, "cinnabar"]] as const)("computes DOM accuracy color for %i / %i correct keys", (right, total, tone) => {
     const s = setup("scripture", false, { ...sheet("scripture"), items: [{ prompt: "a".repeat(100), answer: "a".repeat(100) }] });
@@ -104,7 +104,7 @@ describe("Realm of Insight (596)", () => {
     const n = s.find("accuracy");
     expect(n.dataset.tone).toBe(tone);
     expect((s.doc.defaultView.getComputedStyle(n) as unknown as CSSStyleDeclaration).color).toBe(`var(--th-realm-paper-ink-${tone})`);
-    expect(THEMES.lacquer[`--th-realm-paper-ink-${tone}`]).toBe(PAPER_METRIC_COLORS[tone]);
+    expect(THEMES.moonlight[`--th-realm-paper-ink-${tone}`]).toBe(PAPER_METRIC_COLORS[tone]);
   });
   it("retains typed Question sheets without fabricating choices", () => {
     const s = setup("question", false, { ...sheet("question"), items: [{ answer: "sky", prompt: "Type the English word.", hintVi: "bầu trời" }] });

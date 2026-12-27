@@ -1,4 +1,5 @@
 // Source: games/immortality-cultivation/src/view/skills/frost-lance.ts (adapted: rain block events and world-tick optics).
+import { hookScene } from "../scene-hooks";
 import * as THREE from "three";
 import type { BeastRef, World } from "../../content/types";
 import { uToM } from "../../sim/fixed";
@@ -96,7 +97,7 @@ export class FrostLance {
  }
  // claude r5 (judges: "no screen shake or punch" at Medium, where the post pass is off): each hit borrows the camera for
  // the render only (the xiangliu/taotie boss pattern): a short ~9 Hz shake and a small zoom punch, the finale biggest.
- private shakeM=0;private zoomDeg=0;private shakeT=0;private hooked:{before:THREE.Object3D["onBeforeRender"];after:THREE.Object3D["onAfterRender"]}|null=null;
+ private shakeM=0;private zoomDeg=0;private shakeT=0;private unhook?:()=>void;
  private punched=false;private readonly savedPos=new THREE.Vector3();private savedFov=0;private savedE8=0;private savedE9=0;
  private readonly pR=new THREE.Vector3();private readonly pU=new THREE.Vector3();
  private punch(c:Channel|null,tick:number):void {
@@ -108,10 +109,8 @@ export class FrostLance {
   });
   this.shakeM=shake;this.zoomDeg=zoom;this.shakeT=tick/60;
   const scene=this.renderer.stage.scene;
-  if(this.hooked||!scene||(shake<=0&&zoom<=0))return;
-  const before=scene.onBeforeRender,after=scene.onAfterRender;this.hooked={before,after};
-  scene.onBeforeRender=(r,s,cam,g,mat,gr)=>{
-   before.call(scene,r,s,cam,g,mat,gr);
+  if(this.unhook||!scene||(shake<=0&&zoom<=0))return;
+  const detachBefore=hookScene(scene,"onBeforeRender",()=>{
    const camera=this.renderer.camera as THREE.PerspectiveCamera;if(!camera?.isPerspectiveCamera||(this.shakeM<=0.001&&this.zoomDeg<=0.001))return;
    this.punched=true;this.savedPos.copy(camera.position);this.savedFov=camera.fov;
    const e=camera.projectionMatrix.elements;this.savedE8=e[8]!;this.savedE9=e[9]!;
@@ -119,14 +118,14 @@ export class FrostLance {
    const t=this.shakeT;camera.position.addScaledVector(this.pR,Math.sin(t*58)*this.shakeM).addScaledVector(this.pU,Math.sin(t*47+1.3)*this.shakeM*0.7);
    camera.fov=this.savedFov-this.zoomDeg;camera.updateProjectionMatrix();
    e[8]=this.savedE8;e[9]=this.savedE9;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();camera.updateMatrixWorld(true);
-  };
-  scene.onAfterRender=(r,s,cam,g,mat,gr)=>{
-   after.call(scene,r,s,cam,g,mat,gr);
+  });
+  const detachAfter=hookScene(scene,"onAfterRender",()=>{
    if(!this.punched)return;this.punched=false;
    const camera=this.renderer.camera as THREE.PerspectiveCamera;
    camera.position.copy(this.savedPos);camera.fov=this.savedFov;camera.updateProjectionMatrix();
    const e=camera.projectionMatrix.elements;e[8]=this.savedE8;e[9]=this.savedE9;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();camera.updateMatrixWorld(true);
-  };
+  });
+  this.unhook=()=>{detachBefore();detachAfter();};
  }
  private disc:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>|null|undefined;
  private cool=0;
@@ -224,5 +223,5 @@ export class FrostLance {
   if(this.sigil){this.sigil.onBeforeRender=()=>{};this.sigil.onAfterRender=()=>{};}this.sigil=undefined;
  }
  dispose():void {this.disposed=true;this.clear();
-  const scene=this.renderer.stage.scene;if(this.hooked&&scene){scene.onBeforeRender=this.hooked.before;scene.onAfterRender=this.hooked.after;this.hooked=null;}if(this.pass){this.renderer.stage.composer.removePass(this.pass);this.pass.dispose();this.pass=null;}for(const c of this.channels.values()){c.parts.dispose();c.group.removeFromParent();}this.channels.clear();this.lights.group.removeFromParent();}
+  this.unhook?.();this.unhook=undefined;if(this.pass){this.renderer.stage.composer.removePass(this.pass);this.pass.dispose();this.pass=null;}for(const c of this.channels.values()){c.parts.dispose();c.group.removeFromParent();}this.channels.clear();this.lights.group.removeFromParent();}
 }

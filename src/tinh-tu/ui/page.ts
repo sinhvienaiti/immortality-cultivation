@@ -1,16 +1,20 @@
 /**
- * Tĩnh Tu grey-box DOM (canon §16, M0A_PLAN §6.8): Tĩnh Thất (lessons, tier,
+ * Tĩnh Tu DOM (canon §16, M0A_PLAN §6.8): Tĩnh Thất (lessons, tier,
  * speed, the new-word ledger), the Khẩu Quyết card (untimed, each word typed
- * once), the 60 s session (water gradient, paper slips with their own rim
+ * once), the 60 s session (paper slips with their own background
  * and icon per kind, never colour only), the end screen (score, words met,
- * the "chọn nhầm" list with meanings). Keyboard only; reduced motion. Tĩnh
+ * the "chọn nhầm" list with meanings). Keyboard and pointer; reduced motion. Tĩnh
  * Thất opens a new lesson only with ≥ 6 words left in the ledger, otherwise
  * it offers a review session (Thường only). The wall clock (Date.now,
  * performance.now) lives here, never in src/tinh-tu/sim.
  * Owner: Lane 8.
  */
 import { trackFocus, watchScrollEdges } from "../../ui/theme/art-css";
+import { attachOrnaments } from "../../ui/ornaments";
 import { MeditationAudio } from "../../audio/meditation";
+import { RecordedCardAudio } from "../../audio/hooks";
+import { attachUiDelegate } from "../../audio/ui-delegate";
+import { masterTechnique, resumeRewards, saveWarning } from "../../app/reward-journal";
 import { gameStorage, loadKey, loadSkill, saveKey } from "../../app/storage";
 import { GAME_ID, NEW_WORDS, SIM, TINH_TU } from "../../content/rules";
 import { typedLetter, vietnameseInputSign } from "../../kit/input/keys";
@@ -25,7 +29,6 @@ import {
   lessonCounted,
   minutesUntilWords,
   sessionInit,
-  tamMaDistance,
   type LessonDef,
   type LessonProgress,
   type RecordSource,
@@ -49,13 +52,16 @@ import {
 import { TRIAL_LESSONS, TRIAL_TOPIC_WORDS as TRIAL_WORDS } from "../../content/data/trial-set";
 import { topicGroup } from "../sim/topics";
 import { createNewWordLedger } from "../../typing/new-word-ledger";
-import { ICONS } from "./icons";
+import { BUD, LESSON_ICON, LOCK, LOOK_ICON, LOTUS, REVIEW, SPEED, TIER_ICON } from "./icons";
 import { loadRecords } from "./records";
 import { createLearningSender } from "./sender";
 import { SPEED_CHOICES, UNKNOWN_WPM, choiceSpeed, eEffX10, flagSpeed, profileSpeed, type Speed } from "./speed";
+import { uiScale } from "../../kit/ui/tokens";
 import { installKitStyles } from "../../kit/ui/styles";
-import "@fontsource/cinzel/700.css";
-import { applyTheme } from "../../ui/theme/tokens";
+import "@fontsource/cormorant-garamond/600.css";
+import "@fontsource/be-vietnam-pro/500.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import { applyTheme, resolveTheme, setTheme } from "../../ui/theme/tokens";
 import { TT_CSS } from "./styles";
 
 const STEP_MS = 1000 / SIM.tickHz;
@@ -81,7 +87,6 @@ interface KhauQuyet {
 interface Gloss {
   readonly vi: string;
   readonly ipa: string;
-  readonly group: string | null;
 }
 
 /** A short meaning for a slip: the whole gloss when short, else its first senses (notes in brackets out). */
@@ -107,7 +112,9 @@ function wordHtml(text: string, typed: number): string {
   return (typed > 0 ? '<span class="tt-typed">' + head + "</span>" : "") + first;
 }
 
-const LOOK_ICON = { minh: ICONS.sun, plain: "", other: ICONS.drop, tamma: ICONS.crackedEye } as const;
+function legendItem(look: keyof typeof LOOK_ICON, text: string): string {
+  return '<span><i aria-hidden="true" class="look-' + look + '">' + LOOK_ICON[look] + '</i>' + text + '</span>';
+}
 
 function motionReduced(win: Window, search: URLSearchParams): boolean {
   const flag = search.get("motion");
@@ -122,9 +129,18 @@ export function startTinhTu(doc: Document): void {
   const win = doc.defaultView ?? window;
   const search = new URLSearchParams(win.location.search);
   const debug = search.get("debug") === "1";
-  const audio = new MeditationAudio(undefined, () => motionReduced(win, search));
-  const cue = (id: Parameters<MeditationAudio["cue"]>[0]) => audio.cue(id, win.performance.now());
-  win.addEventListener("pagehide", (event) => { if (event.persisted) audio.stop(); else audio.dispose(); });
+  const settings = loadKey("settings").value;
+  const recorded = new RecordedCardAudio(undefined, win);
+  recorded.setLevels(settings);
+  const audio = new MeditationAudio(recorded, () => motionReduced(win, search));
+  const uiAudio = attachUiDelegate(win, {
+    mouseOnly: true, levels: () => settings, play: id => audio.cue(id, win.performance.now()),
+  });
+  const cue = (id: Parameters<MeditationAudio["cue"]>[0]) => { uiAudio.claim(id); audio.cue(id, win.performance.now()); };
+  win.addEventListener("pagehide", (event) => {
+    if (event.persisted) audio.stop();
+    else { uiAudio.dispose(); audio.dispose(); }
+  });
   const resumeAudio = () => {
     if (doc.hidden) audio.stop();
     else if (screen === "session" && session && !session.ended) audio.start(win.performance.now());
@@ -134,10 +150,15 @@ export function startTinhTu(doc: Document): void {
   const seedFlag = Number(search.get("seed"));
   const seedBase = Number.isInteger(seedFlag) && seedFlag > 0 ? seedFlag >>> 0 : Date.now() >>> 0;
 
-  const settings = loadKey("settings").value;
-  applyTheme(doc, settings.theme);
+  const skin = resolveTheme(settings.skin, loadKey("save").value.path);
+  applyTheme(doc, skin, false);
+  void setTheme(doc, skin, { reducedMotion: motionReduced(win, search) });
   doc.documentElement.dataset.keyHints = settings.keyHints ? "on" : "off";
-  doc.documentElement.style.fontSize = settings.textScale + "%";
+  const syncScale = () => {
+    doc.documentElement.style.fontSize = settings.textScale * Math.max(1, uiScale(win.innerWidth, win.innerHeight)) + "%";
+  };
+  syncScale();
+  win.addEventListener?.("resize", syncScale);
   installKitStyles(doc as unknown as Parameters<typeof installKitStyles>[0]);
   const style = doc.createElement("style");
   style.textContent = TT_CSS;
@@ -153,15 +174,25 @@ export function startTinhTu(doc: Document): void {
   };
   syncMotion();
   media?.addEventListener?.("change", syncMotion);
-  win.addEventListener("pagehide", event => { if (!event.persisted) media?.removeEventListener?.("change", syncMotion); });
+  win.addEventListener("pagehide", event => {
+    if (event.persisted) return;
+    media?.removeEventListener?.("change", syncMotion);
+    win.removeEventListener?.("resize", syncScale);
+  });
   app.innerHTML =
-    '<header class="tt-top"><span><b>Immortality Cultivation</b> · Meditation (trial)</span><span class="tt-top-status"></span></header>' +
+    '<header class="tt-top"><span><b>Immortality Cultivation</b> · Meditation</span><span class="tt-top-status"></span></header>' +
     '<div class="tt-ime" role="status" hidden>Vietnamese input is on. Switch Unikey, EVKey or your system keyboard to English (E) to keep typing.</div>' +
-    '<main class="tt-main" data-theme-art="panel"></main><footer class="tt-keys"></footer>';
-  const main = app.querySelector<HTMLElement>(".tt-main")!;
+    '<main class="tt-main" data-theme-art="panel"><div class="tt-view"></div></main><footer class="tt-keys"></footer>';
+  // Each screen is drawn into .tt-view, so what is attached to .tt-main stays.
+  const main = app.querySelector<HTMLElement>(".tt-view")!;
   trackFocus(main);
+  attachOrnaments("hall", app.querySelector<HTMLElement>(".tt-main")!);
   const keysBar = app.querySelector<HTMLElement>(".tt-keys")!;
   const topStatus = app.querySelector<HTMLElement>(".tt-top-status")!;
+  function showSaveFailure(ok: boolean) {
+    if (!ok) topStatus.textContent = saveWarning;
+  }
+  if (!debug) void resumeRewards().then(showSaveFailure);
   const imeBanner = app.querySelector<HTMLElement>(".tt-ime")!;
 
   const bridge = createLearningBridge({ gameId: GAME_ID, storage: gameStorage });
@@ -171,8 +202,8 @@ export function startTinhTu(doc: Document): void {
   const fixedSpeed: Speed | null = flagSpeed(search) ?? profileSpeed(loadSkill("adult", "balanced"));
 
   const glosses = new Map<string, Gloss>();
-  for (const lesson of TRIAL_LESSONS) for (const word of lesson.words) glosses.set(word.text, { vi: word.vi, ipa: word.ipa, group: lesson.group });
-  for (const word of TRIAL_WORDS) if (!glosses.has(word.text)) glosses.set(word.text, { vi: word.vi, ipa: word.ipa, group: word.group });
+  for (const lesson of TRIAL_LESSONS) for (const word of lesson.words) glosses.set(word.text, { vi: word.vi, ipa: word.ipa });
+  for (const word of TRIAL_WORDS) if (!glosses.has(word.text)) glosses.set(word.text, { vi: word.vi, ipa: word.ipa });
 
   let screen: Screen = "loading";
   let row = 0;
@@ -199,9 +230,9 @@ export function startTinhTu(doc: Document): void {
 
   const speed = (): Speed => fixedSpeed ?? choiceSpeed(SPEED_CHOICES[speedChoice] ?? 0);
   const speedLabel = (): string => {
-    if (fixedSpeed !== null) return Math.round(fixedSpeed.wpm) + " WPM (" + (fixedSpeed.source === "flag" ? "?wpm=" : "typing profile") + ")";
+    if (fixedSpeed !== null) return Math.round(fixedSpeed.wpm) + " WPM" + (fixedSpeed.source === "profile" ? " (typing profile)" : "");
     const choice = SPEED_CHOICES[speedChoice] ?? 0;
-    return choice === 0 ? "Unknown (using " + UNKNOWN_WPM + " WPM)" : choice + " WPM";
+    return choice === 0 ? UNKNOWN_WPM + " WPM (default)" : choice + " WPM";
   };
   const groupVi = (group: string | null): string => (group === null ? "—" : topicGroup(group).vi);
   const lessonProgress = (lesson: LessonDef): LessonProgress => progress.get(lesson.id) ?? NEW_PROGRESS;
@@ -230,25 +261,36 @@ export function startTinhTu(doc: Document): void {
   }
 
   function renderHome(): void {
-    const restore = doc.activeElement && main.contains(doc.activeElement);
+    const restore = screen !== "loading";
     screen = "home";
     renderStatus();
+    const now = Date.now();
+    const available = canOpenLesson(ledger.remaining(now));
     const rows: string[] = TRIAL_LESSONS.map((lesson, index) => {
       const done = lessonProgress(lesson);
+      const opened = isOpened(lesson);
+      const locked = !opened && !available;
+      const detail = opened ? "" : locked
+        ? " · Needs " + TINH_TU.lessonWords + " new words · " + minutesUntilWords(ledger.snapshot(), now) + " min"
+        : " · new lesson: " + TINH_TU.lessonWords + " words";
       return (
-        '<li class="tt-row tt-row--lesson" data-row="' + index + '"><span class="tt-num">' + (index + 1) + '</span><span><span class="tt-title">' + escapeHtml(lesson.name) +
-        " (slot " + lesson.slot + ')</span><br><span class="tt-detail">Lesson "' + escapeHtml(lesson.topicLabel) + '" · group ' + escapeHtml(groupVi(lesson.group)) +
-        (isOpened(lesson) ? "" : " · new lesson: 6 words") + '</span></span><span class="tt-progress">' + done.points + "/" + TINH_TU.full +
-        (done.linhNgo ? ' <span class="tt-done">Mastered</span>' : "") + "</span></li>"
+        '<li class="tt-row tt-row--lesson" data-row="' + index + '"><span class="tt-num">' + (index + 1) + '</span>' +
+        LESSON_ICON[lesson.slot] + '<span class="tt-lesson"><span class="tt-title">' + escapeHtml(lesson.name) +
+        '</span><br><span class="tt-detail">Lesson "' + escapeHtml(lesson.topicLabel) + '"' + detail +
+        '</span><span class="tt-meter" aria-hidden="true" style="--mastery:' + (100 * done.points / TINH_TU.full) + '%"></span></span>' +
+        '<span class="tt-progress">' + (locked ? LOCK : "") + done.points + "/" + TINH_TU.full +
+        (done.linhNgo ? '<span class="tt-done">' + LOOK_ICON.minh + 'Mastered</span>' : "") + "</span></li>"
       );
     });
-    rows.push('<li class="tt-row tt-row--lesson" data-row="' + REVIEW_ROW + '"><span class="tt-num">' + (REVIEW_ROW + 1) + '</span><span><span class="tt-title">Review session</span><br><span class="tt-detail">Only words due for review. No new words.</span></span></li>');
-    rows.push('<li class="tt-row" data-row="' + TIER_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Tier: ‹ <b>' + TIER_NAME[tier] + "</b> ›</span>" +
+    rows.push('<li class="tt-row tt-row--lesson" data-row="' + REVIEW_ROW + '"><span class="tt-num">' + (REVIEW_ROW + 1) + '</span>' +
+      REVIEW + '<span><span class="tt-title">Review session</span><br><span class="tt-detail">Only words due for review. No new words.</span></span></li>');
+    rows.push('<li class="tt-divider" role="separator"></li>');
+    rows.push('<li class="tt-row" data-row="' + TIER_ROW + '">' + TIER_ICON[tier] + '<span class="tt-choice">Tier: ‹ <b>' + TIER_NAME[tier] + "</b> ›</span>" +
       '<span class="tt-detail">' + (tier === "nhap-mon" ? "All talismans are labeled" : "Lesson topic shown. One in three inner demons is unlabeled.") + "</span></li>");
-    rows.push('<li class="tt-row" data-row="' + SPEED_ROW + '"><span class="tt-num">·</span><span class="tt-choice">Typing speed: ' + (fixedSpeed === null ? "‹ " : "") + "<b>" + escapeHtml(speedLabel()) + "</b>" + (fixedSpeed === null ? " ›" : "") + "</span></li>");
+    rows.push('<li class="tt-row" data-row="' + SPEED_ROW + '">' + SPEED + '<span class="tt-choice">Typing speed: ' + (fixedSpeed === null ? "‹ " : "") + "<b>" + escapeHtml(speedLabel()) + "</b>" + (fixedSpeed === null ? " ›" : "") + "</span></li>");
     main.innerHTML =
-      '<section class="tt-home" data-screen="home"><h1>Meditation Hall</h1><p class="tt-muted">Earn 100 Meditation points across sessions to master a technique. Each session lasts 60 seconds. Type new and review words. Avoid inner demons.</p>' +
-      '<p class="tt-source">' + (recordSource === "portal" ? "Learning records from the portal." : "Portal unavailable. This trial uses sample mastery levels for review words and inner demons.") + "</p>" +
+      '<section class="tt-home" data-screen="home"><h1>Meditation Hall</h1><p class="tt-muted">Earn 100 points to master a technique. Each session lasts 60 seconds. Avoid inner demons.</p>' +
+      (recordSource === "portal" ? '<p class="tt-source">Your learning record is in use.</p>' : "") +
       '<ol class="tt-rows">' + rows.join("") + '</ol><p class="tt-note" role="status">' + escapeHtml(notice) + "</p></section>";
     const controls = main.querySelectorAll?.<HTMLElement>(".tt-row") ?? [];
     const sync = () => {
@@ -295,7 +337,7 @@ export function startTinhTu(doc: Document): void {
       if (!canOpenLesson(left)) {
         const minutes = minutesUntilWords(ledger.snapshot(), now);
         cue("ui-notify");
-        notice = "New words left: " + left + ". Wait " + minutes + " min to unlock the " + TINH_TU.lessonWords + " words needed for a new lesson. Try a review session while you wait.";
+        notice = "New lesson in " + minutes + " min. Try a review session while you wait.";
         row = REVIEW_ROW;
         renderHome();
         return;
@@ -315,8 +357,8 @@ export function startTinhTu(doc: Document): void {
     renderHome();
   }
 
-  function controlsTab(back: boolean): void {
-    const controls = [...main.querySelectorAll<HTMLElement>(".tt-row")];
+  function controlsTab(back: boolean, selector: string): void {
+    const controls = [...main.querySelectorAll<HTMLElement>(selector)];
     const current = controls.findIndex(control => control === doc.activeElement);
     controls[back ? (current <= 0 ? controls.length - 1 : current - 1) : (current + 1) % controls.length]?.focus();
   }
@@ -325,7 +367,7 @@ export function startTinhTu(doc: Document): void {
     const rowCount = SPEED_ROW + 1;
     switch (event.code) {
       case "Tab":
-        controlsTab(event.shiftKey);
+        controlsTab(event.shiftKey, ".tt-row");
         return true;
       case "ArrowUp":
         row = (row + rowCount - 1) % rowCount;
@@ -381,17 +423,27 @@ export function startTinhTu(doc: Document): void {
         return (
           '<li class="' + (current ? "is-current" : card.done[index] ? "is-done" : "") + '" data-word="' + escapeHtml(word.text) + '"><span class="tt-kq-word' + (current && flash ? " tt-err-word" : "") + '">' +
           (card.done[index] ? escapeHtml(word.text) : wordHtml(word.text, typed)) + '</span><span class="tt-ipa">' + escapeHtml(word.ipa) + "</span><span>" + escapeHtml(shortGloss(word.vi, 60)) +
-          '</span><span class="tt-kq-check">' + (card.done[index] ? "✓" : "") + "</span></li>"
+          '</span><span class="tt-kq-check">' + (card.done[index] ? LOTUS : "") + "</span></li>"
         );
       })
       .join("");
     main.innerHTML =
       '<section class="tt-card" data-screen="khau-quyet"><h1>Mantra · ' + escapeHtml(card.lesson.name) + "</h1>" +
-      '<p class="tt-muted">Lesson "' + escapeHtml(card.lesson.topicLabel) + '" · group ' + escapeHtml(groupVi(card.lesson.group)) + ". Read the meaning and IPA for each of the 6 new words, then type each word once. Take your time.</p>" +
+      '<p class="tt-muted">Lesson "' + escapeHtml(card.lesson.topicLabel) + '". Read the IPA and meaning, then type each word once. Take your time.</p>' +
       '<ol class="tt-kq">' + items + "</ol>" +
-      '<p class="tt-note" role="status">' + (finished ? "All 6 words typed. Press Enter to start a 60-second session (" + TIER_NAME[tier] + ")." : "Pronunciation audio is unavailable in the M0a trial.") + "</p></section>";
+      '<p class="tt-note" role="status">' + (finished ? "All 6 words typed. Your 60-second session is ready (" + TIER_NAME[tier] + ")." : "Read each word aloud as you type it.") + "</p>" +
+      (finished ? '<div class="tt-actions"><button type="button" data-tier="primary">Start session</button></div>' : "") + "</section>";
+    if (finished) {
+      const start = main.querySelector<HTMLButtonElement>(".tt-actions button")!;
+      start.onclick = () => startSession(card.lesson);
+      start.focus({ preventScroll: true });
+    }
     setKeys(finished ? "<kbd>Enter</kbd> start session · <kbd>Esc</kbd> return to Meditation Hall" : "Type the highlighted word · <kbd>Backspace</kbd> delete one letter · <kbd>Esc</kbd> return to Meditation Hall");
     revealRow(".tt-kq");
+    if (finished) {
+      const list = main.querySelector<HTMLElement>(".tt-kq")!;
+      list.scrollTop = list.scrollHeight;
+    }
   }
 
   function khauQuyetKey(event: KeyboardEvent, letter: string | null): boolean {
@@ -402,8 +454,13 @@ export function startTinhTu(doc: Document): void {
       return true;
     }
     if (finished) {
-      if (event.code === "Enter" || event.code === "NumpadEnter") startSession(card.lesson);
-      return event.code === "Enter" || event.code === "NumpadEnter";
+      if (event.code === "Tab") {
+        controlsTab(event.shiftKey, ".tt-actions button");
+        return true;
+      }
+      if (event.code !== "Enter" && event.code !== "NumpadEnter") return false;
+      main.querySelector<HTMLButtonElement>(".tt-actions button")?.click();
+      return true;
     }
     const word = card.lesson.words[card.index]!;
     if (event.code === "Backspace") {
@@ -449,20 +506,20 @@ export function startTinhTu(doc: Document): void {
     // A review session has Thường only (canon §6.4): its legend says so and nothing else.
     const legend =
       lesson === null
-        ? "<span><i></i> Plain paper: words due for review, +2</span><span>Review session: no new words or inner demons. Scores do not count toward mastery.</span>"
-        : '<span><i class="look-minh"></i>' + ICONS.sun + " New lesson words, +5</span>" +
-          "<span><i></i> Plain paper: review words" + (tier === "tham-ngo" ? " on this topic" : "") + ", +2</span>" +
-          '<span><i class="look-other"></i>' + ICONS.drop + " Review words on other topics, +2</span>" +
-          '<span><i class="look-tamma"></i>' + ICONS.crackedEye + " Inner demons: avoid typing these, −3</span>" +
-          (tier === "tham-ngo" ? "<span>Seeker: one in three inner demons looks like plain paper. Check whether the word fits the lesson topic.</span>" : "");
+        ? legendItem("plain", "Review words +2") + "<span>No new words or inner demons. Scores do not count toward mastery.</span>"
+        : legendItem("minh", "New word +5") +
+          legendItem("plain", tier === "tham-ngo" ? "On-topic review +2" : "Review +2") +
+          legendItem("other", "Other topics +2") +
+          legendItem("tamma", "Avoid inner demons −3") +
+          (tier === "tham-ngo" ? "<span>Seeker · One in three inner demons looks like plain paper. Check the topic before typing.</span>" : "");
     main.innerHTML =
       '<section class="tt-session" data-screen="session"><div class="tt-hud"><span class="tt-time"></span><span class="tt-score"></span>' +
-      (lesson !== null ? '<span>New words: <span class="tt-minh-dots"></span></span>' : "") + "<span>" + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[tier] + "</span></div>" +
-      (lesson !== null ? '<div class="tt-topic">Lesson topic: <b>' + escapeHtml(groupVi(lesson.group)) + "</b> (" + escapeHtml(lesson.topicLabel) + ")</div>" : "") +
+      (lesson !== null ? '<span>New words: <span class="tt-minh-dots" role="img"></span></span>' : "") + "<span>" + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[tier] + "</span></div>" +
+      (lesson !== null ? '<div class="tt-topic">Lesson topic: <b>' + escapeHtml(lesson.topicLabel) + "</b> (" + escapeHtml(groupVi(lesson.group)) + ")</div>" : "") +
       '<div class="tt-water" style="--points:' + session.points + '">' +
       Array.from({ length: session.points }, (_, point) => '<div class="tt-point" data-point="' + point + '"></div>').join("") +
       '</div><div class="tt-legend">' + legend + '</div><p class="tt-note" role="status"></p></section>';
-    setKeys("Type the word on a talisman · <kbd>Backspace</kbd> delete · <kbd>Esc</kbd> release target (press Esc twice to quit) · the timer keeps running");
+    setKeys("Type a word · <kbd>Backspace</kbd> delete · <kbd>Esc</kbd> release · <kbd>Esc</kbd> twice to quit · Timer keeps running");
     lastFrame = win.performance.now();
     acc = 0;
     loop = runFrameLoop({ update: updateSession, draw: drawSession });
@@ -502,7 +559,14 @@ export function startTinhTu(doc: Document): void {
     main.querySelector(".tt-time")!.textContent = left + " s";
     main.querySelector(".tt-score")!.textContent = "Session score: " + currentResult(s).score;
     const dots = main.querySelector(".tt-minh-dots");
-    if (dots !== null) dots.innerHTML = s.minhWords.map((word) => '<span class="' + (s.typedCount[word]! > 0 ? "is-typed" : "") + '"></span>').join("");
+    if (dots !== null) {
+      const typed = s.minhWords.map((word) => s.typedCount[word]! > 0);
+      const html = typed.map((done) => done ? LOTUS : BUD).join("");
+      if (dots.innerHTML !== html) {
+        dots.innerHTML = html;
+        dots.setAttribute("aria-label", typed.filter(Boolean).length + " of " + typed.length + " typed");
+      }
+    }
     const live = new Set<number>();
     const locked = lockedPaper(s);
     for (const paper of s.papers) {
@@ -551,7 +615,10 @@ export function startTinhTu(doc: Document): void {
     if (sessionLesson !== null) {
       const before = lessonProgress(sessionLesson), after = addSessionScore(before, summary.score);
       progress.set(sessionLesson.id, after);
-      if (!before.linhNgo && after.linhNgo) cue("meditation-enlighten");
+      if (!before.linhNgo && after.linhNgo) {
+        cue("meditation-enlighten");
+        if (!debug && recordSource === "portal") void masterTechnique(sessionLesson.id, sessionLesson.name, Date.now()).then(showSaveFailure);
+      }
     }
     renderEnd();
   }
@@ -601,8 +668,8 @@ export function startTinhTu(doc: Document): void {
       lesson === null
         ? "Review sessions do not count toward mastery."
         : result.completed
-          ? "Session complete. You typed all 6 new words and earned between 40 and 100 points."
-          : "Incomplete. New words missed: " + missing.length + " (" + missing.join(", ") + "). The 40-point minimum does not apply.";
+          ? "Session complete! You typed all 6 new words."
+          : "Try again to finish the lesson. Words missed: " + missing.join(", ") + ".";
     const minhList =
       lesson === null
         ? ""
@@ -610,7 +677,7 @@ export function startTinhTu(doc: Document): void {
           lesson.words
             .map((word) => {
               const typed = result.minhTyped.includes(word.text);
-              return '<li class="' + (typed ? "" : "is-missed") + '"><b>' + escapeHtml(word.text) + "</b> " + (typed ? "✓" : "· missed") + '<br><span class="tt-ipa">' + escapeHtml(word.ipa) + "</span> " + escapeHtml(shortGloss(word.vi)) + "</li>";
+              return '<li class="' + (typed ? "" : "is-missed") + '"><b>' + escapeHtml(word.text) + "</b> " + (typed ? LOTUS : BUD + " missed") + '<br><span class="tt-ipa">' + escapeHtml(word.ipa) + "</span> " + escapeHtml(shortGloss(word.vi)) + "</li>";
             })
             .join("") +
           "</ul>";
@@ -618,48 +685,77 @@ export function startTinhTu(doc: Document): void {
       result.thuongTyped.length === 0
         ? ""
         : '<h2>Review words typed</h2><ul class="tt-words">' +
-          result.thuongTyped.map((text) => "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(glosses.get(text)?.vi ?? "")) + "</li>").join("") +
+          result.thuongTyped.map((text) => "<li><b>" + escapeHtml(text) + "</b> " + LOTUS + " " + escapeHtml(shortGloss(glosses.get(text)?.vi ?? "")) + "</li>").join("") +
           "</ul>";
     const wrongList =
       result.wrongWords.length === 0
         ? lesson === null
           ? ""
           : '<h2>Mistakes</h2><p class="tt-muted">None. You avoided every inner demon.</p>'
-        : '<h2>Mistakes (inner demons typed, −3 each, excluded from learning records)</h2><ul class="tt-words">' +
+        : '<h2>Inner demons (−' + TINH_TU.wrongPoints + ' points each)</h2><ul class="tt-words">' +
           result.wrongWords
             .map((text) => {
               const gloss = glosses.get(text);
-              const away = lesson !== null && gloss?.group != null ? " · group " + groupVi(gloss.group) + ", distance from lesson: " + tamMaDistance(lesson, gloss.group) + " steps" : "";
-              return "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(gloss?.vi ?? "")) + '<br><span class="tt-muted">' + escapeHtml(away) + "</span></li>";
+              return "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(gloss?.vi ?? "")) + '<br><span class="tt-muted">Outside the lesson topic</span></li>';
             })
             .join("") +
           "</ul>";
+    const next = lesson !== null && !done?.linhNgo;
+    const label = next ? "Next session" : "Return to Meditation Hall";
     main.innerHTML =
       '<section class="tt-end" data-screen="end"><h1>Session results · ' + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[result.tier] + "</h1>" +
-      '<p class="tt-end-score">Session score: ' + result.score + "</p><p>" + escapeHtml(status) + "</p>" +
+      '<p class="tt-end-score">Session score: ' + result.score + '</p>' +
+      '<div class="tt-end__body" role="region" aria-label="Session details and words" tabindex="0"><p>' + escapeHtml(status) + "</p>" +
       "<p>New words ×" + TINH_TU.minhPoints + ": " + result.minh + " · Review words ×" + TINH_TU.thuongPoints + ": " + result.thuong + " · Mistakes ×−" + TINH_TU.wrongPoints + ": " + result.wrong + "</p>" +
-      (done === null ? "" : '<p class="tt-progress">Mastery: <b>' + done.points + "/" + TINH_TU.full + "</b> · Sessions: " + done.sessions + (done.linhNgo ? '<span class="tt-linh-ngo">Mastered</span>' : "") + "</p>") +
-      minhList + thuongList + wrongList + "</section>";
-    setKeys((lesson !== null && done !== null && !done.linhNgo ? "<kbd>Enter</kbd> next session (same lesson) · " : "<kbd>Enter</kbd> return to Meditation Hall · ") + "<kbd>Esc</kbd> return to Meditation Hall");
+      (done === null ? "" : '<p class="tt-progress">Mastery: <b>' + done.points + "/" + TINH_TU.full + "</b> · Sessions: " + done.sessions + (done.linhNgo ? '<span class="tt-done">' + LOOK_ICON.minh + 'Mastered</span>' : "") + "</p>") +
+      minhList + thuongList + wrongList + '</div><div class="tt-actions">' +
+      '<button type="button" data-tier="primary">' + label + '</button>' +
+      (next ? '<button type="button" data-tier="secondary">Meditation Hall</button>' : "") + "</div></section>";
+    const body = main.querySelector<HTMLElement>(".tt-end__body")!;
+    watchScrollEdges(body);
+    const primary = main.querySelector<HTMLButtonElement>('[data-tier="primary"]')!;
+    primary.onclick = next ? () => startKhauQuyet(lesson) : renderHome;
+    const secondary = main.querySelector<HTMLButtonElement>('[data-tier="secondary"]');
+    if (secondary) secondary.onclick = renderHome;
+    setKeys("<kbd>↑</kbd><kbd>↓</kbd> scroll · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> return to Meditation Hall");
     renderStatus();
+    primary.focus({ preventScroll: true });
   }
 
   function endKey(event: KeyboardEvent): boolean {
-    if (event.code === "Escape") {
-      renderHome();
-      return true;
+    switch (event.code) {
+      case "Tab":
+        controlsTab(event.shiftKey, ".tt-end__body, .tt-actions button");
+        return true;
+      case "Escape":
+        renderHome();
+        return true;
+      case "ArrowUp":
+      case "ArrowDown":
+      case "PageUp":
+      case "PageDown": {
+        const body = main.querySelector<HTMLElement>(".tt-end__body")!;
+        const distance = event.code.startsWith("Page") ? body.clientHeight * .85 : 48;
+        body.scrollTop += event.code.endsWith("Up") ? -distance : distance;
+        return true;
+      }
+      case "Enter":
+      case "NumpadEnter": {
+        const tier = doc.activeElement?.matches('[data-tier="secondary"]') ? "secondary" : "primary";
+        main.querySelector<HTMLButtonElement>('[data-tier="' + tier + '"]')?.click();
+        return true;
+      }
+      default:
+        return false;
     }
-    if (event.code !== "Enter" && event.code !== "NumpadEnter") return false;
-    const lesson = sessionLesson;
-    if (lesson !== null && !lessonProgress(lesson).linhNgo) startKhauQuyet(lesson);
-    else renderHome();
-    return true;
   }
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
 
   function showIme(): void {
     imeBanner.hidden = false;
+    // The banner takes height from the list: keep the chosen row in view.
+    main.querySelector(".tt-rows .is-selected, .tt-kq .is-current")?.scrollIntoView?.({ block: "nearest" });
     win.clearTimeout(imeTimer);
     imeTimer = win.setTimeout(() => (imeBanner.hidden = true), IME_NOTICE_MS);
   }

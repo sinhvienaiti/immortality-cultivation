@@ -9,24 +9,47 @@
  * no oscillator or synthesized fallback (tests/audio/** scans this folder).
  * Owner: Lane 6.
  */
+import { bellGuards } from "../sim/wards";
 import type { SettingsV1, LetterEffectSetting } from "../app/storage";
 import { LETTER_AUDIO, LETTER_SOUNDS, letterSoundCard } from "./letter-effects";
+import { wantedSkills } from "../app/battle-skills";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { AUDIO, TALISMAN_RULES } from "../content/rules";
 import { cardDefsFor } from "../content/data/talisman-cards";
-import type { CardId, SimEvent, World } from "../content/types";
+import { skillIn } from "../content/data/skill-registry";
+import type { BaseSkillId, CardId, SimEvent, SkillId, SlotId, World } from "../content/types";
 import { HEART_LOW_PCT } from "../ui/styles/palette";
 import { SOUNDS, soundCard, BACKLOG_WIRING, BACKLOG_SOUNDS, backlogCard, backlogMajor, CALLOUT_SOUNDS, CALLOUT_RANK, calloutCard, type AudioBus, type SoundCard } from "./catalog";
 import { mmToU } from "../sim/fixed";
 import { COMPONENT_SOUNDS, componentCard, componentId, formationSoundElement, IR_FILE } from "./skill-library";
-import { CleaveCues } from "./cloudpiercer-v3";
-import { ARRAY_SOUNDS, arrayCard, ArrayCues } from "./sword-array-v3";
-import { GUARD_SOUNDS, guardCard, GuardCues } from "./sword-guard-r16";
-import { ICE_METEOR_SOUNDS, iceMeteorCard, IceMeteorCues, type IceMeteorCue } from "./ice-meteor-v13";
-import { CRESCENT_SOUNDS, crescentCard, CrescentCues, type CrescentCue } from "./crescent-w1";
+import { BASE_CALLOUTS, SKILL_AUDIO, SKILL_SOUNDS, skillCard, type SkillCue, type SkillSoundRun } from "./skill-sounds";
 import { subscribeViewSound, type ViewSoundCue } from "./skill-cues";
 
-export type UiSound = "ui-cursor-move" | "ui-panel-open" | "ui-panel-close" | "ui-back" | "ui-confirm" | "ui-notify" | "ui-skill-ready" | "reward-tally-tick";
+const UI_SOUNDS = ["ui-cursor-move", "ui-panel-open", "ui-panel-close", "ui-back", "ui-confirm", "ui-reject", "ui-notify", "ui-skill-ready", "reward-tally-tick"] as const;
+export type UiSound = typeof UI_SOUNDS[number];
+const PREVIEWS = { keyboard: "key-letter", effects: "kiem-auto", voice: "scribe-voice" } as const;
+const UI_FILES = [...new Set([...UI_SOUNDS, ...Object.values(PREVIEWS)].flatMap(id =>
+  (backlogCard(id) ?? soundCard(id))?.files ?? []))];
+
+// Settings and the match have separate AudioContexts. A decode detaches its input,
+// so share the small UI file reads per page and hand each decoder its own bytes.
+const previews = new WeakMap<EventTarget, Map<string, Promise<ArrayBuffer>>>();
+function soundBytes(file: string, owner: EventTarget | undefined, signal: AbortSignal): Promise<ArrayBuffer> {
+  const read = async (signal?: AbortSignal) => {
+    const response = await fetch(file, { signal });
+    if (!response.ok) throw new Error(file);
+    return response.arrayBuffer();
+  };
+  if (!owner || !UI_FILES.includes(file)) return read(signal);
+  let files = previews.get(owner);
+  if (!files) previews.set(owner, files = new Map());
+  let bytes = files.get(file);
+  if (!bytes) {
+    bytes = read().catch(error => { files.delete(file); throw error; });
+    files.set(file, bytes);
+  }
+  return bytes.then(data => data.slice(0));
+}
 
 /** Blocked events carry only a UID. Mirror the read-only nearest-live-seat selection. */
 function blockedSeat(world: World | undefined, uid: number): number {
@@ -67,7 +90,8 @@ const TELEGRAPH_SOUNDS: Readonly<Record<string, string>> = {
   "tuong-lieu-doc-cau": "vien-throw",
 };
 
-const SKILL_SOUNDS: Readonly<Record<string, string | null>> = {
+/** The generic cue of a skill-fx stage, for skills whose row in skill-sounds.ts does not answer. */
+const STAGE_SOUNDS: Readonly<Record<string, string | null>> = {
   auto: "kiem-auto",
   volley: "kiem-volley",
   line: "kiem-line",
@@ -109,15 +133,20 @@ export const CALLOUT_COOLDOWN_TICKS: Readonly<Record<string, number>> = { "callo
 /** Callouts duck the routine combat and enemy voices to this level while the line sounds. */
 export const CALLOUT_DUCK = .7;
 
+/** The skill a cast used; loadouts and records from before the four slots name it by its slot. */
+function castSkill(event: Extract<SimEvent, { type: "cast" }>, world: World | undefined): SkillId | BaseSkillId | undefined {
+  if (event.skill !== undefined) return event.skill;
+  return typeof event.slot === "number" ? skillIn(world?.seats[event.seat]?.loadout ?? {}, event.slot)?.id : undefined;
+}
+
 /** The callout an existing event asks for, own seat only (xa108; no new SimEvent). */
 export function calloutFor(event: SimEvent, seat: number, world?: World): string | null {
   if (event.type === "skill-fx") return event.seat === seat && event.stage === "ultimate" ? "callout-ult" : null;
   if (event.type !== "cast" || event.seat !== seat || event.state !== "resolved") return null;
-  if (event.slot === 1) return "callout-k1";
   // Song Long has no event of its own: a resolved ô 2 Cast while the twin-pearl trial holds ô 2.
   if (event.slot === 2 && world?.skills?.twinPearl !== undefined) return "callout-twin";
-  if (event.slot === 3 && world?.seats[seat]?.loadout.guard === "dash") return "callout-dash";
-  return null;
+  const skill = castSkill(event, world);
+  return SKILL_AUDIO[skill as SkillId]?.callout ?? BASE_CALLOUTS[skill as BaseSkillId] ?? null;
 }
 
 /** The sound id an event asks for, for this machine's `seat` (null: none). Own actions only for key and skill sounds. */
@@ -161,10 +190,9 @@ export function soundFor(event: SimEvent, seat: number, world?: World): string |
     case "word-complete":
       return event.seat === seat ? "key-word" : null;
     case "skill-fx":
-      return event.seat === seat ? (SKILL_SOUNDS[event.stage] ?? null) : null;
+      return event.seat === seat ? (STAGE_SOUNDS[event.stage] ?? null) : null;
     case "cast":
-      // Lưu Quang Bộ has no world event of its own: a resolved ô 3 Cast with the dash chosen.
-      return event.seat === seat && event.state === "resolved" && event.slot === 3 && world?.seats[seat]?.loadout.guard === "dash" ? "kiem-dash" : null;
+      return event.seat === seat && event.state === "resolved" ? SKILL_AUDIO[castSkill(event, world) as SkillId]?.castCue ?? null : null;
     case "ward":
       if (event.seat !== seat) return null;
       // Sword Ward r16 (20/12): the start plays the lab's takes (sword-guard-r16.ts); each block keeps its own cue.
@@ -293,6 +321,7 @@ export function busLevel(levels: SoundLevels, bus: AudioBus): number {
 }
 
 export interface CardAudio {
+  preloadSkills?(skills: Iterable<SkillId>): Promise<void>;
   preloadBoss?(): Promise<void>;
   preload(): void;
   play(card: SoundCard, options?: AudioPlayOptions): AudioPlayback | undefined;
@@ -302,14 +331,30 @@ export interface CardAudio {
   dispose(): void;
 }
 
-const DUCKED_BUSES: readonly AudioBus[] = ["world", "enemies", "allies", "formation"];
+// Whole casts only. These four approved mixes share takes with other skills.
+export const CAST_TRIM_DB: Readonly<Partial<Record<SkillId, number>>> = {
+  "lac-kiem-tran": -2, "hoi-kiem-ho-than": -2, "frost-lance": -2, "van-kiem": 2,
+};
 
-/** File-backed one-shots only. Preload before an offer; a missed/locked cue is dropped, never replayed late. */
+const DUCKED_BUSES: readonly AudioBus[] = ["world", "enemies", "allies", "formation"];
+const COMBAT_BUSES: readonly AudioBus[] = [...DUCKED_BUSES, "self"];
+const ROUTINE_BUSES: readonly AudioBus[] = [...COMBAT_BUSES, "ambience", "music"];
+const ALERTS = new Set([
+  "heart-low", "vuong-roar", "vuong-call", "vuong-voxe", "vuong-charge",
+  "foe-boss-entrance-roar", "foe-boss-phase-shockwave", "foe-boss-phase2-roar",
+  "foe-boss-phase3-frenzy", "foe-boss-summon-howl", "foe-boss-seal-appear",
+]);
+
+/** File-backed one-shots only. Only the small UI library waits for unlock, for at most 200 ms. */
 export class RecordedCardAudio implements CardAudio {
   /** Optional dev capture evidence; absent during normal play. */
   onTake?: (take: { file: string; at: number; rate: number; gain: number; duration: number; bus: AudioBus; major: boolean }) => void;
   private context: AudioContext | null = null;
   private loading = false;
+  private raw?: Map<string, Promise<ArrayBuffer | undefined>>;
+  private readonly waiting = new Set<() => void>();
+  private loadSkillFiles?: (skills: Iterable<SkillId>) => Promise<void>;
+  async preloadSkills(skills: Iterable<SkillId>): Promise<void> { await this.loadSkillFiles?.(skills); }
   private loadBossFiles?: () => Promise<void>;
   private bossFiles?: Promise<void>;
   preloadBoss(): Promise<void> { return this.bossFiles ??= this.loadBossFiles?.() ?? Promise.resolve(); }
@@ -329,6 +374,7 @@ export class RecordedCardAudio implements CardAudio {
   private typingMuted = false;
   private levels = DEFAULT_SOUND_LEVELS;
   private masterGate: GainNode | null = null;
+  private combat?: { dry: GainNode; send: GainNode };
   private letterBus: GainNode | null = null;
   private output: AudioNode | null = null;
   private wet: AudioNode | null = null;
@@ -338,15 +384,28 @@ export class RecordedCardAudio implements CardAudio {
     private readonly gestures: EventTarget | undefined = typeof window === "undefined" ? undefined : window,
     private readonly random: () => number = Math.random,
     private readonly deferBoss = false,
+    private readonly uiFiles?: readonly string[],
   ) {
     gestures?.addEventListener("keydown", this.unlock, true);
     gestures?.addEventListener("pointerdown", this.unlock, true);
+    if (uiFiles) gestures?.addEventListener("click", this.unlock, true);
   }
   private readonly unlock = (): void => {
-    if (this.context && this.context.state !== "running" && this.context.state !== "closed") void this.context.resume().catch(() => {});
+    if (this.disposed) return;
+    if (this.uiFiles && !this.context) this.open();
+    const ctx = this.context;
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") {
+      void ctx.resume().then(() => this.flushWaiting()).catch(() => {});
+    }
   };
   preload(): void {
-    if (this.loading || this.disposed) return;
+    if (this.loading || this.disposed || this.raw) return;
+    if (!this.uiFiles) return this.open();
+    // Idle work only reads bytes. The first input may arrive before idle.
+    this.raw = new Map(this.uiFiles.map(file => [file, soundBytes(file, this.gestures, this.abort.signal).catch(() => undefined)]));
+  }
+  private open(): void {
+    if (this.uiFiles) this.preload();
     try { this.context = this.makeContext(); } catch { return; }
     const context = this.context;
     if (!context) return;
@@ -362,19 +421,41 @@ export class RecordedCardAudio implements CardAudio {
       for (let i = 0; i < curve.length; i++) { const x = i / (curve.length - 1) * 2 - 1; curve[i] = Math.max(-.82, Math.min(.82, x)); }
       guard.curve = curve; guard.oversample = "4x"; ceiling.gain.value = .94;
       guard.connect(ceiling); ceiling.connect(this.masterGate); this.output = guard; this.graph.push(guard, ceiling);
+    }
+    if (this.raw) {
+      for (const [file, bytes] of this.raw) {
+        void bytes.then(async data => {
+          if (!data || this.disposed) return;
+          const buffer = await context.decodeAudioData(data);
+          if (this.disposed) return;
+          this.buffers.set(file, buffer);
+          this.flushWaiting();
+        }).catch(() => { /* A missing take stays silent. */ });
+      }
+      this.raw = undefined;
+      return;
+    }
+    if (this.masterGate) {
       const pre = context.createDelay(), hp = context.createBiquadFilter(), lp = context.createBiquadFilter();
       const convolver = context.createConvolver(), level = context.createGain();
       pre.delayTime.value = .025; hp.type = "highpass"; hp.frequency.value = 200;
       lp.type = "lowpass"; lp.frequency.value = 6500; level.gain.value = .7;
-      pre.connect(hp); hp.connect(convolver); convolver.connect(lp); lp.connect(level); level.connect(guard);
+      pre.connect(hp); hp.connect(convolver); convolver.connect(lp); lp.connect(level); level.connect(this.output);
       this.wet = pre; this.graph.push(pre, hp, convolver, lp, level);
+      // One envelope across combat, including major hits. Keep the mixer levels,
+      // the Realm and the per-voice callout automation independent of it.
+      const dry = context.createGain(), send = context.createGain();
+      dry.connect(this.output); send.connect(pre);
+      this.combat = { dry, send }; this.graph.push(dry, send);
       void fetch(IR_FILE, { signal: this.abort.signal }).then(r => r.arrayBuffer()).then(b => context.decodeAudioData(b)).then(b => { if (!this.disposed) convolver.buffer = b; }).catch(() => {});
     }
     const letterFiles = new Set(LETTER_SOUNDS.flatMap(card => card.files ?? []));
-    const files = new Set([...SOUNDS, ...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].flatMap(card => [...card.files ?? [], ...card.shortFiles ?? []]));
-    const load = (file: string) => fetch(file, { signal: this.abort.signal }).then(async response => {
-        if (!response.ok) throw new Error(file);
-        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+    const paths = (card: SoundCard) => [...card.files ?? [], ...card.shortFiles ?? []];
+    // Standalone players have no match loadout. The game supplies its rows below.
+    const files = new Set([...SOUNDS, ...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS,
+      ...(this.deferBoss ? [] : SKILL_SOUNDS)].flatMap(paths));
+    const load = (file: string) => soundBytes(file, this.gestures, this.abort.signal).then(async bytes => {
+        const buffer = await context.decodeAudioData(bytes);
         if (!this.disposed) {
           this.buffers.set(file, buffer);
           if (letterFiles.has(file)) {
@@ -387,24 +468,40 @@ export class RecordedCardAudio implements CardAudio {
           }
         }
       }).catch(() => { /* Missing media stays silent; there is no synthesized substitute. */ });
-    const late: string[] = [];
-    const early: string[] = [];
-    for (const file of files) (this.deferBoss && /boss|xiangliu|taotie/.test(file) ? late : early).push(file);
-    this.loadBossFiles = async () => { await Promise.all(late.map(load)); };
-    const batch = (offset: number) => {
-      if (this.disposed) return;
-      const end = this.deferBoss ? offset + 96 : early.length;
-      for (const file of early.slice(offset, end)) void load(file);
-      if (end < early.length) setTimeout(() => batch(end), 0);
+    if (!this.deferBoss) {
+      for (const file of files) void load(file);
+      return;
+    }
+    // Keep the network queue short so hundreds of takes cannot get ahead of
+    // the stage, selected modules or model maps. Shared takes decode only once.
+    const jobs = new Map<string, Promise<void>>();
+    const enqueue = (file: string) => {
+      let job = jobs.get(file);
+      if (!job) { job = load(file); jobs.set(file, job); }
+      return job;
     };
-    batch(0);
+    const batch = async (list: Iterable<string>) => {
+      const queue = [...new Set(list)].values();
+      const next = async () => {
+        for (const file of queue) {
+          if (this.disposed) return;
+          await enqueue(file);
+        }
+      };
+      await Promise.all(Array.from({ length: 12 }, next));
+    };
+    const late: string[] = [], early: string[] = [];
+    for (const file of files) (/boss|xiangliu|taotie/.test(file) ? late : early).push(file);
+    this.loadBossFiles = () => batch(late);
+    this.loadSkillFiles = skills => batch([...skills].flatMap(id => SKILL_AUDIO[id].sounds.flatMap(paths)));
+    void batch(early);
   }
   private bus(id: AudioBus): GainNode {
     let bus = this.buses.get(id);
     if (!bus) {
       bus = this.context!.createGain();
       bus.gain.value = this.levelFor(id);
-      bus.connect(this.output ?? this.context!.destination);
+      bus.connect(this.combat && COMBAT_BUSES.includes(id) ? this.combat.dry : this.output ?? this.context!.destination);
       this.buses.set(id, bus);
     }
     return bus;
@@ -443,9 +540,33 @@ export class RecordedCardAudio implements CardAudio {
       }
     }
   }
+  private flushWaiting(): void {
+    for (const play of this.waiting) play();
+  }
+  private waitForUi(card: SoundCard, options: AudioPlayOptions): AudioPlayback {
+    const deadline = performance.now() + 200;
+    let started: AudioPlayback | undefined;
+    const cancel = () => { clearTimeout(timer); this.waiting.delete(tryPlay); };
+    const tryPlay = () => {
+      if (this.disposed || performance.now() > deadline) return cancel();
+      if (this.context?.state !== "running" || !card.files?.some(file => this.buffers.has(file))) return;
+      cancel();
+      if (this.levelFor(card.bus) > 0) started = this.play(card, options);
+    };
+    const timer = setTimeout(cancel, 200);
+    this.waiting.add(tryPlay);
+    return Object.assign(() => { cancel(); started?.(); }, {
+      isActive: () => this.waiting.has(tryPlay) || !!started?.isActive?.(),
+    });
+  }
   play(card: SoundCard, options: AudioPlayOptions = {}): AudioPlayback | undefined {
     const context = this.context;
-    if (this.disposed || card.silent || !context || context.state !== "running") return;
+    if (this.disposed || card.silent || !context) return;
+    if (this.uiFiles) {
+      if (!this.levelFor(card.bus)) return;
+      if (context.state !== "running" || !card.files?.some(file => this.buffers.has(file))) return this.waitForUi(card, options);
+    }
+    if (context.state !== "running") return;
     const pool = options.shortTail && card.shortFiles ? card.shortFiles : card.files;
     const files = pool?.filter(file => this.buffers.has(file)) ?? [];
     if (!files.length) return;
@@ -477,7 +598,19 @@ export class RecordedCardAudio implements CardAudio {
       gain.gain.linearRampToValueAtTime(0, when + duration);
     }
     const busId = options.bus ?? card.bus;
-    const routine: readonly AudioBus[] = [...DUCKED_BUSES, "self", "ambience", "music"];
+    const correctKey = card.id === "key-letter" || card.id === "key-lock" || card.id === "key-word";
+    const alert = ALERTS.has(card.id);
+    // Keep the warnings out of their own duck, including the two enemy-bus cues.
+    // Both destinations use the effects slider. Major and voice rules still use busId.
+    const destination = alert && busId === "enemies" ? "warnings" : busId;
+    if (this.combat && this.levelFor(busId) > 0 && (correctKey || alert)) {
+      // A second key renews the 100 ms window without stacking another 3 dB.
+      for (const { gain: level } of [this.combat.dry, this.combat.send]) {
+        level.cancelScheduledValues(when);
+        level.setTargetAtTime(10 ** (-3 / 20), when, .002);
+        level.setTargetAtTime(1, when + .1, .018);
+      }
+    }
     if (options.duck !== undefined) {
       // A spoken callout holds the routine mix down for its whole line, then lets it recover.
       this.voiceUntil = Math.max(this.voiceUntil, when + duration); this.voiceDuck = options.duck;
@@ -491,7 +624,7 @@ export class RecordedCardAudio implements CardAudio {
         node.gain.cancelScheduledValues(when); node.gain.setTargetAtTime(voice.level * .6, when, .01);
         if (voice.end > this.majorUntil) node.gain.setTargetAtTime(voice.level, this.majorUntil, .1);
       }
-    } else if (routine.includes(busId)) {
+    } else if (ROUTINE_BUSES.includes(busId)) {
       const level = gain.gain.value;
       this.routineVoices.set(gain, { level, end: when + duration });
       if (when < this.majorUntil) {
@@ -509,11 +642,16 @@ export class RecordedCardAudio implements CardAudio {
       duck.setTargetAtTime(.7, when, .005);
       duck.setTargetAtTime(1, when + .07, .05);
       gain.connect(this.letterBus);
-    } else gain.connect(this.bus(busId));
+    } else gain.connect(this.bus(destination));
     const send = this.wet && (options.send ?? 0) > 0 ? context.createGain() : undefined;
     if (send) {
-      let wetBus = this.wetBuses.get(busId);
-      if (!wetBus) { wetBus = context.createGain(); wetBus.gain.value = this.levelFor(busId); wetBus.connect(this.wet!); this.wetBuses.set(busId, wetBus); }
+      let wetBus = this.wetBuses.get(destination);
+      if (!wetBus) {
+        wetBus = context.createGain();
+        wetBus.gain.value = this.levelFor(destination);
+        wetBus.connect(this.combat && COMBAT_BUSES.includes(destination) ? this.combat.send : this.wet!);
+        this.wetBuses.set(destination, wetBus);
+      }
       send.gain.value = options.send!; gain.connect(send); send.connect(wetBus);
     }
     let ended = false;
@@ -534,6 +672,9 @@ export class RecordedCardAudio implements CardAudio {
     this.setRealmOpen(false);
     this.disposed = true;
     this.abort.abort();
+    this.raw = undefined;
+    this.flushWaiting();
+    if (this.uiFiles) this.gestures?.removeEventListener("click", this.unlock, true);
     this.gestures?.removeEventListener("keydown", this.unlock, true);
     this.gestures?.removeEventListener("pointerdown", this.unlock, true);
     for (const stop of this.stops) stop();
@@ -541,7 +682,7 @@ export class RecordedCardAudio implements CardAudio {
     for (const bus of this.wetBuses.values()) bus.disconnect();
     this.wetBuses.clear();
     for (const node of this.graph) node.disconnect();
-    this.graph.length = 0; this.wet = this.output = null;
+    this.graph.length = 0; this.combat = undefined; this.wet = this.output = null;
     this.letterBus?.disconnect(); this.letterBus = null;
     this.buses.clear();
     this.buffers.clear(); this.letterPeaks.clear();
@@ -576,7 +717,7 @@ export class SilentMixer {
   play(id: string, nowMs: number, options: AudioPlayOptions = {}): boolean {
     this.lastPlayback = undefined;
     const legacy = soundCard(id), recorded = backlogCard(LEGACY_RECORDINGS[id] ?? id);
-    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id) ?? letterSoundCard(id) ?? calloutCard(id) ?? crescentCard(id) ?? arrayCard(id) ?? guardCard(id) ?? iceMeteorCard(id);
+    const original = recorded ? { ...recorded, id, ...(legacy ? { bus: legacy.bus, priority: legacy.priority } : {}) } : legacy ?? componentCard(id) ?? letterSoundCard(id) ?? calloutCard(id) ?? skillCard(id);
     const card = original ? { ...original, bus: options.bus ?? original.bus, priority: options.major ? 2 as const : options.bus === "formation" ? 6 as const : original.priority } : undefined;
     this.stats.requested += 1;
     if (card === undefined) {
@@ -665,6 +806,7 @@ export class SilentMixer {
 }
 
 export interface SoundHooks extends Presenter {
+  preloadSkills?(world: World): Promise<void>;
   preloadBoss?(): Promise<void>;
   /** Cuts the match's sounds. `wonAtTick` (the last tick that ran): an ice rain whose finishing blow has landed rings out. */
   clear(wonAtTick?: number): void;
@@ -698,6 +840,36 @@ export interface SoundHooksOptions {
   readonly reduced?: () => boolean;
 }
 
+function playPreview(mixer: SilentMixer, group: string): void {
+  if (group === "music") return; // No music recording is currently staged.
+  const id = group === "keyboard" || group === "effects" || group === "voice" ? PREVIEWS[group] : "ui-confirm";
+  mixer.play(id, performance.now(), group === "voice" ? { bus: "pronunciation" } : {});
+}
+
+/** App lifetime, independent of match presenters and view sound subscriptions. */
+export function createUiAudio(win: Window, levels: SoundLevels, keySounds: boolean, reduced: () => boolean) {
+  const audio = new RecordedCardAudio(undefined, win, undefined, false, UI_FILES);
+  const mixer = new SilentMixer(8, audio);
+  audio.setLevels(levels);
+  audio.setBusMuted("typing", !keySounds);
+  const preload = () => audio.preload();
+  const idle = win.requestIdleCallback?.(preload);
+  const fallback = idle === undefined ? setTimeout(preload, 500) : undefined;
+  return {
+    mixer,
+    playUi(id: UiSound) { mixer.play(id, performance.now(), { gainDb: reduced() ? -6 : 0 }); },
+    preview(group: string) { playPreview(mixer, group); },
+    setLevels(next: SoundLevels) { audio.setLevels(next); },
+    setBusMuted(id: "typing", muted: boolean) { audio.setBusMuted(id, muted); },
+    dispose() {
+      if (idle !== undefined) win.cancelIdleCallback(idle);
+      clearTimeout(fallback);
+      mixer.dispose();
+      audio.dispose();
+    },
+  };
+}
+
 /** Events → ids → bounded mixer; keys preload for every game mode. */
 export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   const seat = options.seat ?? 0;
@@ -723,7 +895,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
     dispose() { audio?.dispose(); },
   };
   const mixer = new SilentMixer(options.voices ?? AUDIO.voices, sink);
-  const pending: ({ -readonly [K in keyof AudioPlayOptions]: AudioPlayOptions[K] } & { id: string; afterPrevious?: boolean; completion?: string; callout?: boolean; frostCast?: number })[] = [];
+  const pending: ({ -readonly [K in keyof AudioPlayOptions]: AudioPlayOptions[K] } & { id: string; afterPrevious?: boolean; completion?: string; callout?: boolean; skill?: SkillId; cast?: number })[] = [];
   const calloutTicks = new Map<string, number>();
   let calloutNow: { id: string; until: number; stop?: AudioPlayback } | undefined;
   const ingredient = (phase: string, element: string, cue: AudioPlayOptions = {}) => pending.push({ id: componentId(phase, element), ...cue });
@@ -763,32 +935,24 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
     }
   };
   const unsubscribeView = subscribeViewSound(viewSound);
-  const cleave = new CleaveCues();
-  const array = new ArrayCues();
-  const aegis = new GuardCues();
-  const crescent = new CrescentCues();
-  let crescentVoices: AudioPlayback[] = [];
-  const meteor = new IceMeteorCues();
-  let meteorVoices: { castId: number; stop: AudioPlayback }[] = [];
-  const playMeteor = (cues: readonly { castId: number; cue: IceMeteorCue }[]): void => {
+  const runs = new Map<SkillId, SkillSoundRun>((Object.keys(SKILL_AUDIO) as SkillId[]).map(id => [id, SKILL_AUDIO[id].create()]));
+  let skillVoices: { readonly skill: SkillId; readonly cast?: number; readonly stop: AudioPlayback }[] = [];
+  const playSkill = (skill: SkillId, cues: readonly SkillCue[]): void => {
     const reduced = options.reduced?.() ?? false;
-    for (const { castId, cue } of cues) pending.push({ ...cue, frostCast: castId, gainDb: cue.gainDb - (reduced ? 5 : 0), send: reduced ? Math.min(.04, cue.send) : cue.send });
+    for (const cue of cues) pending.push({ ...cue, skill, gainDb: cue.gainDb + (CAST_TRIM_DB[skill] ?? 0) - (reduced ? 5 : 0),
+      send: !reduced ? cue.send : SKILL_AUDIO[skill].drySends ? Math.min(.04, cue.send) : .04 });
   };
-  /** Cuts the ice rain, except the casts whose finishing blow has landed when the match is won. */
-  const stopMeteor = (keep: readonly number[] = []): void => {
-    for (let i = pending.length - 1; i >= 0; i--) { const cast = pending[i]!.frostCast; if (cast !== undefined && !keep.includes(cast)) pending.splice(i, 1); }
-    meteorVoices = meteorVoices.filter(voice => keep.includes(voice.castId) || (voice.stop(), false));
+  /** A cast the last win let ring to its end. */
+  const landed = (voice: { readonly skill?: SkillId; readonly cast?: number }): boolean =>
+    voice.skill !== undefined && voice.cast !== undefined && runs.get(voice.skill)!.landed.includes(voice.cast);
+  /** The Realm opening or the match's end cuts what still sounds, queued cues too; `won`: except the landed casts. */
+  const stopSkills = (won = false): void => {
+    for (let i = pending.length - 1; i >= 0; i--) if (pending[i]!.skill !== undefined && !(won && landed(pending[i]!))) pending.splice(i, 1);
+    skillVoices = skillVoices.filter(voice => won && landed(voice) || (voice.stop(), false));
   };
-  const playCrescent = (cues: readonly CrescentCue[]): void => {
-    const reduced = options.reduced?.() ?? false;
-    for (const cue of cues) pending.push({ ...cue, gainDb: cue.gainDb - (reduced ? 5 : 0), send: reduced ? .04 : cue.send });
-  };
-  /** The Realm opening or the match's end cuts what still sounds; queued cues go too. */
-  const stopCrescent = (): void => {
-    for (let i = pending.length - 1; i >= 0; i--) if (crescentCard(pending[i]!.id) || arrayCard(pending[i]!.id) || guardCard(pending[i]!.id)) pending.splice(i, 1);
-    for (const stop of crescentVoices) stop();
-    crescentVoices = [];
-  };
+  const winSkills = (tick: number): void => { for (const [id, run] of runs) playSkill(id, run.win(tick)); };
+  const clearSkills = (): void => { for (const run of runs.values()) run.clear(); };
+  const energy = (world: World, slot: SlotId): boolean => skillIn(world.seats?.[seat]?.loadout ?? {}, slot)?.role === "energy";
   const backlogTimes = new Map<string, number>();
   const wordTicks: number[] = [];
   const completedWords = new Set<number>();
@@ -797,7 +961,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   let typingWorld: World | undefined;
   const resetTyping = (world: World) => {
     if (typingWorld === world) return;
-      typingWorld = world; wordTicks.length = 0; wordTick = -1; completedWords.clear(); voicedWords.clear(); backlogTimes.clear(); calloutTicks.clear(); bossPhase = 0; gaugeFull = false; countdown = 0; coolingSlots.clear(); crescent.clear(); array.clear(); aegis.clear(); cleave.clear(); stopCrescent(); meteor.clear(); stopMeteor();
+      typingWorld = world; wordTicks.length = 0; wordTick = -1; completedWords.clear(); voicedWords.clear(); backlogTimes.clear(); calloutTicks.clear(); bossPhase = 0; gaugeFull = false; countdown = 0; coolingSlots.clear(); clearSkills(); stopSkills();
   };
   const pickups = new Set<string>();
   const magnets = new Map<number, number>();
@@ -816,12 +980,12 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
   const finishRealm = () => { cancelScribe(); sink.setRealmOpen?.(false); };
   return {
     mixer,
+    async preloadSkills(world) { sink.preload(); await audio?.preloadSkills?.(wantedSkills(world)); },
     async preloadBoss() { sink.preload(); await audio?.preloadBoss?.(); },
     setLevels(next): void { sink.setLevels?.(next); },
     preview(group): void {
       sink.preload();
-      if (group === "music") return; // No music recording is currently staged.
-      mixer.play(group === "keyboard" ? "key-letter" : group === "voice" ? "scribe-voice" : group === "effects" ? "kiem-auto" : "ui-confirm", globalThis.performance.now());
+      playPreview(mixer, group);
     },
     setBusMuted(id, muted): void { sink.setBusMuted?.(id, muted); },
     typedCardLetter(wrong = false): void { pending.push({ id: wrong ? "key-wrong" : "key-letter" }); },
@@ -847,32 +1011,26 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
     },
     clear(wonAtTick?: number): void {
       // The app clears before the victory event reaches this presenter: the win is settled here.
-      if (wonAtTick !== undefined && !ended) playMeteor(meteor.win(wonAtTick));
+      if (wonAtTick !== undefined && !ended) winSkills(wonAtTick);
       ended = true; calloutNow = undefined;
-      const landed = meteor.landed, rest = pending.filter(cue => cue.frostCast !== undefined && landed.includes(cue.frostCast));
+      const rest = pending.filter(landed);
       pending.length = 0; pending.push(...rest);
-      magnets.clear(); finishRealm(); crescent.clear(); array.clear(); aegis.clear(); cleave.clear(); stopCrescent(); stopMeteor(landed); meteor.clear();
-      mixer.clear(new Set(meteorVoices.map(voice => voice.stop)));
+      magnets.clear(); finishRealm(); stopSkills(true); clearSkills();
+      mixer.clear(new Set(skillVoices.map(voice => voice.stop)));
     },
     onEvents(events: readonly SimEvent[], world: World): void {
       resetTyping(world);
       sink.preload();
       for (const event of events) {
+        if (event.type === "card-pick") void audio?.preloadSkills?.(wantedSkills(world));
         if (ended && event.type !== "victory" && event.type !== "defeat") continue;
         // The actual spawn owns the entrance cue, avoiding a duplicate phase notification.
         if (event.type === "phase" && event.phase === "boss") continue;
-        if (event.type === "skill-fx" && event.seat === seat && event.skill === "frost-lance" && event.frost) {
-          // The charge carries all 41 strikes: the whole cast is planned from it (ice-meteor-v13.ts).
-          if (event.frost.stage === "frost-charge") meteor.open(event.frost);
-          continue;
+        if (event.type === "player-hit" && event.blocked && event.seat === seat && bellGuards(world, seat)) playSkill("chuong-ho-the", runs.get("chuong-ho-the")?.blocked?.(event.tick) ?? []);
+        if (event.type === "skill-fx" && event.seat === seat) {
+          const skill = event.skill as SkillId, cues = runs.get(skill)?.onEvent(event);
+          if (cues) { playSkill(skill, cues); continue; }
         }
-        if (event.type === "skill-fx" && event.stage === "line" && event.skill === "nhat-tuyen-xuyen-van") {
-          if (event.seat === seat) cleave.open(event.tick);
-          continue;
-        }
-        if (event.type === "skill-fx" && event.seat === seat && event.array) { array.open(event); continue; }
-        if (event.type === "skill-fx" && event.seat === seat && event.aegis) { aegis.onEvent(event); continue; }
-        if (event.type === "skill-fx" && event.seat === seat && event.crescent) { playCrescent(crescent.onEvent(event)); continue; }
         if ((event.type === "word-complete" || event.type === "word-progress") && event.seat === seat) {
           if (event.tick !== wordTick) {
             if (event.tick < wordTick) wordTicks.length = 0;
@@ -884,7 +1042,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
             if (wordTicks.length > 5) wordTicks.shift();
           }
         }
-        if (event.type === "realm-open") { sink.setRealmOpen?.(true); stopCrescent(); stopMeteor(); }
+        if (event.type === "realm-open") { sink.setRealmOpen?.(true); stopSkills(); }
         if (event.type === "realm-close") finishRealm();
         if (event.type === "talisman-magnet") {
           if (event.seat === seat && !magnets.has(event.uid)) pending.push({ id: "talisman-pickup", gainDb: -5, duration: .2 });
@@ -941,9 +1099,9 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
         if (event.type === "realm-open") pending.push({ id: "scribe-voice", delaySeconds: .4, tag: "scribe" });
         if (event.type === "realm-close") pending.push({ id: "realm-close", afterPrevious: true });
         if (event.type === "phase" && (event.phase === "victory" || event.phase === "defeat")) {
-          finishRealm(); crescent.clear(); array.clear(); aegis.clear(); cleave.clear(); stopCrescent();
-          if (event.phase === "victory") { playMeteor(meteor.win(event.tick)); stopMeteor(meteor.landed); }
-          else { meteor.clear(); stopMeteor(); }
+          finishRealm();
+          if (event.phase === "victory") winSkills(event.tick); else clearSkills();
+          stopSkills(event.phase === "victory");
         }
       }
     },
@@ -952,16 +1110,12 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
       sink.preload();
       if (world.phase === "victory" || world.phase === "defeat") finishRealm();
       else {
-        playCrescent(crescent.advance(world.tick + info.alpha));
-        playCrescent(cleave.advance(world.tick - 1 + info.alpha));
-        playCrescent(array.advance(world.tick + info.alpha));
-        playCrescent(aegis.advance(world.tick - 1 + info.alpha));
-        playMeteor(meteor.advance(world.tick - 1 + info.alpha));
+        for (const [id, run] of runs) playSkill(id, run.advance(world.tick - 1 + info.alpha));
       }
       if (!ended) {
       let ready = false;
       for (const [slot, index] of (world.words?.seats[seat]?.slots ?? []).entries()) {
-        if (slot === 0 || slot === 5) continue; // The ultimate already has its gauge-full cue.
+        if (slot === 0 || energy(world, slot as SlotId)) continue; // Energy skills have the gauge-full cue.
         const entry = world.words.live[index];
         if (entry?.state === "cooldown") coolingSlots.add(slot);
         else if (entry?.state === "ready" && coolingSlots.delete(slot)) ready = true;
@@ -970,7 +1124,7 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
       if (ready) pending.push({ id: "ui-skill-ready", gainDb: options.reduced?.() ? -6 : 0 });
       const formation = world.formation;
       const full = (world.seats?.[seat]?.chanNguyenPm ?? 0) >= 100_000;
-      if (full && !gaugeFull) pending.push({ id: "ui-ultimate-gauge-full", gainDb: options.reduced?.() ? -6 : 0 });
+      if (full && !gaugeFull && ([2, 3, 4, 5] as const).some(slot => energy(world, slot))) pending.push({ id: "ui-ultimate-gauge-full", gainDb: options.reduced?.() ? -6 : 0 });
       gaugeFull = full;
       const left = world.phase === "warning" ? Math.ceil((world.phaseEndsAt - world.tick) / 60) : 0;
       if (left !== countdown && left >= 1 && left <= 3) pending.push({ id: "ui-countdown-tick", gainDb: -4 });
@@ -997,12 +1151,10 @@ export function createSoundHooks(options: SoundHooksOptions = {}): SoundHooks {
         }
         mixer.play(cue.id, info.now, { ...cue, after: cue.afterPrevious ? previous : undefined });
         previous = mixer.lastPlayback;
-        if (previous && (crescentCard(cue.id) || arrayCard(cue.id) || guardCard(cue.id))) crescentVoices.push(previous);
-        if (previous && cue.frostCast !== undefined) meteorVoices.push({ castId: cue.frostCast, stop: previous });
+        if (previous && cue.skill !== undefined) skillVoices.push({ skill: cue.skill, cast: cue.cast, stop: previous });
       }
       pending.length = 0;
-      if (meteorVoices.length > 0) meteorVoices = meteorVoices.filter(voice => voice.stop.isActive?.() ?? false);
-      if (crescentVoices.length > 0) crescentVoices = crescentVoices.filter(voice => voice.isActive?.() ?? false);
+      if (skillVoices.length > 0) skillVoices = skillVoices.filter(voice => voice.stop.isActive?.() ?? false);
       for (const uid of magnets.keys()) if (world.talismans?.ground.find(item => item.uid === uid)?.magnetSeat === undefined) magnets.delete(uid);
     },
     dispose(): void {

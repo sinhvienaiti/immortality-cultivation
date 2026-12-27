@@ -16,7 +16,7 @@ import * as THREE from "three";
 import { uploadLivePrefix } from "./buffer-upload";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HERO_ASSETS } from "../content/hero-assets";
-import { kiemSkill } from "../content/data/school-kiem";
+import { skillById } from "../content/data/skill-registry";
 import { SIM } from "../content/rules";
 import { bakeBlade, loadWeaponModel } from "./skills/blades";
 import { RANDOM_MASK, randomTable } from "./hitfx";
@@ -42,7 +42,7 @@ export const VAN_KIEM = {
   trailSamples: 16,
 } as const;
 
-const slot1 = kiemSkill(1).effect;
+const slot1 = skillById("ngu-kiem-quyet").def.effect;
 export const LINE_SWORD = {
   maxLive: 30,
   flightS: (slot1.kind === "line-volley" ? slot1.firstHitTick : 6) / SIM.tickHz,

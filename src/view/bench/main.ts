@@ -20,7 +20,7 @@ import { disposeVat, loadVat, type VatAsset } from "../vat";
 import { createSwords, type SwordPool } from "../swords";
 import { STYLE, createDamageNumbers, createHitFx, createInkSmoke, type DamageNumbers, type HitFx, type InkSmoke } from "../hitfx";
 import { createWalker, type Walker } from "../walker-rig";
-import { CAMERA, TT_BUDGETS } from "../../content/rules";
+import { CAMERA, QUALITY_IDS, TT_BUDGETS } from "../../content/rules";
 import { BENCH_COUNTS, BENCH_CASE_IDS, BENCH_VANKIEM, BUILT_CASES, L4_KEEP, benchUrl, crowdModeOf, hasSwords, parseBenchCase, type BenchCase } from "./cases";
 import { buildBenchField } from "./field";
 import { benchRandom, HERD_MIX, Herd } from "./herd";
@@ -75,7 +75,7 @@ function showMenu(host: HTMLElement): void {
   note.style.color = "#aab3c5";
   const list = document.createElement("ul");
   const origin = location.origin;
-  for (const quality of ["low", "medium", "high"] as const) {
+  for (const quality of QUALITY_IDS) {
     for (const id of BENCH_CASE_IDS) {
       const counts = id === "base" ? [0] : BENCH_COUNTS;
       for (const count of counts) {

@@ -11,7 +11,7 @@ export async function boot(q='high'){
   catch{}await sleep(100);
  }
  if(!served)throw Error('Built host unavailable before navigation');
- await call('send',{method:'Page.navigate',params:{url:`${root}?mode=survival&arena=open&debug=1&q=${q}&seed=1&wpm=35&review=0&speech=0`}});
+ await call('send',{method:'Page.navigate',params:{url:`${root}?mode=survival&arena=open&debug=1&q=${q}&seed=1&wpm=35&review=0&speech=0&four=nhat-tuyen-xuyen-van,hoi-kiem-ho-than,lac-kiem-tran,thien-ha-kiem-vu`}});
  await sleep(1000);
  for(let i=0;i<180;i++){if(await ev('window.__ic?.ready===true'))break;await sleep(500);if(i===179)throw Error('boot timeout');}
  await ev('window.__xa48Renderer.pinPixelRatio(1)');
@@ -24,7 +24,7 @@ export const skills=[['flying-sword','auto',null],['sword-command',1,null],['clo
 const until=async at=>sleep(Math.max(0,at-Date.now()));
 async function charge(slot,id,p){
  if(slot==='auto')return;
- await ev(`(()=>{const w=__ic.world();if(${JSON.stringify(id)})w.seats[0].loadout={...w.seats[0].loadout,slot4:${JSON.stringify(id)}};const n=w.words.live.find(n=>n.seat===0&&n.slot===${slot});if(!n)throw Error('Missing charge word for slot ${slot}');n.state='typing';n.typed=Math.max(1,Math.floor(n.text.length*${p}));n.firstKeyTick=w.tick;})()`);
+ await ev(`(()=>{const w=__ic.world();if(${JSON.stringify(id)}){const l=w.seats[0].loadout;if(!l.skills)throw Error("four-slot match expected");w.seats[0].loadout={...l,skills:l.skills.map((s,i)=>i===2?${JSON.stringify(id)}:s)};};const n=w.words.live.find(n=>n.seat===0&&n.slot===${slot});if(!n)throw Error('Missing charge word for slot ${slot}');n.state='typing';n.typed=Math.max(1,Math.floor(n.text.length*${p}));n.firstKeyTick=w.tick;})()`);
 }
 async function cast(slot,id){
  const result=await ev(`(()=>{const w=__ic.world(),l=__ic.local();for(const n of w.words.live)if(n.state==='typing'){n.state='ready';n.typed=0;}if(${JSON.stringify(slot)}==='auto'){if(w.tick<w.skills.seats[0].autoReadyAt)return {ok:false,tick:w.tick};const b=w.beasts.list.find(b=>b.alive&&Math.hypot(b.x-l.x,b.z-l.z)<10*60000);if(!b)return {ok:false,tick:w.tick};__ic.send({type:'auto',seat:0,beast:{slot:b.slot,serial:b.serial},origin:{x:l.x,z:l.z}});return {ok:true,tick:w.tick,auto:true};}const cooldown=w.skills.seats[0].cooldownUntil[${JSON.stringify(slot)}]??0,energy=w.seats[0].chanNguyenPm;const ok=__proof.cast(${JSON.stringify(slot)},${JSON.stringify(id)});return {ok,tick:w.tick,cooldown,energy,afterEnergy:w.seats[0].chanNguyenPm};})()`);

@@ -36,30 +36,28 @@ function fixture(screen: string, flag = false) {
   return {dom,host,world,info};
 }
 describe('xa122 baseline',()=>{
- it("keeps the normal Shop card and slot heading outside both scrolling lists",()=>{
+ it("lays out both groups and the carried slots over one painting",()=>{
    const f=fixture("shop");
    try {
      const panel=f.host.querySelector(".ic-shop")!;
-     const parts=["head","tabs","scroll","detail","section","slots","msg","legend"];
-     expect([...panel.children].filter(e=>!e.matches('[aria-hidden=true]'))).toEqual(parts.map(part=>panel.querySelector(".ic-shop__"+part)));
-     expect(panel.querySelector(".ic-shop__scroll .ic-shop__detail")).toBeNull();
-     expect(panel.querySelector(".ic-shop__section")?.textContent).toBe("Your slots");
-     expect(panel.querySelector(".ic-content .ic-shop__section")).toBeNull();
-     expect(panel.querySelector(".ic-shop__slots [data-row]")).not.toBeNull();
+     expect(panel.querySelector(":scope > .ic-painting")).toBeTruthy();
+     expect(panel.querySelectorAll(".ic-shop__goods [data-item]")).toHaveLength(6);
+     expect(panel.querySelector(".ic-shop__section")?.textContent).toBe("Carried");
+     expect(panel.querySelectorAll(".ic-shop__slots [data-row]")).toHaveLength(8);
    } finally { f.dom.window.close(); }
  });
  it.each(['results','shop','pause'])('preserves %s jsdom markup',screen=>{
    const f=fixture(screen);
    try {expect(f.host.querySelectorAll('[data-theme-art=panel]')).toHaveLength(1);
      if (screen === "shop") {
-       expect(f.host.querySelector(".ic-shop__money")).toBeNull();
+       expect(f.host.querySelector(".ic-shop__money")?.textContent).toBe("230");
        const content = f.host.querySelector(".ic-shop")!;
-       expect(content.querySelectorAll("[data-empty-group]")).toHaveLength(2);
-       expect(content.textContent).toContain("Pouch 1 · ×2");
-       expect([...content.querySelectorAll("[data-item]")].map(b=>b.querySelector("b")!.textContent!+b.querySelector(".ic-shop__price")!.textContent)).toEqual(["Sword stakes150","Thunder pillar300","Binding net250"]);
+       expect(content.querySelectorAll("[data-row]:disabled")).toHaveLength(8);
+       expect(content.querySelector("[data-row='6']")?.textContent).toContain("×2");
+       expect([...content.querySelectorAll("[data-item]")].map(b=>b.querySelector("b")!.textContent!+b.querySelector(".ic-shop__price")!.textContent)).toEqual(["Sword stakes150","Thunder pillar300","Binding net250","Healing pill30","Iron ward40","Thunder talisman50"]);
        expect(f.host.querySelector("[aria-current]")?.getAttribute("data-item")).toBe("kiem-thung");
-       expect([...f.host.querySelectorAll("[role=tab]")].map(e=>e.getAttribute("aria-label"))).toEqual(["Mechanisms","Pills","Talismans"]);
-       expect(content.querySelector(".ic-shop__slot")?.textContent).toContain("Healing pill");
+       expect([...f.host.querySelectorAll("[role=tab]")].map(e=>e.textContent)).toEqual(["Escort","Pouch"]);
+       expect(content.querySelector("[data-kind=pouch]")?.getAttribute("aria-label")).toContain("Healing pill");
        return;
      }
      const html=f.host.outerHTML.replace(/ data-tier="(quiet|primary|secondary)"/g,"").replace(' data-theme-art="panel"','').replace(' ic-btn--primary','');
@@ -71,7 +69,21 @@ describe('xa122 baseline',()=>{
      } else if (screen==="results") {
        const old=f.host.ownerDocument.createElement("div");
        old.innerHTML=baseline;
-       expect(f.host.textContent).toBe(old.textContent!.replace("Play again","Retry"));
+       const ledger = f.host.querySelector<HTMLElement>(".ic-results__body")!;
+       const toggle = f.host.querySelector<HTMLButtonElement>(".ic-details")!;
+       expect(ledger.hidden).toBe(true);
+       expect([...f.host.querySelectorAll(".ic-summary__stat span")].map(n => n.textContent))
+         .toEqual(["Waves held", "Words typed", "Beasts slain"]);
+       toggle.click();
+       expect(ledger.hidden).toBe(false);
+       expect(toggle.getAttribute("aria-expanded")).toBe("true");
+       const values = (panel: Element) => [...panel.querySelectorAll(".ic-results__line")].map(row => row.textContent);
+       expect(values(ledger)).toEqual(values(old).map(row => row?.replace(" (keep 50%)", "−50% penalty")));
+       expect(ledger.querySelector(".ic-penalty")?.textContent).toBe("−50% penalty");
+       expect(ledger.querySelector("[data-tone=up]")?.textContent).toBe("5");
+       expect(f.host.querySelector("[data-score] b")?.textContent).toBe("128");
+       toggle.click();
+       expect(ledger.hidden).toBe(true);
        expect(f.host.querySelectorAll(".ic-results__body .ic-results__line")).toHaveLength(old.querySelectorAll(".ic-results__line").length);
        expect(f.host.querySelectorAll(".ic-results__icon[aria-hidden=true]")).toHaveLength(2);
        expect(f.host.querySelectorAll(".ic-results__foot button[tabindex='-1']")).toHaveLength(0);
@@ -110,17 +122,12 @@ describe("Button artwork", () => {
   });
 });
 
-describe("xn34 nine-slice artwork", () => {
-  it.each(["primary", "secondary"])("uses the published %s slices", family => {
-    const metadata = new URL("../../public/assets/immortality-cultivation/ui/action-buttons-a/" + family + "-A.slice.json", import.meta.url);
-    const { top, left, right, bottom, center, width } = JSON.parse(readFileSync(metadata, "utf8"))[family];
-    expect(left + center + right).toBe(width);
-    const art = themeArt("lacquer");
-    expect(art[`--th-btn-${family}-slice`]).toBe([top,right,bottom,left].join(" "));
-    expect(IC_CSS).toContain(`--btn-slice: var(--th-btn-${family}-slice)`);
-    for (const state of ["normal", "hover", "disabled"]) {
-      expect(state === "normal" ? art[`--th-btn-${family}-img`] : IC_CSS).toContain(`/${family}-A-${state}.webp`);
-    }
+describe("Skin surfaces", () => {
+  it.each(["primary", "secondary"])("uses skin colours instead of %s metal caps", family => {
+    const art = themeArt("moonlight");
+    expect(art[`--th-btn-${family}-slice`]).toBe("0");
+    expect(art[`--th-btn-${family}-img`]).toBe("none");
+    expect(IC_CSS).not.toContain(`/${family}-A-`);
   });
   it("keeps Pause and Results shortcuts when a button has focus", () => {
     const { dom, host } = fixture("empty");
@@ -187,13 +194,14 @@ describe("xn34 nine-slice artwork", () => {
   });
 });
 
-it("keeps Know-How read-only without a primary",()=>{
+it("keeps Know-How read-only with one way back by mouse",()=>{
   const {dom,host}=fixture("pause");
   try {
     host.querySelectorAll("button")[2]!.click();
-    expect(host.querySelectorAll("button")).toHaveLength(0);
+    expect(host.querySelectorAll("button")).toHaveLength(1);
     expect(host.querySelectorAll(".ic-help kbd")).toHaveLength(14);
-    expect(host.querySelectorAll("[data-tier=primary]")).toHaveLength(0);
+    host.querySelector<HTMLButtonElement>(".ic-help-back")!.click();
+    expect(host.ownerDocument.activeElement?.textContent).toBe("Know-How");
   } finally { dom.window.close(); }
 });
 
@@ -209,7 +217,7 @@ function verifyControls(panel: HTMLElement, primary: number) {
     const surface = control.matches(".kit-qs__radio") ? control.nextElementSibling : control.closest(".ic-themes label") ?? control;
     expect(surface?.classList.contains("is-focus"), control.outerHTML).toBe(true);
   }
-  expect(IC_CSS).toMatch(/\.is-focus[^{}]*\{[^]*?var\(--th-row-focus-img\)/);
+  expect(IC_CSS).toMatch(/\.is-focus[^{}]*\{[^}]*outline: 2px solid var\(--th-accent\)/);
 }
 
 describe("UI-07", () => {
@@ -255,7 +263,49 @@ describe("UI-07", () => {
   it("keeps chip backgrounds neutral and introduces no literal colours", () => {
     const css = readFileSync(new URL("../../src/ui/theme/art-css.ts",import.meta.url),"utf8");
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
-    expect(css).toMatch(/input:checked \+ \.kit-qs__chip\[data-tier="quiet"\] \{[^}]*background: var\(--th-bg-page\)/);
+    expect(css).toContain("background: var(--th-bg-row-hover)");
     expect(css).not.toMatch(/background:\s*var\(--(?:kit-qs|th)-accent/);
   });
+});
+
+it("keeps all new words and listening buttons in the scrollable ledger", () => {
+  const {dom, host, world, info} = fixture("empty");
+  const speak = vi.fn();
+  const words = ["spring", "star", "sky", "leaf", "moon"].map(text => ({
+    text, wordId:text, isNew:true, wasDue:false, wave:1, count:1, sloppy:false, hintUsed:false, errors:0,
+  }));
+  const results = createResults(host, {
+    learning: () => ({words, book:words.map(({text}) => ({text, wordId:text, kind:"new" as const}))}),
+    speak, reduced:()=>true,
+  });
+  try {
+    results.show("victory");
+    results.frame(world, info);
+    const summary = host.querySelector<HTMLElement>(".ic-summary")!;
+    const ledger = host.querySelector<HTMLElement>(".ic-results__body")!;
+    const toggle = host.querySelector<HTMLButtonElement>(".ic-details")!;
+    expect(summary.textContent).toContain("New words (5)");
+    expect(summary.textContent).toContain("+1");
+    expect([...summary.querySelectorAll("b")].map(n=>n.textContent)).toEqual(["6 / 6","128","451"]);
+    toggle.click();
+    expect(summary.hidden).toBe(true);
+    const items = ledger.querySelectorAll<HTMLButtonElement>(".ic-book__word");
+    expect(items).toHaveLength(5);
+    items[4]!.click();
+    expect(speak).toHaveBeenCalledWith("moon");
+    Object.defineProperties(ledger,{clientHeight:{value:220},scrollHeight:{value:660}});
+    for (const key of ["PageDown", "PageUp"]) {
+      toggle.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key, bubbles:true}));
+      expect(ledger.scrollTop).toBe(key === "PageDown" ? 164 : 0);
+    }
+    results.hide();
+    results.show("retreat");
+    results.frame(world, info);
+    expect(ledger.hidden).toBe(true);
+    expect(summary.hidden).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    results.dispose();
+    dom.window.close();
+  }
 });

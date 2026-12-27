@@ -50,7 +50,7 @@ describe("604 frameless wings", () => {
     expect(cell(3).find(cls("ic-bq__word"))!.textContent).toBe("");
     expect(cell(3).style.getPropertyValue("--slot-opacity")).toBe("0.35");
     expect(cell(5).hidden).toBe(true);
-    expect(cell(1).find(cls("ic-wing-icon"))!.getAttribute("src")).toContain("flying-sword");
+    expect(cell(1).find(cls("ic-wing-icon"))!.getAttribute("src")).toContain("crystal/phi-kiem.webp");
   });
   it("uses authoritative grade history each frame and flashes only once for 300 ms", () => {
     const { world, frame, cell } = setup(); frame();

@@ -3,6 +3,7 @@
  * scaled for the render only, around whatever shake is already in it, so labels, the pointer and the next frame never
  * see it. ScreenFx in the game has the same curve but nobody applies its camera (plan M6).
  */
+import { hookScene } from "./scene-hooks";
 import * as THREE from "three";
 
 const smooth01 = (t: number): number => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
@@ -35,9 +36,7 @@ export class CameraPunch {
 
   attach(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     if (this.restore !== null) return;
-    const before = scene.onBeforeRender, after = scene.onAfterRender;
-    const own: THREE.Scene["onBeforeRender"] = (...args) => {
-      before.apply(scene, args);
+    const own: THREE.Scene["onBeforeRender"] = () => {
       const level = this.level;
       if (level <= 0 || this.punched) return;
       this.punched = true;
@@ -46,19 +45,15 @@ export class CameraPunch {
       for (const i of SCALED) e[i]! *= k;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     };
-    const ownAfter: THREE.Scene["onAfterRender"] = (...args) => {
+    const ownAfter: THREE.Scene["onAfterRender"] = () => {
       if (this.punched) {
         this.punched = false;
         camera.projectionMatrix.copy(this.saved); camera.projectionMatrixInverse.copy(this.savedInverse);
       }
-      after.apply(scene, args);
     };
-    scene.onBeforeRender = own; scene.onAfterRender = ownAfter;
-    this.restore = () => {
-      // A later hook (a boss) chains onto ours: leave the chain, ours does nothing once cleared.
-      if (scene.onBeforeRender === own) scene.onBeforeRender = before;
-      if (scene.onAfterRender === ownAfter) scene.onAfterRender = after;
-    };
+    const detachBefore = hookScene(scene, "onBeforeRender", own);
+    const detachAfter = hookScene(scene, "onAfterRender", ownAfter, true);
+    this.restore = () => { detachBefore(); detachAfter(); };
   }
   dispose(): void { this.clear(); this.restore?.(); this.restore = null; }
 }

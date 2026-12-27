@@ -1,3 +1,4 @@
+import { autoRange } from "../sim/feel";
 /**
  * Đánh nền (canon §9.3, §12.1): `auto{seat, beast, origin}` at the school's
  * rate (Phi Kiếm every 1.2 s, 10 m, data/school-kiem.ts): the soft target when
@@ -23,7 +24,7 @@ export function stepAuto(local: LocalState, world: World): void {
   const skill = autoSkill();
   if (!skill) return;
   const origin = quantizeOrigin(local);
-  const range = mmToU(skill.rangeMm);
+  const range = mmToU(autoRange(world, skill.rangeMm));
   let target: BeastState | null = null;
   const soft = world.seats[local.seat]?.softTarget ?? null;
   if (soft) {

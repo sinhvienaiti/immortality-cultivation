@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
-import type { Slot4Choice } from "../../src/content/types";
+import type { SkillSet, Slot4Choice } from "../../src/content/types";
 import { cardDefsFor } from "../../src/content/data/talisman-cards";
+import { setName } from "./bot-skills";
 import { fourSlotGates, trialControlMatrix } from "./survival-four-slot";
 import { GATES, SURVIVAL } from "../../src/content/rules";
 import { CARD_POLICIES, DAMAGE_ORDER, SUSTAIN_ORDER, runSurvival, survivalHeader, type CardPolicy, type SurvivalOptions, type SurvivalRun } from "./survival-bot";
@@ -48,24 +49,28 @@ export const median = (values: readonly number[]): number | null => {
 };
 const pct = (part: number, whole: number): number => whole > 0 ? part * 100 / whole : 0;
 const fixed = (v: number | null): string => v === null ? "thiếu số" : v.toFixed(2);
-const choice = (o: SurvivalOptions | SurvivalRun): Slot4Choice | undefined => "header" in o ? o.header.loadout.slot4 : o.slot4;
+/** What the runs of a report are told apart by: the four skills of a four-slot match, else the ô 4 pick. */
+export type KitChoice = Slot4Choice | SkillSet;
+const kitName = (kit: KitChoice | undefined): string => kit === undefined ? "lac-kiem-tran" : typeof kit === "string" ? kit : setName(kit);
+const choice = (o: SurvivalOptions | SurvivalRun): string => { const kit = "header" in o ? o.header.loadout : o; return kitName(kit.skills ?? kit.slot4); };
+const kitOptions = (kit: KitChoice | undefined): Pick<SurvivalOptions, "slot4" | "skills"> => kit === undefined ? {} : typeof kit === "string" ? { slot4: kit } : { skills: kit };
 export const key = (o: SurvivalOptions | SurvivalRun): string => {
   if (o.trialMode && o.trialMode !== "normal") { const { trialMode, ...normal } = o; return `${key(normal)}:trial=${trialMode}`; }
-  const legacy=[choice(o) ?? "lac-kiem-tran", o.preset, o.bot, o.policy, "cards" in o ? o.cards.policy : o.cardPolicy ?? "greedy-damage", o.seed].join(":");
+  const legacy=[choice(o), o.preset, o.bot, o.policy, "cards" in o ? o.cards.policy : o.cardPolicy ?? "greedy-damage", o.seed].join(":");
   if (o.arena) return `${legacy}:arena=${o.arena}:${o.skillMode ?? "slots"}:${o.botAsHuman ?? false}:${o.seats ?? 1}`;
   return o.skillMode===undefined && o.botAsHuman===undefined && o.seats===undefined ? legacy : `${legacy}:${o.skillMode??"slots"}:${o.skillMode==="talisman"?true:o.botAsHuman??false}:${o.seats??1}`;
 };
-export function matrix(seeds: number = GATES.seeds, slot4?: Slot4Choice): SurvivalOptions[] {
+export function matrix(seeds: number = GATES.seeds, kit?: KitChoice): SurvivalOptions[] {
   const variants = [
     { bot: "no-type", policy: "no-type" }, { bot: "standard", policy: "stand" }, { bot: "standard", policy: "mobile" },
     { bot: "child", policy: "stand" }, { bot: "fast", policy: "stand" },
   ] as const;
-  return (["balanced", "challenge"] as const).flatMap((preset) => variants.flatMap((v) => Array.from({ length: seeds }, (_, i) => ({ ...v, preset, seed: i + 1, ...(slot4 === undefined ? {} : { slot4 }) }))));
+  return (["balanced", "challenge"] as const).flatMap((preset) => variants.flatMap((v) => Array.from({ length: seeds }, (_, i) => ({ ...v, preset, seed: i + 1, ...kitOptions(kit) }))));
 }
 
-export function evaluate(runs: readonly SurvivalRun[], seeds: number = GATES.seeds, slot4?: Slot4Choice): GateLine[] {
+export function evaluate(runs: readonly SurvivalRun[], seeds: number = GATES.seeds, kit?: KitChoice): GateLine[] {
   const talisman = runs.some(r => r.skillMode === "talisman");
-  runs = runs.filter(r => (choice(r) ?? "lac-kiem-tran") === (slot4 ?? "lac-kiem-tran"));
+  runs = runs.filter(r => choice(r) === kitName(kit));
   const lines: GateLine[] = [];
   for (const preset of ["balanced", "challenge"] as const) {
     const label = preset === "balanced" ? "Cân bằng" : "Thử thách";
@@ -117,8 +122,8 @@ export interface BalanceSummary {
   matches: number; winPct: number; medianMinutes: number | null;
   typedMean: number; slotMeans: number[]; slot1Pct: number;
 }
-export function balanceSummary(runs: readonly SurvivalRun[], slot4?: Slot4Choice): BalanceSummary {
-  const rows = runs.filter(r => r.preset === "balanced" && r.bot === "standard" && r.policy === "stand" && (choice(r) ?? "lac-kiem-tran") === (slot4 ?? "lac-kiem-tran"));
+export function balanceSummary(runs: readonly SurvivalRun[], kit?: KitChoice): BalanceSummary {
+  const rows = runs.filter(r => r.preset === "balanced" && r.bot === "standard" && r.policy === "stand" && choice(r) === kitName(kit));
   const typed = rows.reduce((sum, r) => sum + r.damage.typed, 0);
   return { matches: rows.length, winPct: pct(rows.filter(r => r.outcome === "victory").length, rows.length), medianMinutes: median(rows.map(r => r.endTick / 3600)),
     typedMean: mean(rows.map(r => r.damage.typed)), slotMeans: Array.from({ length: 6 }, (_, slot) => mean(rows.map(r => r.damage.typedBySlot[slot] ?? 0))),
@@ -637,7 +642,7 @@ export async function main(): Promise<void> {
   report.complete = report.runs.length === tasks.length && report.failures.length === 0;
   if (report.complete) {
     const densest = [...report.runs].sort((a, b) => b.stats.maxLive - a.stats.maxLive || key(a).localeCompare(key(b), "en"))[0]!;
-    const options: SurvivalOptions = { seed: densest.seed, preset: densest.preset, bot: densest.bot, policy: densest.policy, cardPolicy: densest.cards.policy, ...(choice(densest) === undefined ? {} : { slot4: choice(densest) }), ...(densest.skillMode===undefined?{}:{skillMode:densest.skillMode,botAsHuman:densest.botAsHuman}), ...(densest.seats===undefined?{}:{seats:densest.seats}), ...(densest.trialMode ? {trialMode:densest.trialMode} : {}) };
+    const options: SurvivalOptions = { seed: densest.seed, preset: densest.preset, bot: densest.bot, policy: densest.policy, cardPolicy: densest.cards.policy, ...kitOptions(densest.header.loadout.skills ?? densest.header.loadout.slot4), ...(densest.skillMode===undefined?{}:{skillMode:densest.skillMode,botAsHuman:densest.botAsHuman}), ...(densest.seats===undefined?{}:{seats:densest.seats}), ...(densest.trialMode ? {trialMode:densest.trialMode} : {}) };
     const probe = runSurvival({ ...options, profileStep: true });
     const timing = [...probe.timing].sort((a, b) => b.maxLive - a.maxLive || a.wave - b.wave)[0]!;
     report.profile = { options, sameHashes: JSON.stringify(probe.checkpoints) === JSON.stringify(densest.checkpoints), ...timing };

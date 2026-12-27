@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWordFlight, wordFlightRegions, type WordRelease } from "../../src/ui/word-flight";
 import { overlapArea } from "../../src/ui/screen-zones";
+import { TYPING_PALETTE } from "../../src/ui/palette";
 import { WORD_GLINT_COLOR } from "../../src/ui/styles/word-fx-css";
 import { TestDocument, type TestNode } from "./word-fx-dom";
 import type { TypingFxSetting } from "../../src/app/storage";
@@ -35,6 +36,22 @@ function canvasFixture(width: number, height: number, effects: () => TypingFxSet
 }
 
 describe("protected pooled word canvas", () => {
+  it.each(["rgb(23, 38, 74)", "rgb(246, 238, 255)"])("uses the classic flash and departure colours independently of panel ink %s", color => {
+    const { doc, ctx, flight, capture } = canvasFixture(1920, 1080);
+    const style = doc.defaultView.getComputedStyle;
+    doc.defaultView.getComputedStyle = node => ({ ...style(node), color });
+    capture("attack");
+    doc.defaultView.getComputedStyle = style;
+    const inks: string[] = [];
+    ctx.fillText.mockImplementation(() => { inks.push(ctx.fillStyle); });
+    for (const time of [10, 240]) flight.paint(time, false, () => []);
+    expect(inks).toEqual([
+      ...Array(4).fill(TYPING_PALETTE["gold-radiance"]),
+      ...Array(4).fill(TYPING_PALETTE["gold-imperial"]),
+    ]);
+    flight.dispose();
+  });
+
   it("retains the viewport canvas pixel scale at fractional DPR through a resize and DPR change", () => {
     const { doc, ctx, flight, capture, canvas } = canvasFixture(1279, 719);
     Object.assign(doc.defaultView, { devicePixelRatio: 1.25 });

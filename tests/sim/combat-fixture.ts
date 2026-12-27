@@ -5,7 +5,7 @@
  */
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import type {
-  BeastState, Cast, EliteTraitId, EventSink, GuardChoice, MatchMode, Phase, PointU, Preset, ReplayHeader, SimEvent, SlotId, SpeciesId, StageDef, TamPhapId, World,
+  BeastState, Cast, EliteTraitId, EventSink, GuardChoice, MatchMode, Phase, PointU, Preset, ReplayHeader, SimEvent, SkillSet, SlotId, SpeciesId, StageDef, TamPhapId, World,
 } from "../../src/content/types";
 import { mToU } from "../../src/sim/fixed";
 import { spawnBeast } from "../../src/sim/spawn";
@@ -50,6 +50,8 @@ export interface TestOptions {
   tamPhap?: TamPhapId;
   stage?: StageDef;
   seats?: number;
+  /** Four-slot match: what ô 2–5 hold. */
+  skills?: SkillSet;
 }
 
 export interface TestWorld {
@@ -72,7 +74,7 @@ export function testHeader(options: TestOptions = {}): ReplayHeader {
     seats: Array.from({ length: seats }, (_, seat) => ({ seat, profile: { e: 35, a: 950, cv: 250 }, kPm: options.kPm ?? 1000 })),
     deck: coldDeck(),
     newWordAllowance: 8,
-    loadout: { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam" },
+    loadout: { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam", ...(options.skills === undefined ? {} : { skills: options.skills }) },
     ...(options.mode === undefined ? {} : { mode: options.mode }),
   };
 }

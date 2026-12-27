@@ -1,3 +1,4 @@
+import { eventSpeed } from "./run-events";
 import { survivalRest } from "./survival-rest";
 /**
  * Beast behaviour (canon §10, data/beasts.ts): fill a spawned beast from its
@@ -27,6 +28,7 @@ import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM, SURVIVAL, ma
 import type { BeastActDef, BeastState, BossId, EliteTraitId, GeneralDef, PointU, SpeciesId, World } from "../content/types";
 import { applyElite, maxHpOf, stepElites } from "./elites";
 import { fieldStep } from "./field";
+import { reachOf } from "./bell-wall";
 import { moveSurvivalBeast, nearestHero, prepareSurvivalSeek, separateSurvivalBeasts, survivalSpeedMm } from "./survival-seek";
 import { isqrt, mmToU, mulDiv, within } from "./fixed";
 import { cardParam } from "./card-effects";
@@ -182,6 +184,7 @@ export function effectiveSpeedPm(world: World, beast: BeastState, generals: read
   if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) {
     speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, mulDiv(speed, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
   }
+  if (world.runEvents) speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, eventSpeed(world, beast, speed));
   return Math.round((speed * slowFactorPm(world, beast)) / 1000);
 }
 
@@ -343,7 +346,7 @@ function moveBoss(world: World, beast: BeastState): void {
     beast.speedPm = SURVIVAL.hero.speedMmPerS * SURVIVAL.boss.chaseSpeedPm;
     if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) beast.speedPm = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000,
       mulDiv(beast.speedPm, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
-    if (stepToward(beast, hero, stepOf(beast), mmToU(act.meleeMm))) return hold(beast, "hold");
+    if (stepToward(beast, hero, stepOf(beast), reachOf(world, beast, hero, mmToU(act.meleeMm)))) return hold(beast, "hold");
     beast.mode = "walk";
     return;
   }

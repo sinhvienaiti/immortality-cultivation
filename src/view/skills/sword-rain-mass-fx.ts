@@ -24,7 +24,7 @@ const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
 const K_ULT = "/art-src/lab/vfx/metal-ult/";
 /** In-game builds serve the same approved files from public (scripts/copy-sword-fx-assets.mjs keeps the sub-paths). */
-let artRoot = "/art-src/";
+let artRoot = "/assets/immortality-cultivation/fx/sword/mass/";
 export function setMassRainArtRoot(root: string): void { artRoot = root; }
 /** An /art-src/ path as served (in game: under the copied mass/ folder). */
 export const massArtPath = (path: string): string => path.replace(/^\/art-src\//, artRoot);

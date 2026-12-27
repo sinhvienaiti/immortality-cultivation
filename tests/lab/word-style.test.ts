@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error Node-only .mjs capture tooling is outside the game TypeScript graph.
 import { clockSource, installClock, meanLightness } from "../../scripts/capture/lib/capture-core.mjs";
 // @ts-expect-error Node-only capture script is outside the game TypeScript graph.
 import { captureReloadableTake, LabReloadError, requireLabReady } from "../../scripts/capture/word-style-demo.mjs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MS, SHAKE_MS, SEAL_IN_MS, SEAL_OUT_MS, COMPLETE_MS, FLASH_RING_MS, KEY_GLINT_MS, COMPLETE_GLINT_MS, UNDERLINE_MS, WORD_FLASH_MS, IDLE_SHIMMER_MS, CYCLE_MS, completeLayers, completionFade, SECONDARY_ALPHA, layerFade, letterLayers, loopVariant, caretWindow, takeEnd, percentile, stateAt, TAKES } from "../../src/lab/word-style/timeline";
 import { hue, lightness, relativeLuminance, measureStyle, measureFaceChanges, measureLightningExclusion, alphaBounds, whiteout, longestPerimeterEdge } from "../../src/lab/word-style/measure";
 import { softenLightning, paintAtlasLayer, ARC_BRIGHTNESS, ARC_HALO_BRIGHTNESS, ASSET_CONFIG, glyphBounds, sealPlacement, GOLD_STOPS, maskBurstFromWord, branchRoots, lightningAnchor, completionGeometry, maskContour, createGlyphs, drawWord, ERROR_FACE, FRAME, GEOMETRY, maskArcsFromGlyphs, layout, letterLightning, FLIPBOOK_NAMES, IMAGE_SOURCES, type PlacedGlyph, type Glyph, type Assets } from "../../src/lab/word-style/renderer";
@@ -190,6 +191,9 @@ function libraryAssets(): Assets {
 }
 
 describe("646 Thunder Seal flipbooks", () => {
+  // Give worker RPC a turn between CPU-bound raster checks.
+  afterEach(() => setImmediate());
+
   it("loads exactly the four requested video atlases from their source JSON", () => {
     expect(FLIPBOOK_NAMES).toEqual(["thunder-ribbon-loop", "thunder-sparkle", "thunder-caster-seal", "thunder-ring-burst"]);
     for (const [i, name] of FLIPBOOK_NAMES.entries()) {
@@ -549,7 +553,7 @@ describe("646 Thunder Seal flipbooks", () => {
       console.info("646m seal raster", { samples: errors.length, maxCenterErrorPx: Math.max(...errors) });
     } finally { vi.unstubAllGlobals(); }
   }, 60_000);
-  it("keeps the composited word <=3% white and the animated seal behind opaque font faces", () => {
+  it("keeps the composited word <=3% white and the animated seal behind opaque font faces", async () => {
     const assets = libraryAssets(), glyphs = fontGlyphs();
     const tinted = (mask: HTMLCanvasElement, rgb: readonly number[]) => {
       const data = mask.getContext("2d")!.getImageData(0, 0, mask.width, mask.height).data;
@@ -586,6 +590,7 @@ describe("646 Thunder Seal flipbooks", () => {
           expect(faces.facePixels).toBeGreaterThan(0); expect(faces.changedFacePixels).toBe(0);
           expect(pixels.some((v, i) => v !== noSeal[i])).toBe(true);
         }
+        await setImmediate();
       }
       console.info("646m full composite", { samples: ratios.length, maxWhiteRatio: Math.max(...ratios), changedFacePixels: 0 });
     } finally { vi.unstubAllGlobals(); }

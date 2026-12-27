@@ -25,7 +25,7 @@ function counterSize(height: number, count: number): number {
   return Math.max(32, Math.max(20, 20 * height / 1080) * (String(count).length * .65 + .8));
 }
 
-export function offscreenFoeDirections(world: World, project: Projector, width: number, height: number, bottom = height * 930 / 1080, _seat = 0): FoeDirection[] {
+export function offscreenFoeDirections(world: World, project: Projector, width: number, height: number, bottom = height * 930 / 1080, _seat = 0, shot = false): FoeDirection[] {
   if (world.arena !== "open" || width < 96 || height < 120) return [];
   const scale = height / 1080, size = offscreenArrowSize(height);
   const cx = width / 2, cy = height / 2, inset = 72 * scale;
@@ -48,7 +48,9 @@ export function offscreenFoeDirections(world: World, project: Projector, width: 
   const direction = (group: typeof candidates): FoeDirection | null => {
     const worldX = group.reduce((sum, p) => sum + p.x, 0) / group.length;
     const worldZ = group.reduce((sum, p) => sum + p.z, 0) / group.length;
-    const p = project(worldX, 0, worldZ, { x: 0, y: 0, visible: false });
+    let yM = 0;
+    if (shot) for (let i = 0; i < group.length; i++) yM += uToM(group[i]!.b.y) / group.length;
+    const p = project(worldX, yM, worldZ, { x: 0, y: 0, visible: false });
     const dx = p.x - width / 2, dy = p.y - height / 2;
     if (!Number.isFinite(dx + dy) || (dx === 0 && dy === 0)) return null;
     const heading = Math.atan2(dy, dx);
@@ -119,7 +121,7 @@ export function colorizeArrowPixels(data: Uint8ClampedArray, hex: string): void 
 }
 
 export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanvasElement, project: Projector, seat = 0,
-  panTo?: (x: number, z: number) => void): Presenter {
+  panTo?: (x: number, z: number) => void, shotBottom?: () => number | undefined): Presenter {
   const doc = overlay.ownerDocument, win = doc.defaultView;
   const reducedMotion = win?.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
   const markers: { button: HTMLButtonElement; art: HTMLCanvasElement; count: HTMLSpanElement; point?: FoeDirection; key: string; countValue: number }[] = [];
@@ -169,9 +171,10 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
       const viewport = canvas.getBoundingClientRect(), host = overlay.getBoundingClientRect();
       const panel = (doc.querySelector("#ic-quyet .ic-bq") ?? doc.getElementById("ic-quyet"))?.getBoundingClientRect();
       const words = [...doc.querySelectorAll(".ic-bq__word-float")].map(n => n.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
-      const bottom = Math.min(viewport.height * 930 / 1080, panel && panel.height > 0 ? panel.top - viewport.top : Infinity,
+      const limit = shotBottom?.();
+      const bottom = Math.min(viewport.height * 930 / 1080, limit ?? (panel && panel.height > 0 ? panel.top - viewport.top : Infinity),
         ...words.map(r => r.top - viewport.top));
-      const directions = offscreenFoeDirections(world, project, viewport.width, viewport.height, bottom, seat);
+      const directions = offscreenFoeDirections(world, project, viewport.width, viewport.height, bottom, seat, limit !== undefined);
       const size = offscreenArrowSize(viewport.height);
       const dpr = win?.devicePixelRatio ?? 1, url = offscreenArrowArt(size, dpr);
       if (world.phase === "prep") for (const colour of Object.values(OFFSCREEN_FOE_COLOUR)) tintedArt(url, colour);

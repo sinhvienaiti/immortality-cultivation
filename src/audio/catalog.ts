@@ -370,7 +370,7 @@ export const BACKLOG_WIRING: Readonly<Record<string, { source: string; tier: num
   "kiem-ward-block": { source: "component:impact-spirit", tier: 3, gainDb: -10 },
   "kiem-dash": { source: "component:cast-wind", tier: 2, gainDb: -12 },
   "kiem-zone": { source: "component:cast", tier: 4, gainDb: -6 },
-  "kiem-ultimate": { source: "component:impact-spirit", tier: 6, gainDb: -2 },
+  "kiem-ultimate": { source: "component:impact-spirit", tier: 6, gainDb: 7.8 },
   "heart-hit": { source: "component:impact-stone-earth", tier: 3, gainDb: -10 },
   "still-mind-layer-1": { source: "proc-shield", tier: 2, gainDb: -13 },
   "still-mind-layer-2": { source: "proc-shield", tier: 2, gainDb: -11 },

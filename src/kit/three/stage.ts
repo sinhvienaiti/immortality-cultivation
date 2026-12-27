@@ -40,6 +40,8 @@ export const SPACE_LIGHTS: StageLights = {
 
 export type StageOptions = {
   quality?: VisualQuality;
+  /** Multisampling of the canvas itself. Tiers without bloom draw the scene straight to it; with bloom only a full-screen quad lands there. Default true. */
+  antialias?: boolean;
   /** Clear colour; null: transparent (the page shows through). */
   background?: THREE.ColorRepresentation | null;
   camera?: { fov?: number; near?: number; far?: number };
@@ -83,7 +85,7 @@ export class Stage3D {
     this.tiers = options.tiers ?? STAGE_TIERS;
     this.fit = options.fit ?? "canvas";
     const transparent = options.background === null;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: options.antialias ?? true, alpha: transparent, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = options.exposure ?? 1.02;

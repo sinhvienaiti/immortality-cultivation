@@ -11,6 +11,19 @@ export function captureFps(fallback) {
   return fps;
 }
 
+/** What `?four=` starts with here: the game's own default (src/content/data/skill-registry.ts). */
+export const FOUR = ["nguyet-nhan-lien-hoan", "hoi-kiem-ho-than", "frost-lance", "van-kiem"];
+/**
+ * Page code: asks the match in prep for `skill`, and stops the script when the match does not take it. Four-slot
+ * matches take `skills` (FOUR, with the skill in ô 4 unless it is there already); talisman ones the older `slot4`.
+ */
+export const takeSkill = (skill = "frost-lance", guard = "ward") => {
+  const skills = FOUR.includes(skill) ? FOUR : FOUR.map((id, i) => i === 2 ? skill : id);
+  return `(()=>{const held=()=>__ic.world().seats[0].loadout,four=held().skills!==undefined,want=${JSON.stringify(skills)};
+    const sent=__ic.send({type:'loadout',seat:0,guard:${JSON.stringify(guard)},tamPhap:'kiem-tam',...(four?{skills:want}:{slot4:${JSON.stringify(skill)}})});
+    if(!sent||(four?held().skills.join()!==want.join():held().slot4!==${JSON.stringify(skill)}))throw Error('loadout refused: '+JSON.stringify([sent,__ic.state().phase,held()]));return true;})()`;
+};
+
 // Serialize this function into each page, before the renderer loads.
 export function installClock() {
   let now = 0, serial = 0;

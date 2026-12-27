@@ -1,3 +1,5 @@
+import { eventHand, type EventPolicy } from "./run-event-hand";
+import { withRunEvents } from "../../src/app/run-event-header";
 /** S10: deterministic hands and movement over the real survival match. No learning sender. */
 import { OPEN_ARENA } from "../../src/content/open-arena";
 import { FAN_ARENA } from "../../src/content/fan-arena";
@@ -6,14 +8,15 @@ import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { registerHooks } from "node:module";
 import type { MatchDeps } from "../../src/app/app";
-import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
-import { TRIAL_LESSONS, TRIAL_TOPIC_WORDS as TRIAL_WORDS } from "../../src/content/data/trial-set";
+import { KING_HUNT } from "../../src/content/data/hunt";
+import { battleId } from "../../src/content/data/bluestone";
+import { activityStage, STAGES, THANH_THACH_AI } from "../../src/content/data/stage-m0a";
+import { TRIAL_DECK_WORDS, TRIAL_LESSONS, TRIAL_TOPIC_WORDS as TRIAL_WORDS } from "../../src/content/data/trial-set";
 import { CONSUMABLE_DEFS } from "../../src/content/data/consumables";
 import { MECHANISM_DEFS } from "../../src/content/data/mechanisms";
-import { SCHOOL_KIEM } from "../../src/content/data/school-kiem";
 import { TALISMANS } from "../../src/content/data/talismans";
 import { CARDS_RULES, CHAN_NGUYEN, CONSUMABLES, PRESETS, SIM, SURVIVAL, TALISMAN_RULES, quantizeOrigin } from "../../src/content/rules";
-import type { GradeId, ReplayEntry, SkillMode, CardId, CardOffer, LiveWord, LocalInput, LocalState, MechanismId, PointU, Preset, ReplayHeader, SimCommand, Slot4Choice, World, WordRecord } from "../../src/content/types";
+import type { GradeId, ReplayEntry, SkillMode, CardId, CardOffer, LiveWord, LocalInput, LocalState, MechanismId, PointU, Preset, ReplayHeader, SimCommand, SkillSet, Slot4Choice, World, WordRecord } from "../../src/content/types";
 import { HumanTypist, botParams, type BotId, type KeyEvent, type TypistParams } from "../../src/kit/balance/typist";
 import { createRng } from "../../src/kit/platform/rng";
 import { createLocal, drainLocalCommands, drainLocalEvents, stepLocal } from "../../src/local/index";
@@ -21,8 +24,6 @@ import { insideShape } from "../../src/local/zones";
 import { hashLocal, hashWorld, hex32 } from "../../src/sim/hash";
 import { cardValue } from "../../src/sim/card-effects";
 import { paceFor } from "../../src/sim/pace";
-import { areaVictims } from "../../src/sim/combat";
-import { groundPoint } from "../../src/sim/skills";
 import { typedTotal, supportTotal } from "../../src/sim/shares";
 import { shopOpen, upgradePrice } from "../../src/sim/shop";
 import { survivalTelegraphDef } from "../../src/sim/survival-strike";
@@ -31,6 +32,8 @@ import { createWorld, heroPos, step, stepMatch } from "../../src/sim/world";
 import { pretendRecords } from "../../src/tinh-tu/sim/lesson";
 import { answerRealm, BotTrial, pickupInput, talismanAim, talismanReady, TalismanMeter, type TrialMode } from "./survival-trial";
 import { buildDeck, groupForRecord } from "../../src/typing/deck";
+import { chooseCamp, type FeelProbe } from "./feel-probe";
+import { attackRank, slotRole, ultimateTarget, wardSlot } from "./bot-skills";
 
 // loadMatch lives with the page. Ignore its font-only imports in Node, without a DOM or source edits.
 const cssHook = registerHooks({ load: (url, context, nextLoad) => url.endsWith(".css") ? { format: "module", source: "export {};", shortCircuit: true } : nextLoad(url, context) });
@@ -40,7 +43,22 @@ cssHook.deregister();
 export type Policy = "no-type" | "stand" | "mobile";
 export const CARD_POLICIES = ["greedy-damage", "sustain-first", "random"] as const;
 export type CardPolicy = (typeof CARD_POLICIES)[number] | "none";
-export interface SurvivalOptions {
+export interface SurvivalOptions extends FeelProbe {
+  battle?: number;
+  steer?: (world: World, local: LocalState) => number;
+  wpm?: number;
+  encounter?: { policy: EventPolicy; previous: readonly string[] };
+  path?: ReplayHeader["path"];
+  spacedPractice?: boolean;
+  xd01?: {
+    choose(w: World, fallback?: LiveWord): LiveWord | undefined;
+    release(w: World): boolean;
+    observe(w: World): void;
+  };
+  activity?: ReplayHeader["activity"];
+  foes?: 2;
+  foeOnly?: import("../../src/content/types").FoeRule;
+  selectWord?: (world: World, current: LiveWord) => LiveWord;
   /** Replay probe only; omitted in every balance gate. */
   swordKey2?: "twin-pearl";
   arena?: "fan" | "open";
@@ -58,6 +76,12 @@ export interface SurvivalOptions {
   /** none types pass; omitted uses greedy-damage. No-type only receives an administrative pass. */
   cardPolicy?: CardPolicy;
   slot4?: Slot4Choice;
+  /** Four-slot match: what ô 2–5 hold. */
+  skills?: SkillSet;
+  /** What the page writes into every four-slot match since the lotus rain (22/12/2026); omitted: Ice Meteor Rain's older ticks. */
+  iceRain?: "lotus";
+  /** Myriad Swords waits for this many foes within its 17 m, or a boss; omitted: any foe, as for the older ultimate. */
+  ultimateFoes?: number;
   /** Full matches stop at 13 minutes. Tests stop at 3,600, even after an early defeat. */
   maxTicks?: number;
   minTicks?: number;
@@ -117,24 +141,38 @@ export const SURVIVAL_RECORDS: readonly WordRecord[] = TRIAL_WORDS.map((word) =>
 });
 export const MAX_TICKS = 13 * 60 * SIM.tickHz;
 
+function paceOverride(options: SurvivalOptions) {
+  return options.wpm === undefined ? {} : { wpm: options.wpm };
+}
+
 export function survivalHeader(options: SurvivalOptions): ReplayHeader {
   // CB1 compares an idle reference player, rather than changing the match pace to zero WPM.
-  const params = botParams(options.bot === "no-type" ? "standard" : options.bot);
+  const params = botParams(options.bot === "no-type" ? "standard" : options.bot, paceOverride(options));
   const deps: MatchDeps = {
     ledger: () => ({ remaining: () => 8, take: () => true, snapshot: () => ({ v: 1, entries: [] }) }),
     buildDeck, kPm: (profile) => paceFor(profile).kPm, rulesHash: matchRulesHash,
   };
   const baseHeader = loadMatch({
+    spacedPractice: options.spacedPractice,
     ...(options.skillMode === undefined ? {} : { skillMode: options.skillMode }),
     ...(options.arena ? { arena: options.arena } : {}),
-    mode: "survival", seed: options.seed, stage: THANH_THACH_AI, preset: options.preset,
-    pacing: true, loadout: { guard: "ward", tamPhap: "kiem-tam", ...(options.slot4 === undefined ? {} : { slot4: options.slot4 }) },
+    ...(options.path ? { path: options.path } : {}),
+    ...(options.iceRain ? { iceRain: options.iceRain } : {}),
+    ...(options.foes === 2 ? { foes: options.foes, foeOnly: options.foeOnly } : {}),
+    ...(options.activity ? { activity: options.activity, spawn: options.activity.id === "king-hunt" ? KING_HUNT.legs[options.activity.leg].spawn : "front" as const, skillMode: "slots" as const } : {}),
+    mode: "survival", seed: options.seed, ...(options.battle ? { spawn: "front" as const } : {}),
+    stage: options.battle ? STAGES[battleId(options.battle)]! : options.activity ? activityStage(options.activity) : THANH_THACH_AI, preset: options.preset,
+    pacing: true, loadout: { guard: "ward", tamPhap: "kiem-tam", ...(options.slot4 === undefined ? {} : { slot4: options.slot4 }), ...(options.skills === undefined ? {} : { skills: options.skills }) },
     profile: { e: params.wpm, a: Math.round(params.accuracy * 1000), cv: Math.round(params.cv * 1000) },
-    records: SURVIVAL_RECORDS, level: 2, dueCount: 0, nowMs: 10_000_000,
+    records: options.battle ? TRIAL_DECK_WORDS.map(({ en, level }) => ({
+      wordId: en, text: en, level, group: "new" as const, mastery: 0, recalls: 0,
+    })) : SURVIVAL_RECORDS, level: options.battle ? 1 : 2, dueCount: 0, nowMs: 10_000_000,
   }, deps).header;
-  const header: ReplayHeader = options.swordKey2 === undefined ? baseHeader : { ...baseHeader, swordKey2: options.swordKey2, rulesHash: matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: options.skillMode, arena: options.arena, swordKey2: options.swordKey2 }) };
+  const header: ReplayHeader = options.swordKey2 === undefined ? baseHeader : { ...baseHeader, swordKey2: options.swordKey2, rulesHash: matchRulesHash(THANH_THACH_AI, { mode: "survival", skillMode: options.skillMode, arena: options.arena, path: options.path, swordKey2: options.swordKey2 }) };
   // Script-only co-op header. The single-seat loadMatch path and rules-hash input stay untouched.
-  if(options.seats !== 2) return header;
+  if(options.seats !== 2) return options.encounter && !options.battle
+    ? withRunEvents(header, THANH_THACH_AI, { readJson: () => options.encounter!.previous, writeJson: () => true })
+    : header;
   const first=header.seats[0]!;
   return {...header,seats:[{...first,human:true},{...first,seat:1,human:true,profile:{...first.profile},kPm:paceFor({...first.profile}).kPm}]};
 }
@@ -170,8 +208,8 @@ const identity = (word: LiveWord): string => [word.index, word.born, word.wordId
 /** Read the visible ward and tells; estimate recognition and remaining keys without drawing RNG. */
 export function defensiveWard(world: World, seat: number, params = botParams("standard")): LiveWord | undefined {
   const pos = heroPos(world, seat)!;
-  const word = world.words.live.find((w) => w.seat === seat && w.slot === 3 && w.kitSlot >= 0 && !w.jammed && (w.state === "ready" || w.state === "typing"));
-  if (!word || world.seats[seat]!.loadout.guard !== "ward") return undefined;
+  const word = world.words.live.find((w) => w.seat === seat && wardSlot(world, seat, w.slot) && w.kitSlot >= 0 && !w.jammed && (w.state === "ready" || w.state === "typing"));
+  if (!word) return undefined;
   const familiarity = word.assumed || word.group === "known" ? "known" : word.group === "new" ? "new" : "learning";
   const recognize = params.recognize[familiarity];
   const crowd = world.words.live.filter((w) => w.kitSlot >= 0).length >= params.crowdAt ? 1 - params.crowdDrop : 1;
@@ -204,7 +242,11 @@ export function chooseWord(world: World, seat: number, params: TypistParams = bo
   const pos = heroPos(world, seat)!;
   const crowded = nearby(world, pos.x, pos.z) >= 4;
   const full = world.seats[seat]!.chanNguyenPm >= CHAN_NGUYEN.full * 1000;
-  const rank = (w: LiveWord): number => w.slot === 5 && full ? 0 : w.kind === "seal" ? 1 : w.slot === 3 && crowded ? 2 : w.slot === 2 ? 3 : w.slot === 4 ? 4 : w.slot === 1 ? 5 : 99;
+  const rank = (w: LiveWord): number => {
+    if (w.kind === "seal") return 1;
+    const role = slotRole(world, seat, w.slot);
+    return role === "energy" && full ? 0 : role === "guard" && crowded ? 2 : role === "attack" ? attackRank(w.slot!, 3) : role === "stream" ? 5 : 99;
+  };
   return world.words.live.filter((w) => w.seat === seat && w.kitSlot >= 0 && !w.jammed && (w.state === "ready" || w.state === "typing") && rank(w) < 99)
     .sort((a, b) => rank(a) - rank(b) || a.born - b.born || a.index - b.index)[0];
 }
@@ -248,7 +290,7 @@ export class CardHand {
     this.idle = options.bot === "no-type" || options.policy === "no-type";
     // Neither card decisions nor menu keystrokes advance the combat hand or world streams.
     this.rng = createRng((options.seed ^ 0xca4d_b07) >>> 0).ai;
-    this.typist = new HumanTypist(botParams(options.bot), createRng((options.seed ^ 0xca4d_7a9) >>> 0).ai);
+    this.typist = new HumanTypist(botParams(options.bot, paceOverride(options)), createRng((options.seed ^ 0xca4d_7a9) >>> 0).ai);
     this.stats = { policy: options.cardPolicy ?? "greedy-damage", offered: {}, chosen: {}, passed: 0, syntheticPasses: 0, attempts: [], healing: [] };
   }
   tick(world: World): SimCommand | undefined {
@@ -303,14 +345,6 @@ export class CardHand {
   }
 }
 
-/** A person presses Space when a target exists, rather than flooding rejected presses every tick. */
-function ultimateTarget(world: World, origin: PointU): boolean {
-  const effect = SCHOOL_KIEM.find((skill) => skill.slot === 5)!.effect;
-  if (effect.kind !== "ultimate") return false;
-  const radius = effect.radiusMm * SIM.uPerMm;
-  const point = groundPoint(world, null, origin, SURVIVAL.pushes.ultimate.clusterRangeMm * SIM.uPerMm, radius);
-  return point !== null && areaVictims(world, point.x, point.z, radius).length > 0;
-}
 /** One real shop command at a time, with menu time charged to the HumanTypist. */
 export function shopCommand(world: World, seat: number): SimCommand | undefined {
   if (world.cardOffer || !shopOpen(world)) return undefined;
@@ -335,12 +369,14 @@ export function shopCommand(world: World, seat: number): SimCommand | undefined 
 /** Optional probe stops only after a completed tick; normal runs keep their full horizon. */
 export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, local: LocalState) => boolean): SurvivalRun {
   if(options.skillMode === "talisman") options={...options,botAsHuman:true};
-  const header = survivalHeader(options);
-  const world = createWorld(THANH_THACH_AI, options.seed, header);
+  const original = survivalHeader(options);
+  const header = options.mask ? { ...original, feel: options.mask } : original;
+  const world = createWorld(STAGES[header.stageId]!, options.seed, header);
   const local = createLocal(0, world.stage, world.gPm, "survival");
   const botSalt = options.bot === "child" ? 11 : options.bot === "fast" ? 17 : 5;
-  const typist = new HumanTypist(botParams(options.bot, { tactics: options.policy === "no-type" ? "none" : "fair" }), createRng((options.seed ^ 0xb07b07 ^ botSalt) >>> 0).ai);
+  const typist = new HumanTypist(botParams(options.bot, { ...paceOverride(options), tactics: options.policy === "no-type" ? "none" : "fair" }), createRng((options.seed ^ 0xb07b07 ^ botSalt) >>> 0).ai);
   const cardHand = new CardHand(options);
+  const eventInput = options.encounter && eventHand(options.bot, options.seed, options.encounter.policy, options.wpm);
   const remote=options.seats===2 ? createLocal(1,world.stage,world.gPm,"survival") : undefined;
   const remoteHand=remote ? new HumanTypist(botParams(options.bot,{tactics:options.policy==="no-type"?"none":"fair"}),createRng((options.seed^0x5782_7a9)>>>0).ai) : undefined;
   let remoteTarget="", remoteQueue: {at:number;event:KeyEvent}[]=[];
@@ -393,12 +429,14 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
       const command = cardHand.tick(world);
       if (command) commands.push(command);
     } else if (active) cardHand.tick(world);
-    if (active && !world.cardOffer && options.policy === "mobile" && world.tick % 30 === 0) inputs.push({ type: "arrows", mask: mobileArrows(world, local) });
+    if (active && !world.cardOffer && options.policy === "mobile" && world.tick % 30 === 0) inputs.push({ type: "arrows", mask: options.steer?.(world, local) ?? mobileArrows(world, local) });
     if(active && meter && options.policy!=="no-type" && !world.cardOffer && world.tick%30===0) {
       const pickup=pickupInput(world,local); if(pickup) inputs.push(pickup);
       else if(local.moveTarget) inputs.push({type:"move-to",point:{x:local.x,z:local.z}});
     }
-    if (active && options.policy !== "no-type" && !world.cardOffer) {
+    const eventTyping = active && eventInput?.(world, commands);
+    if (eventTyping) { target = ""; queue = []; }
+    if (active && !eventTyping && options.policy !== "no-type" && !world.cardOffer) {
       if (shopOpen(world) && world.tick >= menuAt) {
         const command = shopCommand(world, 0);
         if (command) { commands.push(command); menuAt = world.tick + typist.lookAway(); }
@@ -406,13 +444,19 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
       const stock = world.consumables.seats[0]!;
       const pill = stock.slots.findIndex((s) => s.item === "hoi-xuan-dan" && s.count > 0);
       if (pill >= 0 && local.hp <= local.hpMax * 0.75 && local.healLeft === 0 && world.tick >= stock.cooldownUntil && !local.down) commands.push({ type: "consumable", seat: 0, slot: pill, origin, aim: null });
-      if (world.casts.prepared[0] && world.seats[0]!.chanNguyenPm >= CHAN_NGUYEN.full * 1000 && ultimateTarget(world, origin)) {
+      if (world.casts.prepared[0] && world.seats[0]!.chanNguyenPm >= CHAN_NGUYEN.full * 1000 && (options.xd01?.release(world) ?? true) && ultimateTarget(world, 0, origin, options.ultimateFoes)) {
         commands.push({ type: "ultimate", seat: 0, origin, aim: null }); ultimates += 1;
       }
       let word = world.words.live.find((w) => identity(w) === target && w.kitSlot >= 0 && !w.jammed && (w.state === "ready" || w.state === "typing"));
       const ward = world.talismans ? undefined : defensiveWard(world, 0, typist.params);
       if (ward && ward !== word) { word = ward; target = identity(ward); queue = []; }
-      if (!word) { word = chooseWord(world, 0, typist.params, local); target = word ? identity(word) : ""; queue = []; }
+      if (!word) {
+        word = chooseWord(world, 0, typist.params, local);
+        if (options.xd01) word = options.xd01.choose(world, word);
+        if (word && options.selectWord) word = options.selectWord(world, word);
+        target = word ? identity(word) : "";
+        queue = [];
+      }
       if (word && world.tick >= menuAt) {
         const router = world.words.sessions[0]!.router;
         if (queue.length === 0) {
@@ -437,7 +481,7 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
       }
     }
     if (active && world.phase === "prep") commands.push({ type: "start" });
-    if (active && !world.cardOffer && world.phase === "break" && PRESETS[world.preset].breakMs === "enter" && !commands.some((c) => c.type === "place" || c.type === "upgrade" || c.type === "buy")) commands.push({ type: "continue" });
+    if (active && !eventTyping && !world.cardOffer && world.phase === "break" && PRESETS[world.preset].breakMs === "enter" && !commands.some((c) => c.type === "place" || c.type === "upgrade" || c.type === "buy")) commands.push({ type: "continue" });
     const remoteIn:LocalInput[]=[];
     if(remote && active && world.cardOffer){remoteTarget="";remoteQueue=[];if(remote.arrows) remoteIn.push({type:"arrows",mask:0});}
     if(remote && remoteHand && active && options.policy!=="no-type" && !world.cardOffer) {
@@ -480,6 +524,8 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
       remoteOwn=drainLocalCommands(remote);
       drainLocalEvents(remote);
     }
+    if (world.feel) chooseCamp(world, commands);
+    const startMs = options.clock ? performance.now() : 0;
     if (options.profileStep || remote) {
       stepLocal(local, world, inputs, closing);
       const own = [...remoteOwn,...drainLocalCommands(local)];
@@ -494,6 +540,7 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
       step(world, fed);
       elapsed = options.profileStep ? performance.now() - start : 0;
     } else stepMatch(world, local, inputs, commands, options.recordLog ? log : undefined);
+    options.clock?.(performance.now()-startMs);
     if (active) {
       if (local.arrows) movedTicks += 1;
       const row = timings.get(wave) ?? { samples: [], maxLive: 0 };
@@ -508,6 +555,7 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
         }
       }
     }
+    options.xd01?.observe(world);
     cardHand.sampleHealing(world, local);
     for (const event of world.events.drain()) {
       if (options.measureArena && event.type === "spawn") {
@@ -591,9 +639,9 @@ export function runSurvival(options: SurvivalOptions, stopWhen?: (world: World, 
 }
 
 /** Rebuild both local layers from logged commands and seat-specific inputs; the sim receives integers only. */
-export function rebuildSurvival(run:SurvivalRun):Checkpoint {
+export function rebuildSurvival(run: SurvivalRun, observe?: (world: World) => void): Checkpoint {
   if(!run.log) throw new Error("recordLog is required for a bot rebuild");
-  const world=createWorld(THANH_THACH_AI,run.seed,run.header);
+  const world=createWorld(STAGES[run.header.stageId]!,run.seed,run.header);
   const locals=run.header.seats.map(s=>createLocal(s.seat,world.stage,world.gPm,"survival"));
   let next=0,remoteNext=0;
   while(world.tick<run.simulatedTicks){
@@ -605,7 +653,10 @@ export function rebuildSurvival(run:SurvivalRun):Checkpoint {
       if(local.seat!==0) while(remoteNext<(run.remoteInputs?.length??0) && run.remoteInputs![remoteNext]!.tick===world.tick) own.push(run.remoteInputs![remoteNext++]!.input);
       stepLocal(local,world,own,closing);drainLocalCommands(local);drainLocalEvents(local);
     }
-    const at=world.tick;step(world,commands);world.events.drain();
+    const at = world.tick;
+    step(world, commands);
+    observe?.(world);
+    world.events.drain();
     if(world.tick===at) throw new Error("Replay stalled before all trial results");
   }
   const hashes=locals.map(l=>hex32(hashLocal(l)));

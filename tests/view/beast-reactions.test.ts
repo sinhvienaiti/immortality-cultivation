@@ -61,7 +61,7 @@ function fixture(reduced = false, enabled = true, over: Partial<BeastState> = {}
 }
 
 describe("beast hit reactions (view only)", () => {
-  it("ice meteor rain v13: the lab's one hop (0.84 m under a meteor after a 32 ms hold, 0.55 m under the finish), same-hit deaths included, without moving the sim", () => {
+  it("ice meteor rain: the lab's one hop (v16's 1.45 m under a falling lotus after a 32 ms hold, 0.55 m under the finish), same-hit deaths included, without moving the sim", () => {
     for (const killed of [false, true]) for (const k of [6, 5]) {
       const f = fixture(), hop = k === 5 ? ICE_HOP_M.finish : ICE_HOP_M.rain, hold = k === 5 ? 0 : 0.032;
       f.w.seats[0]!.loadout.slot4 = "frost-lance";
@@ -271,6 +271,52 @@ describe("beast hit reactions (view only)", () => {
     expect(minMote).toBeGreaterThanOrEqual(6);
     console.info(`565b projection 1280x720: 20px body T0/T5 kick >= ${minLowKick.toFixed(3)}/${minKick.toFixed(3)} px; mote alpha>=0.1 bounds >= ${minMote.toFixed(3)} px`);
     f.dispose();
+  });
+});
+
+describe("Sword Ward v17 and Myriad Swords v13 on foes", () => {
+  const SKILLS = ["nguyet-nhan-lien-hoan", "hoi-kiem-ho-than", "frost-lance", "van-kiem"];
+  const four = (over: Partial<BeastState> = {}, reduced = false) => { const f = fixture(reduced, true, over); Object.assign(f.w.seats[0]!.loadout, { skills: SKILLS }); return f; };
+  const blade = (f: ReturnType<typeof fixture>, k: number, atX: number, pushM: number, castId = 1) => {
+    const x = f.b.x / 60, z = f.b.z / 60, base = { castId, castTick: 0, k };
+    (f.b as { x: number }).x += pushM * 60_000;
+    const fx = { tick: 1, type: "skill-fx", seat: 0, skill: "van-kiem", x: 0, z: 0, count: 1 };
+    f.actors.onEvents([{ ...fx, stage: "van-impact", van: { ...base, stage: "van-impact", x: x + atX, z, radiusMm: 3000 } },
+      { ...fx, stage: "van-hit", van: { ...base, stage: "van-hit", beast: { slot: f.b.slot, serial: f.b.serial }, x, z, toX: x + pushM * 1000, toZ: z, pushMm: pushM * 1000 } }] as unknown as SimEvent[], f.w);
+    f.w.tick += 1;
+  };
+  const drawn = (f: ReturnType<typeof fixture>) => { const p = { x: 0, y: 0, z: 0 }; f.actors.locate(f.b.slot, f.b.serial, "base", p); return p.x + f.record.knockX; };
+
+  it("flash in the skill's own colour and keep it for the kill: gold for the ward, platinum blue for the swords", () => {
+    for (const [skill, source, rgb] of [["hoi-kiem-ho-than", "slot3", [.9, .55, .2]], ["van-kiem", "slot5", [.52, .73, .9]]] as const) {
+      const f = four();
+      f.actors.onEvents([{ ...hit(f.b, source), skill } as SimEvent], f.w); f.frame(0);
+      expect(Array.from(f.probe.slice(0, 3))).toEqual(rgb.map(Math.fround));
+      f.kill(source);
+      const tint = (f.r.layers.actors.getObjectByName("beast-death-motes") as THREE.InstancedMesh).geometry.getAttribute("iTint");
+      expect([tint.getX(0), tint.getY(0), tint.getZ(0)]).toEqual(rgb.map(Math.fround));
+      f.dispose();
+    }
+  });
+
+  it("a thrown foe starts where it stood, hops only near the blade, and blades a few ticks apart never make it jump", () => {
+    const near = four(); blade(near, 3, -1000, 2.1); near.frame(0);
+    expect(drawn(near)).toBeCloseTo(0, 6); expect(near.record.lift).toBeCloseTo(0, 6);
+    near.frame(0.16); expect(near.record.lift).toBeGreaterThan(1);
+    near.frame(0.6); expect(near.record.lift).toBe(0); expect(drawn(near)).toBeCloseTo(2.1, 6); near.dispose();
+    const far = four(); blade(far, 3, -2500, 2.1); far.frame(0.16); expect(far.record.lift).toBe(0); far.dispose();
+    const great = four(); blade(great, 26, -5000, 5); great.frame(0.16); expect(great.record.lift).toBeGreaterThan(1); great.dispose();
+    const row = four(); let x = 0, y = 0, worstX = 0, worstY = 0;
+    for (let i = 0; i < 90; i += 1) {
+      if (i === 0 || i === 4 || i === 8) blade(row, i / 4, -500, 2.1);
+      row.frame(i / 60); worstX = Math.max(worstX, Math.abs(drawn(row) - x)); worstY = Math.max(worstY, Math.abs(row.record.lift - y)); x = drawn(row); y = row.record.lift;
+    }
+    expect(x).toBeCloseTo(6.3, 6); expect(worstX).toBeLessThan(0.75); expect(worstY).toBeLessThan(0.45); row.dispose();
+  });
+
+  it("kings stand, and reduced motion neither hops nor slides", () => {
+    const king = four({ boss: true, species: "thiet-boi-lang-vuong", tier: "boss" }); blade(king, 26, -1000, 0); king.frame(0.16); expect(king.record.lift).toBe(0); king.dispose();
+    const calm = four({}, true); blade(calm, 26, -1000, 5); calm.frame(0.16); expect(calm.record.lift).toBe(0); expect(calm.record.knockX).toBe(0); calm.dispose();
   });
 });
 

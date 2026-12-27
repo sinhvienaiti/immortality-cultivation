@@ -1,13 +1,13 @@
-/** Prep-only slot 4 selection. The app sends the same replayable loadout command as other loadout choices. */
+/** Prep-only slot 4 selection of matches without four slots (talisman mode, older loadouts; ui/skill-loadout.ts has the rest). The app sends the same replayable loadout command as other loadout choices. */
 import type { CommandSink, Presenter } from "../app/contracts";
-import { kiemSkill } from "../content/data/school-kiem";
+import { skillById, skillIn } from "../content/data/skill-registry";
 import type { Slot4Choice, World } from "../content/types";
 import { uiScale } from "../kit/ui/tokens";
 import { keyFor } from "./settings/model";
 import { keyCap } from "./skin";
 import { trackFocus } from "./theme/art-css";
 import { quyetBand, slot4Bounds } from "./screen-zones";
-import { slotAuraStyle } from "./slot-aura";
+import { skillAuraStyle } from "./slot-aura";
 
 export const SLOT4_CHOICES: readonly Slot4Choice[] = ["lac-kiem-tran", "nguyet-nhan-lien-hoan", "frost-lance"];
 
@@ -68,7 +68,7 @@ export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0
   const updateKeys: (() => void)[] = [];
   let previousChoice: Slot4Choice | undefined;
   const buttons = SLOT4_CHOICES.map((choice, index) => {
-    const def = kiemSkill(4, "ward", choice);
+    const { def } = skillById(choice);
     const button = doc.createElement("button");
     button.type = "button";
     button.dataset.tier = "quiet";
@@ -86,7 +86,7 @@ export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0
       button.setAttribute("aria-label", def.name + ", base cooldown " + seconds + " seconds, key " + key.textContent);
     });
     const icon = doc.createElement("img");
-    icon.src = slotAuraStyle(4, def.effect.kind).icon;
+    icon.src = skillAuraStyle(choice).icon;
     icon.alt = "";
     icon.width = icon.height = 42;
     button.append(key, icon, copy);
@@ -104,6 +104,12 @@ export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0
       panel.append(card);
     } else panel.append(button);
     return button;
+  });
+  panel.addEventListener("keydown", event => {
+    if (event.code !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const current = buttons.findIndex(button => button === doc.activeElement);
+    event.preventDefault();
+    buttons[(current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
   });
   trigger.addEventListener("click", () => {
     if (current?.phase !== "prep") return;
@@ -127,10 +133,10 @@ export function createSlot4Choice(host: HTMLElement, send: CommandSink, seat = 0
       if (trigger.hidden !== (world.phase !== "prep")) trigger.hidden = world.phase !== "prep";
       if (trigger.hidden) close();
       if (entering) place();
-      const choice = world.seats[seat]?.loadout.slot4 ?? "lac-kiem-tran";
+      const choice = skillIn(world.seats[seat]?.loadout ?? {}, 4).id as Slot4Choice;
       if (choice === previousChoice) return;
       previousChoice = choice;
-      const src = slotAuraStyle(4, kiemSkill(4, "ward", choice).effect.kind).icon;
+      const src = skillAuraStyle(choice).icon;
       if (image.getAttribute("src") !== src) image.src = src;
       buttons.forEach((button, index) => {
         const chosen = SLOT4_CHOICES[index] === choice;

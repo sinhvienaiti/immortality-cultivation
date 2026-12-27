@@ -56,11 +56,12 @@ describe("xa28 Taotie, summoned stationary boss", () => {
     expect(hashWorldHex(a.world)).toBe(hashWorldHex(b.world)); expect(hashLocalHex(a.local)).toBe(hashLocalHex(b.local));
     expect(hashedFloats(a.world)).toEqual([]); expect(hashedFloats(a.local)).toEqual([]);
   });
-  it("locks the remote hero area for a 1.5 s charge, then pulls 2.5 m in 8 m and explodes", () => {
+  it("locks the remote hero area for a 1.15 s charge, then pulls 2.5 m in 8 m and snaps shut at 1.65 s, as the film does", () => {
     const m = setup(34);
     m.until(() => m.starts().some(e => e.def === TAOTIE.pull));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.pull)!;
-    expect(t.strikeTick - t.startTick).toBe(msToTicks(1500));
+    expect(t.strikeTick - t.startTick).toBe(msToTicks(TAOTIE.pullChargeMs));
+    expect(TAOTIE.pullChargeMs + TAOTIE.pullMs).toBe(1650);
     expect(t.from).toEqual({ x: m.local.x, z: m.local.z });
     expect(Math.abs(t.from.z - m.beast.z)).toBe(mToU(34));
     const foe = (x: number) => { const b = spawnBeast(m.world, "phong-lang", "A", { wave: 0, x: t.from.x + mToU(x), z: t.from.z }); b.hardUntil = 10000; return b; };
@@ -76,31 +77,34 @@ describe("xa28 Taotie, summoned stationary boss", () => {
     expect(inside.hp).toBe(hp - 15); expect(outside.hp).toBe(outsideHp);
     expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([15]);
   });
-  it("lobs three bronze blocks to distinct locked targets, with staggered 5 m diameter waves", () => {
+  it("lobs three cauldrons round the hero, with staggered 5 m diameter waves, then all three toll on the ground between them", () => {
     const m = setup(34); m.world.boss.strikes = 1;
     m.until(() => m.starts().some(e => e.def === TAOTIE.stomp));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.stomp)!;
-    expect(t.strikeTick - t.startTick).toBe(msToTicks(2200));
+    expect(t.strikeTick - t.startTick).toBe(msToTicks(TAOTIE.stompChargeMs));
     const center = { ...t.from };
     m.until(() => m.world.tick > t.strikeTick + msToTicks(2000));
     const flights = m.starts().filter(e => e.def.startsWith("taotie-lob-"));
     expect(flights.map(e => e.strikeTick - e.tick)).toEqual([36, 54, 72]);
     const waves = m.starts().filter(e => e.def.startsWith("taotie-wave-"));
     expect(waves.map(e => e.def)).toEqual(["taotie-wave-1", "taotie-wave-2", "taotie-wave-3"]);
-    expect(waves.map(e => [e.x, e.z])).toEqual(TAOTIE.lobOffsetsMm.map(([x, z]) => [center.x / 60000 + x / 1000, center.z / 60000 + z / 1000]));
+    waves.forEach((e, i) => { const [x, z] = TAOTIE.lobOffsetsMm[i]!; expect(e.x).toBeCloseTo(center.x / 60000 + x / 1000, 6); expect(e.z).toBeCloseTo(center.z / 60000 + z / 1000, 6); });
     expect(waves.every(e => e.reachM === 2.5 && e.widthM === 5)).toBe(true);
     expect(waves[1]!.tick - waves[0]!.tick).toBe(msToTicks(300));
-    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([20, 20, 20]);
+    const toll = m.starts().find(e => e.def === TAOTIE.toll)!;
+    expect([toll.x, toll.z]).toEqual([center.x / 60000, center.z / 60000]); expect(toll.tick).toBe(waves[2]!.tick); expect(toll.strikeTick - toll.tick).toBe(msToTicks(TAOTIE.tollMs));
+    // Standing still between them: no cauldron lands on him, the toll does.
+    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([40]);
     const far = createLocal(0, stage, m.world.gPm, "survival"); far.x = center.x + mToU(8); far.z = center.z;
     const hp = far.hp; strikePlayer(far, m.world, m.events); expect(far.hp).toBe(hp);
   });
-  it("pays overlapping waves once each even when wave 2 reaches the hero before wave 1", () => {
+  it("pays a cauldron and the toll once each to a hero who stands where one lands", () => {
     const m = setup(34); m.world.boss.strikes = 1;
     m.until(() => m.starts().some(e => e.def === TAOTIE.stomp));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.stomp)!;
-    m.local.x = t.from.x + mToU(.45); m.local.z = t.from.z - mToU(1);
+    m.local.x = t.from.x + mToU(.4); m.local.z = t.from.z + mToU(4.2);
     m.until(() => m.world.tick > t.strikeTick + msToTicks(2000));
-    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([20, 20]);
+    expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([20, 40]);
     expect(m.local.taotieStrikeHits).toHaveLength(2);
   });
   it("never suppresses an older enemy strike when a remote helper or explosion lands first", () => {
@@ -129,18 +133,18 @@ describe("xa28 Taotie, summoned stationary boss", () => {
     expect(m.local.z).toBe(z); expect(m.local.taotieBeamHit).toBeUndefined();
     expect(m.events.some(e => e.type === "player-hit")).toBe(false);
   });
-  it("charges a 3.5 m straight beam for .8 s and damages only after its .6 s flight", () => {
+  it("charges a 3.5 m straight beam for 1.45 s and damages only after its .45 s way to the hero", () => {
     const m = setup(34); m.world.boss.strikes = 2;
     m.until(() => m.starts().some(e => e.def === TAOTIE.cone));
     const t = m.world.telegraphs.active.find(t => t.def === TAOTIE.cone)!;
     const locked = { ...t.to };
-    expect(t.strikeTick - t.startTick).toBe(msToTicks(800)); expect(t.widthU).toBe(mToU(3.5));
+    expect(t.strikeTick - t.startTick).toBe(msToTicks(TAOTIE.beamChargeMs)); expect(t.widthU).toBe(mToU(3.5));
     expect(inTelegraph(t, t.from.x + mToU(1.75), t.from.z + mToU(10))).toBe(true);
     expect(inTelegraph(t, t.from.x + mToU(1.751), t.from.z + mToU(10))).toBe(false);
     expect(inTelegraph(t, t.from.x, t.from.z - mToU(1))).toBe(false);
     const hp = m.local.hp, z = m.local.z;
     m.until(() => m.world.tick > t.strikeTick); expect(m.local.hp).toBe(hp);
-    m.until(() => m.world.tick > t.strikeTick + msToTicks(TAOTIE.flightMs) + msToTicks(TAOTIE.swallowMs) + 1);
+    m.until(() => m.world.tick > t.strikeTick + msToTicks(TAOTIE.beamFlightMs) + msToTicks(TAOTIE.swallowMs) + 1);
     expect(t.to).toEqual(locked); expect(z - m.local.z).toBe(mToU(2.5));
     expect(m.events.filter((e): e is EventOf<"player-hit"> => e.type === "player-hit" && !e.blocked).map(e => e.amount)).toEqual([60]);
     expect(TAOTIE_TELEGRAPHS["taotie-beam-travel"]!.strike.playerHp).toBe(TELEGRAPHS["tuong-lieu-cuu-dau-kich"]!.strike.playerHp);

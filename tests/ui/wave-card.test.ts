@@ -84,7 +84,7 @@ describe("when the card shows and what it says", () => {
     expect(cardWave("warning", 2, 6)).toBe(-1);
     expect(cardWave("break", 2, 6)).toBe(3);
     expect(cardWave("break", 6, 6)).toBe(-1);
-    expect(cardWave("lull", 6, 6)).toBe(-1);
+    expect(cardWave("lull", 6, 6)).toBe(0); // the Boss's card
     for (const phase of ["wave", "boss", "victory", "defeat"] as const) expect(cardWave(phase, 3, 6)).toBe(-1);
   });
 

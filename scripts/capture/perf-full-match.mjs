@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip, gzipSync } from "node:zlib";
 import { pipelineMeter } from "./pipeline-meter.mjs";
+import { takeSkill } from "./lib/capture-core.mjs";
 
 const out = process.env.OUT ?? "/Volumes/SS990TPRO/htdocs/typing-game-review/owner-review/2026-11-30/tu-tien/perf-full-match";
 let quality = process.env.Q ?? "medium", label = process.env.LABEL ?? "before", scenario = process.env.CASE ?? "match";
@@ -303,7 +304,7 @@ try { do {
     const ic=window.__ic,w=ic.world();w.header.devTools=true;
     // Fixture identity only: the default stage has one Wolf King; each pressure case selects its actual boss.
     w.stage.boss=${JSON.stringify(scenario === "xiangliu" ? "tuong-lieu" : "taotie")};
-    ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'});
+    ${takeSkill()};
     window.__bossFixture=setInterval(()=>{
       if(w.tick>=900&&!w.waves.bossStarted){
         window.__matchBot?.marks.push({name:'boss-summon',at:performance.now()-window.__matchMeter.started,tick:w.tick,boss:${JSON.stringify(scenario)}});
@@ -311,6 +312,7 @@ try { do {
       }
     },30);
   })()`);
+  await sleep(200); // the warm-up starts on the next frame; before it the game still says ready
   await wait("window.__ic.ready");
   console.log(JSON.stringify({ ready: await evaluate("window.__ic.state()"), browser: await send("Browser.getVersion", {}, true) }));
   await send("Input.dispatchKeyEvent", { type:"keyDown", key:"Enter", code:"Enter" });

@@ -2,10 +2,19 @@ import { el, keyCap } from "./skin";
 import { keyFor, type Keymap } from "./settings/model";
 import type { KeyAction } from "../content/rules";
 
+const navigationArt: Readonly<Record<string, string>> = {
+  "pause-resume": "play", "pause-settings": "hud-settings", "pause-know-how": "skill-book",
+  "pause-restart": "replay", "pause-quit-home": "home-gate", "state-lock": "lock",
+  "tab-general": "hud-settings", "tab-typing": "keyboard", "tab-display-theme": "monitor",
+  listen: "hud-sound", "tab-audio": "music", "tab-controls": "mouse-controls", "tab-accessibility": "accessibility",
+};
+
 export function menuIcon(doc: Document, name: string) {
   const icon = el(doc, "img", "ic-nav-icon");
   icon.alt = "";
-  icon.src = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/icons-xu04/64/" + name + ".webp";
+  const base = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/";
+  const art = navigationArt[name];
+  icon.src = base + (art ? "settings-icons/crystal/" + art : "icons-xu04/64/" + name) + ".webp";
   return icon;
 }
 
@@ -15,6 +24,7 @@ const legends = {
   shop: ["left right Item", "up down Slot", "enter Buy/Place", "upgrade Upgrade", "sell Sell", "escape Close"],
   drawer: ["shop Keyboard shop"],
   pause: ["up down Select", "enter Open", "escape Resume"],
+  confirm: ["enter Confirm", "escape Cancel"],
   help: ["escape Back"],
   rail: ["up down Tab", "right enter Open", "escape Close"],
   railBack: ["up down Tab", "right enter Open", "escape Back"],

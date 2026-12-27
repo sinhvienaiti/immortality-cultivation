@@ -588,8 +588,9 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
   const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];
   if (pickups !== null) presenters.push(pickups);
-  if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, renderer.project, seat,
-    (x, z) => edgePanFor(renderer.camera)?.panTo(x, z)));
+  if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, fx.playProject, seat,
+    (x, z) => edgePanFor(renderer.camera)?.panTo(x, z),
+    () => fx.skillCamera?.showing ? fx.skillCamera.bottom : undefined));
   const cleared = new Set<Presenter>();
   return {
     clear(won = false): void {

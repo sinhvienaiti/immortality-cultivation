@@ -23,6 +23,7 @@ import { survivalRest } from "./survival-rest";
  */
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
 import { resolveTaotie, stepTaotie, stepTaotieWaves } from "./taotie";
+import { chargeEnd, reachOf } from "./bell-wall";
 import { placeBossNearHero, stepBossBurrow } from "./boss-approach";
 import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
@@ -192,6 +193,8 @@ function startRoar(world: World, beast: BeastState, def: BossDef, phase: number)
   beast.target = chooseTarget(world, beast);
   const row = def.phases[phase - 1]!;
   state.nextSummon = row.summonEveryMs === null ? -1 : state.roarUntil + msToTicks(row.summonEveryMs);
+  // Save the single Survival call for the pack after the phase-two charge.
+  if (world.stage.battle === 6 && phase === 3) state.nextSummon = state.roarUntil;
   state.nextCharge = row.chargeEveryMs === null ? -1 : state.roarUntil;
   beast.attackAt = state.roarUntil;
 }
@@ -219,8 +222,9 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
     // Only local tests the hero and spends a ward charge for this strike.
     strikeTelegraph(world, t);
     const field = arenaBounds(world.stage);
-    beast.x = clamp(t.to.x, mmToU(field.minXMm), mmToU(field.maxXMm));
-    beast.z = clamp(t.to.z, mmToU(field.minZMm), mmToU(field.maxZMm));
+    const end = chargeEnd(world, beast, t.from, t.to);
+    beast.x = clamp(end.x, mmToU(field.minXMm), mmToU(field.maxXMm));
+    beast.z = clamp(end.z, mmToU(field.minZMm), mmToU(field.maxZMm));
     if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
     beast.cell = -1;
     return;
@@ -262,7 +266,7 @@ function stepVuong(world: World): void {
     if (vuong === null) return;
     state.beast = ref(vuong);
     state.phase = 1;
-    state.nextSummon = tick + msToTicks(def.phases[0]!.summonEveryMs ?? 0);
+    state.nextSummon = world.stage.battle === 6 ? -1 : tick + msToTicks(def.phases[0]!.summonEveryMs ?? 0);
     // A stationary summoned boss rises out of its pit first (owner 26/11): no strike in its first 3 s.
     vuong.attackAt = def.bossAct?.stationary === true ? tick + msToTicks(3000) : tick;
     // Owner 29/11 ("đẩy boss ra xa"): it rises off to the side of the hero, toward the field's centre line, so its orb
@@ -301,7 +305,7 @@ function stepVuong(world: World): void {
   }
   if (controlled(world, beast)) return;
   if (matchMode(world.header) === "survival" && beast.telegraph >= 0) return;
-  if (row.summonEveryMs !== null && (state.summonTelegraph ?? -1) < 0 && tick >= state.nextSummon) {
+  if (row.summonEveryMs !== null && state.nextSummon >= 0 && (state.summonTelegraph ?? -1) < 0 && tick >= state.nextSummon) {
     state.nextSummon = tick + msToTicks(row.summonEveryMs);
     // Not enough room or over 30 % W_Vương: the turn is skipped (no queue).
     if (callFits(world, def)) {
@@ -315,7 +319,7 @@ function stepVuong(world: World): void {
     if (!hero) return;
     const voXe = survivalTelegraphDef(act.voXe);
     if (row.attacks.includes(act.voXe) && tick >= beast.attackAt) {
-      const bite = within(beast.x, beast.z, hero.x, hero.z, mmToU(voXe.sizeMm.reach));
+      const bite = within(beast.x, beast.z, hero.x, hero.z, reachOf(world, beast, hero, mmToU(voXe.sizeMm.reach)));
       const spit = act.spit;
       const strikes = state.strikes ?? 0;
       // Owner 28/11 (Tương Liễu): every `every`-th strike, or past the bite's reach, a head spits an orb at the hero.

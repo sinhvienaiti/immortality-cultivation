@@ -30,7 +30,7 @@ it("boots the production Tĩnh Tu page to its home without survival arena state"
   const doc = new PageDocument("?wpm=35&debug=1");
   const host = doc.createElement("div");
   host.id = "tt-app";
-  for (const name of ["tt-main", "tt-keys", "tt-top-status", "tt-ime"]) {
+  for (const name of ["tt-main", "tt-view", "tt-keys", "tt-top-status", "tt-ime"]) {
     const node = doc.createElement("div");
     node.className = name;
     host.append(node);
@@ -39,7 +39,7 @@ it("boots the production Tĩnh Tu page to its home without survival arena state"
   startTinhTu(doc as unknown as Document);
   const view = doc.defaultView as unknown as { __tt: { state(): { screen: string; session: unknown } }; __ic?: unknown };
   await vi.waitFor(() => expect(view.__tt.state().screen).toBe("home"));
-  expect((host.querySelector(".tt-main") as PageNode).innerHTML).toContain('data-screen="home"');
+  expect((host.querySelector(".tt-view") as PageNode).innerHTML).toContain('data-screen="home"');
   expect(view.__tt.state().session).toBeNull();
   expect(view.__ic).toBeUndefined();
 });

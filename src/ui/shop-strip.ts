@@ -10,7 +10,7 @@
  * The click logic (`ShopStripModel`) is pure and tested in node.
  * Owner: Lane 6.
  */
-import { createShopView } from "./shop-view";
+import { carriedRows, createShopView } from "./shop-view";
 import { trackFocus } from "./theme/art-css";
 
 import type { CommandSink, FrameInfo, Presenter } from "../app/contracts";
@@ -19,6 +19,8 @@ import type { SimEvent, World } from "../content/types";
 import { canShop, isMechanism, itemName, itemPrice, linhSaOf, rowLabel, shopItems, ShopModeModel, type ShopModeModelOptions } from "./shop-mode";
 import { keyFor } from "./menu";
 import { el, keyCap, setClass, setShown, setText } from "./skin";
+
+const NO_FREE_SLOT = "No free slot";
 
 /** The strip's clicks over a ShopModeModel (pure). */
 export class ShopStripModel {
@@ -34,6 +36,11 @@ export class ShopStripModel {
     this.selected = -1;
     this.shop.pick(index);
     if (isMechanism(id)) {
+      if (!this.shop.rows().some(row => this.shop.accepts(row))) {
+        this.armed = -1;
+        this.shop.message = NO_FREE_SLOT;
+        return;
+      }
       this.armed = this.armed === index ? -1 : index;
       this.shop.message = this.armed >= 0 ? "Choose an empty slot: " + itemName(id) : "";
       return;
@@ -83,7 +90,7 @@ export interface ShopStripPresenter extends Presenter {
 }
 
 export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: number, options: ShopStripOptions = {}): ShopStripPresenter {
-  const shop = new ShopModeModel(sink, seat, options);
+  const shop = new ShopModeModel(command => { view.attempt(command); sink(command); }, seat, options);
   const model = new ShopStripModel(shop);
   const doc = host.ownerDocument;
   const root = el(doc, "section", "ic-panel ic-shop");
@@ -98,10 +105,11 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
   head.append(title);
   root.dataset.themeArt="panel";
   const view=createShopView(root,head,{
-    tab(index){model.reset();shop.pick(index);shop.message="";redraw();root.querySelector<HTMLElement>("[data-item]")?.focus()},
+    tab(index){model.reset();shop.pick(index);shop.message="";redraw();root.querySelector<HTMLElement>('[data-item="' + shopItems()[index] + '"]')?.focus()},
     item(index){model.clickItem(index);redraw()},
     row(index){model.clickRow(index);redraw()},
     act(action){model.act(action);redraw()},
+    close(){close(true)},
   });
   view.legend(map);
   const handle = el(doc,"button","ic-shop-handle");
@@ -118,13 +126,16 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
   let phase: World["phase"] | undefined;
   function close(restore = false): void {
     expanded = false;
+    shop.confirm = null;
+    shop.message = "";
     model.reset();
+    view.reset();
     setShown(root, false);
     drawnKey = "";
     handle.setAttribute("aria-expanded","false");
     if (restore) handle.focus();
   }
-  handle.addEventListener("click", () => {
+  handle.addEventListener("click", event => {
     if (handle.hidden) return;
     if (options.mode?.isOpen) { options.mode.close(); return close(true); }
     if (expanded) return close(true);
@@ -132,6 +143,7 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
     expanded = true;
     handle.setAttribute("aria-expanded","true");
     redraw();
+    root.querySelector<HTMLElement>("[data-item]")?.focus({preventScroll:true});
   });
   let drawnKey = "";
   let lastWorld: World | null = null;
@@ -142,29 +154,31 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
   };
   function draw(world: World, shown: boolean): void {
     if (!shown) {
-      if (drawnKey !== "") setShown(root, false);
+      if (drawnKey !== "") { view.reset(); setShown(root, false); }
       drawnKey = "";
       return;
     }
     const items = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
-    const rows = shop.rows();
+    const rows = carriedRows(shop.rows(), world, seat);
     const wallet = linhSaOf(world, seat);
-    const key = [model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, items.map(item => item.price).join(","), rows.map(rowLabel).join("|")].join("/");
-    if (key === drawnKey) return;
+    const key = [model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, items.map(item => item.price).join(","), rows.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
+    view.clock(world);
+    if (!view.pending && key === drawnKey) return;
     drawnKey = key;
     setShown(root, true);
     setClass(root, "is-placing", model.armed >= 0);
+    const free = !isMechanism(shopItems()[shop.item]!) || shop.rows().some(row => shop.accepts(row));
     const active = doc.activeElement as HTMLElement | null;
     const restore = active && root.contains(active) ? active.dataset : null;
     if(model.selected>=0 && !rows[model.selected]?.mech){model.selected=-1;options.onCursor?.(-1)}
     view.render({item:shop.item,held:model.armed,selected:model.selected,rows,wallet,
-      prices:items.map(i=>i.price),map,message:shop.message,confirming:!!shop.confirm});
+      prices:items.map(i=>i.price),map,message:shop.message || (free || model.selected >= 0 ? "" : NO_FREE_SLOT),
+      confirming:!!shop.confirm,refused:shop.refused,blocked:!free});
     if(restore){
       const attr=restore.action?"action":restore.row?"row":"item";
       const target=root.querySelector<HTMLElement>('[data-'+attr+'="'+restore[attr]+'"]:enabled')
         ??root.querySelector<HTMLElement>('[data-item="'+shopItems()[shop.item]+'"]');
       target?.focus({preventScroll:true});
-      if(target)view.reveal(target);
     }
   }
 

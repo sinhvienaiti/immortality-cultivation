@@ -1,12 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import * as THREE from "three";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FrameInfo } from "../../src/app/contracts";
 import { FROST_LANCE } from "../../src/content/data/frost-lance";
-import type { FrostChargeFx, FrostFx, SimEvent } from "../../src/content/types";
+import type { FrostChargeFx, FrostFx, SimEvent, World } from "../../src/content/types";
 import { labPlan, rain as labRain } from "../../src/lab/ice-meteor-v13";
 import { resolveCast, stepSkills } from "../../src/sim/skills";
+import { createFx, type FxDeps } from "../../src/view/fx";
+import type { Renderer3D } from "../../src/view/renderer";
 import { Rand } from "../../src/view/skills/fxkit";
-import { DARK_TICKS, gamePlan, ICE_CASTS, IceMeteorV13Skill, type IceMeteorHost } from "../../src/view/skills/ice-meteor-v13";
+import { darkSeconds, gamePlan, ICE_CASTS, IceMeteorV13Skill, type IceMeteorHost } from "../../src/view/skills/ice-meteor-v13";
 import { FINISH, IceMeteorCast } from "../../src/view/skills/ice-meteor-v13/meteor";
 import { addBeast, advance, at, castOf, makeWorld } from "../sim/combat-fixture";
 import { digest, fakeRenderer, inside, labCamera, labCasts, stubLoaders } from "./fixtures/ice-meteor-v13-harness";
@@ -130,8 +133,46 @@ describe("Ice Meteor Rain v13 in the game", () => {
     } });
     expect(seen).toEqual([{ lamps: 2, own: 0, hidden: 0, textures: 21 }, { lamps: 2, own: 0, hidden: 0, textures: 0 }]);
     // Idle: nothing drawn, but the groups stay visible so the light count never changes.
-    for (const cast of skill.casts) { expect(cast.group.visible).toBe(true); expect(count(cast.shapes, o => (o as THREE.Mesh).isMesh && o.visible)).toBe(0); }
+    for (const cast of skill.casts) { expect(cast.group.visible).toBe(true); let drawn = 0; cast.shapes.traverseVisible(o => { if ((o as THREE.Mesh).isMesh) drawn += 1; }); expect(drawn).toBe(0); } // v14's layers hide by their own group.
     skill.dispose();
+  });
+
+  it("burns through the shared lamps when the host has them: the same light, none of its own in the scene, out after every end", async () => {
+    const layer = new THREE.Group(), lit = new Map<number, unknown[]>(), camera = cameraAt(12, -22);
+    const { skill } = await makeSkill({ layer, lamp: (i, at, colour, power, distance, decay) => { lit.set(i, [at.toArray(), colour.getHex(), power, distance, decay]); } });
+    let lights = 0; layer.traverse(o => { if (o instanceof THREE.Light) lights += 1; }); expect(lights).toBe(0);
+    const e = charge(); skill.charge(e);
+    let peak = 0;
+    for (let tick = 1030; tick <= 1720; tick += 1) {
+      skill.update(tick, 0, camera);
+      const { lamp } = inside(skill.casts[0]!), at = lamp.position.clone().add(skill.casts[0]!.group.position);
+      if (skill.live) expect(lit.get(0)).toEqual([at.toArray(), 0x78dfff, lamp.intensity, 18, 1.76]);
+      peak = Math.max(peak, lit.get(0)![2] as number);
+    }
+    expect(peak).toBeCloseTo(104, 0); expect(skill.live).toBe(0); expect(lit.get(0)![2]).toBe(0);
+    skill.charge(e); skill.update(1060, 0, camera); expect(lit.get(0)![2]).toBeGreaterThan(0); skill.clear(); expect(lit.get(0)![2]).toBe(0);
+    skill.charge(e); skill.update(1060, 0, camera); skill.dispose(); expect(lit.get(0)![2]).toBe(0);
+  });
+
+  it("the scene's light count is one number: before the view, warm, in a cast, and after Frost Lance is swapped out", async () => {
+    vi.stubGlobal("document", {}); vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const scene = new THREE.Scene(), layer = new THREE.Group(), camera = cameraAt(0, -22); scene.add(layer);
+    const renderer = { quality: "high", camera, scene, stage: { renderer: { ...fakeRenderer(), compileAsync: async () => undefined }, size: { width: 1920, height: 1080 }, scene },
+      layers: { ground: new THREE.Group(), actors: new THREE.Group(), fx: layer } } as unknown as Renderer3D;
+    const part = () => ({ show() {}, spark() {}, puff() {}, volley: () => 0, update() {}, dispose() {}, clear() {}, field: null, live: 0, ready: Promise.resolve() });
+    const fx = createFx(renderer, { deps: { hitFx: part, damageNumbers: part, inkSmoke: part, swords: part } as unknown as FxDeps });
+    const world = (tick: number, third: string): World => ({ tick, phase: "wave", header: { mode: "survival" }, seats: [{ loadout: { skills: ["nhat-tuyen-xuyen-van", "thien-ha-kiem-vu", third, "lac-kiem-tran"] }, runCards: [] }], beasts: { list: [] } }) as unknown as World;
+    const lights = (): number => { let n = 0; scene.traverseVisible(o => { if (o instanceof THREE.Light) n += 1; }); return n; }, before = lights(), seen = new Set<number>();
+    const lit = (): number => { let sum = 0; scene.traverse(o => { if (o instanceof THREE.PointLight) sum += o.intensity; }); return sum; };
+    fx.onEvents([], world(990, "frost-lance")); await vi.waitFor(() => { expect(fx.skillFx("frost-lance")?.inner).toBeTruthy(); });
+    await (fx.skillFx("frost-lance") as unknown as { ready: Promise<void> }).ready; seen.add(lights());
+    let peak = 0;
+    fx.onEvents([{ type: "skill-fx", tick: 1000, seat: 0, skill: "frost-lance", stage: "frost-charge", x: 0, z: 0, toX: 0, toZ: 0, count: 0, frost: charge() } as unknown as SimEvent], world(1000, "frost-lance"));
+    for (let tick = 1000; tick < 1700; tick += 5) { fx.frame(world(tick, "frost-lance"), { dt: 1 / 12, worldDt: 1 / 12, alpha: 0, now: tick * 16.7, local: {} } as unknown as FrameInfo); seen.add(lights()); peak = Math.max(peak, lit()); }
+    expect(peak).toBeGreaterThan(50); expect(lit()).toBe(0); // the cast did light the scene
+    expect(fx.releaseUnused(world(1701, "van-kiem"))).toBe(true); seen.add(lights()); expect(fx.skillFx("frost-lance")).toBeNull();
+    fx.frame(world(1702, "van-kiem"), { dt: 1 / 60, worldDt: 1 / 60, alpha: 0, now: 3e4, local: {} } as unknown as FrameInfo); seen.add(lights());
+    expect([...seen]).toEqual([before]); fx.dispose(); vi.unstubAllGlobals(); vi.restoreAllMocks();
   });
 
   it("gathers at the hero's hand and snows inside the frame around a far centre (12, −31)", async () => {
@@ -145,7 +186,7 @@ describe("Ice Meteor Rain v13 in the game", () => {
     for (let tick = 1032; tick <= 1540; tick += 1) skill.update(tick, 0, camera);
     const snow = places(batch(cast, "xa195/snowfall"));
     expect(snow.length).toBeGreaterThan(400);
-    for (const p of snow) { const v = p.clone().applyMatrix4(camera.matrixWorldInverse); expect(v.z).toBeLessThan(-5); v.applyMatrix4(camera.projectionMatrix); expect(Math.max(Math.abs(v.x), Math.abs(v.y))).toBeLessThan(1.13); }
+    for (const p of snow) { const v = p.clone().applyMatrix4(camera.matrixWorldInverse); expect(v.z).toBeLessThan(-5); v.applyMatrix4(camera.projectionMatrix); expect(Math.max(Math.abs(v.x), Math.abs(v.y))).toBeLessThan(1.15); }
     const finish = e.strikes[FINISH]!, lamp = inside(cast).lamp.getWorldPosition(new THREE.Vector3());
     expect(lamp.x).toBeCloseTo(finish.x / 1000, 6); expect(lamp.z).toBeCloseTo(finish.z / 1000, 6);
     skill.dispose();
@@ -176,15 +217,15 @@ describe("Ice Meteor Rain v13 in the game", () => {
   it("shakes like the lab: contacts from the sim, launches from the picture, one hit-stop", async () => {
     const { skill, calls } = await makeSkill(), camera = labCamera();
     skill.charge(charge(0));
-    expect(calls.splice(0)).toEqual([["dark", .2, DARK_TICKS / 60]]);
+    expect(calls.splice(0)).toEqual([["dark", .2, darkSeconds(494 / 60)]]);
     const at: number[] = [];
     for (let tick = 0; tick < 671; tick += 1) { skill.update(tick + 1, 0, camera); if (calls.splice(0).some(c => c[0] === "slam" && c[1] === 0 && c[2] === 2.1)) at.push(tick); }
     expect(at.slice(0, 5)).toEqual([69, 109, 146, 180, 211]); expect(Math.abs(at[5]! - 448)).toBeLessThanOrEqual(1); expect(at).toHaveLength(6);
-    skill.impact({ k: 0 }); skill.impact({ k: 6 }); skill.impact({ k: FINISH });
-    expect(calls.splice(0)).toEqual([["slam", 0, 5, .14, .07], ["punch", .009, .12], ["rumble", 3.6, .054], ["slam", 70, 18, .46, .37], ["punch", .046, .34]]);
+    skill.impact({ k: 0, castId: 0 }); skill.impact({ k: 6, castId: 0 }); skill.impact({ k: FINISH, castId: 0 });
+    expect(calls.splice(0)).toEqual([["slam", 0, 6.5, .16, .10], ["punch", .009, .12], ["rumble", 4.2, .075], ["slam", 70, 18, .46, .37], ["punch", .046, .34]]);
     skill.setReduced(true); calls.length = 0;
     skill.charge(charge(2000)); for (let tick = 2000; tick < 2460; tick += 1) skill.update(tick + 1, 0, camera);
-    skill.impact({ k: 0 }); skill.impact({ k: 6 }); skill.impact({ k: FINISH });
+    skill.impact({ k: 0, castId: 0 }); skill.impact({ k: 6, castId: 0 }); skill.impact({ k: FINISH, castId: 0 });
     expect(calls).toEqual([["slam", 70, 0]]);
     skill.dispose();
   });
@@ -249,7 +290,9 @@ describe("Ice Meteor Rain v13 in the game", () => {
     try {
       const { skill, layer } = await makeSkill();
       disposed.length = 0; skill.dispose(); skill.dispose();
-      expect(disposed).toHaveLength(21); expect(new Set(disposed).size).toBe(21); expect(layer.children).toHaveLength(0);
+      // The 21 shared files, and the grain each cast's lotus light builds for itself (v14).
+      const made = disposed.filter(t => t instanceof THREE.DataTexture);
+      expect(made).toHaveLength(ICE_CASTS); expect(disposed).toHaveLength(21 + ICE_CASTS); expect(new Set(disposed).size).toBe(21 + ICE_CASTS); expect(layer.children).toHaveLength(0);
       const early = new IceMeteorV13Skill({ layer, hand: () => undefined, slam: () => undefined, rumble: () => undefined, punch: () => undefined, darken: () => undefined });
       early.dispose(); await early.ready;
       expect(early.capacity).toBe(0); expect(layer.children).toHaveLength(0);

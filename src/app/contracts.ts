@@ -12,6 +12,8 @@ import type { LocalInput, LocalState, Quality, SimCommand, SimEvent, World } fro
 export type { Quality } from "../content/types";
 
 export interface FrameInfo {
+  /** A menu or focus pause, distinct from hit stop. */
+  readonly paused?: boolean;
   /** Real seconds since the last frame (clamped by the loop). */
   readonly dt: number;
   /** World seconds since the last frame: dt × time scale (hit-stop slows the world, never the keys). */

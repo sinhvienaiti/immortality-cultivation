@@ -1,0 +1,182 @@
+.ic-overlay:has(.ic-run-cards:not([hidden])) { z-index: 60; }
+.ic-run-cards {
+  --body: calc(clamp(14px,1.5vh,16px) * var(--ic-text-scale,1));
+  --large: calc(clamp(24px,3vh,32px) * var(--ic-text-scale,1));
+  --title: calc(clamp(32px,4.5vh,54px) * var(--ic-text-scale,1));
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  pointer-events: auto;
+  background: var(--mist);
+  backdrop-filter: blur(16px);
+  color: var(--ink);
+  text-align: center;
+  font: 500 var(--body)/1.36 "Be Vietnam Pro", sans-serif;
+  animation: ic-fade var(--th-t-slow) ease-out;
+}
+.ic-run-cards::before,.ic-run-cards::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ic-run-cards::before { background: var(--troi) center/cover; opacity: .92; }
+.ic-run-cards::after {
+  background: radial-gradient(ellipse 60% 54% at 50% 52%,var(--wash),transparent);
+}
+.ic-run-cards__header,.ic-run-cards__footer {
+  position: absolute;
+  left: 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  width: min(92%,60em);
+  padding-block: 2em;
+  background: radial-gradient(closest-side,var(--surface) 59%,transparent);
+}
+.ic-run-cards__heading,.ic-run-cards__name {
+  font: 600 var(--title)/1.08 var(--th-font-display);
+  margin: 0;
+  text-wrap: balance;
+}
+.ic-run-cards__hint { margin: .32em 0 0; }
+.ic-run-cards__hint::after {
+  content: "";
+  display: block;
+  margin: .58em auto 0;
+  width: 22em;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,var(--nhan),transparent);
+}
+.ic-run-cards__card {
+  --rarity: var(--r1);
+  --light: 0 0 0 transparent;
+  position: absolute;
+  z-index: 2;
+  cursor: pointer;
+  perspective: 1100px;
+  border-radius: 20px;
+  transform: translateY(var(--rise));
+}
+.ic-run-cards__card[data-rarity=rare] {
+  --rarity: var(--r2);
+  --light: 0 0 34px color-mix(in srgb,var(--rarity) 65%,transparent);
+  --corner: var(--hoa-tiet);
+}
+.ic-run-cards__card[data-rarity=legendary] {
+  --rarity: var(--r3);
+  --light: 0 0 84px color-mix(in srgb,var(--rarity) 78%,transparent);
+  --corner: var(--hoa-tiet);
+}
+.ic-run-cards__turn {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform: rotateY(var(--turn));
+  transform-style: preserve-3d;
+  transition: translate var(--th-t-med) var(--th-ease-in);
+}
+.ic-run-cards__front,.ic-run-cards__back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: inherit;
+  border: 1px solid var(--vien);
+  background: var(--surface);
+  box-shadow: var(--bong),var(--light);
+}
+.ic-run-cards__back { transform: rotateY(180deg); background: var(--surface) var(--bai-lung) center/cover; }
+.ic-run-cards__front {
+  display: grid;
+  grid-template-rows: minmax(0,1fr) auto auto auto auto auto;
+  grid-template-columns: minmax(0,1fr);
+  padding-bottom: clamp(14px,2.8vh,32px);
+}
+.ic-run-cards__card:is([data-highlight=true],:focus-visible,:hover) .ic-run-cards__turn {
+  translate: 0 -14px;
+  outline: 2px solid color-mix(in srgb,var(--nhan) 58%,var(--ink));
+  box-shadow: 0 0 26px var(--quang);
+}
+.ic-run-cards__card:focus-visible { outline: none; }
+.ic-run-cards__card:focus-visible .ic-run-cards__turn { outline-offset: 2px; }
+.ic-run-cards__scene {
+  position: relative;
+  min-height: 0;
+  margin: 0 0 24px;
+  border-radius: 19px 19px 0 0;
+  background: radial-gradient(ellipse closest-side,var(--quang),transparent);
+}
+.ic-run-cards__scene::before,.ic-run-cards__scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--bai-lung) center top/100% 200%;
+  border-radius: inherit;
+  mask-image: linear-gradient(black 68%, transparent);
+}
+.ic-run-cards__scene::after {
+  inset: 0 0 auto auto;
+  width: 21%;
+  height: 32%;
+  background: var(--corner,none) right top/contain no-repeat;
+  mask-image: none;
+}
+.ic-run-cards__icon {
+  position: absolute;
+  inset: 0;
+  max-width: 64%;
+  max-height: 82%;
+  width: 230px;
+  height: 230px;
+  margin: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 14px var(--quang));
+}
+.ic-run-cards__icon[data-crop=true] { aspect-ratio: 1; width: auto; clip-path: circle(35%); }
+.ic-run-cards__rarity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .48em;
+  color: var(--ink-2);
+  text-transform: capitalize;
+}
+.ic-run-cards__seeds { color: var(--rarity); text-shadow: 0 0 8px var(--rarity); font-size: inherit; }
+.ic-run-cards__name,.ic-run-cards__description,.ic-run-cards__gloss,.ic-run-cards__word {
+  margin: 0;
+  padding-inline: 5%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  align-content: center;
+}
+.ic-run-cards__name { font-size: var(--large); line-height: 1.25; }
+.ic-run-cards__description { min-height: 2.72em; color: var(--ink-2); }
+.ic-run-cards__word {
+  font-size: var(--large);
+  font-weight: 700;
+  margin-top: .25em;
+  letter-spacing: .04em;
+  line-height: 1.42;
+}
+.ic-run-cards__typed:not(:empty) {
+  background: linear-gradient(transparent,var(--go-nen));
+  border-bottom: 3px solid var(--go-net);
+}
+.ic-run-cards__gloss { min-height: 1.36em; color: var(--ink-2); }
+.ic-run-cards__commands { display: flex; justify-content: center; gap: 2em; }
+.ic-run-cards kbd { font: 600 1em "Be Vietnam Pro",sans-serif; }
+.ic-run-cards__buffer { font-weight: 600; letter-spacing: .05em; margin-top: .56em; }
+.ic-run-cards__error { color: var(--nguy); }
+.ic-run-cards__error::before { content: "Wrong letter · "; }
+.ic-run-cards__disabled { color: var(--ink-2); }
+.ic-run-cards__disabled kbd { text-decoration: line-through; }
+html[data-motion=reduce] .ic-app .ic-run-cards { animation: ic-fade var(--th-t-fade) !important; }
+.ic-run-cards[data-reduced=true] .ic-run-cards__turn { translate: none; transition: none; }
+
+@media (min-height: 940px) {
+  .ic-run-cards { --title: calc(54px * var(--ic-text-scale,1)); }
+}
+@media (max-height: 800px) {
+  .ic-run-cards__header { translate: -50% -47%; }
+  .ic-run-cards__hint::after { margin-top: .32em; }
+}

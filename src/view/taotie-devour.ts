@@ -18,7 +18,7 @@ import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 export function createTaotieDevourFx(renderer: Renderer3D, root: THREE.Group,
   art: { hex: THREE.Texture; crack: THREE.Texture; band: THREE.Texture; glint: THREE.Texture; veins: THREE.Texture; ashBook: THREE.Texture; releaseBook: THREE.Texture; orbArt: THREE.Texture; columnBook: THREE.Texture; flowBook: THREE.Texture },
   sockets: { mouth: THREE.Object3D; cauldron: THREE.Object3D }, reduced: () => boolean) {
-  const group = new THREE.Group(); group.name = "taotie-mechanism-devour"; renderer.scene.add(group);
+  const group = new THREE.Group(); group.name = "taotie-mechanism-devour"; group.visible = false; renderer.scene.add(group);
   const geo = new THREE.PlaneGeometry(1, 1), materials: THREE.ShaderMaterial[] = [];
   function material(texture: THREE.Texture, colour: string, strength = 1) {
     const mat = taotieArt(texture, new THREE.Color(colour).multiplyScalar(strength));

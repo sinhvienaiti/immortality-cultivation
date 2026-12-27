@@ -1,12 +1,13 @@
 import { survivalRest } from "./survival-rest";
 /** Survival S3: hero seek, six-cell melee rings and bounded integer separation. */
-import { arenaBounds, clampToArena } from "./arena";
+import { arenaBounds, clampToArena, clampToField } from "./arena";
 import { SURVIVAL } from "../content/rules";
 import type { BeastActDef, BeastState, HeroPos, PointU, World } from "../content/types";
 import { insideField, stepToward } from "./beasts";
 import { dist2, isqrt, mmToU, msToTicks } from "./fixed";
 import { isBroken } from "./posture";
 import { speciesDef } from "./targeting";
+import { wallBefore, walkToWall } from "./bell-wall";
 
 const SEEK = SURVIVAL.seek;
 // Unit vectors in millionths: 0°, 60°, …; no runtime trigonometry.
@@ -81,6 +82,7 @@ export function nearestHero(world: World, beast: BeastState): number {
   let best = -1;
   let bestD = Infinity;
   for (let h = 0; h < heroes.length; h += 1) {
+    if (world.seats[h]!.downUntil > world.tick) continue;
     const hero = heroes[h]!;
     const d = dist2(beast.x, beast.z, hero.x, hero.z);
     if (d < bestD || (d === bestD && world.seats[h]!.seat < world.seats[best]!.seat)) {
@@ -99,11 +101,12 @@ function width(beast: BeastState): number {
   return beast.tier === "medium" || beast.tier === "general" ? SEEK.mediumSlots : 1;
 }
 
-function slotPoint(hero: HeroPos, slot: number, arena?: "fan" | "open"): void {
+function slotPoint(hero: HeroPos, slot: number, world: World): void {
   const radius = mmToU(SEEK.innerRingMm);
   point.x = hero.x + Math.round((RING_X[slot]! * radius) / 1_000_000);
   point.z = hero.z + Math.round((RING_Z[slot]! * radius) / 1_000_000);
-  if (arena) clampToArena(point.x, point.z, point, arena);
+  if (world.arena) clampToArena(point.x, point.z, point, world.arena);
+  else clampToField(point, world.stage.field);
 }
 
 /** One assignment pass, before any controlled/roaring/winding-up beast can skip movement. */
@@ -171,7 +174,7 @@ export function prepareSurvivalSeek(world: World): void {
           if (!owner || owner.tier !== "swarm" || owner.cluster !== beast.cluster) continue;
           clusterSlots += 1;
           if (otherHero !== h) continue;
-          slotPoint(hero, s, world.arena);
+          slotPoint(hero, s, world);
           const d = dist2(beast.x, beast.z, point.x, point.z);
           if (d < sharedD) { bestShared = s; sharedD = d; }
         }
@@ -186,7 +189,7 @@ export function prepareSurvivalSeek(world: World): void {
           if (slots[(s + offset) % SEEK.innerSlots] !== -1) { free = false; break; }
         }
         if (!free) continue;
-        slotPoint(hero, s, world.arena);
+        slotPoint(hero, s, world);
         const d = dist2(beast.x, beast.z, point.x, point.z);
         if (d < bestD) { best = s; bestD = d; }
       }
@@ -228,7 +231,9 @@ export function moveSurvivalBeast(world: World, beast: BeastState, act: BeastAct
   beast.target = null;
   const step = Math.round(beast.speedPm / 1000);
   const d = isqrt(dist2(beast.x, beast.z, hero.x, hero.z));
-  if (speciesDef(beast.species).flying) {
+  const flying = speciesDef(beast.species).flying, wall = beast.species === "nham-vien" ? null : wallBefore(world, beast, hero);
+  if (wall) return walkToWall(world, beast, wall, step, flying ? "dive" : "bite");
+  if (flying) {
     beast.mode = stepToward(beast, hero, step, mmToU(act.rangeMm)) ? "dive" : "walk";
     if (beast.mode === "dive") beast.speedPm = 0;
     if (world.arena) insideField(world, beast.x, beast.z, beast);
@@ -255,7 +260,7 @@ export function moveSurvivalBeast(world: World, beast: BeastState, act: BeastAct
   }
   const claim = world.survival?.claims[beast.slot];
   if (claim && claim.slot >= 0) {
-    slotPoint(hero, claim.slot, world.arena);
+    slotPoint(hero, claim.slot, world);
     beast.mode = stepToward(beast, point, step, 0) ? "bite" : "walk";
     if (beast.mode === "bite") beast.speedPm = 0;
     if (world.arena) insideField(world, beast.x, beast.z, beast);
@@ -300,7 +305,7 @@ function pinned(world: World, beast: BeastState): boolean {
   const claim = world.survival!.claims[beast.slot]!;
   const hero = world.heroes?.[claim.hero];
   if (!hero || claim.slot < 0) return false;
-  slotPoint(hero, claim.slot, world.arena);
+  slotPoint(hero, claim.slot, world);
   return beast.x === point.x && beast.z === point.z;
 }
 
@@ -309,7 +314,7 @@ function slideOwner(world: World, beast: BeastState, pass: number): void {
   const claim = world.survival!.claims[beast.slot]!;
   if (claim.slot < 0 || beast.speedPm <= 0 || slid[beast.slot] === pass) return;
   const hero = world.heroes![claim.hero]!;
-  slotPoint(hero, claim.slot, world.arena);
+  slotPoint(hero, claim.slot, world);
   const dx = beast.x - hero.x;
   const dz = beast.z - hero.z;
   const d = isqrt(dx * dx + dz * dz);
@@ -337,8 +342,8 @@ export function separateSurvivalBeasts(world: World): void {
   contacts.fill(0);
   slid.length = list.length;
   slid.fill(-1);
-  pairA.length = 0;
-  pairB.length = 0;
+  // Keep the backing stores. Only the prefixes written this tick are read.
+  let pairs = 0;
   // Reverse insertion makes every bucket traverse increasing pool slot.
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const b = list[i]!;
@@ -351,40 +356,47 @@ export function separateSurvivalBeasts(world: World): void {
     heads[bucket] = i;
   }
   for (const a of list) {
-    if (radii[a.slot] === 0 || contacts[a.slot]! >= SEEK.maxNeighbours) continue;
+    if (radii[a.slot] === 0) continue;
     const gx = Math.floor((a.x - minX) / cell);
     const gz = Math.floor((a.z - minZ) / cell);
-    neighbours.length = 0;
+    // The list and each bucket advance in slot order. Pop this slot even
+    // if its contacts are full: later slots only consider higher ones.
+    heads[gz * columns + gx] = next[a.slot]!;
+    if (contacts[a.slot]! >= SEEK.maxNeighbours) continue;
+    let count = 0;
     for (let z = Math.max(0, gz - 1); z <= Math.min(rows - 1, gz + 1); z += 1) {
       for (let x = Math.max(0, gx - 1); x <= Math.min(columns - 1, gx + 1); x += 1) {
         for (let j = heads[z * columns + x]!; j >= 0; j = next[j]!) {
           // Buckets are slot-ordered. Later entries cannot displace our eight lowest slots.
-          if (neighbours.length === SEEK.maxNeighbours && j >= neighbours[neighbours.length - 1]!) break;
-          if (j <= a.slot || contacts[j]! >= SEEK.maxNeighbours) continue;
+          if (count === SEEK.maxNeighbours && j >= neighbours[count - 1]!) break;
+          if (contacts[j]! >= SEEK.maxNeighbours) continue;
           const b = list[j]!;
           if (sharesCell(world, a, b)) continue;
           const radius = radii[a.slot]! + radii[b.slot]!;
           if (dist2(a.x, a.z, b.x, b.z) >= radius * radius) continue;
           // Keep only the first eight slots across all nine buckets.
           let at = 0;
-          while (at < neighbours.length && neighbours[at]! < j) at += 1;
+          while (at < count && neighbours[at]! < j) at += 1;
           if (at >= SEEK.maxNeighbours) continue;
-          const end = Math.min(neighbours.length, SEEK.maxNeighbours - 1);
+          const end = Math.min(count, SEEK.maxNeighbours - 1);
           for (let k = end; k > at; k -= 1) neighbours[k] = neighbours[k - 1]!;
           neighbours[at] = j;
+          if (count < SEEK.maxNeighbours) count += 1;
         }
       }
     }
-    for (const j of neighbours) {
+    for (let k = 0; k < count; k += 1) {
+      const j = neighbours[k]!;
       if (contacts[a.slot]! >= SEEK.maxNeighbours) break;
-      pairA.push(a.slot);
-      pairB.push(j);
+      pairA[pairs] = a.slot;
+      pairB[pairs] = j;
+      pairs += 1;
       contacts[a.slot] = contacts[a.slot]! + 1;
       contacts[j] = contacts[j]! + 1;
     }
   }
   for (let pass = 0; pass < 4; pass += 1) {
-    for (let i = 0; i < pairA.length; i += 1) {
+    for (let i = 0; i < pairs; i += 1) {
       const a = list[pairA[i]!]!;
       const b = list[pairB[i]!]!;
       let dx = b.x - a.x;

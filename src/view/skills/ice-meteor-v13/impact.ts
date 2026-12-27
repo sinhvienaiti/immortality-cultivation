@@ -1,9 +1,11 @@
 // Source: src/lab/ice-meteor-v13-impact.ts (xa195, owner-approved v13, sha256 6dcaf4ca249581f775dfe2c5f608e7abd045221c8e46821178497ff7c0f6dfe2). Picture unchanged; public URLs, optional shared maps, snow in the cast's space.
+// `bare` and `snowing` added from v16 (owner-approved v16s1, sha256 783971853517); its snow follows the play camera, which moves in the game.
 /** xa195 · contact layers have their own pools. The lab's hit tests never read them. */
 import * as T from "three";
 import { warmTextures } from "../../warm-textures";
 import { Rand } from "../fxkit";
 import { Batch, WinterArt, base, ease, fade, out, sat, vertex } from "./art";
+import { SnowField, type SnowClock } from "./snow";
 import type { Fall } from "./flight";
 
 const sword="flying-sword-v3/";
@@ -93,11 +95,15 @@ const snowfall = header + `
   uniform sampler2D flakes,soft;
   void main(){
     vec2 uv=cell(vUv,vTone.x,4.);
-    vec3 flake=mix(texture2D(flakes,uv).rgb,texture2D(soft,uv).rgb,vTone.y);
+    // 1–2 (v16): a flake close to the lens, out of focus.
+    vec3 flake=mix(texture2D(flakes,uv).rgb,vTone.y>1.?texture2D(soft,uv,2.6*(vTone.y-1.)).rgb:texture2D(soft,uv).rgb,min(1.,vTone.y));
     float a=smoothstep(.072,.84,flake.b)*vTone.w;
     if(a<.001)discard;
     gl_FragColor=vec4(mix(vec3(.39,.62,.86),vec3(.84,.89,.90),flake.g),min(.75,a));
   }`;
+
+/** Seconds the snow's frame needs to follow the camera (time constant). */
+const FOLLOW=.3;
 
 export class RainImpact {
   readonly ready:Promise<void>;
@@ -119,9 +125,17 @@ export class RainImpact {
     delay:this.rng.next(),life:this.rng.next(),size:this.rng.next(),
   }));
   private anchored=false;
+  private readonly snow=new SnowField();
+  /** Cast time of the last `snowing`. */
+  private seen=0;
+  private readonly lens=new T.Matrix4(); private readonly toLens=new T.Matrix4();
+  private readonly at=new T.Vector3(); private readonly at2=new T.Vector3(); private readonly unit=new T.Vector3();
+  private readonly turn=new T.Quaternion(); private readonly turn2=new T.Quaternion();
   private disposed=false;
   constructor(private readonly art:WinterArt,private readonly camera:T.Camera,
-    renderer:T.WebGLRenderer|null,public reduced:boolean,shared?:ImpactMaps) {
+    renderer:T.WebGLRenderer|null,public reduced:boolean,shared?:ImpactMaps,
+    /** v16: the falling look draws the front and the print itself; wider, paler puffs, no ice chips, snow from the cast on. */
+    private readonly bare=false) {
     const own=shared?null:loadImpactMaps(), maps=shared??own!.maps, {flakes}=maps;
     this.owned=own?Object.values(maps):[];
     this.waves=this.layer("pressure",16,5,new T.PlaneGeometry(1,1,40,40),
@@ -132,7 +146,7 @@ export class RainImpact {
        veinB:maps.veinB,veinF:maps.veinF},true);
     this.puffs=this.layer("snow-puff",112,6,new T.PlaneGeometry(),vertex,plume,
       {puff:maps.puff});
-    this.flakes=this.layer("snowfall",768,18,new T.PlaneGeometry(),vertex,snowfall,
+    this.flakes=this.layer("snowfall",bare?1900:768,18,new T.PlaneGeometry(),vertex,snowfall,
       {flakes,soft:maps.soft});
     this.ready=own?own.ready.then(()=>this.disposed||!renderer?undefined:warmTextures(renderer,this.owned)):Promise.resolve();
   }
@@ -155,14 +169,14 @@ export class RainImpact {
   }
 
   strike(d:Fall,k:number,t:number,cool:number) {
-    const {x,z}=d.to, a=d.seed, p=this.pose, gain=this.reduced?.6:1;
+    const {x,z}=d.to, a=d.seed, p=this.pose, gain=this.reduced?.6:1, wide=this.bare?1.4:1;
     const scale=7.7+2.2*Math.sin(a*7);
     p.rotation.set(-Math.PI/2,0,a);
     p.position.set(x,.072,z);
     p.scale.set(scale,scale*(.78+.35*Math.abs(Math.cos(3*a))),1);
     const key=(k%4)+4*((k*7+Math.floor(a*3))%16);
-    this.marks.put(p,.49*out(t/.24),fade(t,.08,1.35),(k%3?1:-1)*(1+key),cool);
-    if(t<16/60){
+    if(!this.bare) this.marks.put(p,.49*out(t/.24),fade(t,.08,1.35),(k%3?1:-1)*(1+key),cool);
+    if(t<16/60 && !this.bare){
       for(let i=0;i<2;i++){
         if(t<.032*i)continue;
         const u=sat((t-.032*i)/(16/60-.032*i));
@@ -180,11 +194,11 @@ export class RainImpact {
       const u=sat((t-.012-.051*f)/(.58+.31*f));
       if(!u||u>=1)continue;
       const r=(1.67+1.45*f)*out(u*1.65)+.42*u;
-      const w=(2.08+1.67*f)*(.35+.65*out(u*1.8));
-      p.position.set(x+r*Math.sin(dir),.39+.64*Math.sin(Math.PI*u),z+r*Math.cos(dir));
+      const w=(2.08+1.67*f)*(.35+.65*out(u*1.8))*wide;
+      p.position.set(x+r*wide*Math.sin(dir),.39+.64*Math.sin(Math.PI*u),z+r*wide*Math.cos(dir));
       p.scale.set(w,w*(.55+.24*f),1);
       p.quaternion.copy(this.camera.quaternion);p.rotateZ(.42*Math.sin(dir)+.27*u);
-      this.puffs.put(p,(j+k)%4,0,0,.79*gain*ease(u/.11)*fade(u,.19,1));
+      this.puffs.put(p,(j+k)%4,0,0,(this.bare?.42:.79)*gain*ease(u/.11)*fade(u,.19,1));
     }
     if(this.rocks.length!==2 || t<.016)return;
     for(let j=0;j<(this.reduced?6:12);j++){
@@ -202,17 +216,31 @@ export class RainImpact {
     }
   }
 
+  /** v16: snow from the cast on; `burst` is the finisher's place in the cast's space. */
+  snowing(t:number,clock:SnowClock,burst:T.Vector3) {
+    this.anchor(Math.max(0,t-this.seen)); this.seen=t;
+    const p=this.point.copy(burst).applyMatrix4(this.toLens.copy(this.origin).invert()), far=Math.max(1,-p.z);
+    this.snow.draw(this.flakes,this.origin,this.camera.quaternion,this.size,t,clock,p.x/far/this.size.x,p.y/far/this.size.y,this.reduced);
+  }
+  /** The camera's frame in the cast's space (the flakes live under its translated root, B1): taken at the first call. The lab's camera
+   * stands still; the game's follows the hero for the 12 s of a cast, so the frame goes after it, too slowly to show a kick or a roll. */
+  private anchor(dt=0) {
+    const cam=this.camera, root=this.art.root, k=this.anchored?1-Math.exp(-dt/FOLLOW):1;
+    if(k<=0) return;
+    root.updateWorldMatrix(true,false);
+    const to=this.lens.copy(root.matrixWorld).invert().multiply(cam.matrixWorld), {at,turn,at2,turn2,unit}=this;
+    const w=2/cam.projectionMatrix.elements[0]!, h=2/cam.projectionMatrix.elements[5]!;
+    if(k===1) { this.origin.copy(to); this.size.set(w,h); this.anchored=true; return; }
+    this.origin.decompose(at,turn,unit); to.decompose(at2,turn2,unit);
+    this.origin.compose(at.lerp(at2,k),turn.slerp(turn2,k),unit.set(1,1,1));
+    this.size.set(this.size.x+(w-this.size.x)*k,this.size.y+(h-this.size.y)*k);
+  }
+
   snowfall(age:number,life:number) {
     const cam=this.camera,p=this.pose;
-    // Freeze the reference frustum once. Camera kick, roll and FOV continue
+    // Freeze the reference frustum once (`bare`: see anchor). Camera kick, roll and FOV continue
     // independently. Gravity moves flakes down AND away from the lens.
-    if(!this.anchored){
-      // The flakes live under the cast's translated root: bring the camera into its space (B1).
-      const root=this.art.root; root.updateWorldMatrix(true,false);
-      this.origin.copy(root.matrixWorld).invert().multiply(cam.matrixWorld);
-      this.size.set(2/cam.projectionMatrix.elements[0]!,2/cam.projectionMatrix.elements[5]!);
-      this.anchored=true;
-    }
+    this.anchor();
     const n=this.reduced?280:this.field.length;
     for(let i=0;i<n;i++){
       const seed=this.field[i]!,f=seed.speed,g=seed.depth,h=seed.wind;
@@ -237,6 +265,6 @@ export class RainImpact {
       this.flakes.put(p,(i*13)%16,fade(g,.09,.33),0,strength*pulse*(.54+.20*f));
     }
   }
-  reset(){this.anchored=false;}
+  reset(){this.anchored=false; this.seen=0;}
   dispose(){this.disposed=true; for(const t of this.owned)t.dispose();}
 }

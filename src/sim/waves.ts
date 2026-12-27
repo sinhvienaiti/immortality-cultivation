@@ -16,11 +16,13 @@
  * minutes) and its short peaks, before any sim runs.
  * Owner: Lane 2.
  */
+import { HIDDEN_PATHS } from "../content/data/paths";
 import { BEASTS, GENERALS } from "../content/data/beasts";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { ELITES, FLOW, LOAD, PRESETS, REF_OUTPUT, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, Phase, SpeciesId, WaveDef, WaveGroupDef, WaveState, World, WorldInit } from "../content/types";
 import { survivalWaveGroups, unusedSummonGroups } from "./survival-waves";
+import { changePathPhase } from "./cultivation";
 import { directorWaveStart } from "./director";
 import { openCardOffer } from "./cards";
 import { onBreakStart } from "./shop";
@@ -52,6 +54,7 @@ export function createWaveState(init: WorldInit): WaveState {
 
 function setPhase(world: World, phase: Phase, endsAt: number, wave: number): void {
   world.phase = phase;
+  changePathPhase(world);
   world.phaseEndsAt = endsAt;
   emit(world, { type: "phase", phase, wave, endsAtTick: endsAt });
 }
@@ -110,9 +113,10 @@ export function spawnMs(world: World, ms: number): number {
 export function scheduleWave(world: World, wave: number): void {
   const def = world.stage.waves[wave - 1];
   if (!def) throw new Error("waves: stage " + world.stage.id + " has no wave " + wave);
+  const stretch = world.header.activity?.id === "hidden-paths" ? HIDDEN_PATHS.durationStretchPm : SURVIVAL.spawn.durationStretchPm;
   for (const group of matchMode(world.header) === "survival" ? survivalWaveGroups(world, wave) : def.groups) {
     const ms = spawnMs(world, group.atMs);
-    const ticks = msToTicks(matchMode(world.header) === "survival" ? mulDiv(ms, SURVIVAL.spawn.durationStretchPm, 1000) : ms);
+    const ticks = msToTicks(matchMode(world.header) === "survival" ? mulDiv(ms, stretch, 1000) : ms);
     enqueueGroup(world, group, wave, world.tick + ticks);
   }
 }
@@ -120,6 +124,7 @@ export function scheduleWave(world: World, wave: number): void {
 function beginWave(world: World): void {
   const waves = world.waves;
   waves.index += 1;
+  if (world.feel) { world.feel.progress = 0; world.feel.slots = 0; }
   const def = world.stage.waves[waves.index - 1]!;
   waves.startedAt = world.tick;
   waves.groupsTotal = matchMode(world.header) === "survival" ? survivalWaveGroups(world, waves.index).length : def.groups.length;

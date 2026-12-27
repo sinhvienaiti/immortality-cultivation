@@ -1,6 +1,6 @@
+import { gameModels } from "../game-assets";
 /** xm26 K1–K5, lab only. Authored images supply every shape; code supplies placement and time. */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Quality } from "../../content/types";
 import { clamp01, smooth01, Rand } from "./fxkit";
 
@@ -337,7 +337,7 @@ export class IceMeteorRainFx {
   }
 
   private async loadModels(): Promise<void> {
-    const loader = new GLTFLoader();
+    const loader = gameModels;
     const sources = await Promise.all(["A", "B"].map(id => loader.loadAsync(V + `ice/meteor-3d/r5/lab-8k/ice-meteor-${id}.glb`)));
     for (let i = 0; i < 6; i++) {
       const model = sources[i % 2]!.scene.clone(true), mats: THREE.MeshStandardMaterial[] = [];

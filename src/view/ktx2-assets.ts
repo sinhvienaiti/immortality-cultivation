@@ -1,10 +1,13 @@
+import { readTexture } from "./shared-files";
 import type { Mesh, MeshStandardMaterial } from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { Texture } from "three";
+import { Texture, TextureLoader, DefaultLoadingManager } from "three";
+import { approvedMaps, swordTones } from "./compressed-assets";
 import { textureTranscoder } from "../kit/three/model-loader";
 
 const base = "/assets/immortality-cultivation/";
 const approved = new Set([
+  ...approvedMaps,
   "hero/sword-fx-medium.glb",
   "fx/sword/mass/concept/sword-rain-v3/big/debris-alpha.png",
   "fx/sword/mass/lab/vfx/metal-components/sword-streak.v1-try3.alpha.png",
@@ -31,12 +34,18 @@ async function supported(url: string) {
   return caps && (caps.astcSupported || caps.bptcSupported || caps.etc2Supported || caps.dxtSupported) ? loader : null;
 }
 
-/** The encoder bakes the PNG row flip. Compressed block uploads ignore UNPACK_FLIP_Y. */
-export async function loadArt(url: string, original: (url: string) => Promise<Texture>, flipY: boolean): Promise<Texture> {
+type Transcoder = NonNullable<Awaited<ReturnType<typeof supported>>>;
+/** The encoder bakes the PNG row flip. Compressed block uploads ignore UNPACK_FLIP_Y. `read`: how the sidecar is fetched. */
+export async function loadArt(url: string, original: (url: string) => Promise<Texture>, flipY: boolean,
+  read: (loader: Transcoder, file: string) => Promise<Texture> = (loader, file) => loader.loadAsync(file)): Promise<Texture> {
   try {
     const loader = await supported(url);
     if (loader) {
-      const texture = await loader.loadAsync(url.replace(/\.png$/, ".uastc.ktx2"));
+      const file = url.replace(/\.(?:png|webp)$/, ".uastc.ktx2");
+      // The boss and its fire formation use the same blocks via two different loaders.
+      // Share only a live source. Each caller retains its own flip flag and sampler.
+      const texture = await (url === base + "fx/formation/fire/fire-ring-burst.atlas.png"
+        ? readTexture(file, () => read(loader, file)) : read(loader, file)) as Texture & { isCompressedTexture?: boolean };
       if (texture.isCompressedTexture) {
         texture.flipY = flipY;
         return texture;
@@ -54,17 +63,52 @@ export async function loadBlade(url: string, original: (url: string) => Promise<
     if (await supported(url)) {
       const model = await original(url.replace(/\.glb$/, ".uastc.glb"));
       // GLTFLoader can resolve with null maps when a texture request fails.
-      let complete = true;
+      const key = url.slice(base.length);
+      const albedoOnly = key === "fx/forge/models/stress-props/rock-boulder.glb";
+      let complete = true, textured = false;
       model.scene.traverse(node => {
         const mesh = node as Mesh;
         if (!mesh.isMesh) return;
-        const m = mesh.material as MeshStandardMaterial;
-        if (!m.map || !m.normalMap || !m.roughnessMap || !m.metalnessMap) complete = false;
+        for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as MeshStandardMaterial[]) {
+          if (!m.map || (!albedoOnly && (!m.normalMap || !m.roughnessMap || !m.metalnessMap))) complete = false;
+          if (m.map) {
+            textured = true;
+            const pair = swordTones[key];
+            if (pair) m.map.userData.bladeTones = pair;
+          }
+        }
       });
-      if (complete) return model;
+      if (complete && textured) return model;
     }
   } catch {
     // The original GLB has embedded maps and needs no transcoder.
   }
   return original(url);
+}
+
+/** Ground and formation uniforms keep the handle returned at construction.
+ * Only replace the pixel storage on completion, preserving their sampler settings.
+ * Texture.clone() preserves the subclass, including the compressed upload path. */
+class PendingArt extends Texture {
+  get isCompressedTexture(): boolean { return !!this.mipmaps?.length; }
+}
+export function loadArtHandle(url: string, ready?: () => void, failed?: () => void): Texture {
+  const target = new PendingArt();
+  target.name = url;
+  let disposed = false;
+  target.addEventListener("dispose", () => { disposed = true; });
+  DefaultLoadingManager.itemStart(url);
+  void loadArt(url, path => new TextureLoader().loadAsync(path), true).then(src => {
+    if (!disposed) {
+      target.source = src.source;
+      target.mipmaps = src.mipmaps;
+      target.format = src.format;
+      target.type = src.type;
+      target.generateMipmaps &&= src.generateMipmaps;
+      target.needsUpdate = true;
+    }
+    ready?.();
+  }, () => { DefaultLoadingManager.itemError(url); failed?.(); })
+    .finally(() => DefaultLoadingManager.itemEnd(url));
+  return target;
 }

@@ -51,7 +51,7 @@ it.each(["play","title"] as const)("owns each setting exactly once in %s",contex
     t.press("Escape","ArrowUp","Enter");
     const expected={
       general:["preset","learnMeaning"],typing:["wordStyle","letterEffect","letterTattoo","typingFx","pace"],
-      display:["theme","quality","hud","damageNumbers"],audio:["master","muted","music","effects","keyboard","keyboardVolume","voice","ui"],
+      display:["skin","quality","hud","damageNumbers"],audio:["master","muted","music","effects","keyboard","keyboardVolume","voice","ui"],
       controls:["keymap"],accessibility:["textScale","highContrastWords","keyHints","motion"],
     };
     for(const [tab,ids] of Object.entries(expected)) {
@@ -63,11 +63,32 @@ it.each(["play","title"] as const)("owns each setting exactly once in %s",contex
       for (const label of panel.querySelectorAll(".ic-setting > span:first-of-type,.ic-tab > span"))
         expect(label.textContent!.length).toBeLessThanOrEqual(label.parentElement?.dataset.setting === "highContrastWords" ? 24 : 18);
       expect(panel.textContent).not.toMatch(/Resume|Quit to/);
-      if(tab==="typing") expect(t.get("[data-setting=pace]").getAttribute("aria-disabled")).toBe(context==="title"?"true":null);
+      if(tab==="typing") expect(t.get("[data-setting=pace]").getAttribute("aria-disabled")).toBeNull();
       if(tab==="controls") expect(panel.querySelectorAll(".ic-bindings button")).toHaveLength(REMAPPABLE.length+1);
     }
   } finally {t.dispose();}
 });
+it("keeps Back usable without key hints and returns to Know-How by click, Enter or Esc", () => {
+  const t = setup();
+  try {
+    document.documentElement.dataset.keyHints = "off";
+    t.menu.open(2);
+    const opener = document.activeElement;
+    expect(opener?.textContent).toBe("Know-How");
+    for (const exit of ["click", "Enter", "Escape"]) {
+      t.press("Enter");
+      const back = t.get("button.ic-help-back");
+      expect(document.activeElement).toBe(back);
+      expect(back.textContent).toBe("Back");
+      expect(back.closest(".ic-legend,.ic-key-hint,[hidden],:disabled")).toBeNull();
+      if (exit === "click") back.click();
+      else t.press(exit);
+      expect(t.menu.isOpen).toBe(true);
+      expect(document.activeElement).toBe(opener);
+    }
+  } finally { t.dispose(); }
+});
+
 it("walks Pause, help, six tabs and nested levels by keyboard, then returns without a countdown",()=>{
   const t=setup();
   try {

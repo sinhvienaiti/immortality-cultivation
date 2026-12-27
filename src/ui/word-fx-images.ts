@@ -28,7 +28,7 @@ export function letterImages(doc: Document): Map<LetterSprite, LetterImage> {
   const images = new Map<LetterSprite, LetterImage>(); libraries.set(doc, images);
   const root = "/assets/immortality-cultivation/";
   for (const [key, url] of Object.entries({
-    glint: root + "fx/frost-lance/ice-ult/glint.png",
+    glint: root + "ui/typing-fx/glint.png",
     ember: root + "fx/xiangliu/cutin-mat/cutin-ember-drift.atlas.png",
     spark: root + "ui/thunder-seal/spark-burst-alpha.png",
     star: root + "ui/thunder-seal/glint-star-alpha.png",
@@ -55,6 +55,7 @@ export function letterImages(doc: Document): Map<LetterSprite, LetterImage> {
       } else if (key === "ember") return; // An opaque black source is never a visual fallback.
       record.ready = true;
     };
+    if (key === "glint") image.crossOrigin = "anonymous";
     image.src = url;
   }
   return images;

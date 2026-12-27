@@ -157,7 +157,7 @@ async function press(key) {
 }
 
 async function match(run) {
-  const url = "http://127.0.0.1:3026/?" + (run==="B" ? "mode=survival&arena=open&spawn=front&skills=talisman&" : "")+"debug=1&seed=1&preset=relax&review=0&speech=0";
+  const url = "http://127.0.0.1:3026/?" + (run==="B" ? "mode=survival&arena=open&spawn=front&skills=talisman&" : "mode=heart&")+"debug=1&seed=1&preset=relax&review=0&speech=0";
   const {browserContextId} = await send("Target.createBrowserContext",{},true);
   try {
     const {targetId} = await send("Target.createTarget",{url:"about:blank",browserContextId},true);

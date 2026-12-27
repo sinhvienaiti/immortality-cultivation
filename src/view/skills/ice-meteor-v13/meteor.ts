@@ -1,13 +1,16 @@
+import { gameModels } from "../../game-assets";
 // Source: src/lab/ice-meteor-v13.ts (xa195, owner-approved v13, sha256 7b45566391b6908941646a4a251b08be67bbbb3a59f92fd8b677a386484ebe3f).
+// v14's lotus light added (owner-approved v14 B, sha256 cccc24ee21ec) and the rain's body made a seam (projectile.ts).
+// v16's branches added (owner-approved v16s1, sha256 d1da1e2f8634): they run only for a look with its own contact.
 // Picture unchanged; the 41 strikes come in as a plan, the cast sits under a translated root, maps and stones can be shared.
 /** xa195 · Four converging lotuses. Only the FINISH collision owns the priority cue. */
 import * as T from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { WinterArt, base, blue, ease, fade, mint, out, sat, snow, type Maps } from "./art";
-import { Drift, Fall } from "./flight";
+import { Fall } from "./flight";
 import { RainImpact, type ImpactMaps } from "./impact";
 import { Lotus } from "./lotus";
+import type { LotusLight, LotusLightFactory } from "./lotus-light";
+import { meteorLook, type ProjectileLook, type ProjectileLookFactory } from "./projectile";
 
 /** Strike index of the four-way contact; 0–4 lead the volleys, 6–40 fill them. */
 export const FINISH=5;
@@ -38,13 +41,15 @@ export interface MeteorHost {
   release():void;
   /** World position of a contact, on the frame that first draws it. */
   impact(k:number,x:number,z:number):void;
+  /** The host burns `IceMeteorCast.lamp` itself, so the scene's light count never follows the skill. */
+  readonly lamps?:boolean;
 }
 /** Loaded once and shared by every cast; their owner disposes them. */
 export interface MeteorAssets { readonly maps:Maps; readonly impact:ImpactMaps; readonly stones:readonly T.BufferGeometry[] }
 
 export const stonePaths=["cliff-rock-a","cliff-rock-b"].map(name=>base+"models/stress-props/"+name+".glb");
 /** The two stones' shapes at unit size, positions only. */
-export function loadStones(loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)) {
+export function loadStones(loader=gameModels) {
   return Promise.all(stonePaths.map(async path=>{
     const model=await loader.loadAsync(path);
     const rock=model.scene.getObjectByProperty("isMesh",true) as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
@@ -75,7 +80,7 @@ class LotusArt extends WinterArt {
 const lift=new T.Vector3(0,1,0);
 
 export class IceMeteorCast {
-  readonly revision="xa195-v13";
+  readonly revision:string="xa195-v13";
   readonly direction="v13";
   readonly ready:Promise<void>;
   time=-1;
@@ -83,14 +88,17 @@ export class IceMeteorCast {
   readonly group=new T.Group();
   /** Everything drawn, without the lamp. */
   readonly shapes=new T.Group();
-  private readonly lamp=new T.PointLight(0x78dfff,0,18,1.76);
+  /** In the scene only without `host.lamps`; the game burns it through its four permanent lamps (skill-lamps.ts). */
+  readonly lamp=new T.PointLight(0x78dfff,0,18,1.76);
   private readonly art;
-  private readonly drift;
+  private readonly body:ProjectileLook;
   private readonly drops:Fall[];
   readonly centres;
   readonly radii;
   private gain;
   private readonly flowers;
+  /** v14's light on the lotuses, only when asked for. */
+  readonly light:LotusLight|null;
   private readonly impacts;
   private readonly palm=new T.Vector3();
   private readonly rocks:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>[]=[];
@@ -103,22 +111,24 @@ export class IceMeteorCast {
   private flashFrames=0;
   private disposed=false;
   constructor(private readonly host:MeteorHost, public reduced:boolean, renderer:T.WebGLRenderer|null,
-    private readonly onLaunch?:()=>void, assets?:MeteorAssets) {
+    private readonly onLaunch?:()=>void, assets?:MeteorAssets, light?:LotusLightFactory, body:ProjectileLookFactory=meteorLook) {
     this.gain=reduced?.6:1;
     this.drops=Array.from({length:COUNT},()=>new Fall());
     this.centres=this.drops.map(d=>d.to);
     this.radii=this.drops.map((_,k)=>k===FINISH?16:3.1);
     this.group.name=this.revision;
-    this.group.add(this.shapes,this.lamp);
+    this.group.add(this.shapes);
+    if(!host.lamps) this.group.add(this.lamp);
     host.layer.add(this.group);
     this.art=new LotusArt(this.shapes,renderer,assets?.maps);
-    this.flowers=sources.map(([x,y,z],i)=>new Lotus(this.art,host.camera,this.gain,i,x,y,z));
+    this.light=light?.(this.art,this.shapes,reduced)??null;
+    this.flowers=sources.map(([x,y,z],i)=>new Lotus(this.art,host.camera,this.gain,i,x,y,z,this.light));
     // Break the summit flash into fine ice rays using A's painted burst.
     const core=this.art.core.mesh.material;
     core.uniforms.art!.value=this.art.maps.rays;
     core.defines={BLACK:1};
-    this.drift=new Drift(this.art,host.camera,false,this.gain);
-    this.impacts=new RainImpact(this.art,host.camera,renderer,reduced,assets?.impact);
+    this.body=body(this.art,this.shapes,host.camera,this.gain,this.light);
+    this.impacts=new RainImpact(this.art,host.camera,renderer,reduced,assets?.impact,!!this.body.ownContact);
     this.ownsStones=!assets;
     if(assets) this.stones(assets.stones);
     this.ready=Promise.all([this.art.ready,assets?undefined:loadStones().then(all=>{
@@ -138,8 +148,9 @@ export class IceMeteorCast {
   /** Lighter light, snow and debris; may change during a cast. */
   setReduced(on:boolean) {
     this.reduced=this.impacts.reduced=on;
-    this.gain=this.drift.gain=on?.6:1;
+    this.gain=this.body.gain=on?.6:1;
     for(const flower of this.flowers) flower.gain=this.gain;
+    if(this.light) this.light.reduced=on;
   }
 
   /** `plan`: the finisher (k = FINISH) and the 40 rain strikes in launch order. */
@@ -151,9 +162,10 @@ export class IceMeteorCast {
     big.start=last.start; big.hit=last.hit;
     big.seed=last.seed;
     big.to.set(last.x,0,last.z);
-    this.finishCue=big.hit-RUN_UP; this.end=big.hit+AFTERMATH;
+    this.finishCue=big.hit-RUN_UP; this.end=Math.round((big.hit+AFTERMATH)*60)/60; // on the sim's own tick
     const rain=plan.filter(s=>s.k!==FINISH);
     this.cues=cueRows.map(i=>rain[i]?.start??Infinity);
+    this.light?.prepare(rain,this.finishCue);
     for(const flower of this.flowers) flower.prepare(big,this.finishCue);
     // 0..4 lead the volleys. Only index 5 represents the four-way contact.
     for(const s of rain) {
@@ -161,12 +173,17 @@ export class IceMeteorCast {
       d.start=s.start; d.hit=s.hit;
       d.seed=s.seed; d.size=s.size;
       d.to.set(s.x,0,s.z);
-      this.flowers[s.flower]!.source(d);
+      const flower=this.flowers[s.flower]!; flower.source(d);
       d.setup();
+      this.body.prepare?.(s.k,d,flower);
     }
     this.time=0;
     return true;
   }
+
+  /** Seconds after the cast: the finisher's contact and the end of the aftermath. */
+  get finishAt() { return this.drops[FINISH]!.hit; }
+  get endAt() { return this.end; }
 
   audioTime() {
     if(this.time<release) return this.time;
@@ -177,6 +194,9 @@ export class IceMeteorCast {
     while(i>0 && this.time<this.cues[i]!) i--;
     return release+STAGGER*i;
   }
+
+  /** 0–2: how hard rain strike `k` lands (0 for a look that has no ranks). */
+  rank(k:number) { return this.body.rank?.(k)??0; }
 
   waveRadius(k:number) {
     const age=this.time-this.drops[k]!.hit;
@@ -218,9 +238,12 @@ export class IceMeteorCast {
     if(t<1.63) this.charge(t);
     const big=this.drops[FINISH]!, after=t-big.hit;
     for(const flower of this.flowers) flower.draw(t);
+    this.body.begin?.(t);
+    this.light?.update(t,this.flowers,big.start,big.hit);
     if(after>=0) this.flowers[0]!.ground(big,after,fade(after,1.62,this.end-big.hit));
     for(let k=0;k<this.drops.length;k++) {
       const d=this.drops[k]!;
+      if(k!==FINISH) this.body.travel?.(k,t);
       if(!this.radii[k] || t<d.start) continue;
       const age=t-d.hit;
       const launch=k===FINISH?this.finishCue:d.start;
@@ -231,7 +254,7 @@ export class IceMeteorCast {
         this.art.flare.stamp(p.x,p.y,p.z,scale,scale*.68,0,snow,f,this.host.camera);
         this.art.glow.stamp(p.x,p.y,p.z,scale,scale,0,blue,.36*f,this.host.camera);
       }
-      if(k!==FINISH && age<.14) this.drift.travel(d,t,false);
+      if(k!==FINISH && age<this.body.linger) this.body.draw(d,t);
       if(age<0) continue;
       if(prev<d.hit) {
         if(k===FINISH) {
@@ -242,7 +265,9 @@ export class IceMeteorCast {
       this.contact(d,k,age);
     }
     for(const m of this.rocks) {m.visible=m.count>0; m.instanceMatrix.needsUpdate=true;}
+    if(this.body.ownContact) this.impacts.snowing(t,{gather:big.start,hit:big.hit,end:this.end},big.to);
     if(after>=0) this.impacts.snowfall(after,this.end-big.hit);
+    this.body.flush?.(t);
     for(const b of this.art.batches) b.flush();
   }
 
@@ -254,16 +279,19 @@ export class IceMeteorCast {
     const angle=d.seed;
     const w=r*(big?3.68:3.32+.42*Math.sin(angle*4));
     const depth=w*(big?1:.91+.18*Math.cos(3*angle));
-    a.shade.stamp(x,.039,z,w,depth,angle,0x051230,1,undefined,.86*cool);
-    a.frost.stamp(x,.047,z,w*open,depth*open,angle,0x3655aa,.72,undefined,.72*cool);
+    const bare=!big&&!!this.body.ownContact; // its own print lies on the paving, not on a blue pool
+    a.shade.stamp(x,.039,z,w,depth,angle,0x051230,bare?.22:1,undefined,(bare?.46:.86)*cool);
+    a.frost.stamp(x,.047,z,w*open,depth*open,angle,0x3655aa,.72,undefined,(bare?.24:.72)*cool);
     if(big) a.fissure.stamp(x,.064,z,w*.83,depth*.83,angle,mint,cool*(.52+.38*cold),undefined,.49*open);
     a.floor.stamp(x,.053,z,w,w,0,blue,cold*(big?.21:.091));
     const pulse=fade(age,0,big?.43:.21)*this.gain;
     const scale=(this.reduced?.8:1)*r;
     if(!big) {
       this.impacts.strike(d,k,age,cool);
-      a.glow.stamp(x,.75,z,2*scale,1.41*scale,0,mint,pulse*.31,cam);
-      a.spray.stamp(x+.9,.78,z,6.6,3.1,-.35+angle*.08,mint,.46*pulse,cam);
+      this.body.shatter?.(k,age,cool);
+      const own=bare?.4:1; // its own flash has a shape: no round glow over it
+      a.glow.stamp(x,.75,z,2*scale,1.41*scale,0,mint,pulse*.31*own,cam);
+      a.spray.stamp(x+.9,.78,z,6.6,3.1,-.35+angle*.08,mint,.46*pulse*own,cam);
     } else {
       const shock=this.waveRadius(FINISH)*3.21;
       a.shock.stamp(x,.092,z,shock,shock,-age,0x77dcff,fade(age,.28,.78)*.79);
@@ -338,14 +366,14 @@ export class IceMeteorCast {
   }
 
   clear() {
-    this.impacts.reset();
+    this.impacts.reset(); this.light?.clear(); this.body.clear?.();
     this.flashFrames=0; this.time=-1; this.lamp.intensity=0;
     for(const m of this.rocks) {m.count=0; m.visible=false;}
     for(const b of this.art.batches) { b.reset(); b.flush(); }
   }
   dispose() {
     this.clear(); this.disposed=true;
-    this.group.removeFromParent();this.art.dispose();this.impacts.dispose();
+    this.group.removeFromParent();this.art.dispose();this.impacts.dispose();this.light?.dispose();this.body.dispose?.();
     for(const m of this.rocks) {m.dispose(); if(this.ownsStones) m.geometry.dispose(); m.material.dispose();}
   }
 }

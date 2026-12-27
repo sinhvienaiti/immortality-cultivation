@@ -5,7 +5,9 @@ import type { Rect } from "./screen-zones";
 import { paintedImage, place, setImageSource, WINGS_ART } from "./talisman-pouch";
 import { HUD_WINGS_CSS } from "./styles/hud-wings-css";
 
-const ICONS = ["flying-sword", "sword-qi-strike", "returning-sword-guard", "falling-sword-array"];
+import { skillAuraStyle } from "./slot-aura";
+
+const ICONS = ["phi-kiem", "ngu-kiem-quyet", "hoi-kiem-ho-than", "lac-kiem-tran"] as const;
 const GRADE_ART: Readonly<Record<GradeId, string>> = {
   "heaven-sent": "grade-gold", mastery: "grade-jade", adept: "grade-blue", novice: "grade-silver", backlash: "grade-silver",
 };
@@ -46,7 +48,7 @@ export function createHudWings(root: HTMLElement, cells: readonly HTMLElement[])
   const nodes = cells.slice(0, 4).map((cell, i) => {
     cell.classList.toggle("ic-wing-slot", true); cell.dataset.keepout = "";
     const shadow = paintedImage(doc, "ic-wing-shadow", WINGS_ART + "word-haze.png");
-    const icon = paintedImage(doc, "ic-wing-icon", WINGS_ART + `jewel-crest-${ICONS[i]}.png`);
+    const icon = paintedImage(doc, "ic-wing-icon", skillAuraStyle(ICONS[i]!).icon);
     const edge = paintedImage(doc, "ic-wing-edge", WINGS_ART + "slot-edge-round.png");
     const cooldown = paintedImage(doc, "ic-wing-cooldown", WINGS_ART + "slot-edge-round.png");
     const grades = Array.from({ length: 3 }, () => paintedImage(doc, "ic-wing-grade", WINGS_ART + "grade-silver.png"));

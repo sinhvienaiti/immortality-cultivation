@@ -3,8 +3,9 @@ import { debugVisibleCounts } from "./fxkit";
 import * as THREE from "three";
 import type { FrameInfo } from "../../app/contracts";
 import { HERO_ASSETS } from "../../content/hero-assets";
-import { SCHOOL_ELEMENT, kiemSkill } from "../../content/data/school-kiem";
-import type { SimEvent, World } from "../../content/types";
+import { SCHOOL_ELEMENT } from "../../content/data/school-kiem";
+import { skillById, skillIn } from "../../content/data/skill-registry";
+import type { SimEvent, SlotId, World } from "../../content/types";
 import { mmToU, mulDiv, uToM } from "../../sim/fixed";
 import { heroArea } from "../../sim/skill-area";
 import { cardParam } from "../../sim/card-effects";
@@ -12,6 +13,7 @@ import type { BeastAnchor, Point3 } from "../actors";
 import type { Renderer3D } from "../renderer";
 import { DamageCompiler } from "../damage-compile";
 import { createSkillNumbers, type SkillNumbers } from "../hitfx";
+import { SceneDim } from "../scene-dim";
 import { ScreenFx } from "../screen-fx";
 import type { SwordPool, SwordPoseVisitor } from "../swords";
 import { WindSilkMantle } from "./aura-mantle";
@@ -20,8 +22,8 @@ import { ElementStage } from "./element-stage";
 import { METAL } from "./element-metal";
 import { GroundDecalPool } from "./ground-decals";
 import { SwordAura } from "./sword-aura";
-import { SWORD_LIGHT } from "./sword-material";
 import { SwordGroundArt } from "./sword-ground-art";
+import { hitSkill, SKILL_VIEWS, SkillActivity } from "./skill-views";
 import { SwordCommandFx } from "./sword-command-fx";
 import { SWORD_COMPONENTS } from "./sword-components-flag";
 import { warmTextures } from "../warm-textures";
@@ -31,7 +33,12 @@ import { DEFAULT_WEAPON, weaponById } from "./weapons";
 
 const BASE = "/assets/immortality-cultivation/fx/sword/";
 const SLOTS: readonly SwordSlot[] = ["auto", "k1", "k2", "guard", "k4", "k5"];
+/** Palette of a hit family's number. */
 const SOURCES: Readonly<Record<string, SwordSlot>> = { auto: "auto", slot1: "k1", slot2: "k2", slot4: "k4", slot5: "k5" };
+/** Hits without a skill of their own (cards, old records) count to their family's last cast. */
+const SOURCE_SKILL: Readonly<Record<string, string>> = { auto: "phi-kiem", slot1: "ngu-kiem-quyet", slot2: "nhat-tuyen-xuyen-van", slot5: "thien-ha-kiem-vu" };
+/** The skills whose picture is still this bridge's; every other row of skill-views.ts draws itself. */
+const DRAWN: Readonly<Record<string, SwordSlot>> = { "phi-kiem": "auto", "ngu-kiem-quyet": "k1", "thien-ha-kiem-vu": "k5" };
 const POSES = 600, STRIDE = 13;
 export interface SwordFxBridgeOptions {
   readonly seat: number;
@@ -42,6 +49,8 @@ export interface SwordFxBridgeOptions {
   /** Optional skill jolt: wider, longer camera shake (fx.ts), for skill landings the owner asked to hit harder. */
   readonly jolt?: (amount: number) => void;
   readonly hitStop: (milliseconds: number) => void;
+  /** The match's world light (skill-stage.ts); the bridge makes its own without one. */
+  readonly dim?: SceneDim;
 }
 
 /** World indices are stable beast slots. Reads refresh every frame; all mutations belong to sim/actors. */
@@ -104,9 +113,10 @@ export class SwordFxBridge {
   private readonly ground = new SwordGroundArt();
   /** Components (06/12): Sword Command (ô 1) from the approved Metal parts; replaces the old k1 path when loaded. */
   private command: SwordCommandFx | null = null;
+  /** The same swords for the three selves of Mirror Selves, made when the hero brings that skill. */
+  private selves: { readonly fx: SwordCommandFx; readonly from: THREE.Vector3; ready: boolean; last: number }[] | null = null;
   private readonly screen: ScreenFx;
-  /** The world's lights as they were before the dimming (null: not dimmed). */
-  private dimmed: { readonly lights: readonly { readonly light: THREE.Light; readonly base: number }[]; readonly environment: number } | null = null;
+  private sceneDim: SceneDim | undefined;
   private readonly numbers: SkillNumbers;
   private readonly compiler: DamageCompiler;
   private readonly attackOf = new Map<string, number>();
@@ -129,15 +139,10 @@ export class SwordFxBridge {
   private disposed = false;
   private activeSlot: SwordSlot | null = null;
   private rain = { tick: -1000, x: 0, z: 0, r: 9, beat: false };
-  private dimUntil = -1;
+  private readonly activity = new SkillActivity();
   private backdrop = 1;
   private visualTime = 0;
   private readonly releasedAt = new Float64Array(POSES);
-  private legacyPresence: THREE.Object3D | undefined;
-  private readonly idleLights: THREE.Object3D[] = [];
-  private legacyDisc: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
-  private readonly discColour = new THREE.Color();
-  private readonly discEmission = new THREE.Color();
 
   /** LineVolleyFx calls after writing the exact blade matrix. Its existing models/path/wake stay in place. */
   readonly lineSword: SwordPoseVisitor = (id, gen, kind, x, y, z, dx, dy, dz, blade, age, alpha) => {
@@ -191,7 +196,7 @@ export class SwordFxBridge {
       // PlayerView already plays the slot-specific authored clip on the same resolved cast.
       play() {}, moveCaster() {}, pull() {}, struck() {},
     };
-    this.fx = new SwordSkillFx(this.host, textures, renderer.quality, { externalSwords: POSES, impactRays: texture("impact/radial-rays-mask") });
+    this.fx = new SwordSkillFx(this.host, textures, renderer.quality, { externalSwords: POSES, impactRays: texture("impact/sword-qi-burst") });
     this.stage = new ElementStage({layer: this.group, camera: renderer.camera, quality: renderer.quality,
       textures, texture, vfxBase: "/assets/immortality-cultivation/fx/"});
     this.aura = new SwordAura(renderer.quality);
@@ -230,27 +235,25 @@ export class SwordFxBridge {
   /**
    * The lab's cast dimming (skills-main.ts worldLight): the world's lights and image-based light step down, effects
    * keep theirs, and the pass adds a vignette. Only the ice meteor rain asks for it. `(0, 0)` lifts it now.
+   * The light itself is SceneDim's: with a sword skill on stage too, the darker of the two holds.
    */
   darkenWorld(strength: number, seconds: number): void {
     if (strength > 0) this.screen.darken(strength, seconds, this.screen.darkness);
     else this.screen.liftDark();
   }
+  /** The same dimming held at `level` until it is set to 0; `desat` drains the world's colour with it (the lab: none). */
+  holdWorldDark(level: number, desat = 0): void { this.screen.holdDark(level, desat); }
   /** The dimming alone, for a won match whose last ice rain is still fading: `frame` no longer runs. */
   fadeWorld(dt: number): void {
     if (!this.enabled) return;
     this.screen.advance(dt); this.screen.update(dt, this.renderer.camera);
   }
+  /** A skill that takes the frame's grade (Sword Ward, Myriad Swords, Frost Lance) is on screen. */
+  private get bigSkillOn(): boolean { return this.dim.levels.grade > 0.05; }
+  private get dim(): SceneDim { return this.sceneDim ??= this.options?.dim ?? new SceneDim(this.renderer); }
+  /** ScreenFx's level: one client of the world's light among the skills. The unlit props, sky and fog step down with the lights. */
   private worldLight(k: number): void {
-    const { stage, scene } = this.renderer;
-    if (this.dimmed === null) {
-      if (k === 1) return;
-      this.dimmed = { lights: [stage.hemisphere, stage.keyLight, ...stage.rimLights].map(light => ({ light, base: light.intensity })), environment: scene.environmentIntensity };
-    }
-    for (const { light, base } of this.dimmed.lights) light.intensity = base * k;
-    scene.environmentIntensity = this.dimmed.environment * k;
-    // The real skill swords keep the scene's normal light on the darkened field (sword-material.ts).
-    SWORD_LIGHT.value = k === 1 ? 1 : 1 / Math.max(0.3, k);
-    if (k === 1) this.dimmed = null;
+    if (k === 1) this.dim.drop("screen-fx"); else this.dim.ask("screen-fx", { light: k, props: k, sky: k });
   }
   ready(): Promise<void> { return this.readyPromise; }
   private sampleCaster(): void {
@@ -266,37 +269,38 @@ export class SwordFxBridge {
     if (!this.enabled) return;
     for (const e of events) if (("seat" in e && e.seat === this.options.seat) || e.type === "death") {
       if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
-        const id = ++this.attackSerial; this.attackOf.set(`slot${e.slot}`, id);
-        const crescent = e.slot === 4 && world.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
-        // Crescent Barrage burns on the ground until 8.5 s (lab w1): hold the dim until its fire is out.
-        const array = e.slot === 4 && (world.seats[this.options.seat]?.loadout.slot4 ?? "lac-kiem-tran") === "lac-kiem-tran";
-        if (this.slot(world, e.slot) || crescent || array)
-          this.dimUntil = Math.max(this.dimUntil, e.tick + (array ? 540 : crescent ? 510 : e.slot >= 3 ? 300 : e.slot === 2 ? 120 : 40));
-        if (e.slot === 2 || e.slot === 4 || e.slot === 5) this.compiler.headline(id);
+        const id = ++this.attackSerial, entry = e.skill ? skillById(e.skill) : skillIn(world.seats[this.options.seat]?.loadout ?? {}, e.slot);
+        this.attackOf.set(entry?.id ?? `slot${e.slot}`, id);
+        if (entry) { if (entry.role !== "basic" || !this.command) this.activity.cast(entry.id, e.tick); if (entry.role === "attack" || entry.role === "energy") this.compiler.headline(id); }
       } else if (e.type === "skill-fx" && e.stage === "auto") {
-        this.attackOf.set("auto", ++this.attackSerial); this.dimUntil = Math.max(this.dimUntil, e.tick + 45);
+        this.attackOf.set("phi-kiem", ++this.attackSerial); this.activity.cast("phi-kiem", e.tick);
       }
       this.pending.push(e);
     }
   }
+  /** True when this bridge draws the contact, so fx.ts adds no spark of its own. */
   ownsHit(event: Extract<SimEvent, { type: "hit" }>): boolean {
-    if (!this.enabled || event.seat !== this.options.seat || !SOURCES[event.source]) return false;
-    return event.source !== "slot4" || this.slot(this.world!, 4) === "k4";
+    return this.enabled && event.seat === this.options.seat && SOURCES[event.source] !== undefined && event.source !== "slot4" && !this.drawnElsewhere(event);
+  }
+  private drawnElsewhere(event: Extract<SimEvent, { type: "hit" }>): boolean {
+    const id = hitSkill(event, this.world?.seats[this.options.seat]?.loadout);
+    return id !== undefined && SKILL_VIEWS[id as keyof typeof SKILL_VIEWS]?.ownFx === true;
   }
   /** The same compiler as the lab: at most eight labels; every real damage value is retained in its total. */
   number(event: Extract<SimEvent, { type: "hit" }>, at: Point3): boolean {
     if (!this.enabled || event.seat !== this.options.seat || !SOURCES[event.source]) return false;
-    if (event.source === "slot4" && this.world?.seats[this.options.seat]?.loadout.slot4 === "frost-lance") return false;
+    const id = hitSkill(event, this.world?.seats[this.options.seat]?.loadout);
+    if (id === "frost-lance" || id === "van-kiem") return false; // fx.ts shows one number per blow
     const slot = SOURCES[event.source]!;
-    const attack = this.attackOf.get(event.source) ?? this.attackSerial;
+    const attack = this.attackOf.get(id ?? SOURCE_SKILL[event.source] ?? "") ?? this.attackSerial;
     this.compiler.add(attack, event.beast.serial, event.amount, event.grade === "perfect" || event.grade === "flash",
       at.x + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[0]!,
       at.y + 0.2, at.z + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[2]!, this.fx.paletteOf(slot).flashHex, this.targets.tier(event.beast.slot), 0.15, event.tier >= 4);
     return true;
   }
   /** Sword Command: the cast's queued swords (hit ticks) and where they converge (the splash point, else ~10 m on). */
-  private fireCommand(world: World, actionId: number): void {
-    const strikes = world.skills.strikes.filter(q => q.actionId === actionId && q.source === "slot1" && q.seat === this.options.seat);
+  private fireCommand(world: World, actionId: number, self?: number): void {
+    const strikes = world.skills.strikes.filter(q => q.actionId === actionId && q.source === "slot1" && q.seat === this.options.seat && q.echo === self);
     if (!strikes.length) return;
     const first = strikes[0]!, fx = uToM(first.at.x), fz = uToM(first.at.z);
     let tx: number, tz: number;
@@ -305,17 +309,30 @@ export class SwordFxBridge {
     // A boss at the converge point: the flash goes on its near surface.
     let nearM = 0;
     for (const beast of world.beasts.list) if (beast.alive && beast.boss && Math.hypot(uToM(beast.x) - tx, uToM(beast.z) - tz) < 3) nearM = Math.min(4, this.targets.radius(beast.slot));
-    this.command!.fire({ fromX: fx, fromZ: fz, toX: tx, toZ: tz, nearM, hits: strikes.map(q => Math.max(.06, (q.tick - world.tick) / 60)).sort((a, b) => a - b) });
+    if (self !== undefined) this.selves![self]!.from.set(fx, 0, fz);
+    (self === undefined ? this.command! : this.selves![self]!.fx).fire({ fromX: fx, fromZ: fz, toX: tx, toZ: tz, nearM, hits: strikes.map(q => Math.max(.06, (q.tick - world.tick) / 60)).sort((a, b) => a - b) });
   }
-  private slot(world: World, n: number | "auto"): SwordSlot | null {
-    const loadout = world.seats[this.options.seat]?.loadout;
-    if (!loadout) return null;
-    const def = kiemSkill(n as 1 | 2 | 3 | 4 | 5 | "auto", loadout.guard, loadout.slot4);
-    // Sword Ward r16 (20/12): sword-guard-r16.ts draws ô 3; the old guard (castGuard/block/wardWorld) stays in the library.
-    if (def.id === "nhat-tuyen-xuyen-van" || def.id === "lac-kiem-tran" || def.id === "frost-lance" || def.id === "luu-quang-bo" || def.id === "nguyet-nhan-lien-hoan" || def.id === "hoi-kiem-ho-than") return null;
-    if (n === 1 && this.command) return null; // Sword Command components draw ô 1
-
-    return SLOTS[n === "auto" ? 0 : n] ?? null;
+  /** A self's first sword leaves: its five fly as one cast (one per word and self). */
+  private fireSelf(world: World, self: number): void {
+    const own = this.selves?.[self];
+    if (!own?.ready) return;
+    let actionId = -1;
+    for (const q of world.skills.strikes) if (q.echo === self && q.source === "slot1" && q.seat === this.options.seat) actionId = Math.max(actionId, q.actionId);
+    if (actionId <= own.last) return;
+    own.last = actionId; this.fireCommand(world, actionId, self);
+  }
+  private makeSelves(): void {
+    this.selves = [0, 1, 2].map(() => {
+      const from = new THREE.Vector3(), fx = new SwordCommandFx({ layer: this.group, camera: this.renderer.camera, light: true, impact() {} }, out => { out.copy(from); }), own = { fx, from, ready: false, last: -1 };
+      fx.ready.then(() => { own.ready = true; }, error => console.warn("Sword Command for the selves unavailable", error));
+      return own;
+    });
+  }
+  /** The bridge's own picture for what this slot holds; null: skill-views.ts draws it. */
+  private slot(world: World, n: SlotId): SwordSlot | null {
+    const loadout = world.seats[this.options.seat]?.loadout, id = loadout && skillIn(loadout, n)?.id;
+    if (!id || id === "ngu-kiem-quyet" && this.command) return null; // Sword Command components draw ô 1
+    return DRAWN[id] ?? null;
   }
   frame(world: World, info: FrameInfo, swords: SwordPool): void {
     this.world = this.targets.world = world;
@@ -330,8 +347,7 @@ export class SwordFxBridge {
     if (word?.slot) {
       charging = this.slot(world, word.slot);
       if (charging) {
-        const loadout = world.seats[this.options.seat]!.loadout;
-        const effect = kiemSkill(word.slot, loadout.guard, loadout.slot4).effect;
+        const effect = skillIn(world.seats[this.options.seat]!.loadout, word.slot).def.effect;
         const range = "rangeMm" in effect ? effect.rangeMm / 1000 : "lengthMm" in effect ? effect.lengthMm / 1000 : 10;
         const target = this.targets.nearest(this.casterPose.x, this.casterPose.z, range);
         this.fx.setCharge(charging, word.typed / Math.max(1, word.text.length),
@@ -340,6 +356,7 @@ export class SwordFxBridge {
       }
     }
     // Sword Command precharges while typing. Swordfall v3 starts at zone-open.
+    if (this.command && !this.selves && world.seats[this.options.seat]?.loadout.skills?.includes("phan-than")) this.makeSelves();
     this.command?.preCharge(word?.slot === 1 ? word.typed / Math.max(1, word.text.length) : -1);
     if (this.activeSlot && charging !== this.activeSlot) this.fx.setCharge(this.activeSlot, -1);
     this.activeSlot = charging;
@@ -349,15 +366,16 @@ export class SwordFxBridge {
       const fullHits = new Set<SwordSlot>();
       this.rain.beat = false;
       for (const e of this.pending) {
+        if (e.type === "skill-fx" && e.stage === "volley" && e.self !== undefined) { this.fireSelf(world, e.self); continue; }
         if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
           if (e.slot === 1 && this.command) this.fireCommand(world, e.actionId);
-          const s = this.slot(world, e.slot); if (s && s !== "guard" && s !== "k2") this.fx.releaseWorld(s, e.slot === 5 ? 5 : e.slot === 1 ? 1 : 3);
+          const s = this.slot(world, e.slot); if (s && s !== "guard" && s !== "k2") this.fx.releaseWorld(s, s === "k5" ? 5 : s === "k1" ? 1 : 3);
           if (s === "k5") {
             this.rain.tick = e.tick;
             const strike = world.skills.strikes.find(q => q.actionId === e.actionId && q.skill === "thien-ha-kiem-vu");
             if (strike) {
               this.rain.x = uToM(strike.to.x); this.rain.z = uToM(strike.to.z);
-              const effect = kiemSkill(5).effect;
+              const effect = skillById("thien-ha-kiem-vu").def.effect;
               if (effect.kind === "ultimate") {
                 const base = mulDiv(mmToU(effect.radiusMm) + cardParam(world, "heaven-seal", "radiusBonusU", strike.seat), strike.card?.areaPm ?? 1000, 1000);
                 const sizePm = strike.gradeDamagePm !== undefined && strike.gradeSizePm !== undefined ? strike.gradeSizePm : strike.slotSizePm ?? 1000;
@@ -368,7 +386,7 @@ export class SwordFxBridge {
         } else if (e.type === "skill-fx") {
           if (e.stage === "auto") {
             const strike = world.skills.strikes.find(s => s.source === "auto" && s.launchTick === e.tick && s.seat === e.seat);
-            this.fx.autoWorld(strike?.target?.slot ?? this.targets.nearest(e.toX, e.toZ, 0.6));
+            this.fx.autoWorld(strike?.target?.slot ?? this.targets.nearest(e.toX, e.toZ, 0.6), this.bigSkillOn);
           }
           if (e.skill === "thien-ha-kiem-vu" && e.stage === "ultimate") {
             this.rain.x = e.toX; this.rain.z = e.toZ; this.rain.r = e.radiusM ?? 6; this.rain.beat = true;
@@ -381,7 +399,7 @@ export class SwordFxBridge {
           }
         } else if (e.type === "hit") {
           const s = SOURCES[e.source];
-          if (e.cleave || !s || (s === "k4" && !this.slot(world, 4)) || (s === "k1" && this.command)) continue;
+          if (e.cleave || !s || e.source === "slot4" || this.drawnElsewhere(e) || (s === "k1" && this.command)) continue;
           const b = world.beasts.list[e.beast.slot];
           if (b && b.serial === e.beast.serial) this.point.set(this.targets.x(e.beast.slot), this.targets.midY(e.beast.slot), this.targets.z(e.beast.slot));
           else this.point.set(e.x, 0.9, e.z);
@@ -394,9 +412,9 @@ export class SwordFxBridge {
             this.point.y += 0.35;
           }
           const light = fullHits.has(s); fullHits.add(s); hits++;
-          this.fx.impactWorld(s, this.point, dx / len, dz / len, light);
-          // v2: Swordfall's accent is the ground ring; no screen burst (judges: blue star, white-out over the target).
-          if (hits === 1 && s !== "k4") this.screen.localFlash(this.point.x, this.point.y, this.point.z,
+          const quiet = s === "auto" && this.bigSkillOn;
+          this.fx.impactWorld(s, this.point, dx / len, dz / len, light, quiet);
+          if (hits === 1 && !quiet) this.screen.localFlash(this.point.x, this.point.y, this.point.z,
             s === "auto" || s === "k1" ? "basic" : s === "k5" ? "ultimate" : "skill", 1, dx / len, dz / len);
         }
       }
@@ -434,40 +452,22 @@ export class SwordFxBridge {
       field.y[i] = this.renderer.stage.size.height * (0.12 + (field.key[i]! % 2) * 0.09);
     }
     this.yieldBackdrop(world.tick, charging !== null, info.dt);
-    this.ground.update(info.worldDt); this.command?.update(info.worldDt);
+    this.ground.update(info.worldDt); this.command?.update(info.worldDt); if (this.selves) for (const own of this.selves) own.fx.update(info.worldDt);
     this.aura.end(info.worldDt, this.renderer.camera); this.stage.update(info.worldDt); this.marks.update(info.worldDt);
   }
-  /** The lab yields the idle presence to the cast. The old opaque floor ignores opacity, so modulate its light colour. */
+  /**
+   * The lab yields the idle ward (its lamps, the gold disc, the hero's array) to the cast. It rests at .06 and goes
+   * lower while a skill is typed or on stage; SceneDim scales it and never hides a lamp.
+   */
   private yieldBackdrop(tick: number, charging: boolean, dt: number): void {
-    // xa69: the three judged replacements regressed Crescent; retain its xa68 presentation.
-    const legacy = this.world?.seats[this.options.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
-    const level = legacy ? (charging || tick < this.dimUntil ? 0.18 : 1) : (charging || tick < this.dimUntil ? 0.025 : 0.06);
+    // xa69: the three judged replacements regressed Crescent; matches from before the four slots keep its xa68 presentation.
+    const loadout = this.world?.seats[this.options.seat]?.loadout, busy = charging || this.activity.active(tick);
+    // The other old matches hid the ward outright, so theirs is 0: a frame with no skill must look as it did.
+    const old = loadout !== undefined && loadout.skills === undefined;
+    const level = !old ? (busy ? 0.025 : 0.06) : skillIn(loadout, 4)?.id !== "nguyet-nhan-lien-hoan" ? 0 : busy ? 0.18 : 1;
     this.backdrop += (level - this.backdrop) * (1 - Math.exp(-Math.max(0, dt) * 12));
-    this.legacyPresence ??= this.hero?.getObjectByName("fx-presence-kit");
-    if (!this.idleLights.length) for (const name of ["open-ward-warm", "open-ward-teal"]) {
-      const light = this.renderer.layers.ground.getObjectByName(name);
-      if (light) this.idleLights.push(light);
-    }
-    // The hand's gathering sprites and release flash replace the permanent gold flood.
-    for (const light of this.idleLights) light.visible = legacy;
-    if (this.legacyPresence) this.legacyPresence.visible = legacy;
-    this.legacyPresence?.traverse(o => {
-      const m = (o as THREE.Mesh).material;
-      if (m instanceof THREE.ShaderMaterial) for (const key of ["uAmt", "uFlare", "uAlpha"]) {
-        if (m.uniforms[key]) m.uniforms[key]!.value *= this.backdrop;
-      }
-    });
-    if (!this.legacyDisc) {
-      const disc = this.renderer.layers.ground.getObjectByName("open-formation-disc");
-      if (disc instanceof THREE.Mesh && disc.material instanceof THREE.MeshStandardMaterial) {
-        this.legacyDisc = disc; this.discColour.copy(disc.material.color); this.discEmission.copy(disc.material.emissive);
-      }
-    }
-    if (this.legacyDisc) {
-      this.legacyDisc.visible = legacy;
-      this.legacyDisc.material.color.copy(this.discColour).multiplyScalar(this.backdrop);
-      this.legacyDisc.material.emissive.copy(this.discEmission).multiplyScalar(this.backdrop);
-    }
+    if (Math.abs(level - this.backdrop) < 1e-4) this.backdrop = level;
+    if (this.backdrop === 1) this.dim.drop("sword-bridge"); else this.dim.ask("sword-bridge", { light: 1, ward: this.backdrop });
   }
   /** The lab's coverage pass adapted to the real scene; restore every renderer/scene state even on failure. */
   private actorMask(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): void {
@@ -495,16 +495,13 @@ export class SwordFxBridge {
   }
   /** `keepDark`: an ice rain is playing out after a win; its dimming fades with it (`fadeWorld`). */
   clear(keepDark = false): void {
-    this.command?.clear();
-    this.dimUntil = -1; this.backdrop = 1;
-    if (this.legacyPresence) this.legacyPresence.visible = true;
-    for (const light of this.idleLights) light.visible = true;
-    if (this.legacyDisc) { this.legacyDisc.visible = true; this.legacyDisc.material.color.copy(this.discColour); this.legacyDisc.material.emissive.copy(this.discEmission); }
+    this.command?.clear(); if (this.selves) for (const own of this.selves) { own.fx.clear(); own.last = -1; }
+    this.activity.clear(); this.backdrop = 1; this.dim.drop("sword-bridge");
     this.pending.length = 0; this.launched.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
     this.fx.reset(); this.stage.reset(); if (!keepDark) this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.rain.tick = -1000; this.activeSlot = null;
   }
   dispose(): void {
-    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.command?.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
+    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.command?.dispose(); if (this.selves) for (const own of this.selves) own.fx.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
     this.fx.disposeWorld();
     for (const mesh of [...this.aura.meshes, ...(this.mantle.hull ? [this.mantle.hull] : [])]) {
       const m = mesh as THREE.Mesh; m.geometry.dispose();

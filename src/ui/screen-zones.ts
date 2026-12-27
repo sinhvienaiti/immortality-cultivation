@@ -38,7 +38,7 @@ export const ZONE_PX = {
   quyet: 120,
   /** Extra band height per text-scale step above 100 % (the word line grows). */
   quyetPerScale: 40,
-  hud: { y: 64, minHeight: 54 },
+  hud: { y: 64, minHeight: 54, cardsY: 184 },
   notices: { width: 260, height: 24 },
   card: { width: 340, height: 230 },
   /** Keep the drawer to the right of slot 5, including at 1280 × 720. */
@@ -46,6 +46,10 @@ export const ZONE_PX = {
   /** The centre top edge contains slot 0 in Camera B. Keep the plaque in the left corner. */
   heart: { x: 8, y: 4, width: 360, height: 56 },
 } as const;
+
+// The camera keeps its original inset even when the DOM plaque grows.
+const CAMERA_TOP = 64;
+const hudScale = (width: number, height: number) => Math.max(1, uiScale(width, height));
 
 /** The Bàn Quyết band height in CSS px for a viewport and text scale (100 / 125 / 150). */
 export function quyetBand(width: number, height: number, textScale = 100): number {
@@ -55,10 +59,10 @@ export function quyetBand(width: number, height: number, textScale = 100): numbe
 
 /** Fixed edge layout: status above, preparation card at a side, shop right, words below. */
 export function drawerBounds(width: number, height: number, top: number, keyboard = false) {
-  const ui = uiScale(width, height);
+  const scale = hudScale(width, height);
   const {minWidth,maxWidth,viewWidth} = ZONE_PX.drawer;
   const w = keyboard ? Math.min(514, width * .2675) : Math.max(minWidth, Math.min(maxWidth, width * viewWidth));
-  const y = ZONE_PX.heart.y + ZONE_PX.heart.height + 8 * ui;
+  const y = (ZONE_PX.heart.y + ZONE_PX.heart.height + 8) * scale;
   return { x: width - 8 - w, y, width: w, height: Math.max(0, top - y - 8) };
 }
 
@@ -75,13 +79,17 @@ export function slot4Bounds(width: number, top: number, slot: {left:number; widt
 export function screenZones(width: number, height: number, textScale = 100, ownedCards = 0, bandTop = height - quyetBand(width,height,textScale), keyboard = false, drawerOpen = keyboard): readonly ScreenZone[] {
   const ui = uiScale(width, height);
   const quyet = height - bandTop;
-  const hudW = ZONE_PX.heart.width;
+  const scale = hudScale(width, height);
+  const { heart, hud } = ZONE_PX;
+  const hudW = heart.width * scale;
+  // Two rows, with 14 px of padding and a 2 px gap. See .ic-hud__self.
+  const rowFont = 14 * Math.max(1, .8 * textScale / 100);
   const cardW = Math.round(ZONE_PX.card.width * ui);
   const drawer = drawerBounds(width,height,bandTop,keyboard);
   const cards = ownedCardsLayout(width, height, ownedCards);
   return [
-    { id: "hud", x: 8, y: ZONE_PX.hud.y, width: hudW, height: Math.max(ZONE_PX.hud.minHeight, Math.round(18 + 32 * ui * textScale / 100)) },
-    { id: "top", ...ZONE_PX.heart },
+    { id: "hud", x: heart.x, y: hud.y * scale, width: hudW, height: Math.max(hud.minHeight, 16 + 2 * 1.3 * rowFont) * scale },
+    { id: "top", x: heart.x, y: heart.y * scale, width: hudW, height: heart.height * scale },
     { id: "notices", x: (drawerOpen ? drawer.x - 10 * ui : width - 8) - ZONE_PX.notices.width, y: drawer.y, ...ZONE_PX.notices },
     { id: "owned-cards", ...cards },
     { id: "card", x: 8, y: cards.y + cards.height + (ownedCards > 0 ? 8 : 0), width: cardW, height: Math.round(230 * ui) },
@@ -96,13 +104,13 @@ export function ownedCardsLayout(width: number, height: number, count: number) {
   const gap = 6;
   const columns = Math.max(1, Math.floor((Math.min(440, width - 16) + gap) / (cell + gap)));
   const rows = Math.min(2, Math.ceil(count / columns));
-  return { x: 8, y: 184, width: Math.max(0, Math.min(count, columns) * (cell + gap) - gap),
+  return { x: ZONE_PX.heart.x, y: ZONE_PX.hud.cardsY * hudScale(width, height), width: Math.max(0, Math.min(count, columns) * (cell + gap) - gap),
     height: Math.max(0, rows * (cell + gap) - gap), cell, gap, columns };
 }
 
 /** Reserve the thin edge HUD and the word band so field landmarks stay clear. */
 export function viewInsets(width: number, height: number, textScale = 100): { readonly top: number; readonly bottom: number } {
-  return { top: ZONE_PX.hud.y, bottom: quyetBand(width, height, textScale) };
+  return { top: CAMERA_TOP, bottom: quyetBand(width, height, textScale) };
 }
 
 // ── Field zones a floating card keeps off ───────────────────────────────────

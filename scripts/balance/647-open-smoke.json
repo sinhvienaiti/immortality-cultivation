@@ -1,0 +1,34 @@
+[
+  {
+    "url": "?mode=survival&arena=open",
+    "seed": 3,
+    "ticks": 10800,
+    "seconds": 180,
+    "outcome": "timeout",
+    "pairedBeasts": 102,
+    "ageTicks": 600,
+    "medianHeartDistanceBeforeM": 86.9264,
+    "medianHeartDistanceAfterM": 63.5334,
+    "heroDamage": 5185,
+    "typedDamage": 4768,
+    "autoDamage": 417,
+    "navProbes": 18,
+    "navErrors": 0
+  },
+  {
+    "url": "?mode=survival&arena=open&skills=talisman",
+    "seed": 3,
+    "ticks": 10800,
+    "seconds": 180,
+    "outcome": "timeout",
+    "pairedBeasts": 102,
+    "ageTicks": 600,
+    "medianHeartDistanceBeforeM": 86.83723333333333,
+    "medianHeartDistanceAfterM": 63.553958333333334,
+    "heroDamage": 5372,
+    "typedDamage": 4999,
+    "autoDamage": 373,
+    "navProbes": 18,
+    "navErrors": 0
+  }
+]

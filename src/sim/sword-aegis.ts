@@ -7,7 +7,7 @@
  * (games/.wt-ic-lab-all/src/lab/sword-guard-claude.ts @deb5902).
  * Plan: docs/work/tasks/sword-guard-r16-ingame.md.
  */
-import { kiemSkill } from "../content/data/school-kiem";
+import { skillById } from "../content/data/skill-registry";
 import type { AegisDef, CardWordEffect, Cast, Grade, PointU, World } from "../content/types";
 import { areaVictims, createAreaHit, damageBeast, wHpOf } from "./combat";
 import { emit } from "./events";
@@ -40,11 +40,11 @@ declare module "../content/types" {
   interface SkillsState { aegis?: AegisCast[] }
 }
 
-const SKILL = "hoi-kiem-ho-than";
+const SKILL = "hoi-kiem-ho-than" as const;
 
 /** The approved timing and numbers (data/school-kiem.ts). */
 export function aegisDef(): AegisDef {
-  const effect = kiemSkill(3, "ward").effect;
+  const effect = skillById("hoi-kiem-ho-than").def.effect;
   if (effect.kind !== "ward" || effect.aegis === undefined) throw new Error("sword-aegis: effect");
   return effect.aegis;
 }
@@ -128,7 +128,7 @@ function strike(world: World, state: AegisCast, def: AegisDef, k: number): void 
     if (left > 0) {
       primeGradedArea(world, area, beast, state.gradeDamagePm ?? state.slotDamagePm);
       dealt = damageBeast(world, beast, mulDiv(full, powerPm, 1000), "typed", {
-        seat: state.seat, source: "slot3", grade: state.grade, area, limit: left, card: state.card,
+        seat: state.seat, source: "slot3", skill: SKILL, grade: state.grade, area, limit: left, card: state.card,
         strikeId: world.talismans ? `aegis:${state.id}:${k}` : undefined, talisman: state.gradeDamagePm !== undefined,
       });
     }

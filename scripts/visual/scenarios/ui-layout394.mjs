@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 export default async function uiLayout394(page) {
   const out = resolve(process.env.OUT_DIR ?? "/Volumes/SS990TPRO/htdocs/typing-game-review/owner-review/2026-11-16/tu-tien/ui-layout-build");
   const label = process.env.LABEL ?? "after";
-  const base = process.env.URL ?? "http://127.0.0.1:3008/";
+  const base = process.env.URL ?? "http://127.0.0.1:3008/?mode=heart";
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "ABOUT.md"), "purpose: Đối chiếu UI phiếu 394, đo hợp DOM rect và chụp chuẩn bị/đánh căng\nmade-by: Claude chạy scenario do Codex chuẩn bị\ndoc: docs/codex-queue/394-report.md\ndelete-when: Owner đã duyệt bố cục và lưu số liệu cần thiết\n");
   const waitFor = async (test, name) => {

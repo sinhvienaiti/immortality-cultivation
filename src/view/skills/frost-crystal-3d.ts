@@ -1,9 +1,9 @@
+import { gameModels } from "../game-assets";
 // claude r4 (owner 02/12: "giáo băng bay nhìn cũng rất ảo, cảm giác nhìn như 2d nữa"): solid 3D ice crystals for the
 // frost rain. Shapes come from the project's own Tripo crystal models (space-typing art-src/models/items/prop-crystal-
 // {a,b,c}, geometry only, normalised to height 1 with the base at y 0 and the tip at y 1) shipped as
 // fx/frost-lance/ice-rain/ice-crystal-{a,b,c}.glb. Code only places, orients, tints and times them.
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadJobs, loadTex, V } from "./frost-rain-parts";
 
 export const CRYSTAL_GLB = ["a", "b", "c"].map((k) => V + `ice-rain/ice-crystal-${k}.glb`);
@@ -11,7 +11,7 @@ export const CRYSTAL_GLB = ["a", "b", "c"].map((k) => V + `ice-rain/ice-crystal-
 /** Loads the three crystal shapes; resolves null for a shape that cannot load (tests, offline), never rejects. */
 export function loadCrystals(): { geos: (THREE.BufferGeometry | null)[]; ready: Promise<void> } {
   const geos: (THREE.BufferGeometry | null)[] = [null, null, null];
-  const loader = new GLTFLoader();
+  const loader = gameModels;
   const ready = Promise.all(CRYSTAL_GLB.map((url, i) => loader.loadAsync(url).then((gltf) => {
     let g: THREE.BufferGeometry | null = null;
     gltf.scene.updateMatrixWorld(true);

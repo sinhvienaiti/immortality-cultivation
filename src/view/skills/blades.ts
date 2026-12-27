@@ -14,8 +14,8 @@
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { loadBlade } from "../ktx2-assets";
-import { loadModel } from "../../kit/three/model-loader";
+import { loadGameModel as loadModel } from "../game-assets";
+import { trackBlade } from "../blade-cache";
 import { edgeField, patchSwordMaterial, type SwordMaterialOptions } from "./sword-material";
 
 /** One blade 1 m long (tip at y = 1, guard at y = 0); scaled per use. */
@@ -327,8 +327,7 @@ const models = new Map<string, Promise<GLTF | null>>();
 /**
  * A weapon GLB, loaded once per URL however many users share it (the blade
  * geometry and the lab's hand prop); null when the file is missing or
- * unreadable. The dev server answers a missing file with its HTML page, so
- * the type is checked first. Users must not change the returned scene (clone
+ * unreadable. GLTFLoader rejects HTML too. Users must not change the returned scene (clone
  * what they reparent or patch).
  */
 export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
@@ -337,10 +336,7 @@ export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
   if (p === undefined) {
     p = (async () => {
       try {
-        const head = await fetch(url, { method: "HEAD" });
-        const type = head.headers.get("content-type") ?? "";
-        if (!head.ok || type.includes("text/html")) return null;
-        return await loadBlade(url, loadModel);
+        return await loadModel(url);
       } catch (error) {
         console.warn("[blades] weapon model unreadable:", url, error);
         return null;
@@ -449,6 +445,7 @@ function modelOf(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMat
   const half = edgeField(geometry, bladeFrom);
   const look = { bladeFrom, jade };
   patchSwordMaterial(material, look);
+  trackBlade(material);
   const index = geometry.getIndex();
   return {
     geometry,
@@ -476,6 +473,7 @@ export function overlayModel(model: SwordModel): SwordModel {
     material.transparent = true;
     material.depthWrite = true;
     patchSwordMaterial(material, model.look);
+    trackBlade(material);
     o = { ...model, material };
     overlays.set(model, o);
   }

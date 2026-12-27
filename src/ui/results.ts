@@ -12,6 +12,7 @@
  * The view model `harvestView` is pure and tested in node.
  * Owner: Lane 6.
  */
+import { sceneRoot } from "./theme/paintings";
 import { trackFocus, watchScrollEdges } from "./theme/art-css";
 import { CURRENCY_NAME } from "./currency";
 import type { FrameInfo, Presenter } from "../app/contracts";
@@ -19,6 +20,7 @@ import type { UiSound } from "../audio/hooks";
 import type { KeyPanel } from "../app/input-router";
 import type { MatchWord, WordBookEntry } from "../app/learning";
 import { FLOW, THU_HACH, matchMode, type KeyAction } from "../content/rules";
+import { nextBattle } from "../content/data/stage-m0a";
 import type { LocalState, Preset, Replay, SimEvent, World } from "../content/types";
 import { matchThuHach } from "../sim/economy";
 import { renderWordBook } from "./word-book";
@@ -88,6 +90,11 @@ export function harvestView(world: World, seat: number, outcome: Outcome, stars:
     { key: "cores", label: outcome === "victory" ? "Beast Cores" : "Beast Cores (keep " + THU_HACH.defeatKeepPct + "%)", value: uiNumber(kept) },
     { key: "gold", label: CURRENCY_NAME + " left", value: uiNumber(sand) },
   ];
+  if (world.feel?.best) {
+    const seconds = Math.floor(world.feel.bestTick / 60);
+    const time = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    rpg.push({ label: "Best 5s · Wave " + world.feel.bestWave, value: world.feel.best + " kills at " + time });
+  }
   const grades = world.stats?.grades ?? [0, 0, 0, 0, 0];
   const lines: HarvestLine[] = [{ label: "Words typed", value: uiNumber(world.stats?.words ?? 0) }];
   GRADE_NAMES.forEach((name, k) => lines.push({ label: name, value: uiNumber(grades[k] ?? 0) }));
@@ -148,6 +155,9 @@ export interface ResultsOptions {
   /** Plays a word (Sổ Từ buttons). */
   readonly speak?: (text: string) => void;
   /** Enter or the button: play the stage again. */
+  readonly onProgress?: (page: "goals" | "realm") => void;
+  readonly continuing?: () => boolean;
+  readonly journey?: () => string | undefined;
   readonly onAgain?: () => void;
   readonly suggestLower?: () => Preset | null;
   readonly onLower?: (preset: Preset) => void;
@@ -188,6 +198,15 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
   root.setAttribute("aria-label", "Results");
   const title = el(doc, "h2", "ic-results__title");
   const stars = el(doc, "div", "ic-results__stars");
+  stars.setAttribute("role", "img");
+  // The same alpha masks take the current ink when the player changes kit.
+  function inkIcon(className: string, name: string) {
+    const mark = el(doc, "span", className);
+    mark.setAttribute("aria-hidden", "true");
+    mark.style.setProperty("--mark", 'url("' + sceneRoot + name + '.webp")');
+    return mark;
+  }
+  const lotuses = Array.from({ length: 3 }, () => inkIcon("ic-results__lotus", "lotus-empty"));
   const cols = el(doc, "div", "ic-results__cols");
   const rpgCol = el(doc, "div", "ic-results__col");
   const learnCol = el(doc, "div", "ic-results__col");
@@ -199,6 +218,9 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
     button.type = "button";
     button.dataset.tier = "secondary";
     button.onmousedown = event => event.preventDefault();
+    if (!art) button.onpointermove = event => {
+      if (event.pointerType === "mouse" && doc.activeElement !== button) button.focus({ preventScroll: true });
+    };
     button.onclick = event => {
       event.preventDefault();
       event.stopPropagation();
@@ -245,6 +267,14 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
   foot.append(again, menu);
   const save = options.replay ? actionButton("", saveReplay) : null;
   if (save) foot.append(save);
+  if (options.onProgress) for (const page of ["goals", "realm"] as const) {
+    const button = actionButton("", () => options.onProgress?.(page));
+    button.classList.add("ic-progress-link");
+    const shortcut = page === "goals" ? "G" : "R";
+    button.append(el(doc, "kbd", "", shortcut), page === "goals" ? "Goals" : "Realm");
+    button.setAttribute("aria-keyshortcuts", shortcut);
+    foot.append(button);
+  }
   if (background && banner) root.append(background, banner);
   const hint = el(doc, "div", "ic-results__hint");
   const lowerButton = actionButton("", tryLower);
@@ -253,7 +283,42 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
   const stopEdges = watchScrollEdges(body);
   head.append(title, stars);
   body.append(cols, book);
-  root.append(head, body, foot);
+  // The full ledger retains the original rows, shortcuts and word audio.
+  const summary = el(doc, "div", "ic-summary");
+  const metrics = el(doc, "div", "ic-summary__metrics");
+  const beastCount = el(doc, "b");
+  const newWords = el(doc, "div", "ic-summary__words");
+  summary.append(metrics, newWords);
+  const details = actionButton("Details", () => {
+    expand(body.hidden === true);
+    details.focus();
+  });
+  details.className += " ic-details";
+  body.id = "ic-results-ledger-" + seat;
+  details.setAttribute("aria-controls", body.id);
+  function expand(show: boolean) {
+    setShown(body, show);
+    setShown(summary, !show);
+    setText(details, show ? "Summary" : "Details");
+    details.setAttribute("aria-expanded", String(show));
+    body.scrollTop = 0;
+  }
+  if (!art) {
+    root.addEventListener?.("keydown", event => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "PageUp" && event.key !== "PageDown") return;
+      const page = body.hidden ? summary : body;
+      if (page.scrollHeight <= page.clientHeight) return;
+      event.preventDefault();
+      if (page.contains(doc.activeElement)) details.focus({ preventScroll: true });
+      page.scrollTop += (event.key === "PageDown" ? 1 : -1) * Math.max(44, page.clientHeight - 56);
+    });
+    const painting = el(doc, "div", "ic-painting");
+    painting.setAttribute("aria-hidden", "true");
+    root.append(painting);
+    head.append(details);
+    root.append(head, summary, body, hint, foot);
+  } else root.append(head, body, foot);
   host.append(root);
 
   let view: HarvestView | null = null;
@@ -264,20 +329,24 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
   // xa134 count-up: pending timers and the rows' final strings.
   let tallyTimers: ReturnType<typeof setTimeout>[] = [];
   let tallyRows: { cell: HTMLElement; final: string }[] = [];
+  const paintCount = (cell: HTMLElement, text: string) => {
+    setText(cell, text);
+    if (!art && cell === tallyRows[0]?.cell) setText(beastCount, text);
+  };
   const finishTally = (): void => {
     for (const timer of tallyTimers) clearTimeout(timer);
     tallyTimers = [];
-    for (const row of tallyRows) setText(row.cell, row.final);
+    for (const row of tallyRows) paintCount(row.cell, row.final);
     tallyRows = [];
   };
   const startTally = (cells: readonly HTMLElement[], counts: readonly number[], finals: readonly string[]): void => {
     tallyRows = cells.map((cell, k) => ({ cell, final: finals[k]! }));
     counts.forEach((value, k) => {
       const cell = cells[k]!;
-      setText(cell, uiNumber(0));
+      paintCount(cell, uiNumber(0));
       for (const step of tallySteps(value, TALLY_ROW_MS, TALLY_ROW_TICKS)) {
         tallyTimers.push(setTimeout(() => {
-          setText(cell, step.atMs === TALLY_ROW_MS ? finals[k]! : uiNumber(step.shown));
+          paintCount(cell, step.atMs === TALLY_ROW_MS ? finals[k]! : uiNumber(step.shown));
           if (value > 0) options.onSound?.("reward-tally-tick");
         }, cardDelay(2) + k * TALLY_ROW_MS + step.atMs));
       }
@@ -350,7 +419,17 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
       const label = el(doc, "span", "", art ? item.label.replace(" (keep", "\n(keep") : item.label);
       if (!art && item.key) {
         label.textContent = "";
-        label.append(artImage("ic-results__icon", item.key === "cores" ? "results-icon.v1-beast-core" : "results-icon.v1-spirit-sand"), doc.createTextNode(item.label));
+        const cores = item.key === "cores";
+        label.append(inkIcon("ic-results__icon", cores ? "beast-core" : "spirit-sand"),
+          doc.createTextNode(cores ? "Beast Cores" : item.label));
+        if (cores && view?.outcome !== "victory") {
+          label.append(el(doc, "small", "ic-penalty", "−" + (100 - THU_HACH.defeatKeepPct) + "% penalty"));
+        }
+        if (cores && item.value !== "0") value.dataset.tone = "up";
+      }
+      if (!art && item.value !== "0") {
+        if (item.label === "Mistyped words" || item.label === "Sloppy") value.dataset.tone = "danger";
+        if (item.label === "New words seen") value.dataset.tone = "learn";
       }
       row.append(label, value);
       return row;
@@ -362,7 +441,7 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
     const map = options.keymap?.() ?? {};
     const hints = doc.documentElement?.dataset.keyHints !== "off";
     const prefix = (action: KeyAction) => hints ? keyCap(keyFor(action, map)) + " · " : "";
-    setText(again, prefix("enter") + (outcome === "victory" ? "Play again" : "Retry"));
+    setText(again, prefix("enter") + (options.continuing?.() ? "Continue" : outcome !== "victory" ? "Retry" : nextBattle(world.stage) ? "Next battle" : "Play again"));
     setText(menu, prefix("escape") + "Menu");
     if (save) setText(save, prefix("item-1") + "Save replay");
     lower = outcome === "defeat" ? options.suggestLower?.() ?? null : null;
@@ -370,15 +449,42 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
       const label = PRESET_LABELS[lower];
       setText(hint, "Two defeats in a row. Try " + label + "? (Difficulty in the pause menu)");
       setText(lowerButton, prefix("item-2") + "Try " + label);
-      body.append(hint);
+      if (art) body.append(hint);
+      else setShown(hint, true);
       foot.append(lowerButton);
     } else {
-      hint.remove();
+      if (art) hint.remove();
+      else { setText(hint, ""); setShown(hint, false); }
       lowerButton.remove();
     }
     const learning = options.learning?.() ?? null;
     view = harvestView(world, seat, outcome, pendingStars, learning, local);
-    setText(title, view.title);
+    skipReveal();
+    setText(title, art ? view.title : view.title.replace(/^Results · /, ""));
+    if (!art) {
+      root.dataset.scene = outcome === "victory" ? "win" : outcome === "defeat" ? "lose" : "pause";
+      root.setAttribute("aria-label", view.title);
+      expand(false);
+      const highlights = [view.rpg[1]!, view.learning[0]!, view.rpg[2]!];
+      metrics.replaceChildren(...highlights.map((item, index) => {
+        const stat = el(doc, "div", "ic-summary__stat");
+        if (index === 1) stat.dataset.score = "true";
+        const value = index === 2 ? beastCount : el(doc, "b");
+        setText(value, item.value);
+        stat.append(el(doc, "span", "", item.label), value);
+        return stat;
+      }));
+      const words = learning?.words.filter(word => word.isNew) ?? [];
+      const names = words.slice(0, 4).map(word => word.text);
+      if (words.length > names.length) names.push("+" + (words.length - names.length));
+      newWords.replaceChildren(el(doc, "strong", "", "New words (" + words.length + ")"));
+      if (names.length) newWords.append(el(doc, "span", "", names.join("  ·  ")));
+    }
+    const journey = options.journey?.();
+    if (journey) {
+      if (art) body.append(el(doc, "strong", "", journey));
+      else newWords.prepend(el(doc, "strong", "", journey));
+    }
     if (background && banner) {
       const look = outcome === "victory" ? "victory" : "defeat";
       background.setAttribute("src", asset(`results-bg.v1-${look}`));
@@ -386,9 +492,19 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
       setShown(banner, outcome !== "retreat");
       title.classList.toggle("ic-results__accessible-title", outcome !== "retreat");
     }
-    setText(stars, view.outcome === "victory" ? starText(view.stars) : "");
+    if (view.outcome === "victory") {
+      const rank = view.stars;
+      stars.setAttribute("aria-label", `Victory rank ${rank} of 3`);
+      lotuses.forEach((mark, i) => {
+        mark.dataset.earned = String(i < rank);
+        mark.style.setProperty("--mark", 'url("' + sceneRoot + (i < rank ? "lotus-full" : "lotus-empty") + '.webp")');
+      });
+      stars.replaceChildren(...lotuses);
+    } else {
+      stars.removeAttribute("aria-label");
+      stars.replaceChildren();
+    }
     setShown(stars, view.outcome === "victory");
-    skipReveal();
     const rpgValues = lines(rpgCol, "Battle", view.rpg);
     // Rows 2–4: Beasts slain, Beast Cores, currency left. A loss or reduced motion shows them final at once.
     const reduced = !!(options.reduced?.() || doc.documentElement?.dataset.motion === "reduce" ||
@@ -400,8 +516,6 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
     lines(learnCol, "Learning", view.learning);
     if (learning !== null) renderWordBook(book, learning.book, options.speak && (word => { skipReveal(); options.speak?.(word); }));
     else book.replaceChildren();
-    book.querySelectorAll?.("button").forEach(button => button.dataset.tier = "quiet");
-    book.querySelectorAll?.("li, p, h3").forEach(row => row.setAttribute("data-row", ""));
     if (learning) cards.push(book);
     if (lower !== null) cards.push(hint);
     setShown(root, true);

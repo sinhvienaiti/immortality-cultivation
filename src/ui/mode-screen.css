@@ -1,0 +1,210 @@
+.ic-modes {
+  --ink:#101e4d; --muted:#30406a; --veil:242 248 255; --night:linear-gradient(transparent,transparent);
+  --ruby:#791533; --jade:#104936; --amber:#6b3605; --azure:#123c84; --violet:#492283;
+  --stroke:#1d3270; --paper:#fff; --key:#12204e; --gold:#ffdc92;
+  --serif:Georgia,"Times New Roman",serif;
+  --u:min(1dvh,.5625vw);
+  position:fixed; inset:0; overflow:hidden; pointer-events:auto; isolation:isolate;
+  background:var(--map) center/cover; color:var(--ink); white-space:nowrap;
+  font:500 calc(2.04 * var(--u))/1.25 "Be Vietnam Pro",sans-serif;
+}
+[data-family=demon] .ic-modes {
+  --ink:#fff6ff; --muted:#e4ddff; --veil:23 23 61;
+  --night:linear-gradient(170deg,rgba(13,17,65,.66),rgba(32,26,82,.43),rgba(15,15,50,.69));
+  --ruby:#ffb8c7; --jade:#a0f2c6; --amber:#ffda91; --azure:#afdfff; --violet:#e2bdff;
+  --stroke:#362071;
+}
+.mode-frame,.mode-camera,.mode-controls,.mode-choices,.mode-preview { position:absolute; inset:0 }
+.mode-controls { isolation:isolate }
+.mode-frame { width:calc(177.77778 * var(--u)); height:calc(100 * var(--u)); margin:auto }
+.mode-camera { background:var(--map) center / 100% 100%; transition:transform 350ms ease-in-out }
+.mode-camera::after,.mode-preview::before { content:""; position:absolute; inset:0; background:var(--night); pointer-events:none }
+/* Extend the narrow strips of sky outside the play frame only. */
+@media (aspect-ratio > 16/9) {
+  .mode-frame::before,.mode-frame::after {
+    content:""; position:absolute; top:-5%; bottom:-5%; width:40vw;
+    background:var(--night),var(--map) left center/1600% 100%;
+    transform:scaleX(-1); filter:blur(1.7vh); z-index:-1;
+  }
+  .mode-frame::before { right:96%; background-position:left center }
+  .mode-frame::after { left:96%; background-position:right center }
+  .mode-camera { mask-image:linear-gradient(90deg,transparent,black 3.8%,black 96.2%,transparent) }
+}
+.mode-mist,.mode-cloud { position:absolute; pointer-events:none }
+.mode-mist {
+  width:33%; height:37%; translate:-50% -50%; opacity:0; background:#eef6ff;
+  mask-image:radial-gradient(ellipse,black 39%,transparent 73%); transition:opacity 220ms,background-color 220ms;
+}
+.mode-mist[data-id=daily-trial] { width:27%; height:52% }
+.mode-mist[data-id=twin-tide] { width:28%; height:61% }
+.mode-mist[data-id=hidden-paths] { height:24% }
+.mode-mist[data-tone=pale] { opacity:.27 }
+.mode-mist[data-tone=warm] { background:#ffc277; mix-blend-mode:soft-light; opacity:.36 }
+.mode-cloud {
+  width:23%; height:16%; left:1%; top:42%; background:var(--map) 0 50% / 435% 625%;
+  mask-image:radial-gradient(ellipse,black 8%,transparent 69%); opacity:.45;
+  animation:mode-drift 36s ease-in-out infinite alternate;
+}
+.mode-cloud.near {
+  top:76%; left:31%; width:32%; height:20%; background-size:312.5% 500%; background-position:44% 96%;
+  animation-direction:alternate-reverse; animation-duration:51s;
+}
+@keyframes mode-drift { from { transform:translateX(-13%) } to { transform:translateX(16%) } }
+.ic-modes button {
+  display:flex; align-items:center; justify-content:center; gap:.32em; border:none; background:none;
+  font:italic 700 calc(3.18 * var(--u))/1.08 var(--serif); color:inherit;
+  padding:0; cursor:pointer; position:relative; isolation:isolate;
+}
+.ic-modes button:active { filter:brightness(.8); transition:filter 90ms }
+.ic-modes :is(button,input):focus-visible { outline:2px solid var(--ink); outline-offset:4px; border-radius:4px; box-shadow:0 0 0 4px rgb(var(--veil) / .84) }
+.mode-title,.mode-tabs,.mode-keys,.mode-info,.ic-modes .mode-name {
+  position:absolute; left:50%; translate:-50% -50%; display:flex; align-items:center;
+  justify-content:center; margin:0; width:max-content; isolation:isolate;
+}
+.mode-title::before,.mode-info::before,.mode-tabs::before,.mode-keys::before,.mode-name::before {
+  content:""; position:absolute; inset:-100% -35%; z-index:-2; pointer-events:none;
+  background:radial-gradient(ellipse,rgb(var(--veil) / .92) 16%,rgb(var(--veil) / .78) 40%,transparent 71%);
+}
+.mode-title { top:7.1%; font:italic 700 calc(6.25 * var(--u))/1 var(--serif) }
+.mode-title::before { inset:-45% -20%; opacity:.44 }
+.mode-title::after,.mode-title span::before {
+  content:""; position:absolute; top:44%; right:107%; width:33%; height:.4em;
+  background:currentColor; mask:var(--line) center/100% 100% no-repeat;
+}
+.mode-title::after { left:107%; transform:scaleX(-1) }
+.mode-tabs { top:15.1%; gap:calc(5 * var(--u)); z-index:1 }
+.mode-tabs button { min-width:calc(23 * var(--u)); min-height:calc(5 * var(--u)); font-size:calc(3.6 * var(--u)); color:var(--muted) }
+.mode-tabs button[aria-selected=true] { color:var(--ink); font-size:calc(4.1 * var(--u)) }
+.mode-tabs button[aria-selected=true]::after {
+  content:""; position:absolute; top:99%; width:112%; height:.48em; background:var(--azure);
+  mask:var(--tab) center/100% 100% no-repeat;
+}
+.mode-tabs button:hover,.mode-action:hover { text-decoration:underline; text-underline-offset:.15em }
+.mode-spot { position:absolute; translate:-50% -50%; cursor:pointer; width:21%; height:24% }
+.mode-spot[data-peak=twin-tide] { height:38%; width:14%; top:53% !important }
+.mode-spot[data-peak=hidden-paths] { height:18% }
+.mode-choices[data-defense=true] .mode-spot { display:none }
+.ic-modes [data-id=survival] { --tone:var(--amber); --accent:var(--gold) }
+.ic-modes [data-id=king-hunt] { --tone:var(--ruby); --accent:#ffb6a5 }
+.ic-modes [data-id=daily-trial] { --tone:var(--amber); --accent:var(--gold) }
+.ic-modes [data-id=word-garden] { --tone:var(--jade); --accent:#9cf7bd }
+.ic-modes [data-id=twin-tide] { --tone:var(--azure); --accent:#83ecff }
+.ic-modes [data-id=hidden-paths] { --tone:var(--violet); --accent:#e0c3ff }
+.ic-modes .mode-name { color:var(--tone,var(--ink)); padding:.14em .17em }
+.mode-name i { width:1.42em; height:1.23em; mask:center/contain no-repeat; background:currentColor }
+.mode-name::before { inset:-95% -48%; opacity:.88; background:radial-gradient(ellipse,rgb(var(--veil) / .96) 23%,rgb(var(--veil) / .8) 41%,transparent 71%) }
+.ic-modes .mode-name[aria-pressed=true],.mode-keys .mode-action:first-child {
+  color:var(--paper); text-shadow:0 1px 2px var(--key);
+}
+.mode-name[aria-pressed=true] { z-index:2 }
+/* Classic sits on the shaded rock, well below the traveller and deer. */
+.ic-modes .mode-name[data-id=survival][aria-pressed=false] {
+  color:#fff3cd; text-shadow:0 1px 2px #10172c,0 0 .23em #10172c;
+}
+.mode-name[data-id=survival] i { background:var(--gold) }
+.mode-name[data-id=survival]::before { display:none }
+.mode-name[data-id=heart][aria-pressed=true] { z-index:4 }
+.mode-name[data-id=heart]::before { display:none }
+.mode-name[data-id=heart][aria-pressed=true]::after { inset:-24% -41% -14% }
+/* Keep the shadow on the glyphs instead of darkening a patch of sky. */
+[data-family=demon] .mode-name::before { display:none }
+[data-family=demon] .mode-name[aria-pressed=false] {
+  text-shadow:0 1px .08em #10102e,0 0 .25em #10102e,0 0 .52em #16163c;
+  filter:drop-shadow(0 0 .28em rgb(var(--veil) / .85));
+}
+[data-family=demon] .mode-tabs::before,[data-family=demon] .mode-title::before { opacity:.67 }
+.mode-name[aria-pressed=true] i { background:var(--accent) }
+.mode-name[aria-pressed=true]::after,.mode-keys .mode-action:first-child::after {
+  content:""; position:absolute; inset:-20% -36%; z-index:-1; background:var(--stroke);
+  /* Overlap two impressions to keep small holes in the stroke away from the type. */
+  mask:var(--brush) center/100% 100% no-repeat,var(--brush) right 50%/91% 112% no-repeat; pointer-events:none;
+}
+.ic-modes .mode-name[aria-pressed=true]:focus-visible {
+  box-shadow:none; outline:none; text-decoration:underline; text-decoration-color:var(--gold); text-underline-offset:.13em;
+}
+.mode-info { gap:.4em; z-index:3; color:var(--ink); pointer-events:none; font-weight:600 }
+.mode-info::before { inset:-55% -18% }
+.mode-info b { font:italic 700 1.18em/1.2 var(--serif); color:var(--tone,var(--ink)) }
+[data-family=demon] .mode-info b { color:var(--accent,var(--ink)) }
+.mode-info strong { margin-left:.5em; font:700 1.18em/1.2 var(--serif); font-variant-numeric:lining-nums tabular-nums; color:var(--amber) }
+.mode-info strong:empty { display:none }
+
+.mode-keys::before { inset:-50% -28% -95% }
+.mode-keys .mode-action:first-child::after { inset:-25% -30% -25% -23% }
+.ic-modes .mode-action { font-size:calc(2.8 * var(--u)); padding:.28em .38em }
+
+.mode-action kbd {
+  font:700 calc(1.77 * var(--u))/1.45 "Be Vietnam Pro",sans-serif;
+  color:var(--key); background:linear-gradient(white,#e6ecff); border:1px solid #687aab;
+  border-radius:.34em; padding:.04em .53em; box-shadow:0 1px 1px #34437280; text-shadow:none;
+}
+.mode-preview { z-index:5; display:flex; flex-direction:column; justify-content:end; align-items:center; padding-bottom:4vh;
+  background:var(--map) center/cover; animation:mode-reveal .3s ease-in-out; isolation:isolate }
+.mode-preview img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-3 }
+.mode-preview::before { z-index:-2 }
+.mode-preview::after { content:""; position:absolute; inset:59% 0 0; z-index:-1; background:linear-gradient(transparent,rgb(var(--veil) / .93) 52%,rgb(var(--veil) / .96)) }
+.mode-preview h2 { margin:0; font:italic 700 5.2vh/1.12 var(--serif) }
+.mode-preview p { margin:.6em 0 1em; color:var(--muted); font-weight:600 }
+@keyframes mode-reveal { from { opacity:0 } }
+[data-motion=reduce] .ic-modes * { animation:none !important; transition:none !important }
+[data-motion=reduce] .mode-camera { transform:none !important }
+[data-motion=reduce] .mode-cloud { display:none }
+.mode-study { display:grid; justify-items:center; align-content:center; gap:2vh; background:linear-gradient(rgb(var(--veil) / .5),rgb(var(--veil) / .96) 45%,rgb(var(--veil) / .92) 70%,rgb(var(--veil) / .6)),var(--map) center/cover }
+.mode-study h1 { font:italic 700 6vh var(--serif); margin:0 }
+.mode-prompt { text-align:center; line-height:1.8 }
+.mode-prompt strong { font-size:1.55em; color:var(--jade) }
+.mode-study form:not([hidden]) { display:flex; gap:2vw; align-items:center }
+.mode-study input { font:inherit; border:1px solid currentColor; border-radius:6px; padding:.5em; color:var(--ink); background:rgb(var(--veil) / .85) }
+.mode-study button { font-size:2.6vh }
+.mode-study button:hover { text-decoration:underline }
+.mode-study button:first-of-type { color:white; background:var(--stroke); padding:.45em 1em; border-radius:.2em }
+.ic-mode-pause img { width:75%; height:75%; object-fit:contain }
+.ic-overlay:has(.ic-pace) .ic-mode-pause { display:none }
+[data-family=light] .ic-mode-pause img { filter:brightness(.28) sepia(1) saturate(5) hue-rotate(180deg) }
+.path-study {
+  justify-items:start; padding-left:7vw; gap:2.4vh; white-space:normal;
+  background:linear-gradient(90deg,rgb(var(--veil) / .98),rgb(var(--veil) / .92) 44%,rgb(var(--veil) / .05) 82%),var(--map) center/cover;
+}
+.path-study section { display:grid; gap:2vh; width:min(49vw,88vh); font-size:2.35vh }
+.path-study .path-status { margin:0; font:700 3.2vh var(--serif); color:var(--amber) }
+.path-study section [data-way] {
+  display:grid; gap:.6vh; text-align:left; color:var(--ink); padding:1.6vh 2vh; white-space:normal;
+  font:500 2.25vh/1.38 "Be Vietnam Pro",sans-serif; background:rgb(var(--veil) / .58);
+  border-block:1px solid currentColor; border-radius:0;
+}
+.path-study [data-way] strong { font:700 3.45vh var(--serif); color:var(--jade) }
+.path-study [data-way=risk] strong,.path-study [data-way] b { color:var(--ruby) }
+.path-study [data-way]:disabled { color:var(--muted); cursor:default }
+.path-study [data-way]:enabled:is(:hover,:focus-visible) { background:var(--stroke); color:var(--paper); text-decoration:none }
+.path-study [data-way]:enabled:is(:hover,:focus-visible) strong { color:var(--gold) }
+.path-study output,.path-copy { color:var(--azure); font-weight:700 }
+.path-study .path-back { background:none; color:var(--ink); padding:1vh 0 }
+.path-study input { min-width:0; width:19vw }
+.path-study section button { white-space:nowrap }
+.mode-footer {
+  position:absolute; inset:auto 22.8% 3.4% 22.8%; display:grid; justify-items:center;
+  gap:calc(1.65 * var(--u)); pointer-events:none;
+}
+.mode-footer :is(.mode-info,.mode-keys) {
+  position:relative; left:auto; top:auto; translate:none;
+  max-width:100%; flex-wrap:wrap; row-gap:0; width:100%;
+}
+.mode-footer .mode-keys { pointer-events:auto; row-gap:.45em }
+.mode-footer .mode-info span { white-space:normal; text-align:center }
+/* Make room for two lines of text and a second row of actions at large sizes. */
+.mode-choices { --lift:clamp(0px,calc((var(--ic-text-scale) - 1.1) * 25 * var(--u)),calc(10 * var(--u))) }
+.mode-choices .mode-name[data-id=word-garden] { margin-top:calc(-1 * var(--lift)) }
+.mode-choices .mode-name[data-id=daily-trial] { margin-top:calc(-.45 * var(--lift)) }
+.mode-choices .mode-name[data-id=heart] { margin-top:calc(-6 * var(--u) - var(--lift)) }
+
+.mode-info { font-size:calc(2.04 * var(--u) * var(--ic-text-scale)); line-height:1.17 }
+.mode-keys { column-gap:1.55em; font-size:calc(1.6 * var(--u) * var(--ic-text-scale)) }
+.mode-keys .mode-action { font-size:1.75em; padding:.08em .22em }
+.mode-keys .mode-action:first-child { font-size:2.15em; margin-right:.3em }
+.mode-keys kbd { font-size:calc(1.77 * var(--u) * var(--ic-text-scale)) }
+[data-key-hints=off] .mode-action kbd { display:none }
+.ic-overlay:has(.mode-preview:not([hidden]),.ic-pace) .kit-qs__bar { visibility:hidden }
+
+.ic-overlay:has(.path-study) .kit-qs__bar { display:none }
+.path-study .mode-prompt { text-align:left; font:700 4.4vh var(--serif); color:var(--jade) }
+.path-study .path-copy { font-size:3vh }

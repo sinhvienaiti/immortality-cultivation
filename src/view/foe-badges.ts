@@ -20,6 +20,7 @@ export function foeBadgeKind(beast: Pick<BeastState, "alive" | "freed" | "boss" 
 /** Two textures, one material and one draw. Clip-space offsets keep CSS size at every zoom/DPR. */
 export function createFoeBadges(host: THREE.Group, options: {
   readonly project: Projector;
+  readonly bottom?: () => number;
   readonly locate: ActorsView["locate"];
   readonly viewport: () => { width: number; height: number };
   readonly art?: FoeBadgeArt;
@@ -90,6 +91,7 @@ export function createFoeBadges(host: THREE.Group, options: {
     onEvents() {},
     frame(world) {
       const { width, height } = options.viewport();
+      const bottom = Math.min(height, options.bottom?.() ?? height);
       material.uniforms.viewport!.value.set(width, height);
       let count = 0;
       // Bosses retain priority in crowded groups; colliding secondary markers are suppressed.
@@ -98,7 +100,7 @@ export function createFoeBadges(host: THREE.Group, options: {
         options.project(at.x, at.y, at.z, point);
         const size = FOE_BADGE_PX[kind];
         const x = point.x - size / 2, y = point.y - 8 - size;
-        if (!point.visible || x < 0 || y < 0 || x + size > width || y + size > height) continue;
+        if (!point.visible || x < 0 || y < 0 || x + size > width || y + size > bottom) continue;
         let crowded = false;
         for (let i = 0; i < count; i += 1) {
           const other = occupied[i]!;

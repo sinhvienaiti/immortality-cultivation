@@ -805,6 +805,15 @@ export class RibbonPool {
     this.mesh.visible = false;
   }
 
+  /** Inactive programs also stay in the renderer's shader cache. The caller owns the maps. */
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+    this.modedMaterial?.dispose();
+    this.flameMaterial?.dispose();
+  }
+
   /** The ribbons' erosion sheet (an element kit swaps it; element-kit.ts `textures`). */
   get texture(): THREE.Texture {
     return this.material.uniforms.map!.value as THREE.Texture;

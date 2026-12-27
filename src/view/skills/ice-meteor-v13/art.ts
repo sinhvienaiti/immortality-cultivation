@@ -1,5 +1,6 @@
 // Source: src/lab/ice-meteor-v9-art.ts (xa195, owner-approved v13, sha256 fd3fd32bab5bb8dba451cd1d288128a51eabf0524ed0ed8add51d31e93bdaa68). Picture unchanged; public URLs, optional shared maps, live-prefix uploads.
 import * as T from "three";
+import { loadPixels } from "../../asset-cache";
 import { uploadLivePrefix } from "../../buffer-upload";
 import { warmTextures } from "../../warm-textures";
 
@@ -24,7 +25,10 @@ export type Maps = Record<Key,T.Texture>;
 export function loadMaps(loader=new T.TextureLoader()) {
   const maps={} as Maps;
   const loads=(Object.keys(paths) as Key[]).map(key=>new Promise<void>((resolve,reject)=>{
-    const map=maps[key]=loader.load(paths[key],()=>resolve(),undefined,reject);
+    // Share the formation bitmap even when the loadout changes after the opening warmup.
+    const map=maps[key]=key==="dust"
+      ? loadPixels(paths[key],resolve,()=>reject(new Error(paths[key])))
+      : loader.load(paths[key],()=>resolve(),undefined,reject);
     map.name=key;
     if(key==="frost"||key==="smoke") map.wrapS=map.wrapT=T.MirroredRepeatWrapping;
   }));

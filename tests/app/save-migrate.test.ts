@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newSkillProfile, serializeSkill } from "../../src/kit/balance/profile";
 import { SAVE } from "../../src/content/rules";
-import { defaultValue, encode, loadKey, loadSkill, migrate, saveKey, storageKey, type KeyStore, type SaveV1 } from "../../src/app/storage";
+import { defaultValue, encode, loadKey, loadSkill, migrate, saveKey, storageKey, type KeyStore } from "../../src/app/storage";
 import { loadSettings, saveAfterMatch, saveSettings } from "../../src/app/save";
 
 /** canon §23.1: every save key has a migration and sample files (M0A_PLAN §6.9). */
@@ -58,7 +58,9 @@ describe("save keys: migrate the v1 samples", () => {
   });
 
   it(".save: keeps valid fields, drops broken rows", () => {
-    const save = migrate("save", SAVE_SAMPLE) as SaveV1;
+    const save = migrate("save", SAVE_SAMPLE)!;
+    expect(save.v).toBe(2);
+    expect(save.thuHach).toBe(31);
     expect(save.realm).toBe(1);
     expect(save.congPhap).toEqual([{ id: "kiem-2", tier: 1, points: 30, ngoChieu: null }]);
     expect(save.phapBao).toEqual({ id: "thanh-phong-kiem", level: 2 });
@@ -112,7 +114,12 @@ describe("save keys: migrate the v1 samples", () => {
 
   it(".settings: valid values kept, empty keymap codes dropped, bad values back to defaults", () => {
     expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ ...defaultValue("settings"), v: 1, motion: "reduce", textScale: 125, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
-    expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "ultra" }))).toEqual({ ...defaultValue("settings") });
+    expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "unknown" }))).toEqual({ ...defaultValue("settings") });
+  });
+
+  it.each(["low", "medium", "high", "ultra", null])("reads v1 graphics quality %s", quality => {
+    expect(migrate("settings", JSON.stringify({ v: 1, quality }))?.quality).toBe(quality);
+    expect(migrate("settings", '{"v":1}')?.quality).toBeNull();
   });
 
   it("refuses broken JSON, other versions and wrong shapes", () => {
@@ -141,9 +148,9 @@ describe("save keys: read, write, backup slot", () => {
     expect(loaded.value.motion).toBe("reduce");
   });
 
-  it("never backs up a broken value", () => {
+  it("never backs up a broken value", async () => {
     const store = memoryStore({ [storageKey("save")]: "{broken" });
-    saveKey("save", defaultValue("save"), 0, store);
+    expect(await saveKey("save", defaultValue("save"), 0, store)).toBe(true);
     expect(store.data.has(storageKey("save") + ".bak")).toBe(false);
   });
 

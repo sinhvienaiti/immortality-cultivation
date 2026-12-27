@@ -1,10 +1,9 @@
-import { FROST_LANCE } from "../content/data/frost-lance";
 /**
  * Bàn Quyết (canon §6, §21.1, §24): the DOM bar in #ic-quyet, outside the
  * canvas: 5 slots + the Ấn and Tẩy places + 3 đan phù cells (counts and
  * cooldown only, no word); words 28–32 px (Be Vietnam Pro 700, × text
- * scale), the next locked letter underlined, correct letters in gold, a
- * cooldown ring, the next word dim at 50 % while a slot cools down, the skill
+ * scale), gaps underlined after the letters leave, a cooldown ring
+ * and countdown while a slot cools down, the skill
  * name apart from the word, the `held` state ("chờ đích"), an element rim
  * (lit when the target is countered; M0a beasts have no element); the whole
  * bar dims when it is not live. Ticket 400 adds presentation-only letter
@@ -13,22 +12,26 @@ import { FROST_LANCE } from "../content/data/frost-lance";
  * Owner: Lane 3.
  */
 import type { FrameInfo, Presenter } from "../app/contracts";
-import { CONSUMABLES, SIM, SLOT3_DASH_COOLDOWN_MS, SLOTS } from "../content/rules";
+import { CONSUMABLES, SIM, SLOTS, matchMode } from "../content/rules";
 import type { GlossOf } from "../app/learning";
-import type { ConsumableId, LiveWord, SimEvent, SlotId, World } from "../content/types";
+import type { BaseSkillId, ConsumableId, LiveWord, SimEvent, SkillId, SlotId, World } from "../content/types";
+import { BURST_AT, END_AT, tickOf } from "../content/data/bell-clock";
+import { bellOf, bellStrain } from "../sim/bell-wall";
+import { isEnergySlot, slotBusyUntil } from "../sim/energy";
+import { BATTLE_BAR_CSS } from "./styles/battle-bar";
 import { isBanQuyetLive, shownWord, slotEntry } from "../sim/words";
 import { WordFx, WORD_FX } from "./word-fx";
 import { keyFor } from "./menu";
 import { keyCap, motionReduced } from "./skin";
-import { installWordStyles, drawWordInk, wordInkCache, WORD_STYLE_RECIPES } from "./word-style";
+import { loadWordFace, installWordStyles, drawWordInk, wordInkCache, WORD_STYLE_RECIPES } from "./word-style";
 import type { WordStyleSetting, LetterEffectSetting, LetterTattooSetting, TypingFxSetting } from "../app/storage";
 import { WORD_FX_CSS } from "./styles/word-fx-css";
 import { WordFxEvents, type WordSignal } from "./word-fx-events";
 import { createWordFlight } from "./word-flight";
 import type { Rect } from "./screen-zones";
-import { kiemSkill } from "../content/data/school-kiem";
-import { rankMark, PETALS } from "./theme/rank";
-import { SlotAura, slotAuraStyle, type SlotEffect } from "./slot-aura";
+import { skillById, skillCooldownMs, skillIn, type AnySkillEntry } from "../content/data/skill-registry";
+import { itemIcon } from "./shop-view";
+import { skillAuraStyle, type SlotEffect } from "./slot-aura";
 import { createTypingFxNodes, drawTypingFx, createTypingIdleNodes, drawTypingIdle, type TypingFxNodes, type TypingIdleNodes } from "./typing-fx-sprites";
 import { TypingHintClock, WordIdleHints } from "./typing-hints";
 import { cooldownClip, createHudWings } from "./hud-wings";
@@ -50,7 +53,7 @@ export interface WordCellView {
   readonly typed: number;
   readonly errors: number;
   readonly state: CellState;
-  /** The dim 50 % next word (not a live word: no first letter, canon §6.2). */
+  /** The dimmed next word (not a live word: no first letter, canon §6.2). */
   readonly preview: boolean;
   /** Ring: share of the cooldown still to run, 0–1 (ô 5: Chân Nguyên still missing). */
   readonly cool: number;
@@ -58,8 +61,11 @@ export interface WordCellView {
   readonly fresh: boolean;
   /** Small line under the word: "Chờ đích" (held), "Đang chờ chỗ" (over the cap), ô 5's Chân Nguyên. */
   readonly note: string;
+  readonly meaning?: string;
   /** Equipped skill art; absent for Seal/Cleanse cells. */
   readonly effect?: SlotEffect;
+  /** The skill in this slot (registry id); absent for Seal/Cleanse cells. */
+  readonly skill?: SkillId | BaseSkillId;
 }
 
 export interface ItemCellView {
@@ -67,6 +73,7 @@ export interface ItemCellView {
   readonly key: string;
   readonly label: string;
   readonly count: number;
+  readonly item?: ConsumableId;
   readonly cool: number;
   readonly empty: boolean;
 }
@@ -88,15 +95,18 @@ const ITEM_NAMES: Readonly<Record<ConsumableId, string>> = { "hoi-xuan-dan": "He
 const ticksOf = (ms: number): number => Math.round((ms * SIM.tickHz) / 1000);
 const clamp01 = (value: number): number => (value < 0 ? 0 : value > 1 ? 1 : value);
 
+const skillAt = (world: World, seat: number, slot: SlotId): AnySkillEntry => skillIn(world.seats[seat]?.loadout ?? {}, slot);
+
+/** Four-slot matches show the skill's short name; older loadouts keep the canon's slot names. */
 export function slotLabel(world: World, seat: number, slot: SlotId): string {
-  if (slot === 4 && world.seats[seat]?.loadout.slot4 === "frost-lance") return FROST_LANCE.name;
-  if (slot === 4 && world.seats[seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan") return "Crescent Barrage";
-  return slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? "Dash" : SLOT_NAMES[slot];
+  const loadout = world.seats[seat]?.loadout;
+  if (loadout?.skills !== undefined) return skillAt(world, seat, slot).shortName;
+  if (slot === 4 && skillAt(world, seat, 4).id !== "lac-kiem-tran") return skillAt(world, seat, 4).def.name;
+  return slot === 3 && loadout?.guard === "dash" ? "Dash" : SLOT_NAMES[slot];
 }
 
 function cooldownTicks(world: World, seat: number, slot: SlotId): number {
-  const ms = slot === 4 ? kiemSkill(4, "ward", world.seats[seat]?.loadout.slot4).cooldownMs : slot === 3 && world.seats[seat]?.loadout.guard === "dash" ? SLOT3_DASH_COOLDOWN_MS : SLOTS[slot].cooldownMs;
-  return Math.max(1, ticksOf(ms));
+  return Math.max(1, ticksOf(skillCooldownMs(skillAt(world, seat, slot), matchMode(world.header ?? {}) === "survival")));
 }
 
 function barKeys(map: Readonly<Record<string, string>>) {
@@ -113,15 +123,31 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
   const isLive = entry.kitSlot >= 0;
   const word = shownWord(world, entry);
   const preview = !isLive && entry.state === "cooldown" && word !== null;
-  const ultimate = entry.kind === "slot" && entry.slot === 5;
+  const ultimate = entry.kind === "slot" && isEnergySlot(world, seat, entry.slot);
   const chanPm = world.seats[seat]?.chanNguyenPm ?? 0;
   let cool = 0;
   if (ultimate) cool = 1 - clamp01(chanPm / 100_000);
   else if (entry.kind === "slot" && entry.state === "cooldown" && entry.until > world.tick) cool = clamp01((entry.until - world.tick) / cooldownTicks(world, seat, entry.slot!));
-  const prepared = ultimate && !!world.casts.prepared?.[seat];
+  // Two energy skills share the bar: only the slot whose word was finished is ready.
+  const prepared = ultimate && world.casts.prepared?.[seat]?.slot === entry.slot;
+  // The bell still stands: its slot waits like any on cooldown, the bar keeps filling behind it.
+  const standing = ultimate ? slotBusyUntil(world, seat, entry.slot) : 0;
+  // Whichever ends it sooner: its minute, or the armour the foes are breaking.
+  const bell = standing > world.tick ? bellOf(world, seat) : undefined, worn = bell?.wall && !bell.wall.skip && bell.wall.armour > 0 && bellStrain(bell, world.tick) > (1000 * (world.tick - bell.castTick)) / tickOf(BURST_AT) + 1 ? bell.wall : null;
+  if (standing > world.tick) cool = clamp01(worn ? worn.armour / worn.full : (standing - world.tick) / tickOf(END_AT));
   const state: CellState = prepared ? "ultimate-ready" : !live ? (entry.state === "held" ? "held" : "dim") : entry.state;
   const meaning = (learnMeaning || (entry.state === "typing" && entry.hint)) ? gloss?.(entry.wordId)?.vi ?? "" : "";
-  const note = learnMeaning && isLive && meaning ? meaning : prepared ? "Ultimate ready" + (ultimateKey ? " · " + ultimateKey : "") : state === "held" ? "Waiting for target" : state === "waiting" ? "Waiting for slot" : meaning || (ultimate && !isLive ? "Energy " + Math.floor(chanPm / 1000) + "/100" : "");
+  const cooling = !ultimate && cool > 0;
+  const energy = ultimate && !isLive ? "Energy " + Math.floor(chanPm / 1000) + "/100" : "";
+  const note = learnMeaning && isLive && meaning && !prepared && state !== "held" && !cooling && standing <= world.tick ? meaning
+    : prepared ? "Ultimate ready" + (ultimateKey ? " · " + ultimateKey : "")
+    : state === "held" ? "Waiting for target"
+    : state === "waiting" ? "Waiting for slot"
+    : worn ? "Armour " + Math.max(1, Math.round((worn.armour * 100) / worn.full)) + "%"
+    : standing > world.tick ? "Cooldown " + Math.ceil((standing - world.tick) / SIM.tickHz) + " s"
+    : cooling ? "Cooldown " + Math.ceil((entry.until - world.tick) / SIM.tickHz) + " s"
+    : ultimate && cool === 0 && live && !world.casts.prepared?.[seat] ? "Full energy"
+    : meaning || energy;
   return {
     key,
     label,
@@ -133,6 +159,7 @@ function cellOf(world: World, seat: number, entry: LiveWord | null, key: string,
     cool,
     fresh: isLive && entry.group === "new",
     note,
+    meaning: meaning || undefined,
   };
 }
 
@@ -141,7 +168,8 @@ export function banQuyetView(world: World, seat: number, gloss?: GlossOf, learnM
   const live = isBanQuyetLive(world, seat) && world.words.awake?.[seat] !== false;
   const slots = ([1, 2, 3, 4, 5] as const).map((slot) => ({
     ...cellOf(world, seat, slotEntry(world, seat, slot), "slot-" + slot, slotLabel(world, seat, slot), live, gloss, learnMeaning, ultimateKey),
-    effect: kiemSkill(slot, world.seats[seat]?.loadout.guard, world.seats[seat]?.loadout.slot4).effect.kind,
+    effect: skillAt(world, seat, slot).def.effect.kind,
+    skill: skillAt(world, seat, slot).id,
   }));
   const words = world.words.seats[seat];
   const extras: WordCellView[] = [];
@@ -155,6 +183,7 @@ export function banQuyetView(world: World, seat: number, gloss?: GlossOf, learnM
     const item = held?.item ?? null;
     return {
       key: "item-" + (k + 1),
+      item: item ?? undefined,
       label: item === null ? "" : ITEM_NAMES[item],
       count: held?.count ?? 0,
       cool: item === null ? 0 : coolLeft,
@@ -177,71 +206,45 @@ const STYLE_ID = "ic-ban-quyet-style";
 const CSS = `
 .ic-bq {
   position: fixed; left: 8px; right: 8px; bottom: 6px; z-index: 45;
-  display: grid; grid-template-columns: repeat(var(--ic-word-count, 5), minmax(0, 1fr)) 90px; align-items: stretch; gap: 4px; box-sizing: border-box;
-  min-height: calc(78px + 54px * var(--ui, 1)); padding: 4px;
-  background: color-mix(in srgb, var(--lacquer) 90%, transparent); border: 1.5px solid color-mix(in srgb, var(--paper-ivory) 18%, transparent); border-radius: calc(12px * var(--ui, 1));
+  display: grid; box-sizing: border-box;
+  padding: 0;
   color: var(--paper-ivory); font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
   transform: none; animation: none; filter: none; pointer-events: auto;
 }
-.ic-bq.is-dim .ic-bq__cell:not(.ic-bq__item) { opacity: 0.42; }
-/* Crescent Barrage w1 (16/12/2026): a sweep heading sideways or down the screen shows through the bar's lacquer;
-   words, letters and cells keep their own opacity. */
-.ic-bq { transition: background-color .25s ease, border-color .25s ease; }
-.ic-bq.is-see-through { background: color-mix(in srgb, var(--lacquer) 38%, transparent); border-color: color-mix(in srgb, var(--paper-ivory) 8%, transparent); }
 .ic-bq__words, .ic-bq__extras { display: contents; }
 .ic-bq__items { display: flex; gap: 2px; min-width: 0; }
 .ic-bq__extras:empty { display: none; }
-.ic-bq__items { padding-left: 2px; border-left: 1px solid color-mix(in srgb, var(--paper-ivory) 16%, transparent); }
 .ic-bq__cell {
   position: relative; min-width: 0; padding: 3px 2px;
   display: grid; justify-items: center; align-content: center; gap: 2px; box-sizing: border-box;
-  border: 1.5px solid color-mix(in srgb, var(--paper-ivory) 22%, transparent); border-radius: calc(9px * var(--ui, 1)); background: color-mix(in srgb, var(--paper-ivory) 4%, transparent);
 }
-.ic-bq__cell.is-seal { border-color: color-mix(in srgb, var(--amber-hint) 70%, transparent); }
-.ic-bq__cell.is-cleanse { border-color: color-mix(in srgb, var(--amber-hint) 95%, transparent); }
-.ic-bq__cell.is-counter { box-shadow: 0 0 0 2px color-mix(in srgb, var(--jade-celadon) 75%, transparent) inset; }
-.ic-bq__cell.is-typing { border-color: var(--jade-celadon); }
-.ic-bq__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: max(11px, calc(12px * var(--ui, 1))); font-weight: 700; letter-spacing: 0.03em; color: color-mix(in srgb, var(--paper-ivory) 82%, transparent); white-space: nowrap; }
+.ic-bq__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: max(14px, calc(12px * var(--ui, 1))); font-weight: 700; letter-spacing: 0.03em; color: color-mix(in srgb, var(--paper-ivory) 82%, transparent); white-space: nowrap; }
 .ic-bq__word {
   /* canon §24: 28–32 px at any screen size, × the text-scale setting (100 / 125 / 150 %). */
   font-size: calc(clamp(28px, 30px * var(--ui, 1), 32px) * var(--ic-text-scale, 1)); font-weight: 700; line-height: 1.1; letter-spacing: 0.02em;
   min-height: 1.1em; white-space: nowrap;
 }
-.ic-bq__word .done { color: var(--gold-imperial); }
-.ic-bq__word .first { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.ic-bq__cell.is-preview .ic-bq__word { opacity: 0.5; }
-.ic-bq__cell.is-preview .ic-bq__word .first { text-decoration: none; }
-.ic-bq__cell.is-held .ic-bq__word { opacity: 0.6; }
-.ic-bq__note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; font-size: max(12px, calc(12px * var(--ui, 1) * var(--ic-text-scale, 1))); color: color-mix(in srgb, var(--paper-ivory) 82%, transparent); min-height: 1.2em; white-space: nowrap; }
+.ic-bq__note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; font-size: max(14px, calc(12px * var(--ui, 1) * var(--ic-text-scale, 1))); color: color-mix(in srgb, var(--paper-ivory) 82%, transparent); min-height: 1.2em; white-space: nowrap; }
 .ic-bq__note:empty { visibility: hidden; }
-.ic-bq__badge { position: absolute; right: 3px; top: 3px; font-size: 12px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: var(--jade-celadon); color: var(--lacquer); }
+.ic-bq__badge { position: absolute; right: 3px; top: 3px; font-size: 14px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: var(--jade-celadon); color: var(--lacquer); }
 .ic-bq__badge[hidden] { display: none; }
 .ic-bq__ring, .ic-bq__ready {
   position:absolute; grid-row:1; align-self:center; justify-self:center; width:calc(56px * var(--ui, 1));
   aspect-ratio:1; pointer-events:none; z-index:1;
 }
-.ic-bq__item .ic-bq__ring { grid-row:auto; width:min(28px, 40%); right:3px; bottom:3px; }
-.ic-bq__ring::before, .ic-bq__ring > i {
-  content:""; position:absolute; inset:0;
-  background:url("/assets/immortality-cultivation/ui/hud-wings/slot-edge-round.png") center / contain no-repeat;
-}
-.ic-bq__ring::before { opacity:.3; }
+.ic-bq__ring > i { position:absolute; inset:0; }
 .ic-bq__ready { width:calc(68px * var(--ui, 1)); background:url("/assets/immortality-cultivation/ui/realm/slot-corona.png") center / contain no-repeat; }
 .ic-bq__ring[hidden] { display: none; }
 .ic-bq__item { flex: 1; min-width: 0; }
 .ic-bq__item .ic-bq__name { font-size: 0; }
 .ic-bq__item .ic-bq__note { display: none; }
-.ic-bq__cell.is-ultimate-ready { border-color: var(--jade-celadon); }
-.ic-bq__item .ic-bq__word { font-size: calc(20px * var(--ui, 1)); }
-.ic-bq__item.is-empty { opacity: 0.4; }
-.ic-bq__key { font-size: clamp(16px, calc(14px * var(--ui, 1) * var(--ic-text-scale, 1)), 17px); font-weight: 800; color: var(--paper-ivory); border: 1px solid color-mix(in srgb, var(--paper-ivory) 50%, transparent); border-radius: 3px; padding: 0 4px; }
 `;
 
 function installStyle(doc: Document): void {
   if (doc.getElementById(STYLE_ID) !== null) return;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = CSS + WORD_FX_CSS;
+  style.textContent = CSS + WORD_FX_CSS + BATTLE_BAR_CSS;
   doc.head.append(style);
 }
 
@@ -273,7 +276,7 @@ interface CellNodes {
   itemLabelKey?: string;
 }
 
-function makeCell(doc: Document, extraClass = "", icon?: HTMLCanvasElement): CellNodes {
+function makeCell(doc: Document, extraClass = "", icon?: HTMLElement): CellNodes {
   const root = doc.createElement("div");
   root.className = "ic-bq__cell" + extraClass;
   const ring = doc.createElement("i");
@@ -342,7 +345,11 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
   const idleY = nodes.idle.idleY(clock, reduced || effects === "off");
   setStyle(nodes.wordFloat, "transform", idleY === 0 ? "none" : `translateY(${idleY}px)`);
   const warm = nodes.idle.warm(clock);
-  const size = parseFloat(doc.defaultView!.getComputedStyle(nodes.word).fontSize);
+  const hinting = fx.locked && fx.typed > 0 && warm > 0;
+  nodes.word.classList.toggle("is-hinting", hinting);
+  const computed = doc.defaultView!.getComputedStyle(nodes.word);
+  const size = parseFloat(computed.fontSize);
+  const wings = nodes.root.parentElement?.parentElement?.classList.contains("ic-hud-wings") ?? false;
   nodes.glyphPool.forEach((entry, i) => {
     const { node: glyph, ink } = entry;
     glyph.classList.toggle("is-done", !glyph.hidden && i < fx.typed);
@@ -350,22 +357,23 @@ function drawWord(doc: Document, nodes: CellNodes, now: number, reduced: boolean
     glyph.classList.toggle("is-next", fx.locked && i === fx.typed && !fx.preview);
     const style = fx.letter(i, now, reduced);
     const colour = fx.letterColor(i, now, warm);
-    const frameless = nodes.root.parentElement?.parentElement?.classList.contains("ic-hud-wings") ?? false;
-    setStyle(glyph, "color", frameless ? hudTextColour(colour) : colour);
+    const wrong = fx.error(now) > 0 && i === fx.typed;
+    const liveInk = wrong ? "var(--hud-danger)" : hinting ? colour : "var(--ink)";
+    setStyle(glyph, "color", wings ? hudTextColour(colour) : liveInk);
     // visibility preserves advance width and the next-letter caret, including on the exact key frame.
     setStyle(glyph, "visibility", !glyph.hidden && i < fx.typed ? "hidden" : "visible");
     const inkKey = `${wordStyle}:${size}:${glyph.dataset.letter}:${letterTattoo}:${i}:${wordInkCache.epoch}`;
     if (entry.inkKey !== inkKey) {
       entry.inkKey = inkKey;
       const painted = !!glyph.dataset.letter && drawWordInk(ink, glyph.dataset.letter, wordStyle, size, "dorm", letterTattoo, i);
-      glyph.classList.toggle("has-word-ink", painted); ink.hidden = !painted;
+      ink.hidden = !painted;
     }
     // Wrong-key feedback stays on the remaining live letter, never on a departure.
-    const wrong = fx.error(now) > 0 && i === fx.typed;
     glyph.classList.toggle("is-error", wrong);
     setStyle(ink, "visibility", wrong ? "hidden" : "inherit");
-    glyph.classList.toggle("has-word-ink", !ink.hidden && !wrong);
-    setStyle(glyph, "opacity", String(style.opacity));
+    glyph.classList.toggle("has-word-ink", wings && !ink.hidden && !wrong);
+    // Keep the contour opaque over a white flash, even during a replacement.
+    setStyle(glyph, "opacity", wings ? String(style.opacity) : "1");
     setStyle(glyph, "transform", style.transform);
   });
   drawTypingFx(nodes.sprites, fx.sprites, nodes.word, nodes.letters, now, reduced);
@@ -430,20 +438,24 @@ function drawCell(doc: Document, nodes: CellNodes, view: WordCellView, now: numb
   }
   drawWord(doc, nodes, now, reduced, clock, effects, wordStyle, letterTattoo);
   setStyle(nodes.wordFloat, "visibility", outgoing ? "hidden" : "visible");
-  const key = [view.label, view.state, view.preview, view.fresh, view.note, Math.round(view.cool * 40)].join("|");
+  const key = [view.label, view.state, view.preview, view.fresh, view.note, view.meaning, Math.round(view.cool * 40)].join("|");
   if (key === nodes.key) return;
   nodes.key = key;
   if (nodes.name.textContent !== view.label) nodes.name.textContent = view.label;
-  if (nodes.note.textContent !== view.note) nodes.note.textContent = view.note;
+  const status = view.state === "cooldown" ? view.note.replace(/^Cooldown /, "Ready in ") : view.note;
+  if (nodes.note.textContent !== status) nodes.note.textContent = status;
+  nodes.root.classList.toggle("is-cooling", view.note.startsWith("Cooldown "));
+  nodes.root.classList.toggle("has-energy", view.note === "Full energy");
   if (nodes.note.title !== view.note) nodes.note.title = view.note;
+  nodes.root.classList.toggle("has-meaning", !!view.meaning && view.note === view.meaning);
   nodes.root.classList.toggle("is-typing", view.state === "typing");
   nodes.root.classList.toggle("is-held", view.state === "held");
   nodes.root.classList.toggle("is-ultimate-ready", view.state === "ultimate-ready");
   nodes.root.classList.toggle("is-preview", view.preview);
   nodes.root.dataset.state = view.state;
   nodes.badge.hidden = !view.fresh;
-  // A note (ô 5's Chân Nguyên, "chờ đích") says it in words; the ring would sit on it.
-  nodes.ring.hidden = view.cool <= 0 || view.note !== "";
+  // The ring sits over the icon. Energy already has a numeric gauge in the note.
+  nodes.ring.hidden = view.cool <= 0 || (view.skill !== undefined && skillById(view.skill)?.role === "energy");
   nodes.remaining.style.setProperty("clip-path", cooldownClip(view.cool));
 }
 
@@ -460,7 +472,8 @@ function drawItem(nodes: CellNodes, view: ItemCellView, hotkey: string): void {
     nodes.name.replaceChildren(keyCap, nodes.root.ownerDocument.createTextNode(" " + (view.label === "" ? "Empty" : view.label)));
     nodes.root.title = view.label || "Empty item slot";
   }
-  const count = view.empty ? "–" : "×" + view.count;
+  setStyle(nodes.root, "--item-art", view.item ? 'url("' + itemIcon(view.item, 64) + '")' : "none");
+  const count = view.empty ? "" : "×" + view.count;
   if (nodes.word.textContent !== count) nodes.word.textContent = count;
   nodes.root.classList.toggle("is-empty", view.empty);
   nodes.ring.hidden = view.cool <= 0;
@@ -476,7 +489,7 @@ export interface BanQuyetPresenter extends Presenter {
 /** True while one of this seat's Crescent Barrage sweeps flies sideways or toward the camera (screen down), plus a short tail. */
 const SWEEP_TAIL_TICKS = 30;
 function crescentSweepThrough(world: World, seat: number): boolean {
-  const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
+  const effect = skillById("nguyet-nhan-lien-hoan").def.effect;
   if (effect.kind !== "crescent-barrage") return false;
   for (const cast of world.skills.crescents ?? []) {
     if (cast.seat !== seat) continue;
@@ -488,10 +501,11 @@ function crescentSweepThrough(world: World, seat: number): boolean {
   return false;
 }
 
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly keymap?: () => Readonly<Record<string, string>>; readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly initialLoadout?: World["seats"][number]["loadout"]; readonly keymap?: () => Readonly<Record<string, string>>; readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
+  void loadWordFace(doc, options.wordStyle?.() ?? "classic");
   const root = doc.createElement("div");
   root.className = "ic-bq is-dim";
   root.setAttribute("role", "group");
@@ -505,13 +519,22 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   root.append(wordsRow, extrasRow, itemsRow);
   host.append(root);
   const flight = createWordFlight(host, () => options.typingFx?.() ?? "full", () => options.letterEffect?.() ?? "fly-up", () => options.wordStyle?.() ?? "classic", options.onLetterDeparture, () => options.letterTattoo?.() ?? "none");
-  const aura = new SlotAura(doc);
-  const slotCells = ([1, 2, 3, 4, 5] as const).map(slot => {
-    const effect = kiemSkill(slot).effect.kind;
-    const cell = makeCell(doc, "", aura.add(slot, effect));
-    cell.root.append(rankMark(doc, PETALS[slotAuraStyle(slot, effect).tier]));
-    return cell;
+
+  const slots = [1, 2, 3, 4, 5] as const;
+  const icons = slots.map(() => {
+    const icon = doc.createElement("span");
+    icon.className = "ic-bq__slot-icon";
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
   });
+  const slotCells = icons.map(icon => makeCell(doc, "", icon));
+  function showSkill(slot: SlotId, skill: AnySkillEntry): void {
+    const icon = icons[slot - 1]!;
+    if (icon.dataset.skill === skill.id) return;
+    icon.dataset.skill = skill.id;
+    setStyle(icon, "background-image", 'url("' + skillAuraStyle(skill).icon + '")');
+  }
+  slots.forEach(slot => showSkill(slot, skillIn(options.initialLoadout ?? {}, slot)));
   slotCells.forEach(({ root }, k) => { root.dataset.slot = String(k + 1); });
   const cooling = new Set<number>();
   const lastPulse = new Map<number, number>();
@@ -523,7 +546,8 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       pulseWorld = world;
     }
     if (!live) return;
-    for (const slot of [1, 2, 3, 4] as const) {
+    for (const slot of [1, 2, 3, 4, 5] as const) {
+      if (isEnergySlot(world, seat, slot)) continue;
       const entry = slotEntry(world, seat, slot);
       if (!entry) cooling.delete(slot);
       else if (entry.state === "cooldown") cooling.add(slot);
@@ -597,9 +621,9 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       const reduced = motionReduced(doc.documentElement);
       const effects = options.typingFx?.() ?? "full";
       const wordStyle = options.wordStyle?.() ?? "classic";
+      void loadWordFace(doc, wordStyle);
       const letterTattoo = options.letterTattoo?.() ?? "none";
       readyPulse(world, !talismanMode && view.live, now, reduced);
-      aura.setReducedMotion(reduced);
       last = view;
       const seeThrough = crescentSweepThrough(world, seat);
       if (seeThrough !== seeingThrough) {
@@ -641,7 +665,8 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
         extrasRow.replaceChildren(...extras.map((cell) => extraCells.get(cell.key)!.root));
       }
       view.slots.forEach((cell, k) => {
-        if (!talismanMode && cell.effect) aura.update((k + 1) as SlotId, cell.effect, cell.state === "cooldown" || cell.preview, cell.state === "ultimate-ready");
+        const slot = (k + 1) as SlotId;
+        if (!talismanMode) showSkill(slot, skillAt(world, seat, slot));
         drawCell(doc, slotCells[k]!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
       });
       for (const cell of extras) drawCell(doc, extraCells.get(cell.key)!, cell, now, reduced, pending, flight, hintClock, effects, wordStyle, letterTattoo, seat);
@@ -673,42 +698,35 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
       flight.paint(now, reduced, () => options.keepouts?.(world) ?? []);
       eventFx.remember(world, view);
       pending = [];
-      root.style.setProperty("--ic-word-count", String(view.slots.length + extras.length));
       view.items.forEach((cell, k) => drawItem(itemCells[k]!, cell, caps.items[k]!));
       if (talismanMode) return;
-      const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys, wordStyle, wordInkCache.epoch].join("|");
+      const nextLayout = [doc.defaultView?.innerWidth, doc.defaultView?.innerHeight, doc.documentElement.style.getPropertyValue("--ic-text-scale"), nextKeys, wordStyle, wordInkCache.epoch, letterTattoo, view.slots.map(cell => cell.text).join(), extras.map(cell => cell.text).join()].join("|");
       if (nextLayout !== layoutKey) {
         layoutKey = nextLayout;
-        const cells = [...slotCells, ...extras.map(cell => extraCells.get(cell.key)!)];
-        // Reserve this deck's widest eligible word, so replacements never move neighbouring cells.
+        const scale = Number(doc.documentElement.style.getPropertyValue("--ic-text-scale")) || 1;
+        const stacked = root.clientWidth < 1530 || scale >= 1.5;
+        root.classList.toggle("is-stacked", stacked);
+        // Equal tracks stay put on replacement. Fit each word independently, including custom fonts.
+        const cells = [...slotCells, ...extraCells.values()];
         for (const cell of cells) cell.word.style.fontSize = "";
-        const sizes = cells.map(cell => parseFloat(doc.defaultView?.getComputedStyle(cell.word).fontSize ?? "28"));
-        const widths = cells.map((cell, i) => {
-          if (!measure) return cell.word.getBoundingClientRect().width;
-          const style = doc.defaultView?.getComputedStyle(cell.word);
-          measure.font = `${style?.fontWeight ?? "700"} ${sizes[i]}px ${style?.fontFamily ?? "sans-serif"}`;
-          const maxLen = i < 5 ? SLOTS[(i + 1) as SlotId].maxLen : extras[i - 5]?.key === "cleanse" ? 4 : 7;
-          const candidates = world.header.deck.filter(word => word.text.length <= maxLen).map(word => word.text);
-          candidates.push(cell.fx.text);
-          return Math.max(0, ...candidates.map(text => measure.measureText(text).width + text.length * sizes[i]! * 0.02));
-        });
-        const minimums = cells.map((_, i) => i === 4 ? 156 : 80);
-        const available = root.clientWidth - 8 - 90 - cells.length * 4;
-        let fit = 1;
-        const needed = () => widths.map((width, i) => Math.max(minimums[i]!, width * Math.max(28, sizes[i]! * fit) / sizes[i]! + 12));
-        for (let pass = 0; pass < 4; pass += 1) {
-          const total = needed().reduce((sum, width) => sum + width, 0);
-          if (total <= available) break;
-          fit *= available / total;
+        if (measure) {
+          const fitted = cells.map(cell => {
+            const style = doc.defaultView!.getComputedStyle(cell.word);
+            const size = parseFloat(style.fontSize);
+            measure.font = style.fontWeight + " " + size + "px " + style.fontFamily;
+            const chars = Array.from(cell.fx.text);
+            const width = chars.reduce((sum, c) => sum + measure.measureText(c).width, 0)
+              + chars.length * ((parseFloat(style.letterSpacing) || 0) + size * .04);
+            const available = cell.root.clientWidth - (stacked || !cell.root.dataset.slot ? 40 : 102 + Math.min(48, Math.max(26, root.clientWidth * .026)));
+            const normal = Math.max(28, size);
+            const fit = Math.floor(size * available / Math.max(1, width));
+            return Math.max(14, Math.min(normal, fit));
+          });
+          cells.forEach((cell, i) => { cell.word.style.fontSize = fitted[i] + "px"; });
         }
-        const tracks = needed();
-        const spare = Math.max(0, available - tracks.reduce((sum, width) => sum + width, 0)) / cells.length;
-        cells.forEach((cell, i) => { cell.word.style.fontSize = Math.max(28, sizes[i]! * fit) + "px"; });
-        root.style.gridTemplateColumns = tracks.map(width => (width + spare) + "px").join(" ") + " 90px";
       }
     },
     dispose(): void {
-      aura.dispose();
       flight.dispose();
       root.remove();
     },

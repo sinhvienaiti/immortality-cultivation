@@ -148,6 +148,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       ink.fillRect(0, 0, 32, 32);
       glint = tint;
     };
+    image.crossOrigin = "anonymous";
     image.src = WORD_GLINT_URL;
   }
 

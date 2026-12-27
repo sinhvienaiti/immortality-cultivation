@@ -1,0 +1,286 @@
+{
+  "calls": 590,
+  "uniqueMatches": 570,
+  "duplicates": [
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        2,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        1,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        3,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        4,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        5,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        7,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        6,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        8,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        9,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        10,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        11,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        12,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        13,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        14,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        15,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        16,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        18,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        17,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        19,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    },
+    {
+      "identity": [
+        "open",
+        "talisman",
+        true,
+        "",
+        "",
+        20,
+        "balanced",
+        "standard",
+        "stand"
+      ],
+      "identicalExceptCpuTiming": true
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import type { KeyAction } from "../content/rules";
 import type { SimEvent, World } from "../content/types";
 import type { UiSound } from "../audio/hooks";
 import { keyLegend } from "./key-legend";
+import { attachOrnaments } from "./ornaments";
 import { keyFor, type Keymap } from "./settings/model";
 import { keyCap } from "./skin";
 import { drawAnswer, panelBox } from "./review-panel";
@@ -128,9 +129,11 @@ export type ReviewCardPanel = KeyPanel & Presenter & { open(questions?: readonly
 export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: number, hooks: ReviewHooks = {}): ReviewCardPanel {
   const doc = host.ownerDocument;
   const box = panelBox(host, "Review Card");
+  attachOrnaments("review", box.root);
   const now = hooks.now ?? (() => performance.now());
   const later = hooks.later ?? ((ms: number, run: () => void) => void setTimeout(run, ms));
   let model = new ReviewModel([]);
+  let priorButton: HTMLButtonElement | null = null;
   let lastWave = 0;
   const soundOnFocus = (button: HTMLButtonElement) => {
     button.addEventListener("focus", () => {
@@ -195,6 +198,8 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     if (box.root.hidden) return;
     model.close();
     box.root.hidden = true;
+    priorButton?.focus({ preventScroll: true });
+    priorButton = null;
     hooks.onSound?.("ui-panel-close");
     hooks.onClose?.();
   };
@@ -246,6 +251,7 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     open(questions?: readonly ReviewQuestion[]): void {
       model = new ReviewModel(questions ?? hooks.learning?.reviewQuestions(lastWave) ?? []);
       if (!model.start(now())) return;
+      if (box.root.hidden) priorButton = doc.activeElement?.closest<HTMLButtonElement>("button") ?? null;
       box.root.hidden = false;
       show();
     },

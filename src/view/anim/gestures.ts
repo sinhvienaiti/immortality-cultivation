@@ -81,7 +81,7 @@ export interface Stance {
   readonly first?: "l" | "r";
 }
 
-export type GestureId = "swordSeal" | "skyLift" | "fanSweep" | "bowThrust" | "overheadRaise" | "guardStance" | "dashCrouch" | "clipOnly";
+export type GestureId = "swordSeal" | "skyLift" | "fanSweep" | "bowThrust" | "overheadRaise" | "guardStance" | "dashCrouch" | "clipOnly" | "rainPress";
 
 export interface Gesture {
   readonly id: GestureId;
@@ -215,6 +215,17 @@ export const GESTURES: Record<GestureId, Gesture> = {
     faceTarget: true,
     square: 0.8,
   },
+  rainPress: {
+    id: "rainPress",
+    name: "Hand raised, pressed down (按下)",
+    antic: { crouch: -0.01, twist: 8, lean: -5, side: 0, head: 8, r: { up: [0.12, 0.38, 0.92], fore: [0.08, 0.14, 0.98], w: 1, hand: "fore", fingers: "spread" }, l: { up: [0.15, -0.5, -0.85], fore: [0.45, 0.25, -0.35], w: 0.6 } },
+    release: { crouch: 0.07, twist: -8, lean: 15, side: 0, head: -4, r: { up: [0.74, 0.34, -0.42], fore: [0.72, 0.12, -0.68], w: 1, hand: "fore", fingers: "fist" }, l: { up: [-0.45, -0.55, -0.7], fore: [-0.3, -0.4, -0.86], w: 0.85 } },
+    sustain: { crouch: 0.055, twist: -5, lean: 11, side: 0, head: 0, r: { up: [0.76, 0.36, -0.36], fore: [0.76, 0.14, -0.6], w: 1, hand: "fore", fingers: "fist" }, l: { up: [-0.35, -0.5, -0.78], fore: [-0.2, -0.35, -0.9], w: 0.7 } },
+    settle: { crouch: 0.015, twist: 0, lean: 3, side: 0, r: R_LOWER, l: { up: [0.2, -0.5, -0.85], fore: [0.4, 0.4, -0.5], w: 0.35 } },
+    tailWhip: 1.2,
+    faceTarget: true,
+    square: 0.9,
+  },
   // A planted guard: gathered low with the hands at the hips, then the feet step wide into a low horse stance, the
   // sword held level over the head (a cross block), the off hand out to the side in a palm seal, the torso square.
   guardStance: {
@@ -262,6 +273,8 @@ export const SLOT_GESTURES: Record<string, SlotGesture> = {
   // Lạc Kiếm Trận: the sweep that throws the array's blades; they land on a second beat.
   k4: { gesture: "fanSweep", holdS: 0.3, beats: [0.2], targetY: 0 },
   // Thiên Hà Kiếm Vũ: both hands to the sky, then the rain brought down, a pulse on each wave.
+  rain: { gesture: "rainPress", holdS: .20, intended: true, targetY: 0 },
+  plunge: { gesture: "rainPress", holdS: .55, sustainS: 1.5, intended: true, targetY: 0 },
   k5: { gesture: "overheadRaise", holdS: 0.25, sustainS: 0.8, beats: [0.4, 0.85], intended: true, targetY: 0 },
   // Vạn Kiếm Triều Tông (key 7, field-wide prototype): the two-finger edict lift, the hand then directing the hunt.
   k7: { gesture: "skyLift", holdS: 0.45, sustainS: 1.1, targetY: 1.0 },

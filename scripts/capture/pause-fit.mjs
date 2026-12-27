@@ -6,7 +6,7 @@ import { closeProcess, createCapture, key, poll, run } from "./lib/capture-core.
 const root = resolve(import.meta.dirname, "../..");
 const reviewRoot = resolve(root, "../../../typing-game-review");
 const out = join(reviewRoot, "captures/tu-tien/pause-fit");
-const url = "http://127.0.0.1:3029/";
+const url = "http://127.0.0.1:3029/?mode=heart";
 const results = { rows: [], exceptions: [], networkErrors: [] };
 const capture = createCapture({
   root, reviewRoot, chrome: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

@@ -59,3 +59,19 @@ it("allocates one bitmap and copies contiguous rows before resolving, with mipma
   expect(texture.source.dataReady).toBe(true);
   expect(texture.generateMipmaps).toBe(true);
 });
+
+it("uploads large pre-encoded blocks without a timer per image and keeps the frame budget", async () => {
+  let now = 0, frames = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames++; callback(now); });
+  const timer = vi.spyOn(globalThis, "setTimeout");
+  const textures = [0, 1].map(() => new THREE.CompressedTexture(
+    [{ data: new Uint8Array(16), width: 2048, height: 2048 }], 2048, 2048,
+    THREE.RGBA_ASTC_4x4_Format,
+  ));
+  const slices: number[] = [];
+  const gl = { initTexture: () => { slices.push(frames); now += 7; } } as unknown as THREE.WebGLRenderer;
+  await warmTextures(gl, textures);
+  expect(timer).not.toHaveBeenCalled();
+  expect(slices).toEqual([0, 1]);
+});

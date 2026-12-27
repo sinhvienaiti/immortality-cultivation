@@ -1,5 +1,5 @@
 // Run under heavy.sh --gpu with TMPDIR=/tmp, production preview built with --sourcemap hidden.
-import { createCapture, key, sleep, clockSource } from './lib/capture-core.mjs';
+import { createCapture, key, sleep, clockSource, takeSkill } from './lib/capture-core.mjs';
 import { spawn } from 'node:child_process';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -7,7 +7,7 @@ import { SourceMap } from 'node:module';
 
 const out = '/Volumes/SS990TPRO/htdocs/typing-game-review/captures/tu-tien/load-time-xn35';
 const label = process.argv[2];
-const base = 'http://localhost:3026/?q=medium&debug=1&seed=1&review=0&speech=0';
+const base = 'http://localhost:3026/?mode=heart&q=medium&debug=1&seed=1&review=0&speech=0';
 const save = (name,data) => writeFileSync(out+'/'+name+'.json', JSON.stringify(data,null,2));
 let mode="cold";
 const path = i => out+'/'+label+"-"+mode+'-run'+i+'.trace.json.gz';
@@ -78,7 +78,7 @@ async function run(i,boss) {
           if(Date.now()>deadline) throw Error('prime timeout');
           await sleep(50);
         }
-        if(expression.startsWith('window')) await aux('Runtime.evaluate',{expression:"__ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'})"});
+        if(expression.startsWith('window')) { const r=await aux('Runtime.evaluate',{expression:takeSkill()}); if(r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text); await sleep(200); }
       }
       await send('Target.closeTarget',{targetId},false);
       await send('Page.bringToFront');
@@ -94,15 +94,14 @@ async function run(i,boss) {
     console.log(i,await evaluate('[__ic.state().phase,__ic.state().gpu,__ic.state().quality]'));
     const times=await evaluate(`new Promise(resolve=>{
       const load=performance.mark('xn-warm').startTime;
-      __ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'});
-      if(__ic.ready) return resolve(null);
-      requestAnimationFrame(function check(){
+      ${takeSkill()};
+      // The warm-up starts on the next frame; before it the game still says ready.
+      requestAnimationFrame(()=>requestAnimationFrame(function check(){
         if(!__ic.ready) return requestAnimationFrame(check);
         const ready=performance.mark('xn-ready').startTime;
         requestAnimationFrame(()=>requestAnimationFrame(()=>resolve({ready,loadout:ready-load,end:performance.mark('xn-end').startTime})));
-      });
+      }));
     })`,90000);
-    if(!times) throw Error('loadout refused');
     const events=await readTrace();
     const marks=new Map(events.filter(e=>e.name?.startsWith('xn-')).map(e=>[e.name,e])); const mark=name=>marks.get('xn-'+name);
     const {pid,tid,ts}=mark('ready'), origin=ts-times.ready*1000;
@@ -151,7 +150,7 @@ async function bossRun(cap, name, i, errors, readTrace) {
   await send('Page.navigate',{url:base+'&wpm=45'+(name==='ready'?'':'&mode=survival&arena=open&boss='+name)});
   await waitFor('window.__ic?.ready===true',{timeoutMs:20000});
   if(name==='ready'){
-    await evaluate(`__ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'});window.stopAt=()=>__ic.ready&&__ic.world().tick>=1;true`);
+    await evaluate(`${takeSkill()};window.stopAt=()=>__ic.ready&&__ic.world().tick>=1;true`);
   } else {
     await send('Tracing.start',{categories:'disabled-by-default-devtools.timeline,blink.user_timing',transferMode:'ReturnAsStream',streamCompression:'gzip'});
     for(const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,x:960,y:540,button:'left',clickCount:1});
@@ -285,8 +284,8 @@ async function fixedShots({send,evaluate,shot},errors){
     })`,60000);
     await advance('window.__ic?.ready');
     if(name==='ready'){
-      await evaluate(`__ic.send({type:'loadout',seat:0,guard:'ward',tamPhap:'kiem-tam',slot4:'frost-lance'});true`);
-      await advance('__ic.ready');
+      await evaluate(`${takeSkill()};window.askedFrames=0;true`);
+      await advance('++window.askedFrames>2&&__ic.ready');
     }else{
       for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x:960,y:540,button:'left',clickCount:1});
       await key(send,'Enter');

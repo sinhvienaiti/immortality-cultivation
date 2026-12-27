@@ -30,6 +30,8 @@ export { isDeckText } from "./fallback";
 export interface DeckOptions {
   /** Child profiles: `mature` words out too (canon D20); `sensitive` words are always out. */
   readonly excludeMature?: boolean;
+  /** Select introductions the equipped attacks can also revisit. Never changes the ledger. */
+  readonly practice?: { readonly lengths: readonly [number, number]; readonly retry: ReadonlySet<string> };
 }
 
 /** The group a learning record gives a word (no record: "new"); weak under 40 mastery, known from 70 (canon §16, §17). */
@@ -100,11 +102,34 @@ export function buildDeck(records: readonly WordRecord[], level: number, allowan
       count -= 1;
     }
   };
+  const practice = options.practice;
   const takeNew = (): void => {
     let left = newMax;
-    for (const record of byLevelFrom(unrecorded, profileLevel)) {
+    const candidates = byLevelFrom(unrecorded, profileLevel);
+    if (practice && pool.length - unrecorded.length < DECK.minWords) {
+      // Complete initial-letter triples first on thin profiles, so HC8 slots stay live (§6.2).
+      const counts = new Map<string, number>();
+      for (const record of pool) {
+        if (record.group === "new" && !taken.has(record.wordId)) continue;
+        const initial = record.text[0]!;
+        counts.set(initial, (counts.get(initial) ?? 0) + 1);
+      }
+      const boosted = new Set<string>();
+      const priority = new Set<WordRecord>();
+      for (const record of candidates) {
+        const initial = record.text[0]!;
+        if (taken.has(record.wordId) || boosted.has(initial) || counts.get(initial) !== 2 ||
+            record.text.length < practice.lengths[0] || record.text.length > practice.lengths[1]) continue;
+        boosted.add(initial);
+        priority.add(record);
+      }
+      const levels = [...new Set(candidates.map(row => row.level))];
+      candidates.sort((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level) || Number(priority.has(b)) - Number(priority.has(a)));
+    }
+    for (const record of candidates) {
       if (left <= 0) break;
       if (taken.has(record.wordId)) continue;
+      if (practice && (record.text.length < practice.lengths[0] || record.text.length > practice.lengths[1])) continue;
       add(record, "new", false);
       left -= 1;
     }
@@ -119,6 +144,10 @@ export function buildDeck(records: readonly WordRecord[], level: number, allowan
     const rank = (group: WordGroup) => pool.filter((record) => record.group === group);
     const byMastery = (list: WordRecord[]) => list.map((record, index) => ({ record, index })).sort((a, b) => a.record.mastery - b.record.mastery || a.index - b.index).map((item) => item.record);
     const queues = [byMastery(rank("due")), byMastery(rank("weak")), rank("learning"), rank("known")];
+    if (practice) {
+      // Keep the four group queues and their original order within each priority.
+      for (const queue of queues) queue.sort((a, b) => Number(practice.retry.has(b.wordId)) - Number(practice.retry.has(a.wordId)));
+    }
     let added = 0;
     for (let round = 0; added < room && queues.some((queue) => round < queue.length); round += 1) {
       for (const queue of queues) {

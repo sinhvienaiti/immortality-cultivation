@@ -331,7 +331,7 @@ it("classifies every shop id exactly once and ships both icon sizes",()=>{
     expect(SHOP_CATEGORIES.filter(c=>c.ids.includes(id))).toHaveLength(1);
     for(const size of [64,128] as const)expect(existsSync("public"+itemIcon(id,size))).toBe(true);
   }
-  expect(shopItems().map(categoryOf)).toEqual(["mechanisms","mechanisms","mechanisms","pills","talismans","talismans"]);
+  expect(shopItems().map(categoryOf)).toEqual(["mechanisms","mechanisms","mechanisms","pills","pills","pills"]);
 });
 it("formats all six base effects, units, fit and rebound pouch keys",()=>{
   expect(shopItems().map(id=>itemDescription(id))).toEqual([
@@ -372,21 +372,23 @@ it("routes Enter and Space to tabs without a purchase or ultimate and follows ar
     frame();
   };
   frame();shop.open();frame();
-  expect(host.querySelectorAll('[role=tab]')).toHaveLength(3);
-  for(const [code,category] of [["Enter","pills"],["Space","talismans"]] as const){
+  expect(host.querySelectorAll('[role=tab]')).toHaveLength(2);
+  for(const [code,category] of [["Space","pills"],["Enter","mechanisms"],["Enter","pills"]] as const){
     host.querySelector<HTMLElement>("[data-category="+category+"]")!.focus();
     key(code);
     expect(host.querySelector("[aria-selected=true]")?.getAttribute("data-category")).toBe(category);
     expect(commands).toEqual([]);
   }
-  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(1);
-  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(3);
+  key("ArrowRight");expect(host.querySelector("[aria-current]")?.getAttribute("data-item")).toBe("kim-than-phu");
+  key("ArrowLeft");key("ArrowLeft");expect(host.querySelector("[aria-current]")?.getAttribute("data-item")).toBe("phong-an-vong");
+  expect(host.querySelectorAll("[data-item]")).toHaveLength(6);
   for(const [id,need] of [["phong-an-vong",50],["loi-phu-tru",100]] as const){
     const button=host.querySelector<HTMLElement>('[data-item="'+id+'"]')!;
     button.focus();frame();
     expect(button.getAttribute("aria-label")).toContain("Need "+need+" more Gold");
     expect(button.querySelector(".ic-shop__need")?.textContent).toBe("Need "+need+" more");
-    expect(button.querySelector('img[src$="state-lock.webp"]')).toBeTruthy();
+    expect(button.querySelector(".ic-shop__coin")).toBeTruthy();
+    expect(button.classList.contains("is-poor")).toBe(true);
     expect(win.getComputedStyle(button.querySelector(".ic-shop__price")!).textDecorationLine).not.toBe("line-through");
     expect(host.querySelector(".ic-shop__detail")?.textContent).toContain("Need "+need+" more Gold");
   }

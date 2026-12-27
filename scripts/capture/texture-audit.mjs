@@ -6,7 +6,7 @@ import { createCapture, key, sleep } from "./lib/capture-core.mjs";
 const root = new URL("../..", import.meta.url).pathname;
 const reviewRoot = "/Volumes/SS990TPRO/htdocs/typing-game-review";
 const out = reviewRoot + "/captures/tu-tien/texture-audit";
-const url = "http://127.0.0.1:3025/?q=medium&debug=1&seed=1&review=0&speech=0";
+const url = "http://127.0.0.1:3025/?mode=heart&q=medium&debug=1&seed=1&review=0&speech=0";
 process.env.TMPDIR = "/tmp";
 const cap = createCapture({ root, reviewRoot, autoplay: true,
   chrome: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

@@ -221,7 +221,7 @@ describe("602b open arena", () => {
     const camera=new THREE.PerspectiveCamera(90,16/9,1,400);
     for(const [x,z] of [[-100,80],[90,-90],[0,-18]]) {
       camera.position.set(x!,20,z!);placeOpenArenaCamera(camera);
-      expect(camera.position.x).toBe(0);expect(camera.position.y).toBeCloseTo(61.63299981230373,10);expect(camera.position.z).toBeCloseTo(15.601266071052709,10);expect(camera.fov).toBe(28);
+      expect(camera.position.x).toBe(0);expect(camera.position.y).toBeCloseTo(35.33009601574771,10);expect(camera.position.z).toBeCloseTo(13.688046785206414,10);expect(camera.fov).toBe(28);
       const hero=new THREE.Vector3(0,0,-18).project(camera);expect(hero.x).toBeCloseTo(0,10);expect((1-hero.y)/2).toBeGreaterThanOrEqual(.70);expect((1-hero.y)/2).toBeLessThanOrEqual(.75);
     }
   });

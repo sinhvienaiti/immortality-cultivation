@@ -94,7 +94,7 @@ export async function tour({capture,out,base,reviewRoot,command}) {
     await send("Storage.clearDataForOrigin",{origin:base,storageTypes:"local_storage"});
     await send("Emulation.setDeviceMetricsOverride",{width,height:width*9/16,deviceScaleFactor:1,mobile:false});
     await media(video?"no-preference":"reduce");
-    await send("Page.navigate",{url:base+"?debug=1&seed=505"});
+    await send("Page.navigate",{url:base+"?mode=heart&debug=1&seed=505"});
     await wait("window.__ic?.state().paceCard");
     await sleep(800);
     await check("document.documentElement.dataset.theme==='lacquer'");

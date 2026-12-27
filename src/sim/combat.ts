@@ -1,3 +1,4 @@
+import { FEEL, autoRange, enabled, feelKill } from "./feel";
 // Source: games/dragon-hold/src/sim/combat.ts @06cd4e6 (adapted: the damage part only — canon §7.2 order on whole HP with a half-up mulDiv at each step, typed hits ignore armour, the area cap per swarm cluster, the 4 m / 50 % redirect; no lock protection, no minimum damage; world.ts emits `death`)
 /**
  * Damage (canon §7.2, D38): whole HP; order P → × M_q → × M_hệ → × (1 + Σ
@@ -14,9 +15,10 @@
  * not while down; it lands +18 ticks later in `stepAutoHits`.
  * Owner: Lane 4.
  */
-import { HIT_TIER, SCHOOL_ELEMENT, kiemSkill } from "../content/data/school-kiem";
+import { HIT_TIER, SCHOOL_ELEMENT } from "../content/data/school-kiem";
+import { skillById } from "../content/data/skill-registry";
 import { DAMAGE, ELEMENT, FORMATION, GRADE, STRENGTH, matchMode } from "../content/rules";
-import type { BeastRef, BeastState, CardWordEffect, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, World } from "../content/types";
+import type { BaseSkillId, BeastRef, BeastState, CardWordEffect, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, SkillId, World } from "../content/types";
 import { emit } from "./events";
 import { cardVulnerablePm, onCardHit } from "./card-word";
 import { cardDamagePm } from "./card-effects";
@@ -36,6 +38,8 @@ export interface HitBy {
   readonly cardSecondary?: boolean;
   readonly seat: number;
   readonly source: HitSource;
+  /** The skill behind the hit, copied to the `hit` event; absent for Ấn, Tẩy, cards, mechanisms. */
+  readonly skill?: SkillId | BaseSkillId;
   readonly grade: Grade | null;
   /** `amount` already went through P → M_q → M_hệ → bucket (ô 1 splits one word's damage after that part). */
   readonly scaled?: boolean;
@@ -196,7 +200,9 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
   let d = by.scaled === true ? amount : scaleHit(world, by.seat, amount, by.grade, by.source, speciesDef(beast.species).element, by.card, beast);
   const factor = by.factorPm ?? 1000;
   if (factor !== 1000) d = mulDiv(d, factor, 1000);
-  const vulnerable = Math.max(isBroken(world, beast) ? DAMAGE.brokenPm - 1000 : 0, cardVulnerablePm(world, beast));
+  const broken = isBroken(world, beast);
+  const punish = broken && isTypedSource(by.source) && enabled(world, FEEL.breach);
+  const vulnerable = Math.max(punish ? 750 : broken ? DAMAGE.brokenPm - 1000 : 0, cardVulnerablePm(world, beast));
   if (vulnerable > 0) d = mulDiv(d, 1000 + vulnerable, 1000);
   if (type !== "typed") {
     const tier = type === "physical" ? beast.armour : beast.resist;
@@ -209,6 +215,12 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     if (d > left) d = left;
   }
   if (by.limit !== undefined && d > by.limit) d = by.limit;
+  // A one-use shell is separate from armour, including for typed hits.
+  if (beast.foeShield && d > 0) {
+    const blocked = Math.min(d, beast.foeShield);
+    beast.foeShield -= blocked;
+    d -= blocked;
+  }
   if (d > beast.hp) d = beast.hp;
   if (d <= 0) return 0;
   if (world.talismans) {
@@ -225,6 +237,10 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
       };
     }
   }
+  if (world.feel) {
+    world.feel.lastHit = world.tick;
+    if (punish) world.feel.breaches++;
+  }
   beast.hp -= d;
   onTalismanBossDamage(world, beast);
   beast.lastHitTick = world.tick;
@@ -238,6 +254,7 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     damageType: type,
     bucket: isTypedSource(by.source) ? "typed" : by.source === "auto" ? "auto" : by.source === "mechanism" ? "mechanism" : by.source === "consumable" ? "consumable" : "formation",
     source: by.source,
+    ...(by.skill !== undefined ? { skill: by.skill } : {}),
     seat: by.seat,
     grade: by.grade,
     tier: tierOf(by.source, by.grade),
@@ -331,7 +348,7 @@ function lastPoint(world: World, strike: PendingStrike): PointU {
  * 50 % on the nearest beast within 4 m of where the target died (canon §7.2).
  * Returns the beast it hit, or null.
  */
-export function landTargeted(world: World, strike: PendingStrike, type: DamageType, scaled: boolean): BeastState | null {
+export function landTargeted(world: World, strike: PendingStrike, type: DamageType, scaled: boolean, skill?: SkillId | BaseSkillId): BeastState | null {
   let beast = strike.target === null ? null : beastByRef(world, strike.target);
   let factorPm = 1000;
   if (beast === null) {
@@ -340,7 +357,7 @@ export function landTargeted(world: World, strike: PendingStrike, type: DamageTy
     if (beast === null) return null;
     factorPm = DAMAGE.redirectPct * 10;
   }
-  damageBeast(world, beast, strike.amount, type, { seat: strike.seat, source: strike.source, grade: strike.grade, scaled, factorPm });
+  damageBeast(world, beast, strike.amount, type, { seat: strike.seat, source: strike.source, grade: strike.grade, scaled, factorPm, ...(skill !== undefined ? { skill } : {}) });
   return beast;
 }
 
@@ -353,11 +370,14 @@ export function applyAuto(world: World, command: Extract<SimCommand, { type: "au
   if (seat === undefined || skills === undefined) return reject(world, "seat");
   if (seat.downUntil > world.tick) return reject(world, "down");
   if (world.tick < skills.autoReadyAt) return reject(world, "cooldown");
-  const def = kiemSkill("auto");
+  const def = skillById("phi-kiem").def;
   if (def.effect.kind !== "auto") return reject(world, "skill");
   const beast = beastByRef(world, command.beast);
   if (beast === null) return reject(world, "target");
-  if (!within(beast.x, beast.z, command.origin.x, command.origin.z, mmToU(def.effect.rangeMm))) return reject(world, "range");
+  if (!within(beast.x, beast.z, command.origin.x, command.origin.z, mmToU(autoRange(world, def.effect.rangeMm)))) return reject(world, "range");
+  const boosted = world.feel?.primed;
+  if (boosted) { world.feel!.primed = false; world.feel!.doubles++; }
+  if (world.feel && !within(beast.x, beast.z, command.origin.x, command.origin.z, mmToU(def.effect.rangeMm))) world.feel.longShots++;
   skills.autoReadyAt = world.tick + msToTicks(def.effect.everyMs);
   queueStrike(world, {
     tick: world.tick + def.effect.hitTick,
@@ -367,7 +387,7 @@ export function applyAuto(world: World, command: Extract<SimCommand, { type: "au
     actionId: -1,
     target: { slot: beast.slot, serial: beast.serial },
     at: { x: command.origin.x, z: command.origin.z },
-    amount: wHpOf(world, def.effect.w100),
+    amount: wHpOf(world, def.effect.w100) * (boosted ? 2 : 1),
     grade: null,
     posture: 0,
     kind: "auto",
@@ -386,7 +406,7 @@ export function stepAutoHits(world: World): void {
   for (let index = 0; index < strikes.length; index += 1) {
     const strike = strikes[index]!;
     if (strike.kind === "auto" && strike.tick <= world.tick) {
-      landTargeted(world, strike, "physical", false);
+      landTargeted(world, strike, "physical", false, "phi-kiem");
       continue;
     }
     strikes[keep] = strike;
@@ -398,4 +418,5 @@ export function stepAutoHits(world: World): void {
 /** Cleanup: kill consequences of combat (stats; Linh Sa and Thú Hạch are economy.ts). */
 export function onBeastKilled(world: World, _beast: BeastState): void {
   world.stats.kills += 1;
+  if (world.feel) feelKill(world);
 }

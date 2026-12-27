@@ -1,19 +1,26 @@
+import { sharedFile } from "./shared-files";
 import * as THREE from "three";
 
 const bitmaps = new Map<string, { refs: number; job: Promise<ImageBitmap> }>();
 /** Samplers may differ. Share only the decoded, upright WebGL pixels. */
 export function loadPixels(url: string, ready: () => void, failed: () => void): THREE.Texture {
   if (typeof createImageBitmap !== "function") return new THREE.TextureLoader().load(url, ready, undefined, failed);
+  url = sharedFile(url);
   const texture = new THREE.Texture();
   texture.name = url;
   const manager = THREE.DefaultLoadingManager;
   let entry = bitmaps.get(url);
   if (!entry) {
     manager.itemStart(url);
-    const job = fetch(url).then(response => {
-      if (!response.ok) throw Error(url);
-      return response.blob();
-    }).then(blob => createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }))
+    // The typing strip also paints this glint through HTML and CSS. Join that
+    // anonymous image request, retaining a separate, flipped bitmap for WebGL.
+    const pixels = url.endsWith("/ui/typing-fx/glint.png")
+      ? new THREE.ImageLoader().loadAsync(url)
+      : fetch(url).then(response => {
+          if (!response.ok) throw Error(url);
+          return response.blob();
+        });
+    const job = pixels.then(image => createImageBitmap(image, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }))
       .finally(() => manager.itemEnd(url));
     entry = { refs: 0, job };
     bitmaps.set(url, entry);

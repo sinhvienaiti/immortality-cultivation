@@ -1,7 +1,9 @@
 import { createRequire } from "node:module";
 import type { FrameInfo } from "../../src/app/contracts";
 import { buy, place, upgrade } from "../../src/sim/shop";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { interceptHud } from "../../src/app/app";
+import { createInputRouter } from "../../src/app/input-router";
 import type { MechanismId, SimCommand } from "../../src/content/types";
 import { MECHANISM_IDS, ShopModeModel, rowLabel, shopRows, slotAccepts } from "../../src/ui/shop-mode";
 import { createShopStrip, ShopStripModel } from "../../src/ui/shop-strip";
@@ -128,7 +130,10 @@ it.each(["keyboard","mouse"])("keeps the %s shop command sequence", input => {
   frame();
   if(input==="keyboard"){
     mode.open(); frame();
-    for(const key of ["enter","enter","upgrade","upgrade","sell","sell","arrow-right","arrow-right","arrow-right","enter"] as const){
+    mode.handleAction("enter"); frame();
+    mode.handleAction("enter"); frame();
+    dom.window.document.querySelector('[data-row="0"]').click(); frame();
+    for(const key of ["upgrade","upgrade","sell","sell","arrow-right","arrow-right","arrow-right","enter"] as const){
       mode.handleAction(key); frame();
     }
   }else{
@@ -144,4 +149,153 @@ it.each(["keyboard","mouse"])("keeps the %s shop command sequence", input => {
     {type:"buy",seat:0,item:"hoi-xuan-dan"},
   ]);
   mode.dispose(); dom.window.close();
+});
+
+it("paints the second seat's pouch and refreshes the break timer without moving focus", () => {
+  const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+  const dom = new JSDOM();
+  const host = dom.window.document.body as HTMLElement;
+  const { world } = makeWorld({ mode: "survival", phase: "break", seats: 2 });
+  const shop = createShopMode(host, () => {}, 1);
+  const frame = () => shop.frame(world, {} as FrameInfo);
+  try {
+    world.phaseEndsAt = world.tick + 180;
+    world.economy.wallets[1]!.linhSa = 500;
+    frame();
+    shop.open();
+    frame();
+    const active = host.ownerDocument.activeElement;
+    const time = host.querySelector('[role="timer"]')!;
+    const before = time.textContent;
+    world.tick += 120;
+    frame();
+    expect(time.textContent).not.toBe(before);
+    expect(host.ownerDocument.activeElement).toBe(active);
+    expect(host.querySelectorAll("[data-kind=escort]")).toHaveLength(3);
+    expect(host.querySelectorAll("[data-kind=pouch]")).toHaveLength(world.consumables.seats[1]!.slots.length);
+    const slot = world.consumables.seats[1]!.slots[0]!;
+    slot.item = "hoi-xuan-dan";
+    slot.count = 2;
+    frame();
+    expect(host.querySelector("[data-kind=pouch]")?.textContent).toContain("×2");
+    slot.count++;
+    frame();
+    expect(host.querySelector("[data-item=hoi-xuan-dan]")?.textContent).toContain("Stack full");
+    expect(host.querySelector(".ic-shop__money")?.textContent).toBe("500");
+    world.phase = "warning";
+    frame();
+    expect(host.querySelector<HTMLElement>(".ic-shop")?.hidden).toBe(true);
+  } finally {
+    shop.dispose();
+    dom.window.close();
+  }
+});
+
+describe("shop confirmation safety", () => {
+  const slot = '[data-row="0"]';
+  function setup() {
+    const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+    const dom = new JSDOM();
+    const host = dom.window.document.body as HTMLElement;
+    const win = host.ownerDocument.defaultView!;
+    const { world } = makeWorld({ mode: "survival", phase: "break", seats: 2 });
+    for (const wallet of world.economy.wallets) wallet.linhSa = 1000;
+    place(world, { type: "place", seat: 0, slot: 0, mech: "kiem-thung" });
+    const commands: SimCommand[] = [];
+    const send = (c: SimCommand) => {
+      commands.push(c);
+      if (c.type === "sell") sell(world, c);
+      if (c.type === "upgrade") upgrade(world, c);
+    };
+    const now = () => 100;
+    const mode = createShopMode(host, send, 0, { now, onOpen: () => strip.close() });
+    const strip = createShopStrip(host, send, 0, { now, mode });
+    const router = createInputRouter(win, { command: send, local: () => {} }, {
+      seat: 0, origin: () => ({ x: 0, z: 0 }), shop: () => mode, canShop: () => true,
+      intercept: (event, action) => !mode.isOpen && interceptHud(host.ownerDocument, event, strip, action),
+    });
+    onTestFinished(() => { router.dispose(); strip.dispose(); mode.dispose(); win.close(); });
+    const frame = () => { strip.frame(world, {} as FrameInfo); mode.frame(world, {} as FrameInfo); };
+    const panel = () => host.querySelector<HTMLElement>(".ic-shop:not([hidden])")!;
+    frame();
+    return {
+      world, commands, frame, panel,
+      key(code: string) {
+        for (const type of ["keydown", "keyup"]) win.dispatchEvent(new win.KeyboardEvent(type, { code, bubbles: true }));
+        frame();
+      },
+      toggle() { host.querySelector<HTMLElement>(".ic-shop-handle")!.click(); frame(); },
+      click(selector: string) { panel().querySelector<HTMLElement>(selector)!.click(); frame(); },
+      message: () => panel().querySelector(".ic-shop__msg")!.textContent,
+    };
+  }
+
+  it("ignores = and - on an unmarked trap until the player selects it", () => {
+    const s = setup();
+    s.key("Backquote");
+    expect(s.panel().querySelector("[data-row][aria-current]")).toBeNull();
+    for (const code of ["Equal", "Minus"]) {
+      s.key(code); s.key(code);
+      expect(s.commands).toEqual([]);
+      expect(s.message()).toBe("Pick a trap first");
+    }
+    expect(s.world.economy.wallets[0]!.linhSa).toBe(850);
+    s.click(slot);
+    s.key("Equal");
+    expect(s.commands).toEqual([]);
+    s.key("Equal");
+    expect(s.commands).toEqual([{ type: "upgrade", seat: 0, slot: 0 }]);
+  });
+
+  it("requires two fresh clicks after closing and reopening the strip within the deadline", () => {
+    const s = setup();
+    for (const exit of ["Shop", "Escape", "break end", "Backquote"]) {
+      s.toggle();
+      s.click(slot);
+      const action = exit === "Escape" ? "upgrade" : "sell";
+      const button = "[data-action=" + action + "]";
+      s.click(button);
+      expect(s.message()).toContain("again");
+      if (exit === "Shop") s.toggle();
+      else if (exit === "break end") {
+        s.world.phase = "warning"; s.frame();
+        s.world.phase = "break"; s.frame();
+      } else {
+        s.key(exit);
+        if (exit === "Backquote") s.key("Escape");
+      }
+      expect(s.panel()).toBeNull();
+      s.toggle();
+      const reopened = s.message();
+      s.click(slot); s.click(button);
+      expect(s.commands, exit).toEqual([]);
+      expect(reopened, exit).toBe("");
+      expect(s.message()).toContain("again");
+      s.toggle();
+    }
+  });
+
+  it("asks again when another seat replaces or upgrades the trap or the quoted price changes", () => {
+    const s = setup();
+    s.key("Backquote"); s.click(slot);
+    s.key("Minus");
+    sell(s.world, { type: "sell", seat: 1, slot: 0 });
+    place(s.world, { type: "place", seat: 1, slot: 0, mech: "loi-phu-tru" });
+    s.frame(); s.key("Minus");
+    expect(s.commands).toEqual([]);
+    expect(s.message()).toContain("again to sell Thunder pillar");
+
+    s.key("Equal");
+    upgrade(s.world, { type: "upgrade", seat: 1, slot: 0 });
+    s.frame(); s.key("Equal");
+    expect(s.commands).toEqual([]);
+    expect(s.message()).toContain("again to upgrade Thunder pillar to level 3");
+    const quote = s.message();
+    s.world.cards!.owned.push("merchants-seal");
+    s.frame(); s.key("Equal");
+    expect(s.commands).toEqual([]);
+    expect(s.message()).not.toBe(quote);
+    s.key("Equal");
+    expect(s.commands).toEqual([{ type: "upgrade", seat: 0, slot: 0 }]);
+  });
 });

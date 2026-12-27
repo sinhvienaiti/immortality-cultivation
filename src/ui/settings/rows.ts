@@ -4,9 +4,10 @@ import { LETTER_TATTOO_NAMES } from "../letter-tattoo";
 import { PRESET_LABELS } from "../menu";
 import { TEXT_SCALES } from "../../app/storage";
 
+export const QUALITY_LABELS = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" } as const;
 export const EFFECT_LABELS = { full: "Full", soft: "Soft", off: "Off" } as const;
 export const TABS = {
-  general: "General", typing: "Typing", display: "Display & Theme",
+  general: "General", typing: "Typing", display: "Display",
   audio: "Audio", controls: "Controls", accessibility: "Accessibility",
 };
 export type Tab = keyof typeof TABS;
@@ -27,7 +28,7 @@ export const difficulty: Record<string,string> = {
 export const rows: Record<Tab, Row[]> = {
   general: [
     {section:"Run",id:"preset",label:"Difficulty",description:"",choices:PRESET_LABELS},
-    {section:"Learning",id:"learnMeaning",label:"Vietnamese meaning",description:"Always show the Vietnamese meaning of each word.",kind:"toggle"},
+    {section:"Learning",id:"learnMeaning",label:"Vietnamese meaning",description:"Show the Vietnamese meaning of the word you are typing.",kind:"toggle"},
   ],
   typing: [
     {section:"Letters",id:"wordStyle",label:"Word style",description:"Choose the lettering for words in play.",choices:WORD_STYLE_NAMES},
@@ -37,8 +38,8 @@ export const rows: Record<Tab, Row[]> = {
     {section:"Pace",id:"pace",label:"Typing speed",description:"Open the speed card to adjust your pace."},
   ],
   display: [
-    {section:"Theme",id:"theme",label:"Theme",description:"Choose the look of menus and panels."},
-    {section:"Graphics",id:"quality",label:"Quality",description:"Lower the graphics quality for smoother play.",choices:{low:"Low",medium:"Medium",high:"High"}},
+    {section:"Interface style",id:"skin",label:"Interface style",description:"Choose the look of menus and panels."},
+    {section:"Graphics",id:"quality",label:"Quality",description:"Lower the graphics quality for smoother play. Ultra is the sharpest and may slow down in big fights.",choices:QUALITY_LABELS},
     {section:"HUD",id:"hud",label:"HUD layout",description:"Full shows every bar and number. Minimal keeps the bars and hides most text.",choices:{full:"Full",minimal:"Minimal"}},
     {id:"damageNumbers",label:"Damage numbers",description:"Show the numbers that pop up when foes are hit.",kind:"toggle"},
   ],

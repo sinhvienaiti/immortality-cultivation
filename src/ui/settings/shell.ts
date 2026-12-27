@@ -142,7 +142,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function drawRow(row: Row) {
     if (row.section) content.append(el(doc,"h3","",row.section));
     if (row.id === "keymap") return drawKeys(row);
-    if (row.id === "theme") {
+    if (row.id === "skin") {
       const box = el(doc,"div","ic-theme-box");
       box.dataset.setting = row.id;
       mountTheme(box);
@@ -174,7 +174,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     const b = button(row,row.label,()=>{
       if (row.choices) showList(row);
       else if (row.kind === "toggle") { change(row,!current); returnTo(row); }
-      else if (live) { leave(); options.onPace?.(); }
+      else if (options.onPace) { leave(); options.onPace(); }
     });
     b.dataset.setting = row.id;
     if (row.kind === "toggle") {
@@ -184,7 +184,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     } else if (row.choices) {
       b.append(el(doc,"strong","",row.choices[String(current)] ?? "Auto"));
       if (row.id === "preset" && live) b.append(el(doc,"small","","Changes restart the run"));
-    } else if (!live) {
+    } else if (!options.onPace) {
       b.setAttribute("aria-disabled","true");
       b.append(menuIcon(doc,"state-lock"),el(doc,"small","","Available in a run"));
     }
@@ -274,7 +274,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
       if (!event.repeat) target.click();
     } else if (!list) {
       const row = rows[tab].find(r=>r.id===target.closest<HTMLElement>("[data-setting]")?.dataset.setting);
-      if (!row || row.id === "theme") return;
+      if (!row || row.id === "skin") return;
       event.preventDefault();
       if (row.kind === "toggle") target.click();
       else if (row.kind === "range") {

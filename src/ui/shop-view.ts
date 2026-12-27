@@ -1,6 +1,6 @@
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
-import { CONSUMABLES, MECHANISMS, type KeyAction } from "../content/rules";
+import { CONSUMABLES, SIM, type KeyAction } from "../content/rules";
 import {
   MECHANISM_IDS,
   isMechanism,
@@ -12,9 +12,9 @@ import {
   type ShopRow,
 } from "./shop-mode";
 import { keyFor, type Keymap } from "./settings/model";
-import { el, keyCap, uiNumber } from "./skin";
+import { el, keyCap, motionReduced, setText, uiNumber } from "./skin";
 import { keyLegend } from "./key-legend";
-import { watchScrollEdges } from "./theme/art-css";
+import type { World, SimCommand } from "../content/types";
 
 interface Category {
   key: string;
@@ -25,14 +25,13 @@ interface Category {
 export const SHOP_CATEGORIES: readonly Category[] = [
   {
     key: "mechanisms",
-    label: "Mechanisms",
+    label: "Escort",
     get ids() {
       return MECHANISM_IDS;
     },
     icon: "kiem-thung",
   },
-  { key: "pills", label: "Pills", ids: ["hoi-xuan-dan"], icon: "hoi-xuan-dan" },
-  { key: "talismans", label: "Talismans", ids: ["kim-than-phu", "loi-hoa-phu"], icon: "loi-hoa-phu" },
+  { key: "pills", label: "Pouch", ids: ["hoi-xuan-dan", "kim-than-phu", "loi-hoa-phu"], icon: "hoi-xuan-dan" },
 ];
 export const categoryOf = (id: ShopItemId) => SHOP_CATEGORIES.find((c) => c.ids.includes(id))?.key;
 const base = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/";
@@ -75,6 +74,16 @@ export function visibleRows(rows: readonly ShopRow[], armed: ShopItemId | null, 
   return result;
 }
 
+// Display metadata only. Prices, effects and slot compatibility belong to the simulation.
+const GOODS = {
+  "kiem-thung":    ["afterglow-blades", "Control",  "Common", "Slows",    "and wounds foes"],
+  "loi-phu-tru":   ["storm-verse",      "Attack",   "Rare",   "Strikes",  "nearby foes"],
+  "phong-an-vong": ["binding-lattice",  "Control",  "Rare",   "Binds",    "a nearby foe"],
+  "hoi-xuan-dan":  ["jade-dew",         "Heal",     "Common", "Restores", "Health over time"],
+  "kim-than-phu":  ["unbroken-barrier", "Guard",    "Common", "Shields",  "your Health"],
+  "loi-hoa-phu":   ["talisman-pouch",   "Talisman", "Rare",   "Blasts",   "foes at range"],
+} as const satisfies Record<ShopItemId, readonly string[]>;
+
 interface State {
   item: number;
   held: number;
@@ -85,6 +94,9 @@ interface State {
   map: Keymap;
   message: string;
   confirming: boolean;
+  refused: boolean;
+  /** Nothing can take the chosen item: Buy is off. */
+  blocked?: boolean;
 }
 interface Events {
   tab(index: number): void;
@@ -92,303 +104,262 @@ interface Events {
   row(index: number): void;
   focusItem?(index: number): void;
   focusRow?(index: number): void;
-  act?(action: "upgrade" | "sell"): void;
+  act(action: "upgrade" | "sell"): void;
+  close(): void;
 }
+
+// Survival's cursor visits only the three escorts. Snapshot the pouch separately
+// so an in-place count change can also be detected by the two presenters.
+export function carriedRows(rows: ShopRow[], world: World, seat: number) {
+  if (!rows[0]?.escort) return rows;
+  const pouch = world.consumables?.seats[seat]?.slots ?? [];
+  return rows.concat(pouch.map(({ item, count }, index): ShopRow => ({
+    kind: "item", index, item, count, slotKind: null, mech: null, level: 0,
+    paid: 0, sameBreak: false, upgradeCost: null, refund: 0,
+  })));
+}
+
 export function createShopView(root: HTMLElement, head: HTMLElement, events: Events) {
   const doc = root.ownerDocument;
-  const keyboard = !events.act;
+  const win = doc.defaultView;
+  const keyboard = root.classList.contains("ic-shopmode");
   const div = (name: string, text?: string) => el(doc, "div", "ic-shop__" + name, text);
-  const tabs = div("tabs"),
-    scroll = el(doc, "div", "ic-content ic-shop__scroll"),
-    goods = div("row"),
-    slots = div("row");
-  const detail = div("detail"),
-    message = div("msg"),
-    keys = div("legend");
-  tabs.setAttribute("role", "tablist");
-  message.setAttribute("role", "status");
-  message.setAttribute("aria-live", "polite");
-  const section = div("section", "Your slots");
-  const slotScroll = el(doc, "div", "ic-content ic-shop__slots");
-  const probe = div("detail");
-  probe.setAttribute("aria-hidden", "true");
-  scroll.append(goods);
-  slotScroll.append(slots);
-  root.append(head, tabs, scroll, detail, section, slotScroll, message, keys, probe);
-  const unwatchSlots = watchScrollEdges(slotScroll);
-  const unwatch = watchScrollEdges(scroll);
-  const legend = (map: Keymap) => keyLegend(keys, keyboard ? "shop" : "drawer", map);
-  const image = (src: string, cls: string) => {
+  const span = (name: string, text?: string) => el(doc, "span", "ic-shop__" + name, text);
+  const picture = (id: ShopItemId, cls: string) => {
     const img = el(doc, "img", "ic-shop__" + cls);
     img.alt = "";
-    img.onerror = () => img.remove();
-    img.src = src;
+    img.decoding = "sync";
+    img.src = base + "shop/" + GOODS[id][0] + "-192.webp";
     return img;
   };
-  const plus = () => image(base + "icons-xu04/64/state-empty-plus.webp", "plus");
-  const lock = () => image(base + "icons-xu04/64/state-lock.webp", "coin");
   function button(cls: string, click: () => void) {
-    const b = el(doc, "button", "ic-btn ic-shop__" + cls);
+    const b = el(doc, "button", "ic-shop__" + cls);
     b.type = "button";
     b.dataset.tier = "quiet";
     b.onclick = click;
     return b;
   }
-  function price(value: number, missing = 0) {
-    const p = el(doc, "span", "ic-shop__price");
-    p.append(image(base + "results/results-icon.v1-spirit-sand.webp", "coin"));
-    if (missing) p.append(lock());
-    p.append(uiNumber(value));
-    return p;
+  const coin = () => {
+    const icon = span("coin");
+    icon.style.maskImage = 'url("' + base + 'scenes/spirit-sand.webp")';
+    return icon;
+  };
+  const painting = el(doc, "div", "ic-painting");
+  painting.setAttribute("aria-hidden", "true");
+  const time = span("time"), balance = span("money"), amount = span("amount");
+  balance.append(coin(), amount);
+  time.setAttribute("role", "timer");
+  head.append(time, balance);
+  const tabs = div("tabs"), goods = div("goods"), slots = div("slots");
+  const detail = div("detail"), message = div("msg"), keys = div("legend");
+  const buy = button("buy", () => {
+    if (state.held < 0) events.item(state.item);
+    else {
+      const slot = slots.querySelector<HTMLButtonElement>("[data-target].is-cursor, [data-target]:focus")
+        ?? slots.querySelector<HTMLButtonElement>("[data-target]");
+      slot?.click();
+    }
+  });
+  const close = button("close", events.close);
+  for (const b of [buy, close]) b.dataset.action = b === buy ? "buy" : "close";
+  tabs.setAttribute("role", "tablist");
+  message.setAttribute("role", "status");
+  message.setAttribute("aria-live", "polite");
+  root.dataset.scene = "shop";
+  const page = div("page");
+  root.append(painting, page);
+  page.append(head, tabs, goods, detail, div("section", "Carried"), slots, message, buy, close, keys);
+  const legend = (map: Keymap) => keyLegend(keys, keyboard ? "shop" : "drawer", map);
+  function clock(world: World) {
+    const left = world.phaseEndsAt >= 0 ? Math.max(0, Math.ceil((world.phaseEndsAt - world.tick) / SIM.tickHz)) : -1;
+    setText(time, (world.phase === "break" ? "Between waves" : "Preparation") + (left >= 0 ? " · " + left + " s" : ""));
   }
-  const name = (id: ShopItemId) => el(doc, "b", "ic-shop__name", itemName(id));
   function cursor(b: HTMLElement) {
     b.classList.add("is-cursor");
     b.setAttribute("aria-current", "true");
   }
-  let anchor: HTMLElement | undefined;
-  let measureCards: () => number;
-  const height = (e: Element) => e.getBoundingClientRect().height;
-  const style = (e: Element) => getComputedStyle(e);
-  const gap = (e: Element) => parseFloat(style(e).rowGap);
-  const padding = (e: Element) => parseFloat(style(e).paddingTop) + parseFloat(style(e).paddingBottom);
-  function layout() {
-    if (!anchor || !root.clientHeight) return;
-    const selected = anchor;
-    const onSlot = slots.contains(selected);
-    const slot = slots.querySelector<HTMLElement>(".is-cursor,:focus,[aria-pressed=true]") ?? slots.firstElementChild!;
-    root.classList.remove("is-compact");
-    detail.classList.remove("no-icon");
-    const card = measureCards();
-    const fixed = [head, tabs, section, message, keys].filter(e => e.getClientRects().length);
-    const available = root.clientHeight - padding(root) - fixed.reduce((sum,e) => sum + height(e), 0)
-      - (fixed.length + 1) * gap(root);
-    // Reserve the actual wrapped hint even on a currently unfocused item.
-    goods.classList.add("measure-hints");
-    const row = Math.max(...Array.from(goods.querySelectorAll("[data-item]"), height));
-    goods.classList.remove("measure-hints");
-    const pad = padding(scroll), slotPad = padding(slotScroll);
-    const two = 2 * row + gap(goods) + pad;
-    let slotMin = height(slot) + slotPad;
-    const compact = available - card - gap(root) - slotMin < two;
-    root.classList.toggle("is-compact", compact);
-    const previous = compact ? anchor : scroll;
-    if (previous.nextElementSibling !== detail) previous.after(detail);
-    detail.style.height = compact ? "" : card + "px";
-    let goodsMin = two;
-    if (compact) {
-      const neighbour = anchor.nextElementSibling?.nextElementSibling ?? anchor.previousElementSibling;
-      const other = onSlot ? goods.firstElementChild : neighbour;
-      const extra = other ? height(other) + (onSlot ? 0 : gap(goods)) : 0;
-      const expanded = () => height(selected) + gap(onSlot ? slots : goods) + height(detail);
-      if (expanded() + extra + pad + (onSlot ? slotPad : slotMin) > available) detail.classList.add("no-icon");
-      if (onSlot) {
-        slotMin = expanded() + slotPad;
-        goodsMin = Math.min(pad + extra, Math.max(pad, available - slotMin));
-      } else {
-        goodsMin = expanded() + pad;
-        slotMin = Math.min(slotMin, Math.max(slotPad, available - goodsMin));
-        goodsMin += Math.min(extra, Math.max(0, available - slotMin - goodsMin));
-      }
+  let state: State;
+  let previous: State | undefined;
+  let frame = 0;
+  let displayed = 0;
+  let denied: ShopItemId | "upgrade" | undefined;
+  const reduced = () => motionReduced(doc.documentElement);
+  function attempt(command: SimCommand) {
+    if (!previous) return;
+    if (command.type === "upgrade") {
+      if ((previous.rows[command.slot]?.upgradeCost ?? 0) > previous.wallet) denied = "upgrade";
+    } else if (command.type === "buy" || command.type === "place") {
+      const id = command.type === "buy" ? command.item : command.mech;
+      if (previous.prices[shopItems().indexOf(id)]! > previous.wallet) denied = id;
     }
-    scroll.style.minHeight = goodsMin + "px";
-    slotScroll.style.minHeight = slotMin + "px";
-    // Give the goods their natural extent first. Don't stretch a short slot list.
-    const room = available - (compact ? 0 : card + gap(root));
-    slotScroll.style.maxHeight = Math.max(slotMin, room - Math.max(goodsMin, height(goods) + pad)) + "px";
-    reveal(anchor);
-    if (!onSlot) reveal(slot as HTMLElement);
   }
-  const observer = doc.defaultView?.ResizeObserver ? new doc.defaultView.ResizeObserver(layout) : undefined;
-  for (const node of [root, head, tabs, goods, slots, message, keys, detail]) observer?.observe(node);
-  function reveal(node: HTMLElement) {
-    const box = goods.contains(node) ? scroll : slots.contains(node) ? slotScroll : null;
-    if (!box?.clientHeight) return;
-    const viewport = box.getBoundingClientRect(), r = node.getBoundingClientRect();
-    const end = node === anchor && box.contains(detail) ? detail.getBoundingClientRect().bottom : r.bottom;
-    const top = viewport.top + parseFloat(style(box).scrollPaddingTop);
-    const bottom = viewport.bottom - parseFloat(style(box).scrollPaddingBottom);
-    box.scrollTop += Math.min(r.top - top, Math.max(0, end - bottom));
+  function reset() {
+    if (frame) win?.cancelAnimationFrame(frame);
+    frame = 0;
+    denied = previous = undefined;
+    root.querySelectorAll(".ic-shop__flight").forEach(node => node.remove());
   }
+  function feedback(s: State) {
+    const old = previous;
+    previous = s;
+    const animate = win?.requestAnimationFrame && !reduced();
+    const change = (value: number) => setText(amount, uiNumber(displayed = Math.round(value)));
+    balance.setAttribute("aria-label", uiNumber(s.wallet) + " Gold");
+    if (!animate || !old || old.wallet < s.wallet) {
+      if (frame) win?.cancelAnimationFrame(frame);
+      frame = 0;
+      change(s.wallet);
+    } else if (old.wallet > s.wallet) {
+      if (frame) win.cancelAnimationFrame(frame);
+      const from = displayed, start = win.performance.now();
+      const count = (now: number) => {
+        const progress = Math.min(1, Math.max(0, (now - start) / 240));
+        change(from + (s.wallet - from) * progress);
+        frame = progress < 1 ? win.requestAnimationFrame(count) : 0;
+      };
+      frame = win.requestAnimationFrame(count);
+      s.rows.forEach((row, i) => {
+        const before = old.rows[i], id = row.item ?? row.mech;
+        if (!id || !before || (row.mech === before.mech && row.count <= before.count && row.level <= before.level)) return;
+        const src = goods.querySelector<HTMLElement>('[data-item="' + id + '"] img');
+        const dst = slots.querySelector<HTMLElement>('[data-row="' + i + '"]');
+        if (!src?.animate || !dst) return;
+        const a = src.getBoundingClientRect(), b = dst.getBoundingClientRect(), box = root.getBoundingClientRect();
+        const fly = picture(id, "flight");
+        fly.style.cssText = 'left:' + (a.left-box.left) + 'px;top:' + (a.top-box.top) + 'px;width:' + a.width + 'px';
+        root.append(fly);
+        const dx = b.x - a.x + (b.width - a.width)/2, dy = b.y - a.y + (b.height - a.height)/2;
+        const motion = fly.animate([{ transform: "none" }, { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.42)' }],
+          { duration: 320, easing: "ease-in-out" });
+        motion.onfinish = motion.oncancel = () => fly.remove();
+      });
+    }
+    if (denied && animate) {
+      const price = root.querySelector<HTMLElement>(denied === "upgrade" ? '[data-action="upgrade"]'
+        : '[data-item="' + denied + '"] .ic-shop__price');
+      price?.animate?.([{translate:"0"}, {translate:"-4px"}, {translate:"4px"}, {translate:"0"}], 180);
+    }
+    denied = undefined;
+  }
+
   function render(s: State) {
-    const ids = shopItems(),
-      current = ids[s.item]!,
-      category = categoryOf(current);
+    state = s;
+    const ids = shopItems(), current = ids[s.item]!, armed = ids[s.held];
     const survival = !!s.rows[0]?.escort;
     const built = s.rows[s.selected]?.mech ? s.rows[s.selected] : undefined;
-    const armed = ids[s.held] ?? null;
+    const pouch = s.rows.filter(r => r.kind === "item");
     legend(s.map);
+    const cap = (action: KeyAction) => el(doc, "kbd", "ic-key-hint", keyCap(keyFor(action, s.map)));
+    buy.replaceChildren(...(keyboard ? [cap("enter")] : []), armed ? "Place" : "Buy");
+    close.replaceChildren(cap("escape"), "Close");
     message.textContent = s.message;
-    message.classList.toggle("is-confirm", s.confirming);
-    tabs.replaceChildren(
-      ...SHOP_CATEGORIES.map((c) => {
-        const tab = button("tab", () => events.tab(ids.indexOf(c.ids[0]!)));
-        tab.dataset.category = c.key;
-        tab.title = c.label;
-        tab.setAttribute("aria-label", c.label);
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-selected", String(category === c.key));
-        tab.append(image(itemIcon(c.icon, 64), "category"));
-        if (category === c.key) tab.append(el(doc, "span", "ic-shop__label", c.label));
-        return tab;
-      }),
-    );
-    let showing: ShopItemId | undefined;
+    message.classList.toggle("is-confirm", s.confirming && !s.refused);
+    message.classList.toggle("is-refused", s.refused);
+    buy.disabled = !!built || !!s.blocked;
+    tabs.replaceChildren(...SHOP_CATEGORIES.map(c => {
+      const tab = button("tab", () => events.tab(ids.indexOf(c.ids[0]!)));
+      tab.dataset.category = c.key;
+      tab.textContent = c.label;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(categoryOf(current) === c.key));
+      return tab;
+    }));
+
+    // The brush marks what Buy acts on. Hover and focus only describe an item.
+    const chosen = built?.mech ?? armed ?? current;
     function preview(id = current) {
-      const chosen = built?.mech ?? armed ?? id;
-      if (showing === chosen) return;
-      showing = chosen;
-      anchor =
-        (built
-          ? slots.querySelector<HTMLElement>('[data-row="' + s.selected + '"]')
-          : goods.querySelector<HTMLElement>('[data-item="' + chosen + '"]')) ?? undefined;
-      fillCard(detail, chosen, built);
-      layout();
+      if (built) return;
+      const shown = armed ?? id;
+      const need = shortfall(s.prices[ids.indexOf(shown)]!, s.wallet);
+      const use = itemUse(shown, s.map, survival, pouch.length);
+      detail.replaceChildren(...(shown === chosen ? [] : [span("about", itemName(shown))]),
+        span("sr", (shown === chosen ? itemName(shown) : "") + (need ? " · Need " + need + " more Gold" : "")),
+        span("description", itemDescription(shown)), span("use" + (isMechanism(shown) ? "" : " ic-key-hint"), use));
     }
-    function fillCard(detail: HTMLElement, chosen: ShopItemId, built?: Pick<ShopRow,"level"|"upgradeCost"|"refund">) {
-      const cost = s.prices[ids.indexOf(chosen)]!,
-        need = shortfall(cost, s.wallet);
-      const header = div("summary"),
-        info = div("info");
-      info.append(
-        name(chosen),
-        div(isMechanism(chosen) ? "use" : "use ic-key-hint", itemUse(chosen, s.map, survival, s.rows.filter((r) => r.kind === "item").length || CONSUMABLES.slots)),
-      );
-      header.append(image(itemIcon(chosen, 128), "portrait"), info);
-      const quote = div("quote");
-      if (built) {
-        quote.append(
-          "Level " +
-            built.level +
-            " · " +
-            (built.upgradeCost === null ? "Max level" : "Upgrade " + built.upgradeCost) +
-            " · Sell for " +
-            built.refund,
-        );
-      } else if (need) quote.append(lock(), "Need " + need + " more Gold");
-      else quote.append(price(cost));
-      const copy = div("copy");
-      copy.append(header, div("description", itemDescription(chosen)));
-      detail.replaceChildren(copy, quote);
-      if (built && events.act) {
-        const actions = div("actions");
-        for (const action of ["upgrade", "sell"] as const) {
-          const b = button("act", () => events.act?.(action));
-          b.dataset.action = action;
-          b.dataset.tier = "secondary";
-          b.textContent = action === "upgrade" ? "Upgrade" : "Sell";
-          actions.append(b);
+    if (built?.mech) {
+      detail.replaceChildren(span("built", itemName(built.mech) + " · Level " + built.level));
+      for (const action of ["upgrade", "sell"] as const) {
+        const b = button("act", () => events.act(action));
+        b.dataset.action = action;
+        b.disabled = action === "upgrade" && built.upgradeCost === null;
+        const cost = action === "upgrade" ? built.upgradeCost : built.refund;
+        if (keyboard && !b.disabled) b.append(cap(action));
+        b.append(b.disabled ? "Max level" : action === "upgrade" ? "Upgrade" : "Sell");
+        if (cost !== null) {
+          const price = span("quote");
+          price.append(coin(), uiNumber(cost));
+          if (action === "upgrade" && cost > s.wallet) price.classList.add("is-poor");
+          b.append(price);
         }
-        detail.append(actions);
+        detail.append(b);
       }
     }
-    let measured: {width: number; font: string; height: number} | undefined;
-    measureCards = () => {
-      const width = scroll.getBoundingClientRect().width;
-      const font = style(probe).font + style(probe).getPropertyValue("--ui");
-      if (measured?.width === width && measured.font === font) return measured.height;
-      probe.style.width = width + "px";
-      let max = 0;
-      for (const id of ids) {
-        fillCard(probe, id);
-        max = Math.max(max, height(probe));
-        if (isMechanism(id)) {
-          const price = s.prices[ids.indexOf(id)]!;
-          fillCard(probe, id, s.rows.find(r => r.mech === id) ?? {
-            level: 1, upgradeCost: Math.floor(price * MECHANISMS.upgrades[0]!.pricePct / 100), refund: price,
-          });
-          max = Math.max(max, height(probe));
-        }
+    goods.replaceChildren(...ids.map((id, k) => {
+      const cost = s.prices[k]!, need = shortfall(cost, s.wallet);
+      const [, category, rarity, verb, effect] = GOODS[id];
+      const b = button("item", () => events.item(k));
+      b.dataset.item = id;
+      b.classList.toggle("is-chosen", id === chosen);
+      if (keyboard && s.selected < 0 && k === s.item) cursor(b);
+      if (isMechanism(id)) b.setAttribute("aria-pressed", String(k === s.held));
+      const meta = span("meta"), type = span("type", category), rank = span("rank");
+      type.dataset.type = category;
+      rank.dataset.rarity = rarity;
+      rank.append(span("pips", rarity === "Rare" ? "◆◆◇" : "◆◇◇"), rarity);
+      meta.append(type, rank);
+      const owned = s.rows.filter(r => r.mech === id || (r.item === id && r.count > 0));
+      const full = !isMechanism(id) && (owned.length ? owned.every(r => r.count >= CONSUMABLES.stack)
+        : !pouch.some(r => !r.item || !r.count));
+      const status = full ? (owned.length ? "Stack full" : "Pouch full") : owned.length ? "✓ Owned" : "";
+      // The word sits on the wide part of the brush. Beside "Need N more" only its tick fits.
+      if (status && need && !full) meta.append(span("owned", "✓"));
+      const copy = span("effect");
+      copy.append(el(doc, "strong", "", verb), " " + effect);
+      const price = span("price"), line = span("cost");
+      price.append(coin(), uiNumber(cost));
+      line.append(price);
+      if (need) {
+        b.classList.add("is-poor");
+        if (!full) line.append(span("need", "Need " + need + " more"));
       }
-      probe.replaceChildren();
-      measured = {width, font, height: max};
-      return max;
-    };
-    goods.replaceChildren(
-      ...ids.flatMap((id, k) => {
-        if (categoryOf(id) !== category) return [];
-        const cost = s.prices[k]!,
-          need = shortfall(cost, s.wallet);
-        const b = button("item", () => events.item(k)),
-          info = div("info");
-        b.dataset.item = id;
-        if (keyboard && s.selected < 0 && k === s.item) cursor(b);
-        if (isMechanism(id)) b.setAttribute("aria-pressed", String(k === s.held));
-        info.append(name(id), price(cost, need));
-        if (need) {
-          b.classList.add("is-poor");
-          info.append(div("need", "Need " + need + " more"));
-          b.setAttribute("aria-label", itemName(id) + ", " + cost + " Gold, Need " + need + " more Gold");
-        }
-        b.append(image(itemIcon(id, 64), "icon"), info);
-        if (keyboard) b.onmousedown = (e) => e.preventDefault();
-        b.onfocus = () => {
-          events.focusItem?.(k);
-          preview(id);
-          reveal(b);
-        };
-        b.onmouseenter = () => {
-          const top = b.getBoundingClientRect().top;
-          preview(id);
-          // A compact preview moving from an earlier item must not move the
-          // newly hovered button out from under the pointer.
-          if (root.classList.contains("is-compact")) scroll.scrollTop += b.getBoundingClientRect().top - top;
-          if (!armed && !built) reveal(b);
-        };
-        b.onmouseleave = (event) => {
-          const next = event.relatedTarget as HTMLElement | null;
-          if (!next?.closest?.("[data-item]"))
-            preview((doc.activeElement as HTMLElement)?.dataset?.item as ShopItemId | undefined);
-        };
-        return b;
-      }),
-    );
-    slots.replaceChildren(
-      ...visibleRows(s.rows, armed, survival).map((entry) => {
-        if ("group" in entry) {
-          const note = div("group");
-          note.dataset.emptyGroup = "";
-          note.setAttribute("role", "note");
-          note.append(plus(), el(doc, "span", "ic-shop__label", entry.group));
-          return note;
-        }
-        const { row, index } = entry,
-          id = row.mech ?? row.item;
-        const b = button("slot", () => events.row(index)),
-          info = div("info");
-        b.dataset.row = String(index);
-        const label = (row.escort ? "Escort " : row.kind === "item" ? "Pouch " : "Slot ") + (row.index + 1) + " · ";
-        if (id) {
-          info.append(name(id), div("label", label + (row.mech ? "Level " + row.level : "×" + row.count)));
-          b.disabled = !!armed || !row.mech;
-          if (!keyboard && row.mech) b.setAttribute("aria-pressed", String(index === s.selected));
-        } else {
-          b.dataset.target = "true";
-          info.append(
-            el(doc, "b", "ic-shop__label", label + "Empty"),
-            div("label", survival ? "Escort" : row.slotKind === "strip" ? "Ground strip" : "Post"),
-          );
-        }
-        if (keyboard && index === s.selected) cursor(b);
-        if (keyboard) b.onmousedown = (e) => e.preventDefault();
-        b.onfocus = () => {
-          events.focusRow?.(index);
-          reveal(b);
-        };
-        b.append(id ? image(itemIcon(id, 64), "small") : plus(), info);
-        return b;
-      }),
-    );
+      if (status && (full || !need)) line.append(span(full ? "full" : "owned", status));
+      const info = span("info");
+      info.append(el(doc, "b", "ic-shop__name", itemName(id)), meta, copy, line);
+      b.append(picture(id, "icon"), info);
+      b.setAttribute("aria-label", [itemName(id), category, rarity, itemDescription(id), itemUse(id, s.map, survival, pouch.length),
+        cost + " Gold", need ? "Need " + need + " more Gold" : "", status].filter(Boolean).join(", "));
+      if (keyboard) b.onmousedown = e => e.preventDefault();
+      b.onfocus = () => { events.focusItem?.(k); preview(id); };
+      b.onmouseenter = () => preview(id);
+      b.onmouseleave = () => preview((doc.activeElement as HTMLElement)?.dataset?.item as ShopItemId | undefined);
+      return b;
+    }));
+    slots.replaceChildren(...s.rows.map((row, i) => {
+      const id = row.mech ?? row.item;
+      const b = button("slot", () => events.row(i));
+      b.dataset.row = String(i);
+      b.dataset.kind = row.escort ? "escort" : row.kind === "item" ? "pouch" : row.slotKind!;
+      const label = (row.escort ? "Escort" : row.kind === "item" ? "Pouch" : row.slotKind === "strip" ? "Ground strip" : "Post")
+        + " " + (row.index + 1);
+      b.title = label + " · " + (id ? itemName(id) + (row.mech ? " · Level " + row.level : " ×" + row.count) : "Empty");
+      b.setAttribute("aria-label", b.title);
+      if (id) {
+        b.append(picture(id, "small"), span("badge", row.mech ? "L" + row.level : "×" + row.count));
+        b.disabled = !!armed || !row.mech;
+        if (!keyboard && row.mech) b.setAttribute("aria-pressed", String(i === s.selected));
+      } else {
+        b.append("+");
+        b.disabled = !armed || !isMechanism(armed) || row.kind !== "mech" || !slotAccepts(armed, row.slotKind, survival);
+        if (!b.disabled) b.dataset.target = "true";
+        if (row.slotKind) b.append(span("badge", row.slotKind === "strip" ? "Strip" : "Post"));
+      }
+      if (keyboard && i === s.selected) cursor(b);
+      if (keyboard) b.onmousedown = e => e.preventDefault();
+      b.onfocus = () => events.focusRow?.(i);
+      return b;
+    }));
     preview();
+    feedback(s);
   }
-  return {
-    render,
-    legend,
-    reveal,
-    dispose() {
-      observer?.disconnect();
-      unwatch?.();
-      unwatchSlots?.();
-    },
-  };
+  return { render, legend, clock, attempt, reset, dispose: reset, get pending() { return !!denied; } };
 }

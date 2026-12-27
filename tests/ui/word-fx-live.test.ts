@@ -60,15 +60,16 @@ function setup() {
 }
 
 describe("587 live words and independent outgoing snapshots", () => {
-  it("keeps every untyped initial ivory after waiting, with only a thin colour-neutral locked underline", () => {
+  it("uses skin ink for remaining letters and hides the departed glyph without collapsing it", () => {
     const { frame, word, world } = setup();
     frame(5000);
     const colours = word().children.filter(g => !g.hidden).map(g => g.style.getPropertyValue("color"));
-    expect(new Set(colours)).toEqual(new Set(["#F4EFE3"]));
+    expect(new Set(colours)).toEqual(new Set(["var(--ink)"]));
     const text = slotEntry(world, 0, 1)!.text;
     typeKey(world, key(world, text[0]!)); frame(5010);
-    expect(word().children[0]!.style.getPropertyValue("color")).toBe("#E3BC66");
-    expect(word().children[1]!.style.getPropertyValue("color")).toBe("#F4EFE3");
+    expect(word().children[0]!.style.getPropertyValue("visibility")).toBe("hidden");
+    expect(word().children[0]!.classList.contains("is-done")).toBe(true);
+    expect(word().children[1]!.style.getPropertyValue("color")).toBe("var(--ink)");
   });
 
   it("hides the captured DOM before show, fades all replacement letters in 80 ms, and accepts its first key immediately", () => {

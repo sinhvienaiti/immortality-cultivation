@@ -6,6 +6,7 @@ import { COLOURS } from "../../src/content/rules";
 import type { EventOf, LocalState, TelegraphShape, World } from "../../src/content/types";
 import { insideShape } from "../../src/local/zones";
 import { createTelegraphView, fillAt, insideDrawn, isSummonCall, shapeFrame, TELEGRAPH_COLOUR, toLocal } from "../../src/view/telegraphs";
+import { SceneDim } from "../../src/view/scene-dim";
 import type { Renderer3D } from "../../src/view/renderer";
 
 /** canon §10.6, §21.1, D34: what the player sees on the ground is what `local` tests at the strike tick. */
@@ -115,6 +116,30 @@ describe("telegraph fill and kinds", () => {
 describe("the telegraph view", () => {
   const world = (tick: number) => ({ tick, beasts: { list: [] } }) as unknown as World;
   const info = (dt: number, alpha = 0): FrameInfo => ({ dt, worldDt: dt, alpha, now: 0, local: {} as LocalState });
+
+  it("leaves the active warning and its x-ray out of both casts and the reference exposure", () => {
+    const renderer = fakeRenderer(), view = createTelegraphView(renderer), dim = new SceneDim(renderer);
+    view.onEvents([telegraph()], world(100));
+    view.frame(world(130), info(1 / 60));
+    const read = () => {
+      const marks: number[][] = [];
+      renderer.layers.fx.traverseVisible(o => {
+        if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.ShaderMaterial)) return;
+        const u = o.material.uniforms;
+        if (u.uColor) marks.push([...u.uColor.value.toArray(), ...u.uDark!.value.toArray(), u.uAlpha!.value, u.uFill!.value]);
+      });
+      return marks;
+    };
+    const before = read();
+    expect(before).toHaveLength(2);
+    dim.ask("storm", { light: .58, props: .58, sky: .58, grade: .924, ward: .58 });
+    dim.ask("void", { light: .2, props: .2, sky: .2, grade: 1, ward: .2 });
+    dim.frame();
+    expect(read()).toEqual(before);
+    dim.withDaylight(() => expect(read()).toEqual(before), []);
+    expect(read()).toEqual(before);
+    dim.dispose(); view.dispose();
+  });
 
   it("shows a telegraph from start, flashes at the strike and fades away; cancel fades too", () => {
     const renderer = fakeRenderer();

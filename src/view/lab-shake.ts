@@ -40,6 +40,14 @@ export class LabShake {
     this.rate = this.trauma / Math.max(seconds, left, 1e-3);
     if (rollDeg > this.rollPeak || this.trauma - add <= 0.01) this.rollPeak = rollDeg;
   }
+  /** The lab's `jolt`: raises the shake to `px` and no further, gone in `seconds`; a shower of blows reads as one jolt each. */
+  jolt(px: number, seconds: number, rollDeg = 0): void {
+    const level = traumaOf(px);
+    if (level <= this.trauma) return;
+    if (rollDeg > this.rollPeak || this.trauma <= 0.01) this.rollPeak = rollDeg;
+    this.trauma = level;
+    this.rate = level / Math.max(seconds, 1e-3);
+  }
   /** At least `px` for `seconds`; many small blows never stack. */
   rumble(px: number, seconds: number): void {
     const level = traumaOf(px);

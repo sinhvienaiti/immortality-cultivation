@@ -10,6 +10,7 @@ import { ALLY_SHARE, createFx, numberStyle, swordsFor, ultimateVolley, ULTIMATE_
 import type { DamageNumbers, HitFx, InkSmoke } from "../../src/view/hitfx";
 import { moteAt, motesFor } from "../../src/view/pickups";
 import type { Renderer3D } from "../../src/view/renderer";
+import { stageOf } from "../../src/view/skill-stage";
 import type { SwordPool } from "../../src/view/swords";
 
 /** canon §12.1, §20.2–20.3, §21.1, §24, D44, PB-36: Lane 6 wires events to Lane 1's effects and never redraws them. */
@@ -125,6 +126,34 @@ describe("swords from the shared pool (canon §12.1, §20.2)", () => {
     expect(swordsFor("line", 1, "low")).toBe(3);
     expect(swordsFor("zone-open", 0, "low")).toBe(6);
     expect(swordsFor("zone-close", 0, "low")).toBe(0);
+  });
+
+  it("restores light on pause, keeps hit stop dark and forgets cancelled casts before the next match", () => {
+    const renderer = fakeRenderer(), key = new THREE.DirectionalLight(0xffffff, 2.1);
+    Object.assign(renderer.stage, { keyLight: key });
+    const make = () => createFx(renderer, { deps: fakeDeps(newLog()) });
+    const fx = make(), { dim, lamps } = stageOf.get(renderer)!;
+    dim.ask("storm", { light: .58 });
+    dim.ask("void", { light: .2 });
+    lamps.set("storm", 0, new THREE.Vector3(), new THREE.Color(), 6);
+    const stopped = { ...frame(16), worldDt: 0 };
+    fx.frame(world(), stopped);
+    expect(key.intensity).toBeCloseTo(.42);
+    fx.frame(world(), { ...stopped, paused: true });
+    expect(key.intensity).toBe(2.1);
+    expect(lamps.lights[0]!.intensity).toBe(0);
+    dim.drop("void");
+    expect(key.intensity).toBe(2.1);
+    fx.frame(world(), frame(32));
+    expect(key.intensity).toBeCloseTo(2.1 * .58);
+    expect(lamps.lights[0]!.intensity).toBe(6);
+    fx.frame(world(), { ...stopped, paused: true });
+    fx.clear(); fx.dispose();
+    const next = make();
+    next.frame(world(), frame(48));
+    expect(key.intensity).toBe(2.1);
+    expect(stageOf.get(renderer)!.dim.levels.light).toBe(1);
+    next.dispose();
   });
 
   it("marks local and allied Sword Command as flat, and leaves other sword paths curved", () => {

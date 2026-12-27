@@ -1,9 +1,12 @@
 /** 647: D66 expanded stone field, formation and sparse seeded art props. View only. */
 import * as THREE from "three";
+import { ktx2Enabled } from "../kit/three/model-loader";
+import { hasSidecar, loadArtHandle } from "./ktx2-assets";
 import { OPEN_ARENA } from "../content/open-arena";
 import type { StageDef } from "../content/types";
 import type { GroundOptions } from "./ground";
 import { createCliffAltar, updateCliffAltar } from "./cliff-altar";
+import { SOFT, swaying } from "./world-touch";
 
 const ROOT = "/assets/immortality-cultivation/ground/open-v1/";
 export const OPEN_GROUND_URLS = {
@@ -168,7 +171,9 @@ export function createOpenGround(stage: StageDef, options: GroundOptions = {}): 
   const loader = options.textureLoader ?? (typeof document === "undefined" ? { load: () => new THREE.Texture() } : new THREE.TextureLoader());
   const textures = {} as Record<keyof typeof OPEN_GROUND_URLS, THREE.Texture>;
   for (const key of Object.keys(OPEN_GROUND_URLS) as (keyof typeof OPEN_GROUND_URLS)[]) {
-    const texture = loader.load(OPEN_GROUND_URLS[key]);
+    const url = OPEN_GROUND_URLS[key];
+    const texture = !options.textureLoader && typeof document !== "undefined" && hasSidecar(url) && ktx2Enabled()
+      ? loadArtHandle(url) : loader.load(url);
     texture.colorSpace = key === "normal" || key === "roughness" ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     if (key === "floor" || key === "normal" || key === "roughness") texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -201,8 +206,8 @@ export function createOpenGround(stage: StageDef, options: GroundOptions = {}): 
   const scatter = new THREE.Group(); scatter.name = "open-scatter"; group.add(scatter);
   for (const [asset, url] of Object.entries(OPEN_PROP_URLS)) {
     const map = loader.load(url); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    const geometry = new THREE.PlaneGeometry(1, 1); geometry.translate(0, 0.5, 0);
-    const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const geometry = new THREE.PlaneGeometry(1, 1, 1, 4); geometry.translate(0, 0.5, 0); // four rows, so that it can bend (world-touch.ts)
+    const material = swaying(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide }), SOFT[asset]!);
     material.addEventListener("dispose", () => map.dispose());
     const mesh = new THREE.InstancedMesh(geometry, material, OPEN_PROP_COUNT);
     material.addEventListener("dispose", () => mesh.dispose());

@@ -21,9 +21,10 @@ describe("hero skill → formation (pure inventory)", () => {
     for (const id of ["ngu-kiem-quyet", "nhat-tuyen-xuyen-van"]) {
       expect(heroFormationSpec(id, 0.299)).toBeNull(); expect(heroFormationSpec(id, 0.3)?.radiusM).toBe(3);
     }
-    expect(heroFormationSpec("hoi-kiem-ho-than")?.radiusM).toBe(3);
+    expect(heroFormationSpec("lac-kiem-tran")?.radiusM).toBe(3);
     expect(heroFormationSpec("thien-ha-kiem-vu")?.radiusM).toBe(5.5);
-    expect(heroFormationSpec("van-kiem")?.radiusM).toBe(5.5);
+    // Sword Ward v17 and Myriad Swords v13 bring their own swords round the hero: no generic ring under them.
+    for (const id of ["hoi-kiem-ho-than", "van-kiem"]) expect(heroFormationSpec(id, 2)).toBeNull();
     expect(heroFormationSpec("unknown", 10)).toBeNull();
   });
   it("keeps the last sword, zone beat, barrage flight and ultimate hit in the array's lifetime", () => {
@@ -64,7 +65,7 @@ describe("two pooled hero arrays", () => {
     try {
       await fx.ready;
       fx.release("one", "lac-kiem-tran", 0, 0, 0, 2);
-      fx.charge("two", "hoi-kiem-ho-than", 0.5, 0, 0); fx.sample(0.8, 0, 0);
+      fx.charge("two", "nguyet-nhan-lien-hoan", 0.5, 0, 0); fx.sample(0.8, 0, 0);
       expect(layer.children.filter(f => f.visible)).toHaveLength(2);
       expect(layer.children).toHaveLength(2);
       fx.cancel("two", 0.8); fx.sample(1.2, 0, 0); expect(layer.children[1]!.visible).toBe(false);

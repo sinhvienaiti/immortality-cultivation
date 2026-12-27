@@ -2,6 +2,7 @@ import { debugVisibleCounts } from "../skills/fxkit";
 /** Painted formation components, recipe §9. View only; time is supplied by the caller in seconds. */
 import * as THREE from "three";
 import { emitViewSound } from "../../audio/skill-cues";
+import { hasSidecar, loadArtHandle } from "../ktx2-assets";
 import { loadGrid, loadPixels } from "../asset-cache";
 import { warmTextures } from "../warm-textures";
 import { reducedParticleCount, reducedVfx } from "../reduced-motion";
@@ -63,7 +64,7 @@ function acquireImage(url: string): ImageEntry {
   let finish!: (loaded: boolean) => void;
   const ready = new Promise<boolean>(resolve => { finish = resolve; });
   const entry: ImageEntry = { texture: new THREE.Texture(), ready, refs: 1, loaded: false };
-  entry.texture = loadPixels(url, () => { entry.loaded = true; finish(true); }, () => finish(false));
+  entry.texture = (hasSidecar(url) ? loadArtHandle : loadPixels)(url, () => { entry.loaded = true; finish(true); }, () => finish(false));
   entry.texture.colorSpace = THREE.SRGBColorSpace;
   entry.texture.anisotropy = 4;
   if (url.endsWith(".atlas.png")) { entry.texture.generateMipmaps = false; entry.texture.minFilter = THREE.LinearFilter; }

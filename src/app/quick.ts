@@ -1,11 +1,11 @@
 import { trackFocus } from "../ui/theme/art-css";
 import { QuickSettings, type QuickPanel, type QuickIcons, type QuickRow, type QuickSettingsOptions, type QuickValue } from "../kit/ui/quick-settings";
 import { LETTER_TATTOO_NAMES } from "../ui/letter-tattoo";
-import { EFFECT_LABELS, type Tab } from "../ui/settings/rows";
+import { EFFECT_LABELS, QUALITY_LABELS, type Tab } from "../ui/settings/rows";
 import { mountShell, type GameOptions } from "../ui/settings/shell";
 import { LETTER_EFFECT_NAMES } from "../ui/word-fx-effect";
 import { WORD_STYLE_NAMES } from "../ui/word-style";
-import { KITS, resolveTheme } from "../ui/theme/kits";
+import { KITS, SKINS, isSkinChoice } from "../ui/theme/kits";
 import { TEXT_SCALES, type SettingsV1 } from "./storage";
 
 export const KEYBOARD_CHOICES = [{ value: "off", label: "Off" }, { value: "cultivation", label: "Cultivation" }] as const;
@@ -18,43 +18,36 @@ type PickerOptions = Pick<QuickSettingsOptions, "getValues" | "onChange" | "cont
 export function mountTheme(host: HTMLElement, options: PickerOptions): void {
   const doc = host.ownerDocument;
   const locked = () => (typeof options.context === "function" ? options.context() : options.context) !== "title";
-  const current = resolveTheme(options.getValues().theme as SettingsV1["theme"]);
+  const current = options.getValues().skin ?? "path";
   const group = doc.createElement("div");
   group.className = "ic-themes";
   group.setAttribute("role", "radiogroup");
-  group.setAttribute("aria-label", "Theme");
+  group.setAttribute("aria-label", "Interface style");
   group.setAttribute("aria-disabled", String(locked()));
-  for (const kit of Object.values(KITS)) {
+  for (const id of ["path", ...SKINS] as const) {
+    const name = id === "path" ? "Follow my path" : KITS[id].label;
     const label = doc.createElement("label");
     const radio = doc.createElement("input");
     radio.type = "radio";
     label.dataset.tier = radio.dataset.tier = "quiet";
     radio.name = "ic-theme";
-    radio.value = kit.id;
-    radio.checked = current === kit.id;
-    radio.disabled = locked() || !kit.available;
+    radio.value = id;
+    radio.checked = current === id;
+    radio.disabled = locked();
     radio.setAttribute("aria-disabled", String(radio.disabled));
-    radio.setAttribute("aria-label", kit.label);
-    // Native radios own arrows and Space, including skipping disabled cards.
+    radio.setAttribute("aria-label", name);
+    // The settings shell owns Enter and vertical focus. Native radios own left/right and Space.
     radio.onclick = event => {
-      if (locked() || !kit.available) event.preventDefault();
-      else options.onChange("theme", kit.id);
-    };
-    radio.onkeydown = event => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        radio.click();
-      }
+      if (locked()) event.preventDefault();
+      else options.onChange("skin", id);
     };
     const preview = doc.createElement("span");
     preview.className = "ic-theme-preview";
     preview.setAttribute("aria-hidden", "true");
-    if (kit.available) {
-      preview.style.backgroundImage = 'url("' + kit.pieces.plaque!.url + '"),url("' + kit.pieces.panel!.url + '")';
-    } else preview.textContent = kit.id === "moon" ? "B" : "C";
-    const note = doc.createElement("span");
-    note.textContent = kit.available ? "Default" : "Coming soon";
-    label.append(radio, preview, kit.label, note);
+    if (id !== "path") preview.style.background = KITS[id].tokens.chinh;
+    else label.className = "ic-follow-path";
+    label.append(radio, name);
+    if (id !== "path") label.append(preview);
     group.append(label);
   }
   host.append(group);
@@ -69,10 +62,9 @@ export function settingsRows(mount: (host: HTMLElement) => void): QuickRow[] {
   return [{ kind:"slot", id:"shell", mount }];
 }
 export function quickPatch(id: string, value: QuickValue): Partial<SettingsV1> {
-  if (id === "theme" && typeof value === "string" && Object.hasOwn(KITS, value)) {
-    const kit = KITS[value as SettingsV1["theme"]];
-    return kit.available ? { theme: kit.id } : {};
-  }
+  if (id === "hud" && (value === "full" || value === "minimal")) return { hud:value };
+  if (id === "damageNumbers" && typeof value === "boolean") return { damageNumbers:value };
+  if (id === "skin" && isSkinChoice(value)) return { skin:value };
   if (id === "wordStyle" && isChoice(WORD_STYLE_NAMES, value)) return { wordStyle: value };
   if (id === "letterEffect" && isChoice(LETTER_EFFECT_NAMES, value)) return { letterEffect: value };
   if (id === "letterTattoo" && isChoice(LETTER_TATTOO_NAMES, value)) return { letterTattoo: value };
@@ -81,7 +73,7 @@ export function quickPatch(id: string, value: QuickValue): Partial<SettingsV1> {
     const textScale = TEXT_SCALES.find(scale => String(scale) === value);
     return textScale === undefined ? {} : { textScale };
   }
-  if (id === "quality" && ["low", "medium", "high"].includes(String(value))) return { quality: value as SettingsV1["quality"] };
+  if (id === "quality" && isChoice(QUALITY_LABELS, value)) return { quality: value };
   if (id === "motion" && (value === "system" || value === "reduce" || value === "full")) return { motion: value };
   if (id === "keyboard" && (value === "off" || value === "cultivation")) return { keySounds: value !== "off" };
   if ((id === "muted" || id === "learnMeaning" || id === "highContrastWords" || id === "keyHints") && typeof value === "boolean") return { [id]: value };
@@ -90,7 +82,7 @@ export function quickPatch(id: string, value: QuickValue): Partial<SettingsV1> {
 }
 /** xa136: xm73 direction A (jade medallion) for the corner buttons; the row icons stay empty until they have art. */
 // `?.`: node scripts import this module without Vite's import.meta.env.
-export const QUICK_ICON_BASE = `${import.meta.env?.BASE_URL ?? "/"}assets/immortality-cultivation/ui/settings-icons/`;
+export const QUICK_ICON_BASE = `${import.meta.env?.BASE_URL ?? "/"}assets/immortality-cultivation/ui/settings-icons/crystal/`;
 export function quickIcons(): QuickIcons {
   return {
     "hud-settings": QUICK_ICON_BASE + "hud-settings.webp",
@@ -98,7 +90,7 @@ export function quickIcons(): QuickIcons {
     "hud-sound-muted": QUICK_ICON_BASE + "hud-sound-muted.webp",
   };
 }
-export function createQuickSettings(options: GameOptions) {
+export function createQuickSettings(options: GameOptions & { blocked?: () => boolean }) {
   let last: Tab = "general";
   let shell: ReturnType<typeof mountShell> | undefined;
   let fromPause = false;
@@ -108,6 +100,7 @@ export function createQuickSettings(options: GameOptions) {
       this.open("settings");
     }
     override open(panel: QuickPanel) {
+      if (!this.isOpen && options.blocked?.()) return;
       if (panel === "sound") {
         last = "audio";
         shell?.select(last);
@@ -131,9 +124,7 @@ export function createQuickSettings(options: GameOptions) {
     }
   }
   const mount = (host: HTMLElement) => {
-    shell = mountShell(host, options, last, fromPause, box=>mountTheme(box,{
-      ...options, onChange(id, value) { options.onChange(id,value); quick.refresh(); },
-    }),
+    shell = mountShell(host, options, last, fromPause, box=>mountTheme(box,options),
       ()=>quick.refresh(), ()=>quick.close({resume:false}));
     return () => {
       last = shell!.tab;

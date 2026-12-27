@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
+import { createSoundHooks } from "../../src/audio/hooks";
 import * as pace from "../../src/app/typing-pace";
 import type { LoopHooks } from "../../src/app/loop";
 import { startApp, type AppOptions, type IcHandle } from "../../src/app/app";
@@ -7,14 +8,18 @@ import { TestDocument, TestNode } from "../ui/word-fx-dom";
 
 // Keep the real app, match runner and slot4 presenter; isolate WebGL and unrelated panels.
 const harness = vi.hoisted(() => ({
-  quick: null as null | { onPause(): void; onQuit(): void },
-  results: null as null | { onMenu(): void },
+  quick: null as null | { onPause(): void; onQuit(): void; onPreview(group: string): void; onChange(id: string, value: boolean | number): void },
+  results: null as null | { onMenu(): void; onSound(id: string): void },
   updateCamera: vi.fn<import("../../src/view/renderer").Renderer3D["updateCamera"]>(),
   show: vi.fn(),
   setPaused: vi.fn(),
   pace: vi.fn(() => new Promise(() => {})),
   hooks: null as LoopHooks | null,
+  live: true,
   ui: () => ({ onEvents() {}, frame() {}, dispose() {}, isOpen: false, clear() {}, close() {} }),
+}));
+vi.mock("../../src/app/skill-loadout", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/app/skill-loadout")>(), get FOUR_SKILLS_LIVE() { return harness.live; },
 }));
 vi.mock("../../src/app/loop", () => ({
   createLoop: (hooks: LoopHooks) => {
@@ -25,7 +30,7 @@ vi.mock("../../src/app/loop", () => ({
 vi.mock("../../src/view/renderer", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/view/renderer")>(),
   createRenderer: () => ({
-    quality: "low", info: () => ({ gpu: "test" }), setViewInsets() {},
+    quality: "low", info: () => ({ gpu: "test" }), setViewInsets() {}, resetMatchResolution() {},
     layers: { actors: {} }, project() {}, updateCamera: harness.updateCamera, render() {}, dispose() {},
   }),
 }));
@@ -48,13 +53,19 @@ vi.mock("../../src/app/input-router", async importOriginal => ({
   createInputRouter: () => ({ stats: {}, releaseArrows() {}, dispose() {} }),
 }));
 vi.mock("../../src/ui/ime-banner", () => ({ createImeBanner: () => ({ dispose() {} }) }));
-vi.mock("../../src/app/quick", () => ({ createQuickSettings: (options: typeof harness.quick) => {
-  harness.quick = options;
-  return { blocking: false, panel: null, destroy() {} };
-} }));
-vi.mock("../../src/ui/menu", () => ({ createMenu: () => harness.ui() }));
+vi.mock("../../src/app/quick", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/app/quick")>(),
+  createQuickSettings: (options: typeof harness.quick) => {
+    harness.quick = options;
+    return { blocking: false, panel: null, destroy() {} };
+  },
+}));
+vi.mock("../../src/ui/menu", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/ui/menu")>(),
+  createMenu: () => harness.ui(),
+}));
 vi.mock("../../src/ui/ban-quyet", () => ({ createBanQuyet: () => harness.ui() }));
-vi.mock("../../src/ui/hud", () => ({ createHud: () => harness.ui() }));
+vi.mock("../../src/ui/hud", () => ({ createHud: () => ({ ...harness.ui(), notify() {} }) }));
 vi.mock("../../src/ui/foe-badges", () => ({ createFoeBadges: () => harness.ui() }));
 vi.mock("../../src/ui/wave-card", () => ({ createWaveCard: () => harness.ui() }));
 vi.mock("../../src/ui/shop-mode", () => ({ createShopMode: () => ({ ...harness.ui(), close() {} }) }));
@@ -67,7 +78,10 @@ vi.mock("../../src/ui/results", () => ({
     return { ...harness.ui(), show(outcome: string) { this.isOpen = true; harness.show(outcome); }, hide() { this.isOpen = false; } };
   },
 }));
-vi.mock("../../src/audio/hooks", () => ({ createSoundHooks: () => harness.ui() }));
+vi.mock("../../src/audio/hooks", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/audio/hooks")>(),
+  createSoundHooks: vi.fn(() => harness.ui()),
+}));
 
 class AppNode extends TestNode {
   private clickHandler: (() => void) | undefined;
@@ -93,7 +107,7 @@ class AppDocument extends TestDocument {
   hasFocus(): boolean { return true; }
 }
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); harness.live = true; });
 
 it.each([
   ["survival front", "?mode=survival", "open", "front"],
@@ -169,7 +183,9 @@ it("defaults programmatic survival startup to open/front too", async () => {
   }
 });
 
-it("mounts slot4 in prep, logs its click through app.send, updates it and disposes it with the match", async () => {
+// Since 22/12/2026 the player's four slots are live: this panel is left to matches without `skills` (talisman mode).
+it("mounts slot4 in prep of a match without four skills, logs its click through app.send, updates it and disposes it with the match", async () => {
+  harness.live = false;
   const doc = new AppDocument();
   const app = startApp(doc as unknown as Document, { seed: 7, quality: "low", debug: true });
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
@@ -239,5 +255,95 @@ it("settles Quick Settings quit once and waits for Results Menu before showing p
     app.dispose();
     finishMatch.mockRestore();
     window.close();
+  }
+});
+
+it("routes UI once across Start, 20 retries and Return, retaining only the 650 ms tail", async () => {
+  const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+  const { window } = new JSDOM('<div id="ic-canvas"></div><div id="ic-overlay"></div><div id="ic-quyet"></div><button>Menu</button>',
+    { url: "https://example.test/?debug=1" });
+  window.focus = () => {};
+  window.document.hasFocus = () => true;
+  vi.stubGlobal("window", window);
+  const real = await vi.importActual<typeof import("../../src/audio/hooks")>("../../src/audio/hooks");
+  vi.mocked(createSoundHooks).mockImplementation(real.createSoundHooks);
+  const active = new Set<object>();
+  const starts: { context: object; file: string }[] = [];
+  vi.stubGlobal("fetch", async (file: string) => ({ ok: true, arrayBuffer: async () => file }));
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    constructor() { active.add(this); }
+    async close() { this.state = "closed"; active.delete(this); }
+    async decodeAudioData(file: string) { return { file, duration: .65, numberOfChannels: 0 }; }
+    createGain() {
+      return { gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+    }
+    createBufferSource() {
+      const context = this;
+      return { buffer: { file: "" }, playbackRate: { value: 1 }, start() { starts.push({ context, file: this.buffer.file }); },
+        connect() {}, disconnect() {}, stop() {} };
+    }
+  });
+  let pick!: (value: unknown) => void;
+  harness.pace.mockImplementationOnce(() => new Promise(resolve => { pick = resolve; }));
+  const app = startApp(window.document);
+  const handle = window.__ic as IcHandle;
+  const click = () => window.document.querySelector("button").dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
+  const frame = () => harness.hooks!.frame({ dt: 0, worldDt: 0, alpha: 0, now: performance.now() });
+  try {
+    await vi.waitFor(() => expect(handle.state().paceCard).toBe(true));
+    expect(active.size).toBe(0);
+    click();
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    const menu = starts[0]!.context;
+    expect(starts[0]!.file).toContain("ui-confirm");
+    harness.quick!.onChange("muted", true);
+    harness.quick!.onPreview("ui");
+    expect(starts).toHaveLength(1);
+    harness.quick!.onChange("muted", false);
+    harness.quick!.onChange("ui", 0);
+    harness.quick!.onPreview("ui");
+    expect(starts).toHaveLength(1);
+    harness.quick!.onChange("ui", 50);
+    await new Promise(resolve => setTimeout(resolve, 70));
+    const button = window.document.querySelector("button");
+    button.className = "ic-pace__row";
+    button.onclick = () => pick(pace.paceChoices().choices[0]);
+    click();
+    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    expect(starts).toHaveLength(2);
+    expect(starts[1]!.context).toBe(menu);
+    frame();
+    for (let i = 0; i < 20; i++) {
+      handle.restart();
+      frame();
+      expect(active.size).toBe(2);
+      expect(active.has(menu)).toBe(true);
+    }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const count = starts.length;
+    harness.quick!.onPreview("effects");
+    expect(starts).toHaveLength(count + 1);
+    expect(starts.at(-1)!.context).not.toBe(menu);
+    harness.results!.onSound("ui-back");
+    harness.results!.onMenu();
+    expect(starts).toHaveLength(count + 2);
+    expect(starts.at(-1)!.file).toContain("ui-back");
+    expect(starts.at(-1)!.context).not.toBe(menu);
+    expect(active.size).toBe(2);
+    harness.quick!.onPreview("voice");
+    expect(starts.at(-1)!.context).toBe(menu);
+    expect(starts.at(-1)!.file).toContain("scribe-voice");
+    await vi.waitFor(() => expect(active.size).toBe(1));
+    expect(active.has(menu)).toBe(true);
+    app.dispose();
+    expect(active.size).toBe(0);
+  } finally {
+    app.dispose();
+    window.close();
+    vi.unstubAllGlobals();
+    vi.mocked(createSoundHooks).mockReset();
   }
 });

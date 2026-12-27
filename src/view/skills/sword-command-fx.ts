@@ -38,6 +38,8 @@ const END_S = 2.7;
 export interface SwordCommandHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
+  /** A self of the hero swings (sim/mirror.ts): no formation and no planted swords, so four casts stay readable. */
+  readonly light?: boolean;
   /** One sword arrived (index 0 first): drives the camera jolt and foe reactions. */
   impact(index: number, x: number, z: number): void;
 }
@@ -219,7 +221,7 @@ export class SwordCommandFx {
           }
           // 5 Aftermath: swords 0, 2, 4 stay planted round the target, tilted out; 1 and 3 break into motes.
           const out = (i - (SWORDS - 1) / 2) * .5, gone = smooth01((age - 1.6) / .5);
-          if (i % 2 === 0 && gone < 1) {
+          if (i % 2 === 0 && gone < 1 && !this.host.light) {
             const ang = i * 2.1 + .4, ox = Math.cos(ang) * PLANT_R, oz = Math.sin(ang) * PLANT_R, tilt = .2;
             const ax = Math.cos(ang) * tilt, az = Math.sin(ang) * tilt, ay = Math.sqrt(1 - tilt * tilt), sink = .35 * BLADE_M;
             const bx = e.x + ox - ax * sink, by = -ay * sink, bz = e.z + oz - az * sink;
@@ -237,7 +239,7 @@ export class SwordCommandFx {
       const first = c.hits[0]!, age = t - first;
       if (age >= 0) {
         if (age < .5) { const k = age / .5, d = 3 + (RING_M - 3) * smooth01(k); this.ring.put(cam, "ground", c.toX, .06, c.toZ, d, d, first, FULL, (1 - k) * .9, 1, CHAMPAGNE); }
-        const fa = smooth01(age / .12) * (1 - smooth01((age - 1.5) / .7)), d = FORMATION_M * (.85 + .15 * smooth01(age / .3));
+        const fa = this.host.light ? 0 : smooth01(age / .12) * (1 - smooth01((age - 1.5) / .7)), d = FORMATION_M * (.85 + .15 * smooth01(age / .3));
         this.formation.put(cam, "ground", c.toX, .05, c.toZ, d, d, -t * .25, FULL, fa * (age < .25 ? 1 : .7), age < .25 ? 1.2 : .85, CHAMPAGNE);
         for (let i = 0; i < 12; i++) {
           const u = (age * .45 + i * .083) % 1, ang = i * 2.39996, r = 3 + 2.5 * ((i * .618) % 1);

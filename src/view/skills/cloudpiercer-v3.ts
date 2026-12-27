@@ -1,8 +1,7 @@
+import { gameModels, gameImages } from "../game-assets";
 // Cloudpiercer r8, approved 13/12. Source: games/.wt-ic-lab-all/src/lab/cloudpiercer-v3.ts.
 // Sim events own aim, hit order and time. All art below lives in the locked strike's -Z frame.
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { SimEvent } from "../../content/types";
 import { CardPool } from "./crescent-w1-cards";
 import type { CrescentW1Host } from "./crescent-barrage-w1";
@@ -765,8 +764,8 @@ export class CloudpiercerV3 {
   private disposed = false;
 
   constructor(host: Host) {
-    const loader = new THREE.TextureLoader();
-    const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = gameImages;
+    const gltf = gameModels;
     const maps = new Map<string, THREE.Texture>();
     const paths = new Set<string>(Object.values(parts).map(p => p[0]));
     paths.add("../tex/trace_06.png");

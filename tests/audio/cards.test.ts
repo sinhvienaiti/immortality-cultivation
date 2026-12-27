@@ -2,7 +2,10 @@ import { BACKLOG_SOUNDS, CALLOUT_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
 import { ARRAY_SOUNDS } from "../../src/audio/sword-array-v3";
 import { GUARD_SOUNDS } from "../../src/audio/sword-guard-r16";
+import { GUARD_V17_SOUNDS } from "../../src/audio/sword-guard-v17";
 import { ICE_METEOR_SOUNDS } from "../../src/audio/ice-meteor-v13";
+import { BEAST_SOUNDS, METEOR_SOUNDS, VOID_SOUNDS, BELL_SOUNDS, EARTH_SOUNDS, WATER_SOUNDS, SWORD_RAIN_SOUNDS, ONE_THOUGHT_SOUNDS, TEMPEST_PALMS_SOUNDS, FLAME_DECREE_SOUNDS, BLOOD_MOON_SOUNDS, FIRE_SEA_SOUNDS, ForgeCues } from "../../src/audio/forge";
+import { VAN_SOUNDS } from "../../src/audio/van-kiem-v13";
 import { CRESCENT_SOUNDS } from "../../src/audio/crescent-w1";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -162,8 +165,8 @@ describe("558 recorded playback lifecycle", () => {
   it("preloads the 40 card, 55 realm and 20 key files, resumes on gesture, skips locked cues and never replays them late", async () => {
     const { player, ctx, gestures } = setup();
     player.preload();
-    expect(fetch).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0));
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    expect(fetch).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     player.play(soundCard("card-pick")!);
     expect(ctx.sources).toHaveLength(0);
     gestures.dispatchEvent(new Event("keydown"));
@@ -181,7 +184,7 @@ describe("558 recorded playback lifecycle", () => {
   it("makes new one-shot nodes, avoids an immediate repeat and confines pitch to ±3%", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     player.play(soundCard("proc-burn")!);
     next = 1 - Number.EPSILON;
@@ -195,7 +198,7 @@ describe("558 recorded playback lifecycle", () => {
   it("preloads and uses all four fire/ash takes without adjacent repeats at ±3% pitch", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...ICE_METEOR_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     const takes: { file: string; rate: number }[] = [];
     player.onTake = take => takes.push(take);
@@ -226,4 +229,209 @@ describe("558 recorded playback lifecycle", () => {
     missing.dispose();
     expect(SOUNDS.filter(c => c.files).every(c => !c.silent)).toBe(true);
   });
+});
+
+it("Heaven Bell fits its 97 film cues and the 14 of the minute it stands into the low voice budget, including the fist and the returning pearl", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("chuong-ho-the"), ticks: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: 0 });
+  for (let tick = 0; tick <= 3808; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^heaven-bell:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+  }
+  expect(ticks.filter(t => t === 3599)).toHaveLength(7);
+  expect(ticks.filter(t => t > 155 && t < 3374)).toEqual([750, 750, 1350, 1350, 1950, 1950, 2550, 2550, 3134, 3134, 3194, 3254, 3254, 3320]);
+  expect(ticks.at(-1)).toBe(3784);
+  expect(mixer.stats).toMatchObject({ requested: 111, voiced: 111, dropped: 0 });
+  // A blow it stops: a short toll, three in a second at most, a heavy one deeper; nothing before it stands or once the siege is on.
+  cues.clear(); cues.onEvent({ stage: "forge-cast", castId: 2, castTick: 0, x: 0, z: 0, toX: 0, toZ: 0 });
+  expect(cues.blocked(100, true)).toEqual([]);
+  let rang = 0; for (let tick = 1200; tick < 1260; tick++) if (cues.blocked(tick, false).length) rang++;
+  expect(rang).toBe(3);
+  expect(cues.blocked(1400, true)).toHaveLength(2); expect(cues.blocked(1500, false)[0]!.gainDb).toBeLessThan(cues.blocked(1600, true)[1]!.gainDb);
+  expect(cues.blocked(3400, true)).toEqual([]);
+});
+
+it("plays all 32 Earthsplitter cues on the film clock within the low voice budget", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("kiem-tho"), major: number[] = [], ticks: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -10530 });
+  for (let tick = 0; tick <= 507; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^earthsplitter:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(major).toEqual([240, 240, 240, 241]);
+  expect(ticks).toEqual([0, 1, 8, 26, 59, 90, 104, 133, 137, 137, 137, 141, 143, 153, 174, 193, 194,
+    240, 240, 240, 241, 274, 281, 282, 290, 296, 296, 308, 335, 408, 446, 466]);
+  expect(mixer.stats).toMatchObject({ requested: 32, voiced: 32, dropped: 0 });
+});
+
+it("plays the 31 Tidebreaker film cues and the spill at 4.95 s within the low voice budget", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("kiem-thuy"), major: number[] = [], ticks: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -7150 });
+  for (let tick = 0; tick <= 492; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^tidebreaker:/);
+    if (tick === 297) expect(cue.id).toBe("tidebreaker:water-wave-2");
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(major).toEqual([145, 145, 145, 145, 145]);
+  expect(ticks).toEqual([1, 10, 18, 25, 55, 62, 68, 74, 76, 82, 92, 102, 141, 145, 145, 145, 145, 145,
+    149, 153, 220, 236, 238, 241, 264, 265, 273, 295, 297, 347, 354, 444]);
+  expect(mixer.stats).toMatchObject({ requested: 32, voiced: 32, dropped: 0 });
+});
+
+it("plays every Fire Sea cue with the four impact layers one tick ahead of contact", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("hoa-hai"), major: number[] = [], ticks: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -8450 });
+  for (let tick = 0; tick <= 540; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^fire-sea:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(major).toEqual([179, 179, 179]);
+  expect([0, 29, 73, 117, 172, 179, 286].map(t => ticks.filter(k => k === t).length)).toEqual([3, 4, 4, 4, 2, 4, 5]);
+  expect(ticks.at(-1)).toBe(464);
+  expect(mixer.stats).toMatchObject({ requested: 95, voiced: 95, dropped: 0 });
+});
+
+it("plays all 77 Blood Moon marks, clearing the hall before the crack and keeping eleven spear sounds", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("tram-huyet-nguyet"), ticks: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -7020 });
+  for (let tick = 0; tick <= 546; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^blood-moon:/);
+    if (tick < 274) {
+      expect(cue.send).toBe(0);
+      expect(tick + 60 * cue.duration! / cue.rate).toBeLessThanOrEqual(258);
+    }
+    if (tick === 274) expect(cue.id).toContain("crack");
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    if (!cue.id.includes("blood-wave")) ticks.push(tick);
+  }
+  expect(ticks.filter(t => t >= 258 && t < 310)).toEqual([274, 276, 276, 276, 276, 280, 282, 286, 286, 289, 291, 292, 294, 296, 298, 302]);
+  expect(mixer.stats).toMatchObject({ requested: 77, voiced: 77, dropped: 0 });
+});
+
+it("plays all four Flame Decree cuts and eruptions without losing the last wave", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("hoa-tu-quyet"), ticks: number[] = [], major: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -9100 });
+  for (let tick = 0; tick <= 640; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^flame-decree:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(major).toEqual([344]);
+  expect([72, 108, 147, 202, 291, 301, 312, 329, 344].map(t => ticks.filter(k => k === t).length)).toEqual([3, 2, 4, 4, 3, 3, 4, 4, 4]);
+  expect(ticks.at(-1)).toBe(593);
+  expect(mixer.stats).toMatchObject({ requested: 65, voiced: 65, dropped: 0 });
+});
+
+it("voices One Thought through the fall and repair on the 16-voice mixer", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("nhat-niem"), ticks: number[] = [], major: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -14582 });
+  for (let tick = 0; tick <= 912; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^one-thought:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(ticks).toEqual(expect.arrayContaining([0, 60, 73, 95, 115, 127, 142, 154, 168, 196, 521, 522, 523, 524, 525, 527, 663, 693, 755]));
+  expect(major).toEqual([274, 274, 274, 275, 276]);
+  expect(mixer.stats).toMatchObject({ requested: 63, voiced: 63, dropped: 0 });
+});
+
+it("voices Thousand Tempest Palms from the charge through both presses on the 16-voice mixer", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("van-phong-van"), ticks: number[] = [], major: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -10400 });
+  for (let tick = 0; tick <= 855; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^tempest-palms:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(ticks).toEqual(expect.arrayContaining([0, 116, 147, 178, 344, 366, 410, 432, 448, 451, 468, 492, 513, 573, 679]));
+  expect(ticks.filter(t => t === 478)).toHaveLength(2);
+  expect(major).toEqual([447, 448, 448, 448, 451]);
+  expect(mixer.stats).toMatchObject({ requested: 82, voiced: 82, dropped: 0 });
+});
+
+it("voices the three gusts, lightning, plunge and dying fire of Sword Rain on 16 voices", () => {
+  const mixer = new SilentMixer(16, {
+    preload() {}, dispose() {},
+    play(card, options) {
+      const durationMs = Math.min(card.lengthMs, (options?.duration ?? Infinity) * 1000) / (options?.rate ?? 1);
+      return Object.assign(() => {}, { durationMs });
+    },
+  });
+  const cues = new ForgeCues("mua-kiem"), ticks: number[] = [], major: number[] = [];
+  cues.onEvent({ stage: "forge-cast", castId: 1, castTick: 0, x: 0, z: 0, toX: 0, toZ: -9360 });
+  for (let tick = 0; tick <= 723; tick++) for (const cue of cues.advance(tick)) {
+    expect(cue.id).toMatch(/^sword-rain:/);
+    mixer.play(cue.id, tick * 1000 / 60, cue);
+    ticks.push(tick);
+    if (cue.major) major.push(tick);
+  }
+  expect(ticks).toEqual(expect.arrayContaining([0, 142, 154, 173, 185, 204, 216, 241, 299, 389, 427, 553, 588]));
+  expect(major).toEqual([397, 397, 397, 397, 397, 397, 397, 397, 398, 398, 398, 399, 400]);
+  expect(mixer.stats).toMatchObject({ requested: 81, voiced: 81, dropped: 0 });
 });

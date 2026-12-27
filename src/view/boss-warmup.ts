@@ -3,15 +3,15 @@ export function bossWarmup(load: () => Promise<void>, available: () => boolean) 
   let running: Promise<void> | undefined;
   let cancelled = false;
   let cancelWait: (() => void) | undefined;
-  let urgent = false;
+  let urgent = false, settled = false;
   function promote(): Promise<void> {
     urgent = true;
     cancelWait?.();
     return start();
   }
   function start(): Promise<void> {
-    if (cancelled) return Promise.resolve();
-    return running ??= load();
+    if (cancelled) return running ?? Promise.resolve();
+    return running ??= load().finally(() => { settled = true; });
   }
   function schedule(): void {
     if (cancelled || running || cancelWait) return;
@@ -31,6 +31,7 @@ export function bossWarmup(load: () => Promise<void>, available: () => boolean) 
   }
   return {
     schedule, promote,
+    get settled() { return settled; },
     get urgent() { return urgent; },
     cancel() { cancelled = true; cancelWait?.(); },
   };

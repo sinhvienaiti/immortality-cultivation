@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { sleep } from "./capture-core.mjs";
 
 // Stream JPEG frames directly to the encoder. No raw frame directory.
-export async function recorder({send,reviewRoot,out,target: destination,outputFile=destination}){
+export async function recorder({send,reviewRoot,out,target: destination,outputFile=destination,intro=true}){
   const target=outputFile??join(reviewRoot,"owner-review/2026-12-16/tu-tien/ui-theme-a/theme-a.mp4");
   const fps=24;
   const encoder=spawn("ffmpeg",["-loglevel","error","-y","-f","image2pipe","-framerate",String(fps),
@@ -27,7 +27,7 @@ export async function recorder({send,reviewRoot,out,target: destination,outputFi
       "-font","/System/Library/Fonts/Supplemental/Arial.ttf","-fill","#fffaf0","-pointsize","66","-annotate","+0-78",title,
       "-fill","#e9d6a6","-pointsize","36","-annotate","+0+70",subtitle),48);
   }
-  if(!outputFile){
+  if(intro&&!outputFile){
     await slate("Immortality Cultivation","Before UI-06    /    Archive stills");
     for(const name of ["pause","difficulty","keys","settings","hud","shop","win","loss","tinh"]) {
       mark("before-"+name);

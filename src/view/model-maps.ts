@@ -9,7 +9,13 @@ function shareModelSource(key: string, map: THREE.Texture): void {
   else sources.set(key, new WeakRef(map.source));
 }
 
+/** Channels the boss loader's worker packed beside the decoded picture. */
+const packedChannels = new WeakMap<ImageBitmap, Uint8Array>();
+export function knownChannels(image: ImageBitmap, bytes: Uint8Array): void { packedChannels.set(image, bytes); }
+
 function readChannels(image: ImageBitmap): Promise<Uint8Array | null> {
+  const known = packedChannels.get(image);
+  if (known) return Promise.resolve(known);
   return new Promise(resolve => {
     const worker = new Worker(new URL("./model-rg.worker.ts", import.meta.url), { type: "module" });
     const finish = (bytes: Uint8Array | null) => { worker.terminate(); resolve(bytes); };
@@ -31,6 +37,9 @@ export async function prepareModelMaps(root: THREE.Object3D, url: string, model:
   if (materials.size !== 1) return;
   const [m] = [...materials];
   if (!m) return;
+  // Compressed maps already retain G/B and the complete mip chain. Never mix their
+  // Source with an ImageBitmap from the original GLB on a failed sidecar load.
+  if (m.roughnessMap instanceof THREE.CompressedTexture) return;
   // Xiangliu closes its own bitmaps on teardown. Only share its packed typed arrays.
   if (model !== "xiangliu") {
     for (const slot of ["map", "normalMap", "roughnessMap"] as const) {
