@@ -11,6 +11,7 @@ import earth from "./earth-takes.json";
 import bloodMoon from "./blood-moon-takes.json";
 import flameDecree from "./flame-decree-takes.json";
 import oneThought from "./one-thought-takes.json";
+import buddhaPalm from "./buddha-palm-takes.json";
 import tempestPalms from "./tempest-palms-takes.json";
 import swordRain from "./sword-rain-takes.json";
 import fireSea from "./fire-sea-takes.json";
@@ -30,12 +31,13 @@ type BloodMoonTake = `blood-moon:${keyof typeof bloodMoon.takes}`;
 type FlameDecreeTake = `flame-decree:${keyof typeof flameDecree.takes}`;
 type OneThoughtTake = `one-thought:${keyof typeof oneThought.takes}`;
 type TempestPalmsTake = `tempest-palms:${keyof typeof tempestPalms.takes}`;
+type BuddhaPalmTake = `buddha-palm:${keyof typeof buddhaPalm.takes}`;
 type SwordRainTake = `sword-rain:${keyof typeof swordRain.takes}`;
 type FireSeaTake = `fire-sea:${keyof typeof fireSea.takes}`;
 type WaterTake = `tidebreaker:${keyof typeof water.takes}`;
 type BellTake = `heaven-bell:${keyof typeof bell.takes}`;
 type VoidTake = `void-sword:${keyof typeof voidSword.takes}`;
-type Take = VanTake | BeastTake | MeteorTake | EarthTake | WaterTake | BloodMoonTake | FlameDecreeTake | OneThoughtTake | TempestPalmsTake | SwordRainTake | FireSeaTake | BellTake | VoidTake | "fs-flyby-2";
+type Take = VanTake | BeastTake | MeteorTake | EarthTake | WaterTake | BloodMoonTake | FlameDecreeTake | OneThoughtTake | BuddhaPalmTake | TempestPalmsTake | SwordRainTake | FireSeaTake | BellTake | VoidTake | "fs-flyby-2";
 export const BEAST_SOUNDS: readonly SoundCard[] = Object.entries(takes).map(([name, [ms, down]]) => ({
   id: "forge-beasts:" + name, purpose: "Dragon / Sky Whale " + name, milestone: "M0a", silent: false,
   shape: { prepare: "recorded onset", attack: "flight or contact", body: "element", tail: "recorded decay" },
@@ -102,14 +104,20 @@ export const TEMPEST_PALMS_SOUNDS: readonly SoundCard[] = Object.entries(tempest
   files: ["/assets/immortality-cultivation/audio/sfx/tempest-palms/" + name + ".ogg"],
   size: "large", lengthMs: ms!, gainDb: -2 + down!, pitch: [1, 1], bus: "self", priority: 4,
 }));
+export const BUDDHA_PALM_SOUNDS: readonly SoundCard[] = Object.entries(buddhaPalm.takes).map(([name, [ms, down]]) => ({
+  id: "buddha-palm:" + name, purpose: "Buddha Palm " + name, milestone: "M0a", silent: false,
+  shape: { prepare: "recorded onset", attack: "palm strike", body: "wind and stone", tail: "recorded decay" },
+  files: ["/assets/immortality-cultivation/audio/sfx/buddha-palm/" + name + ".ogg"],
+  size: "large", lengthMs: ms!, gainDb: -2 + down!, pitch: [1, 1], bus: "self", priority: 4,
+}));
 export const SWORD_RAIN_SOUNDS: readonly SoundCard[] = Object.entries(swordRain.takes).map(([name, [ms, down]]) => ({
   id: "sword-rain:" + name, purpose: "Sword Rain " + name, milestone: "M0a", silent: false,
   shape: { prepare: "recorded onset", attack: "sword impact or thunderclap", body: "rain, steel and rising fire", tail: "recorded decay" },
   files: ["/assets/immortality-cultivation/audio/sfx/sword-rain/" + name + ".ogg"],
   size: "large", lengthMs: ms!, gainDb: -2 + down!, pitch: [1, 1], bus: "self", priority: 4,
 }));
-const soundId = (id: Take) => id.startsWith("void-sword:") || id.startsWith("earthsplitter:") || id.startsWith("blood-moon:") || id.startsWith("flame-decree:") || id.startsWith("one-thought:") || id.startsWith("tempest-palms:") || id.startsWith("sword-rain:") || id.startsWith("fire-sea:") || id.startsWith("tidebreaker:") || id.startsWith("heaven-bell:") ? id : id === "fs-flyby-2" ? "sword-array-v3:" + id : Object.hasOwn(meteor.takes, id) ? "meteor-fall:" + id : Object.hasOwn(takes, id) ? "forge-beasts:" + id : vanSoundId(id as VanTake);
-export const forgeCard = (id: string) => id.startsWith("flame-decree:") ? FLAME_DECREE_SOUNDS.find(c => c.id === id) : id.startsWith("one-thought:") ? ONE_THOUGHT_SOUNDS.find(c => c.id === id) : id.startsWith("tempest-palms:") ? TEMPEST_PALMS_SOUNDS.find(c => c.id === id) : id.startsWith("sword-rain:") ? SWORD_RAIN_SOUNDS.find(c => c.id === id) : id.startsWith("blood-moon:") ? BLOOD_MOON_SOUNDS.find(c => c.id === id) : id.startsWith("fire-sea:") ? FIRE_SEA_SOUNDS.find(c => c.id === id) : id.startsWith("tidebreaker:") ? WATER_SOUNDS.find(c => c.id === id) : id.startsWith("earthsplitter:") ? EARTH_SOUNDS.find(c => c.id === id) : id.startsWith("heaven-bell:") ? BELL_SOUNDS.find(c => c.id === id) : id.startsWith("void-sword:") ? VOID_SOUNDS.find(c => c.id === id) : id.startsWith("meteor-fall:") ? METEOR_SOUNDS.find(c => c.id === id) : id.startsWith("forge-beasts:") ? BEAST_SOUNDS.find(c => c.id === id) : vanCard(id);
+const soundId = (id: Take) => id.startsWith("void-sword:") || id.startsWith("earthsplitter:") || id.startsWith("blood-moon:") || id.startsWith("flame-decree:") || id.startsWith("one-thought:") || id.startsWith("buddha-palm:") || id.startsWith("tempest-palms:") || id.startsWith("sword-rain:") || id.startsWith("fire-sea:") || id.startsWith("tidebreaker:") || id.startsWith("heaven-bell:") ? id : id === "fs-flyby-2" ? "sword-array-v3:" + id : Object.hasOwn(meteor.takes, id) ? "meteor-fall:" + id : Object.hasOwn(takes, id) ? "forge-beasts:" + id : vanSoundId(id as VanTake);
+export const forgeCard = (id: string) => id.startsWith("flame-decree:") ? FLAME_DECREE_SOUNDS.find(c => c.id === id) : id.startsWith("one-thought:") ? ONE_THOUGHT_SOUNDS.find(c => c.id === id) : id.startsWith("buddha-palm:") ? BUDDHA_PALM_SOUNDS.find(c => c.id === id) : id.startsWith("tempest-palms:") ? TEMPEST_PALMS_SOUNDS.find(c => c.id === id) : id.startsWith("sword-rain:") ? SWORD_RAIN_SOUNDS.find(c => c.id === id) : id.startsWith("blood-moon:") ? BLOOD_MOON_SOUNDS.find(c => c.id === id) : id.startsWith("fire-sea:") ? FIRE_SEA_SOUNDS.find(c => c.id === id) : id.startsWith("tidebreaker:") ? WATER_SOUNDS.find(c => c.id === id) : id.startsWith("earthsplitter:") ? EARTH_SOUNDS.find(c => c.id === id) : id.startsWith("heaven-bell:") ? BELL_SOUNDS.find(c => c.id === id) : id.startsWith("void-sword:") ? VOID_SOUNDS.find(c => c.id === id) : id.startsWith("meteor-fall:") ? METEOR_SOUNDS.find(c => c.id === id) : id.startsWith("forge-beasts:") ? BEAST_SOUNDS.find(c => c.id === id) : vanCard(id);
 
 /** The lab plays at the first frame across each mark. */
 const frame = (s: number) => Math.ceil(60 * s - 1e-6);
@@ -175,6 +183,7 @@ export const FORGE_MARKS: Readonly<Partial<Record<SkillId, readonly Mark[]>>> = 
   "hoa-tu-quyet": (flameDecree.marks as unknown as readonly (readonly [number, string, number, number, number, number?])[]).map(([tick, take, gain, rate, major, cut]): Mark => [tick, `flame-decree:${take}` as FlameDecreeTake, gain, rate, major ? true : undefined, cut]),
   "nhat-niem": (oneThought.marks as unknown as readonly (readonly [number, string, number, number, number, number?])[]).map(([tick, take, gain, rate, major, cut]): Mark => [tick, `one-thought:${take}` as OneThoughtTake, gain, rate, major ? true : undefined, cut]),
   "van-phong-van": (tempestPalms.marks as unknown as readonly (readonly [number, string, number, number, number, number?])[]).map(([tick, take, gain, rate, major, cut]): Mark => [tick, `tempest-palms:${take}` as TempestPalmsTake, gain, rate, major ? true : undefined, cut]),
+  "nhu-lai": (buddhaPalm.marks as unknown as readonly (readonly [number, string, number, number, number, number?])[]).map(([tick, take, gain, rate, major, cut]): Mark => [tick, `buddha-palm:${take}` as BuddhaPalmTake, gain, rate, major ? true : undefined, cut]),
   "mua-kiem": (swordRain.marks as unknown as readonly (readonly [number, string, number, number, number, number?])[]).map(([tick, take, gain, rate, major, cut]): Mark => [tick, `sword-rain:${take}` as SwordRainTake, gain, rate, major ? true : undefined, cut]),
   "ngu-kiem-giang": [
     [0, "ult-preverb-swell", 1], [0, "fs-hum", .45], [111, "fs-launch", .9], [111, "cutin-sword-swarm", .74], [121, "fs-flyby-3", .72], [141, "fs-whoosh-4", .9],

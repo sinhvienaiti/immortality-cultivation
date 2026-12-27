@@ -48,11 +48,12 @@ describe("skill registry", () => {
       ["nhat-niem", "One Thought", "energy", "slot5", 5, 0, 5, 8, "2027-01-02"],
       ["mua-kiem", "Sword Rain", "energy", "slot5", 5, 0, 5, 8, "2027-01-03"],
       ["van-phong-van", "Thousand Tempest Palms", "energy", "slot5", 5, 0, 5, 8, "2027-01-04"],
+      ["nhu-lai", "Buddha Palm", "energy", "slot5", 5, 0, 5, 8, "2027-01-05"],
     ]);
     expect(skillById("hoi-kiem-ho-than").survivalCooldownMs).toBe(SURVIVAL.ward.cooldownMs);
     expect(skillById("frost-lance").def).toBe(FROST_LANCE);
     expect(BASE_SKILLS.map((s) => [s.id, s.source])).toEqual([["phi-kiem", "auto"], ["ngu-kiem-quyet", "slot1"]]);
-    expect(new Set([...SKILL_REGISTRY, ...BASE_SKILLS].map((s) => s.id)).size).toBe(33);
+    expect(new Set([...SKILL_REGISTRY, ...BASE_SKILLS].map((s) => s.id)).size).toBe(34);
     for (const s of SKILL_REGISTRY) expect(s.def.id).toBe(s.id);
   });
 

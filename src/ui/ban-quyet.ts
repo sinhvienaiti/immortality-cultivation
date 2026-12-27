@@ -593,7 +593,7 @@ function crescentSweepThrough(world: World, seat: number): boolean {
   return false;
 }
 
-export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly soul?: SoulOptions; readonly initialLoadout?: World["seats"][number]["loadout"]; readonly keymap?: () => Readonly<Record<string, string>>; readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly onWordLayout?: (layout: import("../view/damage-numbers").WordLayout | null) => void; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly livingText?: () => LivingTextSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
+export function createBanQuyet(host: HTMLElement, seat: number, options: { readonly testSkill?: "nhu-lai"; readonly soul?: SoulOptions; readonly initialLoadout?: World["seats"][number]["loadout"]; readonly keymap?: () => Readonly<Record<string, string>>; readonly gloss?: GlossOf; readonly learnMeaning?: () => boolean; readonly onWordLayout?: (layout: import("../view/damage-numbers").WordLayout | null) => void; readonly keepouts?: (world: World) => readonly Rect[]; readonly hintsPaused?: () => boolean; readonly typingFx?: () => TypingFxSetting; readonly wordStyle?: () => WordStyleSetting; readonly letterTattoo?: () => LetterTattooSetting; readonly letterEffect?: () => LetterEffectSetting; readonly livingText?: () => LivingTextSetting; readonly onLetterDeparture?: (effect: LetterEffectSetting) => void } = {}): BanQuyetPresenter {
   const doc = host.ownerDocument;
   installStyle(doc);
   installWordStyles(doc);
@@ -671,6 +671,18 @@ export function createBanQuyet(host: HTMLElement, seat: number, options: { reado
   let map = options.keymap?.() ?? {};
   let caps = barKeys(map);
   const itemCells = [1, 2, 3].map(() => makeCell(doc, " ic-bq__item"));
+  if (import.meta.env.DEV && options.testSkill) {
+    const entry = skillById(options.testSkill), test = makeCell(doc, " ic-bq__item");
+    test.root.dataset.slot = "6";
+    test.root.title = entry.shortName;
+    const cap = doc.createElement("span");
+    cap.className = "ic-bq__key";
+    cap.textContent = "6";
+    test.name.replaceChildren(cap);
+    test.ring.hidden = true;
+    setStyle(test.root, "--item-art", 'url("' + skillAuraStyle(entry).icon + '")');
+    itemsRow.append(test.root);
+  }
   itemsRow.append(...itemCells.map((cell) => cell.root));
   let live: boolean | null = null;
   let seeingThrough = false;

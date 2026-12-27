@@ -72,7 +72,7 @@ import { createWardsState, stepWards, useWard } from "./wards";
 import { checkWaves, continueBreak, createWaveState, onBeastGone as wavesOnGone, openPrep, startMatch, stepWaves } from "./waves";
 import { editGolden, typeGolden, startGoldenClock } from "./golden";
 import { createSoulSeat, groundSouls } from "./souls";
-import { castSoul } from "./cast";
+import { castTestSkill, castSoul } from "./cast";
 import { setLearnMeaning, createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown, releaseLock, stepWords, typeBackspace, typeKey } from "./words";
 
 /** Keys hashWorld skips: static config, wall clock, events (M0A_PLAN §3.1). */
@@ -358,6 +358,7 @@ export function applyCommand(world: World, command: SimCommand): void {
       case "backspace":
       case "release":
       case "ultimate":
+      case "test-cast":
       case "soul-cast":
       case "continue":
       case "shop-hold":
@@ -410,6 +411,8 @@ export function applyCommand(world: World, command: SimCommand): void {
     case "golden-space":
       if (world.souls) typeGolden(world, command.seat, " ");
       return;
+    case "test-cast":
+      return castTestSkill(world, command.seat);
     case "soul-cast":
       return castSoul(world, command);
     case "ultimate":

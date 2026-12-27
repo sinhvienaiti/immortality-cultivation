@@ -485,23 +485,28 @@ describe("the panels", () => {
     expect(p.boxes()).toHaveLength(0);
   });
 
-  it("Wave card: the Wolf King on the boss card, the leading beast on the others", async () => {
+  it("Wave card: all portraits stay in their cells and the Wolf King stays in his panel", async () => {
     const card = createWaveCard(p.host);
-    p.rects.set(p.host.querySelector(".ic-wave")!, PANELS.boss);
-    const seen = async (): Promise<string | undefined> => { await p.settle(); return p.host.querySelector<HTMLImageElement>('[data-layer="crest"]')?.src.replace(/.*crest-|\.webp/g, ""); };
-    const crests = [];
-    for (let n = 1; n <= 6; n += 1) { card.preview(summarizeWave(stage, n)); crests.push(await seen()); }
-    expect(crests).toEqual(["nham-vien", "thiet-giap-tru", "thiet-giap-tru", "lang-dau-dan", "thiet-giap-tru", "lang-dau-dan"]);
-    expect(p.host.querySelector<HTMLElement>(".ic-wave")!.dataset.last).toBe("");
-    expect(crests).toEqual([1, 2, 3, 4, 5, 6].map(n => leadSpecies(summarizeWave(stage, n)!)));
-    expect(p.boxes().map(box => box.dataset.screen)).toEqual(["wave", "wave"]);
+    const panel = p.host.querySelector<HTMLElement>(".ic-wave")!;
+    p.rects.set(panel, PANELS.boss);
+    for (let n = 1; n <= 6; n++) {
+      const summary = summarizeWave(stage, n)!;
+      card.preview(summary);
+      card.frame(world, info);
+      await p.settle();
+      expect(panel.dataset.lead).toBe(leadSpecies(summary));
+      expect(panel.querySelectorAll(".ic-wave__foe .ic-wave__frame > img")).toHaveLength(
+        summary.gates.flatMap(g => g.foes).length);
+      expect(p.boxes()).toHaveLength(0);
+    }
+    expect(panel.dataset.last).toBe("");
     card.preview(summarizeBoss(stage));
     await p.settle();
-    expect(p.host.querySelector<HTMLElement>(".ic-wave")!.dataset.last).toBeUndefined();
-    expect(p.boxes().map(box => box.dataset.screen)).toEqual(["boss", "boss"]);
-    card.preview(null);
-    await p.settle();
+    expect(panel.dataset.last).toBeUndefined();
+    expect(panel.querySelector('.ic-wave__boss img[src$="boss-wolf.webp"]')).not.toBeNull();
     expect(p.boxes()).toHaveLength(0);
+    card.preview(null);
+    expect(panel.hidden).toBe(true);
   });
 
   it("Review card: the elder comes and goes with it, and the focus stays on the card", async () => {
@@ -541,7 +546,8 @@ describe("the panels", () => {
     card.frame(lull, info);
     await p.settle();
     expect(p.host.querySelector(".ic-wave")!.textContent).toContain("Boss in 10 s");
-    expect(p.boxes()).toHaveLength(2);
+    expect(p.host.querySelector('.ic-wave:not([hidden]) img[src$="mark-horn.webp"]')).not.toBeNull();
+    expect(p.boxes()).toHaveLength(0);
     card.frame({ ...lull, phase: "boss" } as World, info);
     await p.settle();
     expect(p.boxes()).toHaveLength(0);

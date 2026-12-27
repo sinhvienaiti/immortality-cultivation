@@ -911,7 +911,7 @@ export type SkillId =
   | "nguyet-nhan-lien-hoan" | "thien-ha-kiem-vu" | "frost-lance" | "van-kiem"
   | "ngu-kiem-giang" | "phi-kiem-tran" | "nhat-tuyen-khai-son" | "nguyet-nhan-man-nguyet" | "thien-ha-tinh-ha" | "phan-than"
   | "hoa-long" | "loi-long" | "thuy-long" | "doc-long" | "tho-long" | "phi-kinh"
-  | "thien-thach" | "kiem-khong" | "chuong-ho-the" | "kiem-tho" | "kiem-thuy" | "hoa-hai" | "tram-huyet-nguyet" | "hoa-tu-quyet" | "nhat-niem" | "mua-kiem" | "van-phong-van";
+  | "thien-thach" | "kiem-khong" | "chuong-ho-the" | "kiem-tho" | "kiem-thuy" | "hoa-hai" | "tram-huyet-nguyet" | "hoa-tu-quyet" | "nhat-niem" | "mua-kiem" | "van-phong-van" | "nhu-lai";
 export type BaseSkillId = "phi-kiem" | "ngu-kiem-quyet";
 /** What sits in ô 2, 3, 4, 5, in this order. */
 export type SkillSet = readonly [SkillId, SkillId, SkillId, SkillId];
@@ -1083,6 +1083,7 @@ export interface ReplayHeader {
   readonly habits?: 1;
   /** Isolated rule for paired measurements only. */
   readonly habitOnly?: Habit;
+  readonly testSkill?: "nhu-lai";
   readonly souls?: 1;
   readonly runEvents?: import("./data/run-events").EventPlan;
   readonly path?: CultivationPath;
@@ -1131,6 +1132,7 @@ export interface BeastRef {
 }
 
 export type SimCommand =
+  | { readonly type: "test-cast"; readonly seat: number }
   | { readonly type: "soul-cast"; readonly seat: number; readonly slot: PrioritySlot; readonly origin?: PointU; readonly aim?: PointU | null }
   | import("../sim/run-events").RunEventCommand
   | { readonly type: "camp"; readonly seat: number; readonly reward: "qi" | "gold" }

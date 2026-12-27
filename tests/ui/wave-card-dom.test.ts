@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createMatchRunner } from "../../src/app/match";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import { createLocal } from "../../src/local/index";
 import { createWaveCard, dropCentreSpots, MARK_TITLES, overflowChips, summarizeBoss, summarizeWave, waveCardSpots, waveFit } from "../../src/ui/wave-card";
 import { screenZones } from "../../src/ui/screen-zones";
+import { DEFAULT_SKILLS } from "../../src/content/data/skill-registry";
+import { matchRulesHash } from "../../src/content/match-rules";
+import { FEEL } from "../../src/sim/feel";
 import { testHeader } from "../local/fakes";
 import { TestDocument, TestNode } from "./word-fx-dom";
 
@@ -19,22 +22,82 @@ class WaveDocument extends TestDocument {
 }
 class WaveNode extends TestNode {
   override clientWidth = 220;
+  get parentNode() { return this.parent; }
+  private onClick?: (event: Pick<MouseEvent, "preventDefault" | "stopPropagation">) => void;
+  addEventListener(type: string, fn: WaveNode["onClick"]) { if (type === "click") this.onClick = fn; }
+  click() { this.onClick?.({ preventDefault() {}, stopPropagation() {} }); }
   override getBoundingClientRect() { return { left: 8, top: 200, width: 272, height: 240 }; }
 }
 const info = { local: createLocal(0, stage, 1000), now: 0, dt: 1 / 60, worldDt: 1 / 60, alpha: 0 } satisfies FrameInfo;
 const has = (cls: string) => (n: TestNode) => n.classList.contains("ic-wave" + (cls ? "__" + cls : ""));
 const find = (root: TestNode, cls: string) => root.find(has(cls))!;
-function setup() {
+function setup(over: Parameters<typeof testHeader>[0] = {}) {
   const doc = new WaveDocument();
-  const world = createMatchRunner(testHeader(), stage).world;
+  const header = testHeader(over);
+  const world = createMatchRunner(header, stage).world;
   world.phase = "prep";
   const keys = {enter: "Digit9"};
-  const presenter = createWaveCard(doc.host as unknown as HTMLElement, { keymap: () => keys });
+  const enter = vi.fn(), camp = vi.fn();
+  const presenter = createWaveCard(doc.host as unknown as HTMLElement, { keymap: () => keys, enter, camp });
   const frame = () => presenter.frame(world, info);
-  return { doc, presenter, frame, card: find(doc.host, ""), keys, world };
+  return { doc, presenter, frame, enter, camp, card: find(doc.host, ""), keys, world };
 }
 
 describe("Wave card", () => {
+  it("gives the single gate three named portraits, no strip and a working button", () => {
+    const { frame, card, enter, world } = setup();
+    frame();
+    expect(card.find(has("gate-name"))).toBeUndefined();
+    expect(card.find(n => n.classList.contains("ic-strip"))).toBeUndefined();
+    expect(card.all(has("name")).map(n => n.textContent)).toEqual(["Swarm", "Wolf", "Ape"]);
+    expect(card.all(has("count")).map(n => n.textContent)).toEqual(["×28", "×14", "×3"]);
+    const button = find(card, "enter") as WaveNode;
+    expect(button.tag).toBe("button");
+    expect(button.hidden).toBe(false);
+    expect(button.children[0]!.textContent).toBe("Start now");
+    button.click();
+    expect(enter).toHaveBeenCalledOnce();
+    world.phase = "break"; world.waves.index = 1; frame();
+    expect(button.hidden).toBe(true);
+    button.click();
+    world.phase = "lull"; frame();
+    expect(button.hidden).toBe(true);
+    expect(card.find(has("gate-name"))).toBeUndefined();
+    button.click();
+    expect(enter).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("offers Continue and keeps the available camp choices (souls=%s)", souls => {
+    const config = { mode: "survival", loadout: { ...testHeader().loadout, skills: DEFAULT_SKILLS },
+      souls: souls ? 1 : undefined } as const;
+    const { world, frame, card, enter, camp } = setup({ ...config, preset: "relax", feel: FEEL.camp,
+      rulesHash: matchRulesHash(stage, { ...config, fourSkills: true }) });
+    world.phase = "break"; world.waves.index = 1; world.phaseEndsAt = world.tick + 600;
+    world.seats[0]!.chanNguyenPm = 95_000;
+    frame();
+    const button = find(card, "enter") as WaveNode;
+    expect(button.hidden).toBe(false);
+    expect(button.children[0]!.textContent).toBe("Continue");
+    expect(find(card, "when").textContent).toBe("Auto-continue in 10 s");
+    const choice = (kind: string) => card.find(n => n.classList.contains("ic-camp-" + kind)) as WaveNode;
+    expect(choice("qi").hidden).toBe(souls);
+    if (!souls) {
+      expect(choice("qi").textContent).toBe("+5 Energy");
+      choice("qi").click();
+      expect(camp).toHaveBeenCalledWith("qi");
+      world.seats[0]!.chanNguyenPm = 100_000; frame();
+      expect(choice("qi").textContent).toBe("Energy full");
+      choice("qi").click();
+      expect(camp).toHaveBeenCalledOnce();
+    }
+    choice("gold").click();
+    expect(camp).toHaveBeenCalledWith("gold");
+    world.feel!.picked = 1; frame();
+    expect(choice("gold")).toBeUndefined();
+    button.click();
+    expect(enter).toHaveBeenCalledOnce();
+  });
+
   it("groups wave six by gate, with labelled marks, framed badges and a live key cap", () => {
     const { presenter, frame, card, keys } = setup();
     const six = summarizeWave(stage, 6)!;
@@ -54,9 +117,11 @@ describe("Wave card", () => {
       expect(chips).toHaveLength(gate.foes.length);
       gate.foes.forEach((foe, j) => {
         const item = chips[j]!, image = item.find(n => n.tag === "img")!;
-        const id = foe.species === "lang-dau-dan" ? "phong-lang" : foe.species;
-        expect(image.getAttribute("src")).toContain("/ui/wave-card/64/species-" + id + ".webp");
-        expect(image.getAttribute("srcset")).toContain("/128/species-" + id + ".webp 2x");
+        expect(image.getAttribute("src")).toContain("/ui/ornaments/crest-" + foe.species + ".webp");
+        expect(find(item, "frame").children[0]).toBe(image);
+        expect(find(item, "name").textContent.length).toBeGreaterThan(0);
+        expect(find(item, "count").textContent).toBe("×" + foe.count);
+        expect(item.find(n => !!n.getAttribute("src")?.includes("mark-elite"))).toBeUndefined();
         expect(image.getAttribute("alt")).toBe("");
         expect(item.title).toContain(foe.name);
         expect(item.getAttribute("aria-label")).toBe(item.title);
@@ -80,7 +145,7 @@ describe("Wave card", () => {
     frame();
     const leader = card.all(has("foe")).find(n => n.find(i => !!i.getAttribute("src")?.includes("mark-crown")))!;
     expect(leader.find(i => !!i.getAttribute("src")?.includes("mark-crown"))!.getAttribute("width")).toBe("20");
-    expect(leader.find(i => i.tag === "img")!.getAttribute("src")).toContain("species-phong-lang");
+    expect(leader.find(i => i.tag === "img")!.getAttribute("src")).toContain("crest-lang-dau-dan");
     const gate = six.gates[0]!, foe = gate.foes[0]!;
     presenter.preview({ ...six, marks: [], gates: [{ ...gate, foes: [
       { ...foe, species: "unknown" as typeof foe.species, marks: [], elite: true },
@@ -150,12 +215,15 @@ describe("Wave card", () => {
 
   it("uses theme colours and only the five scaled type tokens", () => {
     const css = readFileSync("src/ui/styles/game-css.ts","utf8");
-    const rules = [...css.matchAll(/^\.ic-wave[^{]*\{([^}]+)\}/gm)];
+    const rules = [...css.matchAll(/^(?:\.ic-overlay )?\.ic-wave[^{]*\{([^}]+)\}/gm)];
+    expect(css).toContain("background:var(--hud-ring)");
+    expect(css).toContain("font-family:\"Lexend\"");
+    expect(css).toContain("display var(--th-t-med) allow-discrete");
     expect(rules.length).toBeGreaterThan(10);
     for (const [,body] of rules) {
-      expect(body).not.toMatch(/#[a-f0-9]|rgba?\(|border-radius:\s*(?!\s*0;)/i);
+      expect(body).not.toMatch(/#[a-f0-9]|\brgba?\(|backdrop-filter:/i);
       for (const [,size] of body!.matchAll(/font-size:\s*([^;]+)/g))
-        expect(size).toMatch(/^(?:max\(14px,\s*)?calc\(var\(--th-fs-(?:display|title|section|body|caption)\)\s*\*\s*var\(--ic-text-scale,\s*1\)\)\)?$/);
+        expect(size).toMatch(/^(?:max\(1[48]px,\s*)?calc\(var\(--th-fs-(?:display|title|section|body|caption)\)\s*\*\s*var\(--ic-text-scale,\s*1\)\)\)?$/);
     }
   });
 

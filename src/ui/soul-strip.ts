@@ -1,6 +1,6 @@
 import { soulBindings, type SoulKey } from "../app/input-router";
 import { SOULS, soulCost } from "../content/data/souls";
-import { skillIn } from "../content/data/skill-registry";
+import { skillById, skillIn } from "../content/data/skill-registry";
 import { CONSUMABLES, SIM } from "../content/rules";
 import type { World } from "../content/types";
 import { cooldownClip } from "./hud-wings";
@@ -12,7 +12,7 @@ import type { SoulEvents } from "./soul-events";
 export const soulPrice = (balance: number, cost: number) => balance >= cost ? String(cost) : balance + "/" + cost;
 export const soulCooldown = (readyAt: number, tick: number) => Math.min(1, Math.max(0, readyAt - tick) / SOULS.cooldownTicks);
 
-export function createSoulStrip(host: HTMLElement, seat: number) {
+export function createSoulStrip(host: HTMLElement, seat: number, testSkill?: "nhu-lai") {
   const doc = host.ownerDocument;
   const root = el(doc, "div", "ic-bq soul-bar"), store = el(doc, "div", "soul-store");
   root.setAttribute("role", "group");
@@ -29,7 +29,19 @@ export function createSoulStrip(host: HTMLElement, seat: number) {
     const amount = doc.createTextNode(""), key=doc.createTextNode("");
     cap.append(key);
     face.append(cool); price.append(amount); button.append(face, cap, price);
-    if (i === 4) root.append(store);
+    if (i === 4) {
+      if (import.meta.env.DEV && testSkill) {
+        const entry = skillById(testSkill), test = el(doc, "div", "soul-slot ready");
+        const icon = el(doc, "i"), label = el(doc, "kbd");
+        test.dataset.slot = "6";
+        test.title = entry.shortName;
+        icon.style.backgroundImage = 'url("' + skillAuraStyle(entry).icon + '")';
+        label.textContent = "6";
+        test.append(icon, label);
+        root.append(test);
+      }
+      root.append(store);
+    }
     root.append(button);
     return { button, face, key, cool, amount, last:"-", sweep:-1 };
   });
@@ -43,7 +55,11 @@ export function createSoulStrip(host: HTMLElement, seat: number) {
     if (map !== keys) {
       keys = map;
       const bindings = soulBindings(map);
-      slots.forEach(({key}, i) => { key.data = keyCap(bindings[(i < 4 ? "soul-"+(i+1) : "soul-item-"+(i-3)) as SoulKey]); });
+      slots.forEach(({key}, i) => {
+        const code = bindings[(i < 4 ? "soul-"+(i+1) : "soul-item-"+(i-3)) as SoulKey];
+        key.data = import.meta.env.DEV && testSkill && code === "Digit6" ? "" : keyCap(code);
+        key.parentElement!.hidden = !key.data;
+      });
     }
     if (total !== prev) {
       prev = total; count.data = String(total); balance.setAttribute("aria-label", total+" souls");

@@ -97,13 +97,13 @@ html[data-key-hints="off"] :is(.ic-legend:not([data-mode="bind"]),.ic-lpanel__ke
 @keyframes ic-screen { from { opacity:.45; } }
 @keyframes ic-panel-in { from { opacity:.55; scale:.985; } }
 @keyframes ic-fade { from { opacity:0; } }
-html[data-theme] :is(.ic-menu,.ic-lpanel,.kit-qs__panel,.ic-slot4-choice,.ic-loadout,.ic-shop,.ic-wave) {
+html[data-theme] :is(.ic-menu,.ic-lpanel,.kit-qs__panel,.ic-slot4-choice,.ic-loadout,.ic-shop) {
   animation:ic-panel-in var(--th-t-med) var(--th-ease-in);
 }
 html[data-theme] :is(.ic-pace,.tt-main,.ic-menu-veil) {
   animation:ic-screen var(--th-t-slow) var(--th-ease-in);
 }
-html[data-theme][data-motion="reduce"] :is(.ic-app,.tt-app) :is(.ic-menu,.ic-lpanel,.kit-qs__panel,.ic-slot4-choice,.ic-loadout,.ic-shop,.ic-wave,.ic-pace,.tt-main) {
+html[data-theme][data-motion="reduce"] :is(.ic-app,.tt-app) :is(.ic-menu,.ic-lpanel,.kit-qs__panel,.ic-slot4-choice,.ic-loadout,.ic-shop,.ic-pace,.tt-main) {
   animation:ic-fade var(--th-t-fade) var(--th-ease-in) !important;
 }
 `;

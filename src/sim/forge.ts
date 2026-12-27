@@ -97,6 +97,10 @@ export function resolveForge(world: World, cast: Cast, def: SkillDef): boolean {
     origin, centre: { x: origin.x + mulDivSym(dirX1e6, far, 1_000_000), z: origin.z + mulDivSym(dirZ1e6, far, 1_000_000) }, dirX1e6, dirZ1e6, bossSpent: {}, area: createAreaHit(),
   };
   (world.skills.forge ??= []).push(state);
+  // The trial holds the current herd before its first movement. Reuse cancellation by serial.
+  if (state.skill === "nhu-lai") {
+    for (const beast of world.beasts.list) if (beast.alive) pinBeast(world, state, beast, effect.strikes[0]!.tick);
+  }
   tell(world, state, origin, state.centre, { stage: "forge-cast", castId: state.id, castTick: state.castTick, ...(echo !== undefined ? { echo: echo.i } : {}), x: mmOf(origin.x), z: mmOf(origin.z), toX: mmOf(state.centre.x), toZ: mmOf(state.centre.z) }, state.blows?.length ?? effect.strikes.length);
   return true;
 }
@@ -140,7 +144,7 @@ function met(state: ForgeCast, blow: ForgeStrike, at: PointU, beast: BeastState)
 }
 
 function pinBeast(world: World, state: ForgeCast, beast: BeastState, release: number): void {
-  const hold = holdAllowance(world, beast, state.castTick + release - world.tick);
+  const hold = state.skill === "nhu-lai" ? release : holdAllowance(world, beast, state.castTick + release - world.tick);
   const hardUntil = world.tick + hold, serial = beast.serial;
   if (!hold || hardUntil <= (state.pins?.[serial]?.hardUntil ?? -1)) return;
   const pins = state.pins ??= {};

@@ -12,5 +12,6 @@ export const wantedSkills = (world: World): Set<SkillId> => {
   }
   // Talismans cast the first set from any slot.
   if (world.talismans || !world.seats) for (const id of ["nhat-tuyen-xuyen-van", "lac-kiem-tran", "hoi-kiem-ho-than"] as const) if (world.talismans || id === "nhat-tuyen-xuyen-van") out.add(id);
+  if (world.header?.testSkill) out.add(world.header.testSkill);
   return out;
 };

@@ -1,15 +1,9 @@
 import { FEEL, enabled } from "../sim/feel";
 /**
  * Wave card (canon §4.1, §13.3; M0A_PLAN §6.6): what the next wave brings,
- * gate by gate (A, B, the sky route): each family's silhouette icon (shape
- * before colour, canon §24) and head count; marks: wing = flyer, hammer =
- * node capture (Thiết Giáp Trư), crown = thú tướng, horn = Boss; a peak
- * strip (the wave's peaks as bright blocks, each group's start as a tick).
- * Shown in prep, breaks and the lull before the Boss (its own layout). The footer says when it starts
- * and what Enter does. It picks its spot a few times a second (top right,
- * bottom right above the Bàn Quyết, top left) so it covers no corridor, sky
- * route, mechanism slot or panel when it can (screen-zones.ts), and never
- * reaches the Bàn Quyết band. The summary is pure and tested in node.
+ * gate by gate. The portraits stay inside the card, and the key and the
+ * button share the app's Enter action. The placement pass avoids lanes,
+ * occupied HUD zones and the typing bar. The summary is pure.
  * Owner: Lane 6.
  */
 import type { FrameInfo, Presenter, Projector } from "../app/contracts";
@@ -23,7 +17,7 @@ import { CROWD_LOOKS } from "../view/crowd";
 import { chooseSpot, keepoutRects, overlapArea, publishZones, quyetTop, screenZones, type Rect } from "./screen-zones";
 import { keyFor } from "./menu";
 import { el, uiButton, keyCap, setShown, setText, type CardMark } from "./skin";
-import { attachOrnaments } from "./ornaments";
+import { CRESTS } from "./ornaments/table";
 
 // ── Pure summary ────────────────────────────────────────────────────────────
 
@@ -182,6 +176,7 @@ export interface WaveCardPresenter extends Presenter {
 }
 
 export interface WaveCardOptions {
+  readonly enter?: () => void;
   readonly camp?: (reward: "qi" | "gold") => void;
   readonly keymap?: () => Readonly<Record<string, string>>;
   /** The stage (field zones); default the world's. */
@@ -204,7 +199,11 @@ export function waveCardSpots(width: number, bottom: number, w: number, h: numbe
 
 const WAVE_ICON_DIR = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/wave-card/";
 
-const portraits = new Set<string>(["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru"]);
+const ORNAMENT_DIR = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/ornaments/";
+const SHORT_NAMES: Partial<Record<SpeciesId, string>> = {
+  "thach-thu": "Swarm", "phong-lang": "Wolf", "hoa-nha": "Crow", "nham-vien": "Ape",
+  "thiet-giap-tru": "Boar", "lang-dau-dan": "Alpha",
+};
 
 function outsideCentre(spots: Rect[], width: number, height: number): Rect[] {
   const centre = { x: width / 4, y: height / 4, w: width / 2, h: height / 2 };
@@ -245,33 +244,31 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
   card.hidden = true;
   const title = el(doc, "div", "ic-wave__title");
   const gates = el(doc, "div", "ic-wave__gates");
-  const strip = el(doc, "div", "ic-strip");
-  strip.title = "Blocks show peaks. Marks show when beasts arrive.";
-  strip.setAttribute("role", "img");
   const legend = el(doc, "div", "ic-wave__legend");
   const foot = el(doc, "div", "ic-wave__foot");
-  // Only an actual preview offer needs interactive controls.
+  // Keep the reward buttons stable while the countdown changes.
   const makeCamp = () => {
     const row = el(doc, "div", "ic-wave__legend ic-camp");
     const gold = uiButton(doc, "ic-camp-gold", () => options.camp?.("gold"));
     const qi = uiButton(doc, "ic-camp-qi", () => options.camp?.("qi"));
     gold.textContent = "+12 Gold";
-    row.append(el(doc, "span", "", "Pick one"), gold, qi);
-    return { row, qi };
+    const prompt = el(doc, "span", "", "Pick one");
+    row.append(prompt, gold, qi);
+    return { row, prompt, qi };
   };
   let camp: ReturnType<typeof makeCamp> | undefined;
-  const when = el(doc, "span");
+  const when = el(doc, "span", "ic-wave__when");
   when.setAttribute("aria-live", "off");
-  const enter = el(doc, "span", "ic-key-hint");
-  const key = el(doc, "kbd");
+  const enter = uiButton(doc, "ic-wave__enter", () => {
+    if (!card.hidden && !enter.hidden) options.enter?.();
+  });
+  enter.dataset.tier = "primary";
+  enter.hidden = true;
+  const key = el(doc, "kbd", "ic-key-hint");
   const action = el(doc, "span");
-  enter.append(key, action);
+  enter.append(action, key);
   foot.append(when, enter);
-  const divider = () => el(doc, "div", "ic-wave__divider");
-  const upper = divider(), lower = divider();
   host.append(card);
-  attachOrnaments("boss", card, () => card.dataset.kind === "boss" && card.dataset.boss === "thiet-boi-lang-vuong");
-  attachOrnaments("wave", card, () => card.dataset.kind === "wave");
 
   let summary: WaveSummary | null = null;
   let pinned = false;
@@ -279,38 +276,40 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
   let shownWave = -1, shownStage = "", spot = -1, frames = 0;
   let layout = "", compact = 0, columns = 5;
   let rows: number[] = [];
-  function badge(id: string, size: number, height = size): HTMLImageElement {
+  function badge(id: string, size: number): HTMLImageElement {
     const img = el(doc, "img");
     const url = (px: number) => WAVE_ICON_DIR + px + "/" + id + ".webp";
     img.setAttribute("src", url(size === 72 ? 128 : 64));
     img.setAttribute("srcset", size === 72 ? url(128) + " 1x" : url(64) + " 1x, " + url(128) + " 2x");
     img.setAttribute("alt", "");
     img.setAttribute("width", String(size));
-    img.setAttribute("height", String(height));
+    img.setAttribute("height", String(size));
     return img;
   }
 
-  function framed(id: string, size: number) {
-    const frame = el(doc, "span", "ic-wave__frame");
-    frame.append(badge(id, size));
-    return frame;
+  function portrait(file: string) {
+    const img = el(doc, "img");
+    img.setAttribute("src", ORNAMENT_DIR + file + ".webp");
+    img.setAttribute("alt", "");
+    return img;
   }
 
   function chip(foe: FoeTally) {
     const item = el(doc, "div", "ic-wave__foe");
     item.title = [foe.name, ...(foe.elite ? ["elite"] : []), ...foe.marks.map(m => MARK_TITLES[m]), foe.count].join(", ");
     item.setAttribute("aria-label", item.title);
-    const leader = foe.species === "lang-dau-dan";
-    item.classList.toggle("ic-wave__leader", leader);
-    const species = leader ? "phong-lang" : foe.species;
-    const portrait = portraits.has(species) ? "species-" + species : "gait-" + foe.gait;
-    const frame = el(doc, "span", "ic-wave__frame");
-    frame.append(badge(portrait, 32, 24));
-    const marks = el(doc, "span", "ic-wave__signs");
-    for (const mark of foe.marks) marks.append(badge("mark-" + mark, leader && mark === "crown" ? 20 : 16));
-    frame.append(marks);
+    item.classList.toggle("ic-wave__leader", foe.marks.includes("crown"));
     item.classList.toggle("ic-wave__elite", foe.elite);
-    item.append(frame, el(doc, "span", "ic-wave__count", "× " + foe.count));
+    const frame = el(doc, "span", "ic-wave__frame");
+    const crest = CRESTS[foe.species];
+    frame.append(crest ? portrait(crest.file) : badge("gait-" + foe.gait, 48));
+    if (foe.marks.length) {
+      const marks = el(doc, "span", "ic-wave__signs");
+      for (const mark of foe.marks) marks.append(badge("mark-" + mark, 20));
+      frame.append(marks);
+    }
+    item.append(frame, el(doc, "span", "ic-wave__name", SHORT_NAMES[foe.species] ?? foe.name),
+      el(doc, "span", "ic-wave__count", "×" + foe.count));
     return item;
   }
 
@@ -326,9 +325,12 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
         more.setAttribute("aria-label", fold.title);
         grid.append(more);
       }
-      const label = el(doc, "span", "ic-wave__gate-name");
-      label.append(el(doc, "span", "", gate.label), el(doc, "span", "", String(gate.count)));
-      block.append(label, grid);
+      if (next.gates.length > 1) {
+        const label = el(doc, "span", "ic-wave__gate-name");
+        label.append(el(doc, "span", "", gate.label), el(doc, "span", "", String(gate.count)));
+        block.append(label);
+      }
+      block.append(grid);
       return block;
     }));
   }
@@ -342,49 +344,32 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     card.dataset.lead = leadSpecies(next);
     delete card.dataset.last;
     if (next.n === next.waves) card.dataset.last = "";
-    title.title = boss ? "Boss wave: " + boss.name : "Wave " + next.n + " of " + next.waves + ". Beasts: " + next.total;
+    const bossName = boss?.species === "taotie" ? "Taotie" : boss?.name;
+    title.title = boss ? "Boss wave: " + bossName : "Wave " + next.n + " of " + next.waves + ". Beasts: " + next.total;
     card.setAttribute("aria-label", title.title);
-    legend.replaceChildren(...next.marks.map(mark => {
-      const item = el(doc, "span");
-      item.append(badge("mark-" + mark, 20), el(doc, "span", "", MARK_TITLES[mark]));
-      return item;
-    }));
-    card.replaceChildren(title, upper, gates);
+    card.replaceChildren(title, gates);
     if (boss) {
-      title.replaceChildren(el(doc, "span", "ic-wave__label", "Boss wave"));
+      title.replaceChildren(badge("mark-horn", 72), el(doc, "span", "ic-wave__label", "Boss wave"));
       const body = el(doc, "div", "ic-wave__boss");
-      const label = el(doc, "div");
-      label.append(el(doc, "span", "ic-wave__gate-name", GATE_LABELS.A), legend);
-      body.append(el(doc, "strong", "ic-wave__boss-name", boss.name), framed("mark-horn", 72), label);
+      if (boss.species === "thiet-boi-lang-vuong") body.append(portrait("boss-wolf"));
+      body.append(el(doc, "strong", "ic-wave__boss-name", bossName));
       gates.replaceChildren(body);
     } else {
-      title.replaceChildren(el(doc, "span", "ic-wave__label", "Next wave"),
+      title.replaceChildren(el(doc, "span", "ic-wave__label", "Wave"),
         el(doc, "span", "ic-wave__num", String(next.n)), el(doc, "span", "ic-wave__of", "/ " + next.waves));
-      const parts = peakStrip(next);
-      strip.setAttribute("aria-label", "Wave pace: " + parts.peaks.length + " peaks, " + parts.beats.length + " groups");
-      strip.replaceChildren(
-        ...parts.peaks.map(peak => {
-          const block = el(doc, "span", "ic-strip__peak");
-          block.style.left = (peak.from * 100).toFixed(1) + "%";
-          block.style.setProperty("width", ((peak.to - peak.from) * 100).toFixed(1) + "%");
-          return block;
-        }),
-        ...parts.beats.map(beat => {
-          const tick = el(doc, "span", "ic-strip__beat");
-          tick.style.left = (beat * 100).toFixed(1) + "%";
-          return tick;
-        }),
-      );
-      card.append(strip);
+      legend.replaceChildren(...next.marks.map(mark => {
+        const item = el(doc, "span");
+        item.append(badge("mark-" + mark, 20), el(doc, "span", "", MARK_TITLES[mark]));
+        return item;
+      }));
+      if (next.gates.some(g => g.foes.some(f => f.elite))) {
+        const item = el(doc, "span", "ic-wave__elite");
+        item.append(el(doc, "span", "ic-wave__frame"), el(doc, "span", "", "Elite"));
+        legend.append(item);
+      }
+      if (legend.children.length) card.append(legend);
     }
-    const elite = next.gates.some(g => g.foes.some(f => f.elite));
-    if (elite) {
-      const item = el(doc, "span");
-      item.append(el(doc, "span", "ic-wave__frame"), el(doc, "span", "", "Elite"));
-      legend.append(item);
-    }
-    if (!boss && (next.marks.length || elite)) card.append(legend);
-    card.append(lower, foot);
+    card.append(foot);
   }
 
   // All gates share one grid. Probe intrinsic text sizes only on a layout change.
@@ -392,16 +377,12 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     compact = level;
     spot = -1;
     card.dataset.compact = String(level);
-    card.dataset.names = "off";
     if (!next.n) return;
     if (level === 5) rows = next.gates.map(g => Math.ceil(g.foes.length / columns));
     drawGates(next);
     if (level === 5) return; // Disclosure uses the capacity measured at level four.
     columns = Math.min(5, Math.max(1, ...next.gates.map(g => g.foes.length)));
     card.style.setProperty("--wave-cols", String(columns));
-    // Give each gate the full row before wrapping any portraits.
-    delete card.dataset.stacked;
-    if (gates.scrollWidth > gates.clientWidth) card.dataset.stacked = "";
     while (columns > 1 && gates.scrollWidth > gates.clientWidth) {
       card.style.setProperty("--wave-cols", String(--columns));
     }
@@ -424,26 +405,30 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
       const rect = node.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) shops.push({ x: rect.left, y: rect.top, w: rect.width, h: rect.height });
     }
-    const signature = [width, height, textScale, shops.length].join("/");
+    const bottom = quyetTop(doc, quyet.y);
+    const room = Math.max(0, bottom - cardZone.y - 8);
+    const signature = [width, height, textScale, shops.length, room].join("/");
     if (signature !== layout) {
       layout = signature;
+      card.style.top = cardZone.y + "px";
+      card.style.setProperty("--wave-room", room + "px");
       reflow(summary!, 0);
     }
     const rect = card.getBoundingClientRect();
     const w = rect.width || cardZone.width;
     const h = rect.height || cardZone.height;
-    const bottom = quyetTop(doc, quyet.y);
     const keepouts = keepoutRects(host, card);
     const all = waveCardSpots(width, bottom, w, h, shops, Math.min(cardZone.y, bottom - h - 8))
       .filter(candidate => candidate.y >= 0 && keepouts.every(other => overlapArea(candidate, other) === 0));
     const { clear, increase } = waveFit(all, width, height, compact, textScale);
     card.dataset.valid = String(all.length);
     card.dataset.clear = String(clear.length);
-    if (increase) {
+    const crowded = gates.scrollHeight > gates.clientHeight;
+    if (increase || (crowded && compact < (textScale > 100 ? 5 : 4))) {
       reflow(summary!, compact + 1);
       return;
     }
-    if (!clear.length && compact === 5 && Math.max(...rows) > 1) {
+    if ((!clear.length || crowded) && compact === 5 && Math.max(...rows) > 1) {
       const index = rows.indexOf(Math.max(...rows));
       rows[index] = rows[index]! - 1;
       drawGates(summary!);
@@ -494,21 +479,24 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
       const offer = !pinned && world.phase === "break" && !world.cardOffer && enabled(world, FEEL.camp)
         && world.feel!.picked !== world.waves.index;
       if (offer) {
-        const { row, qi } = camp ??= makeCamp();
+        const { row, prompt, qi } = camp ??= makeCamp();
         const gain = Math.min(12, 100 - Math.floor(world.seats[0]!.chanNguyenPm / 1000));
         qi.disabled = gain <= 0;
-        if (world.header?.souls) qi.hidden = true;
+        qi.hidden = !!world.header?.souls;
+        prompt.hidden = qi.hidden;
         setText(qi, gain > 0 ? "+" + gain + " Energy" : "Energy full");
-        if (!row.parentNode) { card.append(row); spot = -1; }
-      } else if (camp?.row.parentNode) { camp.row.remove(); spot = -1; }
+        if (!row.parentNode) { card.insertBefore(row, foot); layout = ""; spot = -1; }
+      } else if (camp?.row.parentNode) { camp.row.remove(); layout = ""; spot = -1; }
       const map = options.keymap?.();
       const footer = previewFoot ?? footerText(world, map);
       setText(when, footer.when);
-      setShown(enter, !!footer.enter);
-      if (footer.enter) {
-        const cap = keyCap(keyFor("enter", map ?? {}));
-        setText(key, cap);
-        setText(action, footer.enter.slice(cap.length));
+      const actionable = summary.n !== 0 && !!footer.enter;
+      setShown(enter, actionable);
+      const blocked = !!info.paused || !!world.cardOffer;
+      if (enter.disabled !== blocked) enter.disabled = blocked;
+      if (actionable) {
+        setText(key, keyCap(keyFor("enter", map ?? {})));
+        setText(action, world.phase === "prep" ? "Start now" : "Continue");
       }
       if (spot < 0 || frames % 12 === 0 || matchMode(world.header ?? {}) === "survival") place(world, info);
       frames += 1;

@@ -5,6 +5,7 @@ import { mToU, uToM } from "../../src/sim/fixed";
 import { slotPoint } from "../../src/sim/mechanisms";
 import type { Renderer3D } from "../../src/view/renderer";
 import { createStageView } from "../../src/view/stage";
+import { stakeLoader } from "./stake-loader";
 import { makeWorld } from "../sim/combat-fixture";
 
 const info = { dt: 1 / 60 } as FrameInfo;
@@ -26,11 +27,12 @@ describe("survival stage", () => {
     view.dispose();
   });
 
-  it("follows sim slotPoint every frame without rebuilding models and highlights the moving slot", () => {
+  it("follows sim slotPoint every frame without rebuilding models and highlights the moving slot", async () => {
     const { world } = makeWorld({ mode: "survival", phase: "prep" });
     // Deliberately put posts into slots authored as strips, and a strip into a post.
     for (const [index, mech] of ["loi-phu-tru", "phong-an-vong", "kiem-thung"].entries()) Object.assign(world.mechanisms.slots[index]!, { mech, level: 1 });
-    const view = createStageView(renderer(), world.stage);
+    const view = createStageView(renderer(), world.stage, { stakeLoader: await stakeLoader() });
+    await new Promise(resolve => setImmediate(resolve));
     view.frame(world, info); view.highlightSlot(0);
     const models = [0, 1, 2].map(i => view.group.getObjectByName("mech-" + i)!);
     expect(models[0]!.getObjectByName("stakes")).toBeUndefined();

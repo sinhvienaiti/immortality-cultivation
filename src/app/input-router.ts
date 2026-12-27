@@ -72,6 +72,7 @@ export interface RouterOptions {
   canShop?(): boolean;
   /** The Bàn Quyết takes letters now (wave warning → wave end, boss phase; not while down). */
   banQuyetLive?(): boolean;
+  testSkill?(): "nhu-lai" | undefined;
   souls?(): boolean;
   goldenLocked?(): boolean;
   goldenGrace?(): boolean;
@@ -408,6 +409,16 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
     // physical binding (Dvorak/AZERTY), wake a veil or reach a raw trial.
     if (event.repeat && /^[a-z]$/i.test(event.key)) return;
     const letter = typedLetter(event);
+    if (import.meta.env.DEV && event.code === "Digit6" && !event.altKey && !event.shiftKey &&
+        options.testSkill?.() === "nhu-lai" && !openPanel() && options.banQuyetLive?.()) {
+      event.preventDefault();
+      if (options.intercept?.(event, null, null)) { stats.swallowed++; return; }
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "test-cast", seat });
+      }
+      return;
+    }
     const inSouls = letter === null && options.souls?.() && !openPanel();
     const legacy = bindings.get(event.code);
     const legacyCombat = legacy !== undefined && (ITEMS[legacy] !== undefined || legacy === "ultimate");

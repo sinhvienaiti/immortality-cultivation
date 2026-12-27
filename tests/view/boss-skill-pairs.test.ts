@@ -8,7 +8,10 @@ import { resolveCast, stepSkills } from "../../src/sim/skills";
 import { THANH_THACH_AI, addBeast, advance, at, castOf, makeWorld } from "../sim/combat-fixture";
 import { arena, baseline, fixtures, type Field } from "./lifecycle/exit";
 import { openFilms } from "./lifecycle/films";
-import { ids, openSkill } from "./lifecycle/open-skill";
+import { ids as all, openSkill } from "./lifecycle/open-skill";
+
+/** Only the dev key 6 casts it for now. */
+const ids = all.filter(id => id !== "nhu-lai");
 
 fixtures();
 afterEach(() => vi.clearAllMocks());

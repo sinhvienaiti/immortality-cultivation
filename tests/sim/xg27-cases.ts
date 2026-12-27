@@ -7,7 +7,7 @@ import { resolveCast, stepSkills } from "../../src/sim/skills";
 import { addBeast, addCluster, advance, at, castOf, makeWorld, setTamNhan } from "./combat-fixture";
 
 export const scenes = [1,5,10,20,50,"boss","swarm"] as const;
-export const skills = [...SKILL_REGISTRY, BASE_SKILLS[1]!];
+export const skills = [...SKILL_REGISTRY.filter(entry => entry.id !== "nhu-lai"), BASE_SKILLS[1]!];
 export function sample(entry: SkillEntry | BaseSkillEntry, scene: typeof scenes[number], even: boolean, card?: "ember-ink" | "shatter-armor" | "blood-drinker", swarmZ = -10, quality: "good" | "perfect" = "good", shield = 0) {
   const tail = SKILL_REGISTRY.filter(s=>!s.hidden).map(s => s.id).filter(id => id !== entry.id && id !== "ngu-kiem-giang");
   const loadout: SkillSet = [entry.role === "basic" ? tail[3]! : entry.id, entry.id === "ngu-kiem-giang" ? tail[2]! : "ngu-kiem-giang",tail[0]!,tail[1]!];

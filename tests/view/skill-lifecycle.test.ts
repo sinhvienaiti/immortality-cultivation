@@ -8,6 +8,7 @@ import type { SkillId, SkillSet } from "../../src/content/types";
 import { onCastResolved } from "../../src/local/dash";
 import { createLocal, stepMove } from "../../src/local/player";
 import { playerPoint } from "../../src/view/player-view";
+import { castTestSkill } from "../../src/sim/cast";
 import { resolveCast, stepSkills } from "../../src/sim/skills";
 import { SKILL_VIEWS } from "../../src/view/skills/skill-views";
 import { SwordFxBridge } from "../../src/view/skills/sword-fx-bridge";
@@ -39,13 +40,18 @@ function lengthOf(id: SkillId) {
 }
 function worldOf(id: SkillId, tick = 0, nextId?: number) {
   const skills = [id, ...DEFAULT_SKILLS.filter(s => s !== id)].slice(0, 4) as unknown as SkillSet;
-  const { world, sink } = makeWorld({ mode: "survival", skills });
+  const { world, sink } = makeWorld({ mode: "survival", skills: id === "nhu-lai" ? DEFAULT_SKILLS : skills });
   world.heroes![0]!.x = world.heroes![0]!.z = 0;
   for (let i = 0; i < 6; i++) {
     const b = addBeast(world, "nham-vien", { x: i % 3 - 1, z: -6 - i }); b.hp = b.hpMax = 1_000_000;
   }
   world.tick = tick;
   if (nextId !== undefined) world.skills.nextId = nextId;
+  if (id === "nhu-lai") {
+    Object.assign(world.header, { testSkill: id });
+    castTestSkill(world, 0);
+    return { world, sink };
+  }
   world.seats[0]!.chanNguyenPm = 100_000;
   const cast = castOf(world, 2, { aim: at(0, -10) });
   if (!resolveCast(world, cast)) throw Error("No cast " + id);
@@ -324,7 +330,7 @@ it("keeps every surviving skill resident in both orders", async () => {
     await Promise.resolve();
   }
   console.log("PAIRS", pairs, "RELOADS", gpu.reloads, "LOSSES", losses.length);
-  expect(pairs).toBe(930);
+  expect(pairs).toBe(ids.length * (ids.length - 1));
   expect(losses).toEqual([]);
   expect(gpu.reloads).toBe(0);
   expect(f.counts()).toEqual(empty);

@@ -10,7 +10,7 @@ import { CleaveCues } from "./cloudpiercer-v3";
 import { CRESCENT_SOUNDS, crescentCard, CrescentCues, FULLMOON_MARKS, type CrescentCue } from "./crescent-w1";
 import { ICE_METEOR_SOUNDS, iceMeteorCard, IceMeteorCues } from "./ice-meteor-v13";
 import { ARRAY_SOUNDS, arrayCard, ArrayCues } from "./sword-array-v3";
-import { ForgeCues, FORGE_SOUNDS, BEAST_SOUNDS, METEOR_SOUNDS, VOID_SOUNDS, BELL_SOUNDS, EARTH_SOUNDS, WATER_SOUNDS, FIRE_SEA_SOUNDS, BLOOD_MOON_SOUNDS, FLAME_DECREE_SOUNDS, ONE_THOUGHT_SOUNDS, TEMPEST_PALMS_SOUNDS, SWORD_RAIN_SOUNDS, forgeCard, MirrorCues } from "./forge";
+import { ForgeCues, FORGE_SOUNDS, BEAST_SOUNDS, METEOR_SOUNDS, VOID_SOUNDS, BELL_SOUNDS, EARTH_SOUNDS, WATER_SOUNDS, FIRE_SEA_SOUNDS, BLOOD_MOON_SOUNDS, FLAME_DECREE_SOUNDS, ONE_THOUGHT_SOUNDS, BUDDHA_PALM_SOUNDS, TEMPEST_PALMS_SOUNDS, SWORD_RAIN_SOUNDS, forgeCard, MirrorCues } from "./forge";
 import { GUARD_SOUNDS } from "./sword-guard-r16";
 import { GUARD_V17_SOUNDS, guardV17Card, GuardV17Cues } from "./sword-guard-v17";
 import { VAN_SOUNDS, vanCard, VanKiemCues } from "./van-kiem-v13";
@@ -55,7 +55,7 @@ const silent = { sounds: NONE, card: () => undefined, create: () => run({ clear(
 
 /** Skills of content/data/forge.ts. */
 const forged = (id: SkillId, beasts = false): SkillSound => ({
-  sounds: [...FORGE_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...CRESCENT_SOUNDS, ...(beasts ? BEAST_SOUNDS : []), ...(id === "thien-thach" ? METEOR_SOUNDS : id === "kiem-khong" ? VOID_SOUNDS : id === "chuong-ho-the" ? BELL_SOUNDS : id === "kiem-tho" ? EARTH_SOUNDS : id === "kiem-thuy" ? WATER_SOUNDS : id === "hoa-hai" ? FIRE_SEA_SOUNDS : id === "tram-huyet-nguyet" ? BLOOD_MOON_SOUNDS : id === "hoa-tu-quyet" ? FLAME_DECREE_SOUNDS : id === "nhat-niem" ? ONE_THOUGHT_SOUNDS : id === "van-phong-van" ? TEMPEST_PALMS_SOUNDS : id === "mua-kiem" ? SWORD_RAIN_SOUNDS : [])], card: forgeCard,
+  sounds: [...FORGE_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...CRESCENT_SOUNDS, ...(beasts ? BEAST_SOUNDS : []), ...(id === "thien-thach" ? METEOR_SOUNDS : id === "kiem-khong" ? VOID_SOUNDS : id === "chuong-ho-the" ? BELL_SOUNDS : id === "kiem-tho" ? EARTH_SOUNDS : id === "kiem-thuy" ? WATER_SOUNDS : id === "hoa-hai" ? FIRE_SEA_SOUNDS : id === "tram-huyet-nguyet" ? BLOOD_MOON_SOUNDS : id === "hoa-tu-quyet" ? FLAME_DECREE_SOUNDS : id === "nhat-niem" ? ONE_THOUGHT_SOUNDS : id === "nhu-lai" ? BUDDHA_PALM_SOUNDS : id === "van-phong-van" ? TEMPEST_PALMS_SOUNDS : id === "mua-kiem" ? SWORD_RAIN_SOUNDS : [])], card: forgeCard,
   create() {
     const cues = new ForgeCues(id);
     return { onEvent(event) { if (!event.forge) return null; if (event.forge.stage === "forge-block") return cues.blocked(event.tick, false); if (event.forge.stage === "forge-crack") return cues.crack(event.forge.level); cues.onEvent(event.forge); return NONE; }, blocked: tick => cues.blocked(tick, true), advance: tick => cues.advance(tick), win: tick => cues.win(tick), get landed() { return cues.landed; }, clear: () => cues.clear() };
@@ -132,6 +132,7 @@ export const SKILL_AUDIO: Readonly<Record<SkillId, SkillSound>> = {
   "hoa-hai": forged("hoa-hai"),
   "tram-huyet-nguyet": { ...forged("tram-huyet-nguyet"), drySends: true },
   "nhat-niem": forged("nhat-niem"),
+  "nhu-lai": forged("nhu-lai"),
   "van-phong-van": forged("van-phong-van"),
   "mua-kiem": forged("mua-kiem"),
   "hoa-tu-quyet": forged("hoa-tu-quyet"),

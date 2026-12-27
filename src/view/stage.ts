@@ -5,10 +5,10 @@
  * disc with a rune ring that turns urgent orange under 30 % Trận Lực), the
  * Kết Giới ring (r 9 m), the Tâm nhãn (pale when lit; dark with an urgent
  * ring while a beast holds it, the Tẩy word is up), the 6 mechanism slot
- * marks (prep and breaks only), the built mechanisms as primitive
- * placeholders, and the sky route hint (dashed lines from the top corners at
- * flight height). Ramp shading in 3 steps (toon gradient) and a temporary ink
- * outline (inverted hull) on the solid pieces. Primitives only (canon D27).
+ * marks (prep and breaks only), the shop mechanisms, and the sky route hint
+ * (dashed lines from the top corners at flight height). Ramp shading in
+ * 3 steps (toon gradient) and a temporary ink
+ * outline (inverted hull) on the solid pieces.
  * Reads the stage once and the world each frame; never writes the world.
  * Owner: Lane 6.
  */
@@ -16,7 +16,7 @@ import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
 import { FIELD, SURVIVAL, matchMode } from "../content/rules";
-import { MECHANISM_DEFS } from "../content/data/mechanisms";
+import { prepareStakes, releaseStakes, type StakeLoader } from "./sword-stakes";
 import { TAOTIE } from "../content/data/taotie";
 import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 import type { MechanismId, MechSlotDef, Phase, SimEvent, StageDef, World } from "../content/types";
@@ -50,7 +50,7 @@ export const STAGE_COLOURS = {
   nodeOff: "#3b3f48",
   mark: "#f4efe2",
   sky: "#eef0f2",
-  mech: { "kiem-thung": "#9aa3ad", "loi-phu-tru": "#6e5a8a", "phong-an-vong": "#5f7d78" } as Readonly<Record<MechanismId, string>>,
+  mech: { "loi-phu-tru": "#6e5a8a", "phong-an-vong": "#5f7d78" },
 } as const;
 
 /** Slot mark sizes (metres): a strip 4 × 2 m laid towards the heart (Kiếm Thung, canon §8.3), a post r 0.8 m. */
@@ -136,22 +136,10 @@ export function slotOutline(kind: MechSlotDef["kind"]): number[] {
   return out;
 }
 
-/** A mechanism's placeholder (primitives; canon D27). */
-function mechanismModel(mech: MechanismId, kind: MechSlotDef["kind"]): THREE.Group {
+/** Only the two posts still lack matching published models. */
+function postModel(mech: Exclude<MechanismId, "kiem-thung">): THREE.Group {
   const material = toon(STAGE_COLOURS.mech[mech]);
   const group = new THREE.Group();
-  if (mech === "kiem-thung" || kind === "strip") {
-    const plank = inked(new THREE.BoxGeometry(SLOT_MARK.stripWidth * 0.9, 0.22, SLOT_MARK.stripLength * 0.94), material, 1.04);
-    plank.position.y = 0.11;
-    group.add(plank);
-    // Sword stakes in two rows (one instanced draw).
-    const stakes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 0.7, 6).translate(0, 0.35, 0), material, 10);
-    const m = new THREE.Matrix4();
-    for (let k = 0; k < 10; k += 1) stakes.setMatrixAt(k, m.makeTranslation(k % 2 === 0 ? -0.45 : 0.45, 0.2, -1.6 + Math.floor(k / 2) * 0.8));
-    stakes.name = "stakes";
-    group.add(stakes);
-    return group;
-  }
   const post = inked(new THREE.CylinderGeometry(0.22, 0.3, mech === "loi-phu-tru" ? 2.2 : 1.8, 12), material);
   post.position.y = mech === "loi-phu-tru" ? 1.1 : 0.9;
   group.add(post);
@@ -183,17 +171,18 @@ export interface StageView extends Presenter {
 }
 
 export interface StageViewOptions {
+  readonly stakeLoader?: StakeLoader;
   /** Reduced motion (canon §24): the rune ring and highlights hold still. */
   readonly reduced?: () => boolean;
 }
 
 interface MechRec {
-  /** The mechanism and level its model shows (a change rebuilds it). */
+  /** Currently displayed mechanism and level. */
   mech: MechanismId | null;
   level: number;
   group: THREE.Group | null;
-  /** The model's toon materials (the trigger glow writes their emissive). */
-  readonly materials: THREE.MeshToonMaterial[];
+  /** Restore authored GLTF emission after a trigger. */
+  readonly emission: Map<THREE.Color, THREE.Color>;
   flash: number;
   lit: boolean;
 }
@@ -337,7 +326,9 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   highlight.visible = false;
   group.add(highlight);
 
-  const mechs: MechRec[] = field.mechSlots.map(() => ({ mech: null, level: 0, group: null, materials: [], flash: 0, lit: false }));
+  const stakes = field.mechSlots.length && (options.stakeLoader || renderer.stage?.renderer)
+    ? prepareStakes(group, ground, SLOT_MARK.stripWidth, SLOT_MARK.stripLength, options.stakeLoader) : undefined;
+  const mechs: MechRec[] = field.mechSlots.map(() => ({ mech: null, level: 0, group: null, emission: new Map(), flash: 0, lit: false }));
   let marksShown = true;
   let highlighted = -1;
   let time = 0;
@@ -349,12 +340,16 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   renderer.layers.ground.add(group);
 
   const disposeGroup = (node: THREE.Object3D): void => {
-    node.traverse((object) => {
+    // Ink hulls share geometry, and both parts of a post use the same material.
+    const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
+    node.traverse(object => {
       const mesh = object as THREE.Mesh;
-      mesh.geometry?.dispose();
+      if (mesh.geometry) geometries.add(mesh.geometry);
       const material = mesh.material as THREE.Material | undefined;
-      if (material && material !== gateMaterial) material.dispose();
+      if (material && material !== gateMaterial) materials.add(material);
     });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
   };
 
   const placeHighlight = (): void => {
@@ -368,6 +363,17 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     highlight.position.set(at ? uToM(at.x) : slot.at.xMm / 1000, 0.045, at ? uToM(at.z) : slot.at.zMm / 1000);
   };
 
+  const releaseMech = (rec: MechRec): void => {
+    if (!rec.group) return;
+    rec.group.removeFromParent();
+    if (rec.mech === "kiem-thung") releaseStakes(rec.group);
+    else disposeGroup(rec.group);
+    rec.group = null;
+    rec.emission.clear();
+    rec.flash = 0;
+    rec.lit = false;
+  };
+
   const mealEnd = new THREE.Vector3();
   const syncMechs = (world: World, dt: number, alpha: number): void => {
     const states = world.mechanisms?.slots;
@@ -377,30 +383,24 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       const rec = mechs[index]!;
       const mech = state?.mech ?? null;
       const level = mech === null ? 0 : (state?.level ?? 0);
-      // Rebuilt only when the slot changed (build, upgrade, sale).
-      if (mech !== rec.mech || level !== rec.level) {
-        if (rec.group) {
-          group.remove(rec.group);
-          disposeGroup(rec.group);
-          rec.group = null;
-          rec.materials.length = 0;
-        }
-        rec.mech = mech;
-        rec.level = level;
-        if (mech !== null) {
-          const model = mechanismModel(mech, survival ? MECHANISM_DEFS[mech].slotKind : slot.kind);
-          model.position.set(slot.at.xMm / 1000, 0, slot.at.zMm / 1000);
-          model.rotation.y = slotYaw(slot);
-          // Level 2 and 3 stand taller (view only).
-          model.scale.y = 1 + 0.18 * Math.max(0, level - 1);
-          model.name = "mech-" + index;
-          model.traverse((object) => {
-            const material = (object as THREE.Mesh).material;
-            if (material instanceof THREE.MeshToonMaterial && !rec.materials.includes(material)) rec.materials.push(material);
-          });
-          rec.group = model;
-          group.add(model);
-        }
+      // A rank change scales the same sword instances. Pending files attach
+      // only to slots still occupied on this frame, never from a load callback.
+      if (mech !== rec.mech || (mech !== "kiem-thung" && level !== rec.level)) releaseMech(rec);
+      rec.mech = mech;
+      rec.level = level;
+      if (mech && !rec.group) {
+        const model = mech === "kiem-thung" ? stakes?.build() : postModel(mech);
+        if (!model) continue;
+        model.name = "mech-" + index;
+        model.traverse(object => {
+          if (!(object instanceof THREE.Mesh)) return;
+          const material = object.material;
+          if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshToonMaterial) {
+            rec.emission.set(material.emissive, material.emissive.clone());
+          }
+        });
+        rec.group = model;
+        group.add(model);
       }
       if (rec.group) {
         rec.group.visible = !survival || index < SURVIVAL.escort.slots;
@@ -428,7 +428,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
         rec.flash = Math.max(0, rec.flash - dt * 4);
         rec.lit = rec.flash > 0;
         const glow = rec.flash * 0.6;
-        for (let k = 0; k < rec.materials.length; k += 1) rec.materials[k]!.emissive.setScalar(glow);
+        for (const [colour, base] of rec.emission) colour.copy(base).addScalar(glow);
       }
     }
   };
@@ -529,6 +529,8 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       if (scene && openBackground && scene.background === openBackground) scene.background = previousBackground ?? null;
       if (scene && openFog && scene.fog === openFog) scene.fog = previousFog ?? null;
       group.removeFromParent();
+      for (const rec of mechs) releaseMech(rec);
+      stakes?.dispose();
       disposeGroup(group);
       gateMaterial.dispose();
     },

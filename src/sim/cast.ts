@@ -14,6 +14,8 @@
  * Events are pushed with the world tick, as sim/events.ts emit does.
  * Owner: Lane 3.
  */
+import { resolveForge } from "./forge";
+import { BUDDHA_PALM } from "../content/data/buddha-palm";
 import { SOULS, soulCost } from "../content/data/souls";
 import { skillIn, PRIORITY_SLOTS } from "../content/data/skill-registry";
 import { CAST, POSTURE, SIM, TALISMAN_RULES, quantizeOrigin } from "../content/rules";
@@ -117,6 +119,16 @@ export function emitCast(world: World, cast: Cast): void {
   world.stats.castsHeld += 1;
   castEvent(world, cast);
   onCastSettled(world, cast, "held");
+}
+
+/** Replayable without the dev keyboard. No word, slot transaction or resource cost. */
+export function castTestSkill(world: World, seat: number): void {
+  if (world.header.testSkill !== "nhu-lai" || !world.survival || !isBanQuyetLive(world, seat) ||
+      world.skills.forge?.some(c => c.skill === "nhu-lai")) return;
+  resolveForge(world, {
+    seat, slot: 5, tick: world.tick, actionId: -1, wordId: "", channel: "typing", quality: "good",
+    origin: { x: 0, z: 0 }, aim: null, state: "held", heldUntil: -1, target: null, node: null,
+  }, BUDDHA_PALM);
 }
 
 /** Button presses never create learning events or enter the held queue. */

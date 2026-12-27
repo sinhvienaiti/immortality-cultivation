@@ -262,7 +262,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const playCamera = new THREE.PerspectiveCamera(), projected = new THREE.Vector3();
   let lowered = false;
   const skillCamera = new SkillCamera(renderer.camera, seat, reduced);
-  let legacy: "van-kiem" | "thien-ha-tinh-ha" | null = null;
+  let legacy: "nhu-lai" | "van-kiem" | "thien-ha-tinh-ha" | null = null;
   let shotWidth = 0, bossSerial = -1, bossPhase = false;
   let skipVan = false;
 
@@ -637,6 +637,11 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             damage.event(event);
             if (event.stage === "splash") { if (!(SWORD_COMPONENTS && event.seat === seat)) lineFx?.area(event.toX, event.toZ, event.radiusM!); break; }
             if (event.stage === "ultimate" && event.radiusM !== undefined) lineFx?.area(event.toX, event.toZ, event.radiusM);
+            if (event.seat === seat && event.skill === "nhu-lai" && event.forge?.stage === "forge-cast") {
+              skillCamera.cancel();
+              legacy = "nhu-lai";
+              skillCamera.legacy = true;
+            }
             if (event.seat === seat && (event.van?.stage === "van-charge" ||
                 (event.skill === "thien-ha-tinh-ha" && event.forge?.stage === "forge-cast" && event.forge.echo === undefined))) {
               if (event.van) skipVan = skillCamera.busy || (legacy !== null && legacy !== "van-kiem");

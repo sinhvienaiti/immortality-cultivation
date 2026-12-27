@@ -61,7 +61,7 @@ export function createSoulBar(host:HTMLElement, seat:number, view:SoulOptions, o
     for(let i=0;i<tips.length;i++) tips[i]!.hidden=!!(completed & (1<<i));
   }
   teach(0);
-  const strip = createSoulStrip(host,seat);
+  const strip = createSoulStrip(host,seat,options.testSkill);
   const events = new SoulEvents(seat), strikes = createStrikes(field);
   const golden=createGoldenSoul(field,guide,seat,strikes.pool);
   const soulReady = Promise.all([loadWordFace(doc,SOUL_FACE),strikes.ready]).then(()=>{});

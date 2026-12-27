@@ -72,9 +72,8 @@ vi.mock("../../src/ui/realm-of-insight", () => ({ loadRealmAssets: async () => (
 vi.mock("../../src/ui/ime-banner", () => ({ createImeBanner: () => ({ dispose() {} }) }));
 vi.mock("../../src/app/quick", () => ({ createQuickSettings: () => ({ blocking: false, panel: null, destroy() {} }) }));
 vi.mock("../../src/ui/ban-quyet", () => ({ createBanQuyet: () => harness.ui() }));
-vi.mock("../../src/ui/hud", () => ({ createHud: () => ({ ...harness.ui(), notify: (text: string) => { harness.notices.push(text); } }) }));
+vi.mock("../../src/ui/hud", async original => ({ ...await original<typeof import("../../src/ui/hud")>(), createHud: () => ({ ...harness.ui(), notify: (text: string) => { harness.notices.push(text); } }) }));
 vi.mock("../../src/ui/foe-badges", () => ({ createFoeBadges: () => harness.ui() }));
-vi.mock("../../src/ui/wave-card", () => ({ createWaveCard: () => harness.ui() }));
 vi.mock("../../src/ui/review-card", () => ({ createReviewCard: () => harness.ui() }));
 vi.mock("../../src/ui/results", () => ({ starsFor: () => 3, createResults: (_host: HTMLElement, options: { onMenu(): void; onAgain(): void; journey(): string | undefined }) => {
   harness.journey = options.journey;
@@ -124,6 +123,31 @@ async function boot(options: AppOptions = {}, stored?: LoadoutV1) {
     trigger: () => node<HTMLButtonElement>(".ic-change-skill"), panel: () => node(".ic-loadout"),
     slot: (n: number) => node<HTMLButtonElement>('[data-pick-slot="' + n + '"]'), skill: (id: string) => node<HTMLButtonElement>('[data-pick-skill="' + id + '"]') };
 }
+
+it("routes forecast clicks through Enter, respecting the open picker and the current phase", async () => {
+  const f = await boot({ mode: "heart", preset: "relax", four: FOUR });
+  const button = f.node<HTMLButtonElement>(".ic-wave__enter");
+  const w = f.handle.world()!;
+  expect(button.hidden).toBe(false);
+  f.trigger().click();
+  expect(f.panel().hidden).toBe(false);
+  button.click();
+  expect(w.phase).toBe("prep");
+  // An outside click closes the picker in the document capture phase.
+  expect(f.panel().hidden).toBe(true);
+  f.frame();
+  button.click();
+  button.click(); // a second click before the next frame sees the warning
+  expect(w.phase).toBe("warning");
+  expect(f.body()).toEqual([{ type: "start" }]);
+  w.waves.index = 1;
+  w.phase = "break";
+  f.frame();
+  expect(button.textContent).toContain("Continue");
+  button.click();
+  expect(w.phase).toBe("warning");
+  expect(f.body().at(-1)).toEqual({ type: "continue" });
+});
 
 it("announces the Ultra fallback once per match and waits ten more seconds to suggest High", async () => {
   const f = await boot({ quality: "ultra", four: FOUR });

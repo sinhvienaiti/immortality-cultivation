@@ -2,15 +2,10 @@ import { sceneRoot } from "../theme/paintings";
 
 export const BATTLE_HUD_CSS = `
 .ic-overlay {
-  --status:var(--surface);
   --caption:max(14px,calc(clamp(12px, .84vw, 16px) * var(--ic-text-scale)));
   --edge:clamp(12px,1.66vw,32px);
   --top-edge:clamp(10px,1.48vh,16px);
   --selected:color-mix(in srgb,var(--nhan) 42%,var(--ink));
-}
-/* Only the forecast and card surfaces still use the theme's panel ink. */
-html[data-family=light] .ic-overlay {
-  --status:color-mix(in srgb,var(--battle-reverse) 96%,transparent);
 }
 .ic-hud :is(.ic-hud__left,.ic-hud__wave,.ic-hud__money,.ic-notice) {
   --ink:var(--hud-ivory);
@@ -140,27 +135,4 @@ html[data-theme] body .ic-overlay button.ic-shop-handle[data-tier][aria-expanded
 }
 .ic-hud .ic-notice::before {content:""; flex:none; width:8px; height:8px; background:currentColor; border-radius:50%}
 .ic-hud .ic-notice.is-warn {color:var(--hud-danger); font-weight:700}
-.ic-overlay .ic-wave {
-  background:linear-gradient(90deg,transparent,var(--status) 12px calc(100% - 12px),transparent);
-  border-radius:0; border:none; box-shadow:none; color:var(--ink); font-size:var(--caption);
-}
-html[data-theme] body .ic-wave .ic-camp {
-  align-items:center; justify-content:center; gap:8px;
-  & .ic-btn {
-    min-height:44px; min-width:7em; padding:4px 12px;
-    font:600 var(--caption) "Be Vietnam Pro"; color:var(--ink);
-    border-radius:99px; border:1px solid var(--to);
-    background:var(--nut-phu) center/100% 100% no-repeat,var(--surface);
-    &:is(:hover,:focus-visible):enabled {outline:2px solid var(--selected); outline-offset:-2px}
-    &:disabled {color:var(--ink-2); cursor:default}
-  }
-}
-.ic-wave .ic-wave__title, .ic-wave .ic-wave__frame {background:none; border:none; padding:0}
-.ic-wave :is(.ic-wave__title,.ic-wave__num,.ic-wave__label,.ic-wave__boss-name) {
-  font:600 calc(var(--caption) * 1.25)/1.25 var(--th-font-display); color:var(--ink); letter-spacing:normal; text-transform:none;
-}
-.ic-wave :is(.ic-wave__gate-name,.ic-wave__more,.ic-wave__foot,.ic-wave__of) {color:var(--ink);font-size:var(--caption)}
-html[data-theme] .ic-overlay .ic-wave {animation-duration:var(--th-t-slow)}
-.ic-orn[data-screen="wave"] [data-layer]:not([data-layer="crest"]) {display:none}
-.ic-orn[data-screen="wave"] [data-layer="crest"] {animation:none}
 `;

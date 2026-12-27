@@ -1250,6 +1250,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
           const w = world();
           return w !== null && !w.cardOffer && !finished() && (w.phase === "prep" || w.phase === "break");
         },
+        testSkill: () => world()?.header.testSkill,
         souls: () => !!world()?.souls,
         banQuyetLive: () => {
           const w = world();
@@ -1451,8 +1452,10 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       flashEX1000: leg?.run.flashEX1000 ?? flashFloorFor(choice.profile, readPaceMemory()),
     }, leg?.run.measuredK === undefined ? undefined : { ...defaultMatchDeps(), kPm: () => leg.run.measuredK! });
     const base = dev && options.events && activity.id === "survival" ? withRunEvents(loaded.header, stage) : loaded.header;
-    const header = dev && options.feel && skills && !journey?.previous
+    const configured = dev && options.feel && skills && !journey?.previous
       ? { ...base, feel: options.feel } : base;
+    const header = dev && activity.id === "survival" && configured.mode === "survival"
+      ? { ...configured, testSkill: "nhu-lai" as const } : configured;
     const runner = createMatchRunner(header, stage);
     paths?.pin(header, choice.unknown);
     const trial = runner.header.activity;
@@ -1477,7 +1480,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const sound = createSoundHooks({ deferBoss: !!warm, seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, levels: settings, reduced });
     const keymap = () => settings.keymap;
     damageWords = null;
-    const banQuyet = matchPanels.createBanQuyet(quyetHost!, SEAT, { onWordLayout: layout => { damageWords = layout; }, keymap, gloss, initialLoadout: loadout,
+    const banQuyet = matchPanels.createBanQuyet(quyetHost!, SEAT, { testSkill: header.testSkill, onWordLayout: layout => { damageWords = layout; }, keymap, gloss, initialLoadout: loadout,
       soul: runner.world.header.souls ? {
         scene: renderer.scene, camera: renderer.camera, project: renderer.project, locate: scene.actors.locate, gl: renderer.stage.renderer, quality,
         body: serial => scene.actors.crowd.bodyOf(serial),
@@ -1507,6 +1510,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       viewport: () => ({ width: view!.innerWidth, height: view!.innerHeight }),
     });
     const waveCard = matchPanels.createWaveCard(overlay!, { keymap, stage, project: renderer.project,
+      // Use the router's live enterCommand, but never activate a covering panel on a stale click.
+      enter: () => {
+        if (match?.runner !== runner || loop.paused || pausedNow(view!.performance.now()) || runner.world.cardOffer ||
+            match.shopMode.isOpen || runCards.isOpen || encounters.merchant.isOpen || realmView?.isOpen) return;
+        router.dispatch("enter");
+      },
       camp: reward => { if (!pausedNow(view!.performance.now())) send({ type: "camp", seat: SEAT, reward }); },
     });
     // Shop transactions already sound on success or rejection in the next frame.

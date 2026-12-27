@@ -14,6 +14,7 @@ import { END_AT as bellEnd, tickOf as bellTick } from "../../content/data/bell-c
 import { END as earthEnd, tickOf as earthTick } from "../../content/data/earth-clock";
 import { END as waterEnd, tickOf as waterTick } from "../../content/data/water-clock";
 import { END as stormEnd } from "../../content/data/sword-rain-clock";
+import { END as buddhaEnd } from "../../content/data/buddha-palm";
 import { END as thoughtEnd } from "../../content/data/one-thought-clock";
 import { END as palmsEnd } from "../../content/data/tempest-palms-clock";
 import { END as decreeEnd } from "../../content/data/flame-decree-clock";
@@ -237,7 +238,9 @@ function iceFx(host: SkillViewHost): SkillFx {
 
 /** A lab module run as it is; its code and files arrive with the match. */
 function forgeFx(host: SkillViewHost, id: SkillId, look: () => Promise<import("./forge/view").ForgeLook & { discard?(): void }>): SkillFx {
-  return loaded(() => Promise.all([import("./forge/view"), look()]).then(([view, look]) => ({ view, look })), m => new m.view.EchoedView(host, id, m.look), inner => ({
+  return loaded(() => Promise.all([import("./forge/view"), look()]).then(([view, look]) => ({ view, look })), m =>
+    // The trial command never creates mirror casts. Keep one copy of the film.
+    id === "nhu-lai" ? new m.view.ForgeView(host, id, m.look) : new m.view.EchoedView(host, id, m.look), inner => ({
     get landed() { return inner()?.landed ?? false; },
     onEvent(event, world) { if (event.forge && !over(world)) inner()?.onEvent(event, world); },
     onBlock(seat, world) { if (!over(world)) inner()?.onBlock(seat, world); },
@@ -373,6 +376,8 @@ export const SKILL_VIEWS: Readonly<Record<SkillId, SkillView>> = {
   },
   "nhat-niem": { heroMove: "k5", heroClips: ["ult"], backdropTicks: thoughtEnd, ownFx: true, kills: "clean", hitTint: [.90, .73, .45],
     create: host => forgeFx(host, "nhat-niem", async () => (await import("./forge/thought-look")).THOUGHT_LOOK), },
+  "nhu-lai": { heroMove: "k5", heroClips: ["ult"], backdropTicks: buddhaEnd, ownFx: true, kills: "clean", hitTint: [.90, .72, .38],
+    create: host => forgeFx(host, "nhu-lai", async () => (await import("./forge/buddha-look")).BUDDHA_LOOK) },
   "van-phong-van": { heroMove: "k5", heroClips: ["ult"], backdropTicks: palmsEnd, ownFx: true, kills: "clean", hitTint: [.90, .72, .38],
     create: host => forgeFx(host, "van-phong-van", async () => (await import("./forge/palm-look")).PALM_LOOK) },
   "mua-kiem": { heroMove: "k5", heroClips: ["ult", "thrust"], backdropTicks: stormEnd, ownFx: true, kills: "clean", hitTint: [.41, .62, .90],

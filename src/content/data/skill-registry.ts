@@ -16,6 +16,7 @@ import { EMBER, THUNDER, TIDE, VENOM, STONE, WHALE, BLADEFALL, FULLMOON, MIRROR,
 import { FROST_LANCE } from "./frost-lance";
 import { METEOR_FALL } from "./meteor-fall";
 import { EARTHSPLITTER } from "./earthsplitter";
+import { BUDDHA_PALM } from "./buddha-palm";
 import { TEMPEST_PALMS } from "./tempest-palms";
 import { ONE_THOUGHT } from "./one-thought";
 import { SWORD_RAIN } from "./sword-rain";
@@ -105,6 +106,8 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
     blurb: "Rain turns to swords that sweep the field in three waves. Lightning strikes the great blade and drives the burning swords deep into the earth.", icon: "crystal/mua-kiem.webp", addedOn: "2027-01-03" },
   { id: "van-phong-van", def: TEMPEST_PALMS, role: "energy", source: "slot5", words: ENERGY_WORDS, shortName: "Tempest Palms",
     blurb: "Twenty-one golden palms rain down from the clouds. The wind falls still. Two vast hands slam into the earth and press down once more.", icon: "crystal/van-phong-van.webp", addedOn: "2027-01-04" },
+  { id: "nhu-lai", def: BUDDHA_PALM, role: "energy", source: "slot5", words: ENERGY_WORDS, shortName: "Buddha Palm",
+    blurb: "A golden palm descends on the battlefield.", icon: "crystal/van-phong-van.webp", addedOn: "2027-01-05", hidden: true },
 ];
 
 /** Đánh nền and ô 1. */
@@ -172,7 +175,7 @@ export const hasFamily = (loadout: LoadoutLike, source: HitSource): boolean => e
 
 /** Four different skills of the registry. Hidden ones pass: a replay may hold them; pickers use `visibleSkills`. */
 export function checkSkillSet(set: unknown): set is SkillSet {
-  return Array.isArray(set) && set.length === 4 && new Set(set).size === 4 && set.every((id) => SKILL_REGISTRY.some((entry) => entry.id === id));
+  return Array.isArray(set) && set.length === 4 && new Set(set).size === 4 && set.every((id) => SKILL_REGISTRY.some((entry) => entry.id === id && id !== "nhu-lai"));
 }
 
 /** Cooldown of a skill in this mode. */
@@ -195,7 +198,7 @@ export const STREAM_ALONE = { groups: ["known", "due", "new", "learning"], minLe
 export function skillRulesPart(): unknown {
   return {
     // Preserve the four-slot replay table while these skills are only available to test loadouts.
-    skills: SKILL_REGISTRY.filter(entry => !entry.hidden || (entry.id !== "chuong-ho-the" && entry.id !== "kiem-tho" && entry.id !== "kiem-thuy" && entry.id !== "hoa-hai" && entry.id !== "tram-huyet-nguyet" && entry.id !== "hoa-tu-quyet" && entry.id !== "nhat-niem" && entry.id !== "mua-kiem" && entry.id !== "van-phong-van")).map((entry) => ({ id: entry.id, role: entry.role, source: entry.source, words: entry.words, survivalCooldownMs: entry.survivalCooldownMs ?? null, def: entry.def })),
+    skills: SKILL_REGISTRY.filter(entry => !entry.hidden || (entry.id !== "chuong-ho-the" && entry.id !== "kiem-tho" && entry.id !== "kiem-thuy" && entry.id !== "hoa-hai" && entry.id !== "tram-huyet-nguyet" && entry.id !== "hoa-tu-quyet" && entry.id !== "nhat-niem" && entry.id !== "mua-kiem" && entry.id !== "van-phong-van" && entry.id !== "nhu-lai")).map((entry) => ({ id: entry.id, role: entry.role, source: entry.source, words: entry.words, survivalCooldownMs: entry.survivalCooldownMs ?? null, def: entry.def })),
     lanes: LANE_WORDS, streamAlone: STREAM_ALONE,
   };
 }
