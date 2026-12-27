@@ -85,7 +85,7 @@ describe("Thunder Dragon on the game's field", () => {
   });
 
   it("prints and darkens for the hero's own cast only: a self beside him sends the dragon alone", async () => {
-    const f = await field("loi-long", MIRROR.id as SkillId); f.start(); f.to(1); await new Promise(done => setTimeout(done, 200)); expect(castOf(() => f.start(0))).not.toBeInstanceOf(ThunderDragon);
+    const f = await field("loi-long", MIRROR.id as SkillId); f.start(); f.to(1); await vi.dynamicImportSettled(); expect(castOf(() => f.start(0))).not.toBeInstanceOf(ThunderDragon);
   });
 
   it("leaves the other dragons as they were", async () => {

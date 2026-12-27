@@ -20,7 +20,12 @@ export class Heaps {
   }
   begin() { this.n = 0; }
   put(p: THREE.Vector3, r: number, seed: number, k: number, d: number, gold = 0, torn = 0, turned = 0, long = 1) { if (this.n >= this.max || k < .005) return; const o = this.rows[this.n++]!, v = o.v, h = (j: number) => { const x = Math.sin(seed * 127.1 + j * 3.7) * 43758.5453; return x - Math.floor(x); }; o.d = d; v[0] = p.x; v[1] = p.y; v[2] = p.z; v[3] = r; v[4] = h(1); v[5] = h(2); v[6] = h(3); v[7] = k; v[8] = gold; v[9] = torn; v[10] = turned; v[11] = long; }
-  end(t: number) { const n = this.n, r = this.rows; for (let i = 1; i < n; i++) { const x = r[i]!; let j = i - 1; while (j >= 0 && r[j]!.d < x.d) { r[j + 1] = r[j]!; j--; } r[j + 1] = x; } for (let i = 0; i < n; i++) { const v = r[i]!.v; this.a.array.set(v.slice(0, 4), i * 4); this.b.array.set(v.slice(4, 8), i * 4); this.c.array.set(v.slice(8, 12), i * 4); } this.a.needsUpdate = this.b.needsUpdate = this.c.needsUpdate = true; this.u.uT.value = t; this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; }
+  end(t: number) { const n = this.n, r = this.rows; for (let i = 1; i < n; i++) { const x = r[i]!; let j = i - 1; while (j >= 0 && r[j]!.d < x.d) { r[j + 1] = r[j]!; j--; } r[j + 1] = x; } for (let i = 0; i < n; i++) { const v = r[i]!.v;
+      this.a.setXYZW(i, v[0]!, v[1]!, v[2]!, v[3]!);
+      this.b.setXYZW(i, v[4]!, v[5]!, v[6]!, v[7]!);
+      this.c.setXYZW(i, v[8]!, v[9]!, v[10]!, v[11]!);
+    }
+    this.a.needsUpdate = this.b.needsUpdate = this.c.needsUpdate = true; this.u.uT.value = t; this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; }
 }
 /** Cloud sea on the ground outside the court. Some eight hundred of the same soft billows as in the ring, each with its own shadow on the ones below it, are heaped up once and looked at from above; every tick only that picture is laid out, turned slowly, with the shade of its shore on the paving. */
 const SEA = { w: 96, d: 67, x: 0, z: COURT.z - 6.5, px: 3072, py: 2144 } as const;

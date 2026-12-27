@@ -35,7 +35,7 @@ it("slot 3 has real words, keys and successful uses, and its r16 stabs deal HP (
   // Sword Ward r16 (20/12/2026): the ward still deals nothing, its three sword stabs do.
   expect(r.damage.typedBySlot[3]).toBeGreaterThan(0);
   expect(slotTypingShares(r.slotTyping!.keys.slice(1,5)).reduce((a,b)=>a+b,0)).toBeCloseTo(100,10);
-}, 20000);
+});
 it("separates error failures from timeout and overlap without relabelling low accuracy", () => {
   expect(trialFailure({ timedOut: false, slips: 1 }, 0)).toBe("errors");
   expect(trialFailure({ timedOut: true, slips: 1 }, 0)).toBe("both");

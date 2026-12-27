@@ -104,8 +104,9 @@ export function damagePlayer(local: LocalState, base: number, world?: World, str
   const absorbed = clamp(amount, 0, local.shield);
   consumeCardShield(local, absorbed);
   local.shield -= absorbed;
+  const before = local.hp;
   local.hp = clamp(local.hp - (amount - absorbed), 0, local.hpMax);
-  localEmit(local, { type: "player-hit", seat: local.seat, amount, blocked: false, ...(attack && world?.header?.activity?.id === "king-hunt" ? { attack } : {}), x: local.x / 60_000, z: local.z / 60_000 });
+  localEmit(local, { type: "player-hit", seat: local.seat, amount: before - local.hp, blocked: amount > 0 && amount === absorbed, ...(attack && world?.header?.activity?.id === "king-hunt" ? { attack } : {}), x: local.x / 60_000, z: local.z / 60_000 });
 }
 
 /** Knock-back away from the shape (a line pushes sideways, the rest away from the centre or apex). */

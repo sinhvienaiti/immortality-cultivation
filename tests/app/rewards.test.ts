@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { describe, expect, it, vi } from "vitest";
 import { beginPath, finishRoom, pathResult } from "../../src/app/path-run";
 import { BORROWED_V1 } from "../../src/content/data/short-modes";
@@ -175,7 +176,7 @@ describe("atomic reward journal", () => {
     let release!: (value: Snapshot) => void;
     const first = commitBattle(row, store, () => new Promise(resolve => { release = resolve; }));
     const pending = GAME_ID + ".reward-pending.0";
-    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await waitForReady(() => expect(release).toBeTypeOf("function"));
     const intent = store.data.get(pending)!;
     expect(intent).toBeTruthy();
     const fail = { ...store, setItem: (k: string, v: string) => !k.startsWith(GAME_ID + ".save") && store.setItem(k,v) };
@@ -392,7 +393,7 @@ describe("xg08", () => {
     const s=memory(), row=receipt();
     let release!: (v:Snapshot)=>void;
     const live=commitBattle(row,s,()=>new Promise(r=>{release=r;}));
-    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await waitForReady(() => expect(release).toBeTypeOf("function"));
     await resumeRewards({...s},online);
     const seen:RewardEvent[]=[];
     const off=onReward((_,e)=>seen.push(e));
@@ -610,7 +611,7 @@ describe("xg15", () => {
     let release!: (data: Snapshot) => void;
     row.ticket.opening = () => new Promise(resolve => { release = resolve; });
     const pending = commitBattle(row, s, online);
-    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await waitForReady(() => expect(release).toBeTypeOf("function"));
     await resumeRewards({ ...s }, online);
     release({});
     expect(await pending).toBe(true);

@@ -84,7 +84,10 @@ export function counterFoes(world: World, word: LiveWord): void {
 }
 
 function strike(world: World, b: BeastState, rule: FoeRule): void {
-  const shield = (target: BeastState) => { target.foeShield = Math.ceil(target.hpMax * FOES.shieldPct / 100); };
+  const shield = (target: BeastState) => {
+    target.foeShield = Math.ceil(target.hpMax * FOES.shieldPct / 100);
+    if (world.header.evenHits === 1) target.legacyShield = target.foeShield;
+  };
   switch (rule) {
     case "shell": shield(b); break;
     case "nest":

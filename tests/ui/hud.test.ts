@@ -72,7 +72,7 @@ describe("HUD values (canon §6.6)", () => {
   it("names the bar and marks phá thế and the 15 s immunity", () => {
     const elite = beast(0, { elite: "thiet-bi", species: "thiet-giap-tru", posture: posture(0, 40, 900, 1800) });
     expect(postureName(elite)).toBe("Armored boar · Ironhide");
-    expect(speciesName("thiet-boi-lang-vuong")).toBe("Iron-Back Wolf King");
+    expect(speciesName("thiet-boi-lang-vuong")).toBe("Thiết Bối Lang Vương");
     const view = hudView(hudWorld([elite]), local(), 0);
     expect(view.posture).toMatchObject({ value: 0, max: 40, broken: true, immune: true, boss: false });
   });
@@ -94,16 +94,16 @@ describe("HUD notices", () => {
       undefined,
       "Boss arrived",
       "Posture broken! Damage × 1.5",
-      "Node captured: type Cleanse",
+      "Type the Cleanse word",
       "Spirit surge: core recovering",
       "Pillar West cracked",
-      "Down: revive at core in 8 s",
+      "Revive at the core in 8 s",
     ]);
     expect(noticeFor({ tick, type: "player-down", seat: 1, x: 0, z: 0 }, 0)).toBeNull();
   });
 
   it("says a rejected shop or đan phù command softly, never a routine one", () => {
-    expect(noticeFor({ tick, type: "rejected", command: "buy", reason: "money" }, 0)).toEqual({ text: "Not enough gold", kind: "soft" });
+    expect(noticeFor({ tick, type: "rejected", command: "buy", reason: "money" }, 0)).toEqual({ text: "Not enough Gold", kind: "soft" });
     expect(noticeFor({ tick, type: "rejected", command: "consumable", reason: "cooldown" }, 0)?.text).toBe("Item cooling down");
     expect(noticeFor({ tick, type: "rejected", command: "place", reason: "who-knows" }, 0)?.text).toBe("Unavailable");
     expect(noticeFor({ tick, type: "rejected", command: "auto", reason: "range" }, 0)).toBeNull();

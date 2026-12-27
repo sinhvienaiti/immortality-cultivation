@@ -7,6 +7,7 @@ import { dissolveArt, dissolveHue, letterImages, tintedLetterImage } from "./wor
 import { wordStyleFinishes, wordStyleFinishSize } from "./word-style-finish";
 import { LETTER_EFFECT_MODULES, type LetterEffect } from "./word-fx-effect";
 import { isDissolve, prepareDissolve, dissolveRun, drawDissolve, type DissolveGlyph, type DissolveRun } from "./word-fx-butterfly";
+import { isStrike } from "./letter-strike";
 import type { LetterEffectSetting, LetterTattooSetting, WordStyleSetting, TypingFxSetting } from "../app/storage";
 
 /** Disjoint visible rectangles: overlapping keepouts cannot reopen a hole in the clip. */
@@ -105,12 +106,16 @@ interface Snapshot {
 interface FlightSlot {
   snapshot: Snapshot | null;
   clock: WordDeparture | null;
+  completedAt: number;
   reducedAt: number | null;
   bornReduced: boolean;
   runs: readonly DissolveRun[];
   order: number;
 }
 
+const FINISH_MS = 600;
+const NO_KEEPOUTS: readonly Rect[] = [];
+const inFlight = (slot: FlightSlot) => slot.clock !== null;
 const EDGE = 4;
 const inside = (value: number, radius: number, extent: number): number => Math.max(EDGE + radius, Math.min(extent - EDGE - radius, value));
 const sameRelease = (a: WordRelease, b: WordRelease): boolean => a.seat === b.seat && a.key === b.key && a.generation === b.generation && a.actionId === b.actionId;
@@ -123,7 +128,8 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
   canvas.setAttribute("aria-hidden", "true");
   host.append(canvas);
   const ctx = canvas.getContext("2d");
-  const slots: FlightSlot[] = Array.from({ length: WORD_FX.flights }, () => ({ snapshot: null, clock: null, reducedAt: null, bornReduced: false, runs: [], order: 0 }));
+  const slots: FlightSlot[] = Array.from({ length: WORD_FX.flights }, () => ({ snapshot: null, clock: null, completedAt: Infinity, reducedAt: null, bornReduced: false, runs: [], order: 0 }));
+  const protectedLetters = new Map<string, { generation: number; text: string; typed: number; box: DOMRect | undefined }>();
   let order = 0;
   const plainGlyphs = new Map<string, HTMLCanvasElement>();
   let glint: HTMLCanvasElement | null = null;
@@ -153,26 +159,39 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
   }
 
   const start = (slot: FlightSlot, snapshot: Snapshot, now: number, reduced: boolean): void => {
+    slot.completedAt = Infinity;
     slot.snapshot = snapshot;
     slot.clock = new WordDeparture(snapshot.release, now);
     slot.reducedAt = reduced ? now : null;
     slot.bornReduced = reduced;
     slot.runs = isDissolve(snapshot.effect.id) && !reduced ? snapshot.glyphs.map(g => dissolveRun(g.dissolve?.points ?? [], snapshot.effect.id as "petals" | "butterflies", slot.clock!.seed)) : [];
   };
+  function hasRelease(key: string): boolean {
+    for (const slot of slots) if (slot.snapshot?.release.key === key) return true;
+    return false;
+  }
   const advance = (now: number, reduced: boolean): void => {
     reduced ||= effects() === "off";
     for (const slot of slots) {
       if (!slot.clock) continue;
       if (reduced && slot.reducedAt === null) slot.reducedAt = now;
-      const end = Math.min(slot.clock.startedAt + (slot.snapshot?.effect.duration ?? WORD_FX.exitMs),
+      const end = Math.min(slot.completedAt + FINISH_MS, slot.clock.startedAt + (slot.snapshot?.effect.duration ?? WORD_FX.exitMs),
         slot.reducedAt === null ? Infinity : slot.reducedAt + WORD_FX.reducedMs);
       if (now >= end) { slot.snapshot = null; slot.clock = null; }
     }
   };
 
   return {
+    /** Cache a single next-letter box per cell, shared by all its outgoing generations. */
+    protect(key: string, generation: number, text: string, typed: number, next?: HTMLElement): void {
+      const entry = protectedLetters.get(key);
+      if (!entry || (generation === entry.generation && typed === entry.typed && text === entry.text)) return;
+      entry.generation = generation; entry.text = text; entry.typed = typed;
+      entry.box = next?.getBoundingClientRect();
+    },
     capture(release: WordRelease, word: HTMLElement, letters: readonly HTMLElement[], now: number, reduced = false): void {
-      if (disposed || !release.text || effects() === "off") return;
+      const chosen = choice();
+      if (disposed || !release.text || effects() === "off" || isStrike(chosen)) return;
       advance(now, reduced);
       if (slots.some(slot => slot.snapshot && sameRelease(slot.snapshot.release, release))) return;
       const style = doc.defaultView!.getComputedStyle(word);
@@ -185,7 +204,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       const spacing = parseFloat(style.letterSpacing) || 0;
       const widths = chars.map(char => (ctx?.measureText(char).width ?? 16) + spacing);
       let x = rect.x + (rect.w - widths.reduce((sum, width) => sum + width, 0)) / 2;
-      const effect = LETTER_EFFECT_MODULES[choice()];
+      const effect = LETTER_EFFECT_MODULES[chosen];
       const glyphs = chars.map((text, i): Glyph => {
         const r = matching ? letters[i]!.getBoundingClientRect() : { left: x, top: rect.y, width: widths[i]!, height: rect.h };
         x += widths[i]!;
@@ -218,6 +237,14 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       const slot = free ?? slots.reduce((oldest, candidate) => candidate.order < oldest.order ? candidate : oldest);
       slot.order = ++order;
       start(slot, snapshot, now, reduced);
+      if (isDissolve(chosen)) {
+        if (!protectedLetters.has(release.key)) protectedLetters.set(release.key, { generation: -1, text: "", typed: -1, box: undefined });
+        if (release.complete) for (const part of slots) {
+          const prev = part.snapshot?.release;
+          if (prev && prev.seat === release.seat && prev.key === release.key && prev.generation === release.generation && isDissolve(part.snapshot!.effect.id))
+            part.completedAt = Math.min(part.completedAt, now);
+        }
+      }
       onDeparture?.(snapshot.effect.id);
     },
     cancel(key: string, generation: number, from: number): void {
@@ -227,12 +254,17 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
     },
     has(key: string, now: number, reduced = false): boolean {
       advance(now, reduced);
-      return slots.some(slot => slot.snapshot?.release.key === key);
+      return hasRelease(key);
     },
-    paint(now: number, reduced: boolean, keepouts: () => readonly Rect[]): void {
+    paint(now: number, reduced: boolean, keepouts?: () => readonly Rect[]): void {
       advance(now, reduced);
+      const layer = isDissolve(choice()) && doc.documentElement.dataset.wordContrast !== "high" ? "44" : "46";
+      if (canvas.style.getPropertyValue("z-index") !== layer) canvas.style.setProperty("z-index", layer);
+      for (const key of protectedLetters.keys()) {
+        if (!hasRelease(key)) protectedLetters.delete(key);
+      }
       if (!ctx) return;
-      const active = slots.some(slot => slot.clock);
+      const active = slots.some(inFlight);
       if (!active && !dirty) return;
       const width = doc.defaultView!.innerWidth, height = doc.defaultView!.innerHeight;
       const dpr = Math.min(2, doc.defaultView!.devicePixelRatio || 1);
@@ -278,7 +310,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
       if (!active) return;
       ctx.save();
       ctx.beginPath();
-      for (const r of wordFlightRegions(width, height, keepouts())) ctx.rect(r.x, r.y, r.w, r.h);
+      for (const r of wordFlightRegions(width, height, keepouts?.() ?? NO_KEEPOUTS)) ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -286,7 +318,8 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
         const snapshot = slot.snapshot, fx = slot.clock;
         if (!snapshot || !fx) continue;
         const poseTime = slot.reducedAt ?? now;
-        const fade = slot.reducedAt === null ? 1 : 1 - clamp((now - slot.reducedAt) / WORD_FX.reducedMs);
+        const fade = (1 - clamp((now - slot.completedAt) / FINISH_MS)) *
+          (slot.reducedAt === null ? 1 : 1 - clamp((now - slot.reducedAt) / WORD_FX.reducedMs));
         const flash = !slot.bornReduced && snapshot.effect.id === "fly-up" && fx.phase(poseTime) === "flash";
         const pulse = flash ? Math.sin(clamp((poseTime - fx.startedAt) / WORD_FX.flashMs) * Math.PI) : 0;
         ctx.font = snapshot.font;
@@ -298,7 +331,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
         for (let i = 0; i < snapshot.glyphs.length; i += 1) {
           const glyph = snapshot.glyphs[i]!;
           if (isDissolve(snapshot.effect.id) && glyph.dissolve && slot.reducedAt === null) {
-            drawDissolve(ctx, doc, snapshot.effect.id, glyph.dissolve, slot.runs[i]!, now - fx.startedAt, glyph.x, glyph.y, glyph.dissolve.tile.h / 1.7, height / 1080, 1, snapshot.wordStyle);
+            drawDissolve(ctx, doc, snapshot.effect.id, glyph.dissolve, slot.runs[i]!, now - fx.startedAt, glyph.x, glyph.y, glyph.dissolve.tile.h / 1.7, height / 1080, fade, snapshot.wordStyle, protectedLetters.get(snapshot.release.key)?.box);
             continue;
           }
           const stationary = slot.bornReduced || (isDissolve(snapshot.effect.id) && slot.reducedAt !== null);
@@ -353,6 +386,7 @@ export function createWordFlight(host: HTMLElement, effects: () => TypingFxSetti
     dispose(): void {
       disposed = true;
       for (const slot of slots) { slot.snapshot = null; slot.clock = null; }
+      protectedLetters.clear();
       plainGlyphs.clear();
       glint = null;
       canvas.remove();

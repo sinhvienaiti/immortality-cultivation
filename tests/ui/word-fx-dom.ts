@@ -4,6 +4,7 @@ class TestStyle {
   fontSize = "";
   gridTemplateColumns = "";
   setProperty(name: string, value: string): void { this.properties.set(name, value); }
+  removeProperty(name: string): void { this.properties.delete(name); }
   getPropertyValue(name: string): string { return this.properties.get(name) ?? ""; }
 }
 
@@ -40,6 +41,9 @@ export class TestNode {
   get nodeValue(): string { return this.text; }
   append(...children: TestNode[]): void {
     for (const child of children) { child.remove(); child.parent = this; this.children.push(child); }
+  }
+  insertBefore(child: TestNode, before: TestNode): void {
+    child.remove(); child.parent = this; this.children.splice(this.children.indexOf(before), 0, child);
   }
   replaceChildren(...children: TestNode[]): void {
     for (const child of this.children) child.parent = null;

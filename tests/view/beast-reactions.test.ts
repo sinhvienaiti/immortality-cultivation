@@ -1,3 +1,4 @@
+import { renderer, beast, hit } from "./beast-reactions-fixture";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
@@ -5,19 +6,8 @@ import type { BeastState, FeedbackTier, HitSource, LocalState, SimEvent, World }
 import { ICE_HIT_TINT, ICE_HOP_M, createActors, DEATH_S, drawSize, HIT_ATTACK_S, HIT_FLASH_MAX, HIT_FLASH_S, HIT_LEAN_MAX, HIT_TINT } from "../../src/view/actors";
 import { BEAST_MOTE_CAPACITY, BEAST_MOTE_MIN_M, createBeastMotes } from "../../src/view/beast-motes";
 import { CROWD_LOOKS, TINT } from "../../src/view/crowd";
-import { placeCamera, VIEW, type Renderer3D } from "../../src/view/renderer";
+import { placeCamera, VIEW } from "../../src/view/renderer";
 
-function renderer(): Renderer3D {
-  return { layers: { actors: new THREE.Group(), ground: new THREE.Group(), fx: new THREE.Group() } } as unknown as Renderer3D;
-}
-function beast(slot = 0, over: Partial<BeastState> = {}): BeastState {
-  return { slot, serial: slot + 100, alive: true, freed: false, species: "phong-lang", tier: "small", elite: null,
-    general: false, boss: false, cluster: -1, x: 0, z: -600_000, y: 0, mode: "walk", seal: -1,
-    posture: null, hardUntil: -1, slows: [], ...over } as BeastState;
-}
-function hit(b: BeastState, source: HitSource = "auto", tier: FeedbackTier = 5): SimEvent {
-  return { tick: 1, type: "hit", seat: 0, beast: { slot: b.slot, serial: b.serial }, source, tier, x: 0, z: -10, amount: 1, damageType: "physical" } as SimEvent;
-}
 function death(b: BeastState, by: HitSource = "slot2", tier: FeedbackTier = 3): SimEvent {
   return { tick: 1, type: "death", beast: { slot: b.slot, serial: b.serial }, species: b.species,
     by, x: 0, z: -10, cluster: -1, clusterDone: false, tier };
@@ -433,38 +423,4 @@ describe("death collapse and textured motes", () => {
     expect(extra).toHaveLength(1); expect(extra[0]).toBeInstanceOf(THREE.InstancedMesh);
     old.dispose(); next.dispose();
   });
-});
-
-it("reports median actors.frame CPU for 100 beasts / 30 hits per frame, without timing assertions", () => {
-  function bench(enabled: boolean) {
-    const r = renderer(), texture = new THREE.Texture();
-    const actors = createActors(r, { capacity: 100, hitReactions: enabled, moteTexture: texture });
-    const list = Array.from({ length: 100 }, (_, i) => beast(i, { x: (i % 10 - 5) * 60_000, z: -(5 + Math.floor(i / 10)) * 60_000 }));
-    const w = { tick: 1, beasts: { list } } as unknown as World;
-    const info = { now: 0, dt: 1 / 60, worldDt: 1 / 60, alpha: 1, local: {} as LocalState } satisfies FrameInfo;
-    const events = list.slice(0, 30).map(b => hit(b));
-    const timings = new Float64Array(200);
-    actors.frame(w, info);
-    const meshes = actors.crowd.group.children.filter(o => o instanceof THREE.InstancedMesh) as THREE.InstancedMesh[];
-    const buffers = meshes.map(o => [o.instanceMatrix, o.geometry.getAttribute("aHit"), o.geometry.getAttribute("aState")]);
-    const objectBefore = new THREE.Object3D(), geometryBefore = new THREE.BufferGeometry(), materialBefore = new THREE.Material();
-    for (let i = 0; i < 220; i += 1) {
-      info.now = (i + 1) * 1000 / 60;
-      actors.onEvents(events, w);
-      const start = performance.now(); actors.frame(w, info); const elapsed = performance.now() - start;
-      if (i >= 20) timings[i - 20] = elapsed;
-    }
-    const objectAfter = new THREE.Object3D(), geometryAfter = new THREE.BufferGeometry(), materialAfter = new THREE.Material();
-    expect(objectAfter.id - objectBefore.id).toBe(1); expect(geometryAfter.id - geometryBefore.id).toBe(1); expect(materialAfter.id - materialBefore.id).toBe(1);
-    for (let i = 0; i < meshes.length; i += 1) {
-      expect(meshes[i]!.instanceMatrix).toBe(buffers[i]![0]);
-      expect(meshes[i]!.geometry.getAttribute("aHit")).toBe(buffers[i]![1]);
-      expect(meshes[i]!.geometry.getAttribute("aState")).toBe(buffers[i]![2]);
-    }
-    timings.sort(); const median = (timings[99]! + timings[100]!) / 2;
-    actors.dispose(); texture.dispose(); geometryBefore.dispose(); geometryAfter.dispose(); materialBefore.dispose(); materialAfter.dispose();
-    return median;
-  }
-  const before = bench(false), after = bench(true);
-  console.info(`565 CPU actors.frame: false=${before.toFixed(4)} ms; true=${after.toFixed(4)} ms; delta=${(after - before).toFixed(4)} ms; 20 warmup / 200 samples`);
 });

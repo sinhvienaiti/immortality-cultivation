@@ -55,5 +55,5 @@ it.each([true, false])("keeps word rows accessible with speech enabled = %s", en
   expect(speak.mock.calls).toEqual(enabled ? entries.map(e => [e.text]) : []);
   renderWordBook(host as unknown as HTMLElement, []);
   expect(host.find(n => n.tag === "p")!.dataset.row).toBe("");
-  expect(host.textContent).toBe("No words to record this match.");
+  expect(host.textContent).toBe("No words this run.");
 });

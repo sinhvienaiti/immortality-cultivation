@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../../match-resources";
 // Source: captures/tu-tien/blood-sword/huyet-nguyet-r4-src/blood-moon4.ts sha256 c5dcf6c59e17 @25/12/2026 (r4).
 /** Trảm Huyết Nguyệt, r4 (Claude, 25/12/2026; brief docs/work/tasks/tram-huyet-nguyet-r4.md, the owner's own idea; r3 is blood-moon3.ts, ?moon=r3): the blood moon drinks the blood and the bones out of the foes; inside, the bones lock into a ball of spikes round
  * a burning heart; the sword cuts the skin, the pressure is let go, and the spikes shoot out on all sides and nail the foes.
@@ -56,7 +57,7 @@ class Womb4 extends Womb {
   }
   /** Before the skin tears: only where the heart is, for the bones that fly and those within. */
   feed(mid: THREE.Vector3, r: number, sun: THREE.Color, sky: THREE.Color) { this.set(mid, r); const u = this.u; u.uH.value.set(mid.x, mid.y, mid.z, 0); u.uSun.value.copy(sun); u.uSky.value.copy(sky); u.uDry.value = 0; }
-  dispose() { this.inside.dispose(); this.cube.dispose(); this.depth.dispose(); this.fog.dispose(); this.table.dispose(); this.march.material.dispose(); this.march.dispose(); }
+  dispose() { this.inside.dispose(); this.cube.dispose(); this.depth.dispose(); this.fog.dispose(); this.table.dispose(); this.march.material.dispose(); releaseQuad(this.march); }
   override draw(r: THREE.WebGLRenderer, camera: THREE.Camera) {
     super.draw(r, camera); if (!this.spyOn || !this.spy || camera !== this.camera) return; this.spyOn = false; r.getDrawingBufferSize(this.px); const w = Math.ceil(this.px.x / 2), h = Math.ceil(this.px.y / 2), back = r.getRenderTarget(), alpha = r.getClearAlpha(), auto = r.autoClear; r.getClearColor(this.col); if (this.inside.width !== w || this.inside.height !== h) this.inside.setSize(w, h); r.setClearColor(0, 0); r.autoClear = true; r.setRenderTarget(this.inside); r.render(this.spy, camera); r.setRenderTarget(back); r.setClearColor(this.col, alpha); r.autoClear = auto;
   }

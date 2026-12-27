@@ -1,3 +1,4 @@
+import { disposePrivate } from "./match-resources";
 import { Texture, type Material } from "three";
 
 // Cached models outlive a renderer. Their dispose listeners must not.
@@ -12,7 +13,7 @@ export function releaseBladeMaterials() {
     const material = ref.deref();
     if (!material) { materials.delete(ref); continue; }
     for (const value of Object.values(material)) if (value instanceof Texture) textures.add(value);
-    material.dispose();
+    disposePrivate(material);
   }
-  for (const texture of textures) texture.dispose();
+  for (const texture of textures) disposePrivate(texture);
 }

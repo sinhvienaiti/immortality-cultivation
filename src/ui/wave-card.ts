@@ -163,7 +163,7 @@ export function footerText(world: Pick<World, "phase" | "phaseEndsAt" | "tick" |
     case "prep":
       return { when: left >= 0 ? "Starts in " + left + " s" : "", enter: keyCap(keyFor("enter", keymap)) + ": start now" };
     case "warning":
-      return { when: left >= 0 ? "Enemies in " + left + " s" : "", enter: "" };
+      return { when: left >= 0 ? "Beasts in " + left + " s" : "", enter: "" };
     case "break":
       return { when: left >= 0 ? (waits ? "Auto-continue in " + left + " s" : "Next wave in " + left + " s") : "", enter: waits ? keyCap(keyFor("enter", keymap)) + ": continue" : "" };
     case "lull":
@@ -246,7 +246,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
   const title = el(doc, "div", "ic-wave__title");
   const gates = el(doc, "div", "ic-wave__gates");
   const strip = el(doc, "div", "ic-strip");
-  strip.title = "Wave schedule: blocks show peaks, ticks show arriving groups";
+  strip.title = "Blocks show peaks. Marks show when beasts arrive.";
   strip.setAttribute("role", "img");
   const legend = el(doc, "div", "ic-wave__legend");
   const foot = el(doc, "div", "ic-wave__foot");
@@ -342,7 +342,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
     card.dataset.lead = leadSpecies(next);
     delete card.dataset.last;
     if (next.n === next.waves) card.dataset.last = "";
-    title.title = boss ? "Boss wave: " + boss.name : "Next wave: Wave " + next.n + " of " + next.waves + ", " + next.total + " foes";
+    title.title = boss ? "Boss wave: " + boss.name : "Wave " + next.n + " of " + next.waves + ". Beasts: " + next.total;
     card.setAttribute("aria-label", title.title);
     legend.replaceChildren(...next.marks.map(mark => {
       const item = el(doc, "span");
@@ -497,6 +497,7 @@ export function createWaveCard(host: HTMLElement, options: WaveCardOptions = {})
         const { row, qi } = camp ??= makeCamp();
         const gain = Math.min(12, 100 - Math.floor(world.seats[0]!.chanNguyenPm / 1000));
         qi.disabled = gain <= 0;
+        if (world.header?.souls) qi.hidden = true;
         setText(qi, gain > 0 ? "+" + gain + " Energy" : "Energy full");
         if (!row.parentNode) { card.append(row); spot = -1; }
       } else if (camp?.row.parentNode) { camp.row.remove(); spot = -1; }

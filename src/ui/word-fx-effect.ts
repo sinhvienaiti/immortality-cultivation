@@ -1,4 +1,5 @@
 import type { LetterEffectSetting } from "../app/storage";
+import type { FlightEffect } from "./letter-strike";
 import type { WordParticle } from "./word-fx";
 import type { WordDeparture } from "./word-flight";
 import { FLY_UP } from "./word-fx-fly-up";
@@ -18,6 +19,8 @@ export interface LetterEffect {
   glyph(clock: WordDeparture, index: number, now: number, maxDrop: number): WordParticle;
   mote(clock: WordDeparture, index: number, now: number, maxDrop: number): LetterMote;
 }
-export const LETTER_EFFECT_NAMES: Record<LetterEffectSetting, string> = { "fly-up": "Fly Up", fade: "Fade", "ember-burn": "Ember Burn", "star-burst": "Star Burst", butterflies: "Butterflies", petals: "Petals" };
-export const LETTER_EFFECT_MODULES: Record<LetterEffectSetting, LetterEffect> = { "fly-up": FLY_UP, fade: FADE, "ember-burn": EMBER_BURN, "star-burst": STAR_BURST, butterflies: BUTTERFLIES, petals: PETALS };
+export const LETTER_EFFECT_NAMES: Record<LetterEffectSetting, string> = { "fly-up": "Fly up", fade: "Fade", "ember-burn": "Ember burn", "star-burst": "Star burst", butterflies: "Butterflies", petals: "Petals",
+  "ink-strike": "Ink Strike", "golden-strike": "Golden Strike", "sword-flash": "Sword Flash", "jade-ripple": "Jade Ripple" };
+/** Effects whose letter leaves the word. The four strikes keep it (letter-strike.ts). */
+export const LETTER_EFFECT_MODULES: Record<FlightEffect, LetterEffect> = { "fly-up": FLY_UP, fade: FADE, "ember-burn": EMBER_BURN, "star-burst": STAR_BURST, butterflies: BUTTERFLIES, petals: PETALS };
 export const progress = (now: number, start: number, duration: number): number => Math.max(0, Math.min(1,(now-start)/duration));

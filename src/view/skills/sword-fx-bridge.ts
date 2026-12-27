@@ -1,18 +1,19 @@
+import { soulCentres } from "../../ui/soul-events";
 import { debugVisibleCounts } from "./fxkit";
 /** xa60: the lab's sword artwork on the live game's poses and sim events. No lab imports or second combat clock. */
+import { disposePrivate } from "../match-resources";
 import * as THREE from "three";
 import type { FrameInfo } from "../../app/contracts";
 import { HERO_ASSETS } from "../../content/hero-assets";
 import { SCHOOL_ELEMENT } from "../../content/data/school-kiem";
 import { skillById, skillIn } from "../../content/data/skill-registry";
-import type { SimEvent, SlotId, World } from "../../content/types";
+import type { PointU, SimEvent, SlotId, World } from "../../content/types";
 import { mmToU, mulDiv, uToM } from "../../sim/fixed";
 import { heroArea } from "../../sim/skill-area";
 import { cardParam } from "../../sim/card-effects";
 import type { BeastAnchor, Point3 } from "../actors";
 import type { Renderer3D } from "../renderer";
-import { DamageCompiler } from "../damage-compile";
-import { createSkillNumbers, type SkillNumbers } from "../hitfx";
+
 import { SceneDim } from "../scene-dim";
 import { ScreenFx } from "../screen-fx";
 import type { SwordPool, SwordPoseVisitor } from "../swords";
@@ -35,8 +36,6 @@ const BASE = "/assets/immortality-cultivation/fx/sword/";
 const SLOTS: readonly SwordSlot[] = ["auto", "k1", "k2", "guard", "k4", "k5"];
 /** Palette of a hit family's number. */
 const SOURCES: Readonly<Record<string, SwordSlot>> = { auto: "auto", slot1: "k1", slot2: "k2", slot4: "k4", slot5: "k5" };
-/** Hits without a skill of their own (cards, old records) count to their family's last cast. */
-const SOURCE_SKILL: Readonly<Record<string, string>> = { auto: "phi-kiem", slot1: "ngu-kiem-quyet", slot2: "nhat-tuyen-xuyen-van", slot5: "thien-ha-kiem-vu" };
 /** The skills whose picture is still this bridge's; every other row of skill-views.ts draws itself. */
 const DRAWN: Readonly<Record<string, SwordSlot>> = { "phi-kiem": "auto", "ngu-kiem-quyet": "k1", "thien-ha-kiem-vu": "k5" };
 const POSES = 600, STRIDE = 13;
@@ -112,15 +111,14 @@ export class SwordFxBridge {
   private readonly marks: GroundDecalPool;
   private readonly ground = new SwordGroundArt();
   /** Components (06/12): Sword Command (ô 1) from the approved Metal parts; replaces the old k1 path when loaded. */
+  private souls: ReturnType<SwordFxBridge["lightPool"]> | null = null;
+  private nextSoul = 0;
   private command: SwordCommandFx | null = null;
+  private pendingCommand?: SwordCommandFx;
   /** The same swords for the three selves of Mirror Selves, made when the hero brings that skill. */
   private selves: { readonly fx: SwordCommandFx; readonly from: THREE.Vector3; ready: boolean; last: number }[] | null = null;
   private readonly screen: ScreenFx;
   private sceneDim: SceneDim | undefined;
-  private readonly numbers: SkillNumbers;
-  private readonly compiler: DamageCompiler;
-  private readonly attackOf = new Map<string, number>();
-  private attackSerial = 0;
   private readonly launched = new Set<number>();
   private readonly maskMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
   private readonly maskClear = new THREE.Color();
@@ -137,6 +135,7 @@ export class SwordFxBridge {
   private world: World | null = null;
   private enabled = false;
   private disposed = false;
+  private readonly controller = new AbortController();
   private activeSlot: SwordSlot | null = null;
   private rain = { tick: -1000, x: 0, z: 0, r: 9, beat: false };
   private readonly activity = new SkillActivity();
@@ -181,7 +180,7 @@ export class SwordFxBridge {
       addOverlay: overlay => renderer.addOverlay(overlay), worldLight: k => this.worldLight(k), drawActorMask: (gl, target) => this.actorMask(gl, target) });
     this.screen.setShapes({ rays: texture("impact/radial-rays-mask"), streaks: texture("impact/sword-streak-field-mask"),
       burst: texture("impact/burst-star-mask"), slash: texture("impact/slash-crescent-mask"), crack: texture("impact/cracked-brush-burst-mask") });
-    this.numbers = createSkillNumbers(renderer, 8); this.compiler = new DamageCompiler(this.numbers);
+
     this.host = {
       layer: this.group, camera: renderer.camera, targets: this.targets,
       caster: out => { this.sampleCaster(); Object.assign(out, this.casterPose); },
@@ -207,15 +206,20 @@ export class SwordFxBridge {
     for (const mesh of this.aura.meshes) this.group.add(mesh);
     this.marks = new GroundDecalPool(24, texture("sigils/metal-crack")); this.group.add(this.marks.mesh); this.group.add(this.ground.group);
     const weapon = { ...weaponById(DEFAULT_WEAPON)!, model: HERO_ASSETS.sword, swarm: HERO_ASSETS.sword.replace(".glb", `-fx-${renderer.quality === "medium" || renderer.quality === "low" ? "medium" : "high"}.glb`), impostor: undefined };
+    let components: Promise<void> | undefined;
     if (SWORD_COMPONENTS) {
       const shake = options.jolt ?? options.shake;
       const command = new SwordCommandFx({ layer: this.group, camera: renderer.camera,
         // One jolt per sword: the first carries the weight (~7 px), the rest pulse (~1.4 px).
         impact: (k, x, z) => { shake(k === 0 ? .55 : .25); if (k === 0) this.ground.ring(x, z, 3.2, .5, .45); } },
         out => { this.sampleCaster(); out.set(this.casterPose.x, 0, this.casterPose.z); });
-      command.ready.then(() => { if (!this.disposed) this.command = command; else command.dispose(); }, error => console.warn("Sword Command components unavailable", error));
+      this.pendingCommand = command;
+      components = command.ready.then(() => {
+        if (!this.disposed) this.command = command;
+        this.pendingCommand = undefined;
+      }, error => { command.dispose(); this.pendingCommand = undefined; console.warn("Sword Command components unavailable", error); });
     }
-    this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL)])
+    this.readyPromise = Promise.all([Promise.all(pendingTextures).then(() => this.ground.ready), this.fx.setWeapon(weapon), loadSwordModels(weapon), this.stage.prepare(METAL), components])
       .then(async ([, , models]) => {
         if (this.disposed) return;
         // Content is authoritative: Kiếm is Kim, not an inferred fallback or a Fire palette.
@@ -223,12 +227,13 @@ export class SwordFxBridge {
         this.fx.setElement(METAL, this.stage); this.aura.setElement(METAL);
         this.aura.setAnchors(models.full.aura, models.full.pommelY);
         this.mantle.setHullSource(models.lod.geometry, models.full.aura, this.group);
-        await warmTextures(renderer.stage.renderer, this.textures.values());
+        await warmTextures(renderer.stage.renderer, this.textures.values(), undefined, this.controller.signal);
+        if (this.disposed) return;
         this.screen.prewarm(renderer.stage.renderer);
         this.aura.prewarm(renderer.stage.renderer, renderer.camera);
         this.fx.prewarmAura(renderer.stage.renderer, renderer.camera);
         await renderer.stage.renderer.compileAsync(this.group, renderer.camera, renderer.scene);
-        this.enabled = true;
+        if (!this.disposed) this.enabled = true;
       });
   }
   get active(): boolean { return this.enabled; }
@@ -269,11 +274,10 @@ export class SwordFxBridge {
     if (!this.enabled) return;
     for (const e of events) if (("seat" in e && e.seat === this.options.seat) || e.type === "death") {
       if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
-        const id = ++this.attackSerial, entry = e.skill ? skillById(e.skill) : skillIn(world.seats[this.options.seat]?.loadout ?? {}, e.slot);
-        this.attackOf.set(entry?.id ?? `slot${e.slot}`, id);
-        if (entry) { if (entry.role !== "basic" || !this.command) this.activity.cast(entry.id, e.tick); if (entry.role === "attack" || entry.role === "energy") this.compiler.headline(id); }
+        const entry = e.skill ? skillById(e.skill) : skillIn(world.seats[this.options.seat]?.loadout ?? {}, e.slot);
+        if (entry && (entry.role !== "basic" || !this.command)) this.activity.cast(entry.id, e.tick);
       } else if (e.type === "skill-fx" && e.stage === "auto") {
-        this.attackOf.set("phi-kiem", ++this.attackSerial); this.activity.cast("phi-kiem", e.tick);
+        this.activity.cast("phi-kiem", e.tick);
       }
       this.pending.push(e);
     }
@@ -286,20 +290,8 @@ export class SwordFxBridge {
     const id = hitSkill(event, this.world?.seats[this.options.seat]?.loadout);
     return id !== undefined && SKILL_VIEWS[id as keyof typeof SKILL_VIEWS]?.ownFx === true;
   }
-  /** The same compiler as the lab: at most eight labels; every real damage value is retained in its total. */
-  number(event: Extract<SimEvent, { type: "hit" }>, at: Point3): boolean {
-    if (!this.enabled || event.seat !== this.options.seat || !SOURCES[event.source]) return false;
-    const id = hitSkill(event, this.world?.seats[this.options.seat]?.loadout);
-    if (id === "frost-lance" || id === "van-kiem") return false; // fx.ts shows one number per blow
-    const slot = SOURCES[event.source]!;
-    const attack = this.attackOf.get(id ?? SOURCE_SKILL[event.source] ?? "") ?? this.attackSerial;
-    this.compiler.add(attack, event.beast.serial, event.amount, event.grade === "perfect" || event.grade === "flash",
-      at.x + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[0]!,
-      at.y + 0.2, at.z + (event.beast.serial % 2 ? 1 : -1) * 3.2 * this.renderer.camera.matrixWorld.elements[2]!, this.fx.paletteOf(slot).flashHex, this.targets.tier(event.beast.slot), 0.15, event.tier >= 4);
-    return true;
-  }
   /** Sword Command: the cast's queued swords (hit ticks) and where they converge (the splash point, else ~10 m on). */
-  private fireCommand(world: World, actionId: number, self?: number): void {
+  private fireCommand(world: World, actionId: number, self?: number, soulId?: number, goldenOrigin?: PointU): void {
     const strikes = world.skills.strikes.filter(q => q.actionId === actionId && q.source === "slot1" && q.seat === this.options.seat && q.echo === self);
     if (!strikes.length) return;
     const first = strikes[0]!, fx = uToM(first.at.x), fz = uToM(first.at.z);
@@ -310,7 +302,17 @@ export class SwordFxBridge {
     let nearM = 0;
     for (const beast of world.beasts.list) if (beast.alive && beast.boss && Math.hypot(uToM(beast.x) - tx, uToM(beast.z) - tz) < 3) nearM = Math.min(4, this.targets.radius(beast.slot));
     if (self !== undefined) this.selves![self]!.from.set(fx, 0, fz);
-    (self === undefined ? this.command! : this.selves![self]!.fx).fire({ fromX: fx, fromZ: fz, toX: tx, toZ: tz, nearM, hits: strikes.map(q => Math.max(.06, (q.tick - world.tick) / 60)).sort((a, b) => a - b) });
+    let command = self === undefined ? this.command! : this.selves![self]!.fx;
+    let fromX = fx, fromZ = fz;
+    if (world.header?.souls && self === undefined) {
+      const own = this.souls?.[this.nextSoul++ % 3];
+      const at = goldenOrigin ? { x: uToM(goldenOrigin.x), y: 1.4, z: uToM(goldenOrigin.z) }
+        : soulCentres.get(world)?.get(this.options.seat)?.find(c => c.id === soulId);
+      if (!own?.ready || !at) return;
+      own.from.set(at.x,at.y,at.z);
+      fromX = at.x; fromZ = at.z; command = own.fx;
+    }
+    command.fire({ fromX, fromZ, toX: tx, toZ: tz, nearM, hits: strikes.map(q => Math.max(.06, (q.tick - world.tick) / 60)).sort((a, b) => a - b) });
   }
   /** A self's first sword leaves: its five fly as one cast (one per word and self). */
   private fireSelf(world: World, self: number): void {
@@ -322,8 +324,11 @@ export class SwordFxBridge {
     own.last = actionId; this.fireCommand(world, actionId, self);
   }
   private makeSelves(): void {
-    this.selves = [0, 1, 2].map(() => {
-      const from = new THREE.Vector3(), fx = new SwordCommandFx({ layer: this.group, camera: this.renderer.camera, light: true, impact() {} }, out => { out.copy(from); }), own = { fx, from, ready: false, last: -1 };
+    this.selves = this.lightPool(false);
+  }
+  private lightPool(soul:boolean) {
+    return [0, 1, 2].map(() => {
+      const from = new THREE.Vector3(), fx = new SwordCommandFx({ layer: this.group, camera: this.renderer.camera, light: true, soul, impact() {} }, out => { out.copy(from); }), own = { fx, from, ready: false, last: -1 };
       fx.ready.then(() => { own.ready = true; }, error => console.warn("Sword Command for the selves unavailable", error));
       return own;
     });
@@ -343,7 +348,8 @@ export class SwordFxBridge {
     const time = (world.tick + info.alpha) / 60;
     this.sampleCaster();
     let charging: SwordSlot | null = null;
-    const word = world.words?.live.find(w => w.seat === this.options.seat && w.slot !== null && w.state === "typing");
+    if (world.header?.souls && !this.souls) this.souls = this.lightPool(true);
+    const word = world.header?.souls ? undefined : world.words?.live.find(w => w.seat === this.options.seat && w.slot !== null && w.state === "typing");
     if (word?.slot) {
       charging = this.slot(world, word.slot);
       if (charging) {
@@ -362,14 +368,17 @@ export class SwordFxBridge {
     this.activeSlot = charging;
     this.aura.begin(); this.stage.begin();
     this.fx.updateWorld(info.worldDt, () => {
+      let soulId: number | undefined;
       let hits = 0;
       const fullHits = new Set<SwordSlot>();
       this.rain.beat = false;
       for (const e of this.pending) {
+        if (e.type === "soul-word") soulId = e.id;
         if (e.type === "skill-fx" && e.stage === "volley" && e.self !== undefined) { this.fireSelf(world, e.self); continue; }
         if (e.type === "cast" && e.state === "resolved" && typeof e.slot === "number") {
-          if (e.slot === 1 && this.command) this.fireCommand(world, e.actionId);
-          const s = this.slot(world, e.slot); if (s && s !== "guard" && s !== "k2") this.fx.releaseWorld(s, s === "k5" ? 5 : s === "k1" ? 1 : 3);
+          if (e.slot === 1 && (this.command || this.souls))
+            this.fireCommand(world, e.actionId, undefined, soulId, e.wordId.startsWith("golden-") ? e.origin : undefined);
+          const s = this.slot(world, e.slot); if (s && s !== "guard" && s !== "k2" && !(world.header?.souls && s === "k1")) this.fx.releaseWorld(s, s === "k5" ? 5 : s === "k1" ? 1 : 3);
           if (s === "k5") {
             this.rain.tick = e.tick;
             const strike = world.skills.strikes.find(q => q.actionId === e.actionId && q.skill === "thien-ha-kiem-vu");
@@ -444,14 +453,8 @@ export class SwordFxBridge {
     }, info.dt);
     this.screen.advance(info.dt); // Only advance graphic state; the game's HitStop still owns worldDt.
     this.screen.update(info.dt, this.renderer.camera);
-    this.compiler.update(info.dt); this.numbers.update(info.dt);
-    // Keep headline totals beside the action, away from the sky gate and central sword arrivals.
-    const field = this.numbers.field;
-    for (let i = 0; i < field.alive.length; i++) if (field.alive[i] && field.tier[i] === 5) {
-      field.x[i] = this.renderer.stage.size.width * 0.82;
-      field.y[i] = this.renderer.stage.size.height * (0.12 + (field.key[i]! % 2) * 0.09);
-    }
     this.yieldBackdrop(world.tick, charging !== null, info.dt);
+    if (this.souls) for (const own of this.souls) own.fx.update(info.worldDt);
     this.ground.update(info.worldDt); this.command?.update(info.worldDt); if (this.selves) for (const own of this.selves) own.fx.update(info.worldDt);
     this.aura.end(info.worldDt, this.renderer.camera); this.stage.update(info.worldDt); this.marks.update(info.worldDt);
   }
@@ -495,20 +498,27 @@ export class SwordFxBridge {
   }
   /** `keepDark`: an ice rain is playing out after a win; its dimming fades with it (`fadeWorld`). */
   clear(keepDark = false): void {
+    if (this.souls) for (const own of this.souls) own.fx.clear();
     this.command?.clear(); if (this.selves) for (const own of this.selves) { own.fx.clear(); own.last = -1; }
     this.activity.clear(); this.backdrop = 1; this.dim.drop("sword-bridge");
-    this.pending.length = 0; this.launched.clear(); this.compiler.reset(); this.numbers.clear(); this.attackOf.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
+    this.pending.length = 0; this.launched.clear(); this.seen.fill(0); this.wasSeen.fill(0); this.generation.fill(-1);
     this.fx.reset(); this.stage.reset(); if (!keepDark) this.screen.reset(); this.aura.hide(); this.marks.clear(); this.ground.reset(); this.rain.tick = -1000; this.activeSlot = null;
   }
   dispose(): void {
-    this.disposed = true; this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.command?.dispose(); if (this.selves) for (const own of this.selves) own.fx.dispose(); this.numbers.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    this.controller.abort();
+    this.pendingCommand?.dispose();
+    if (this.souls) for (const own of this.souls) own.fx.dispose();
+    this.souls = null;
+    this.enabled = false; this.clear(); this.marks.dispose(); this.ground.dispose(); this.command?.dispose(); if (this.selves) for (const own of this.selves) own.fx.dispose(); this.screen.dispose(); this.maskMaterial.dispose();
     this.fx.disposeWorld();
     for (const mesh of [...this.aura.meshes, ...(this.mantle.hull ? [this.mantle.hull] : [])]) {
-      const m = mesh as THREE.Mesh; m.geometry.dispose();
-      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
+      const m = mesh as THREE.Mesh; disposePrivate(m.geometry);
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) disposePrivate(mat);
     }
     this.stage.flipbooks.dispose();
     this.group.removeFromParent();
-    for (const t of this.textures.values()) t.dispose();
+    for (const t of this.textures.values()) disposePrivate(t);
   }
 }

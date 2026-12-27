@@ -18,12 +18,12 @@ const setup = (seed = 647) => {
 };
 const group: WaveGroupDef = { species: "phong-lang", gate: "A", count: 7, cluster: true, atMs: 0 };
 const inFront = (p: PointU): void => {
-  expect(p.x).toBeGreaterThanOrEqual(u(FRONT_SPAWN_BAND.minXMm));
-  expect(p.x).toBeLessThanOrEqual(u(FRONT_SPAWN_BAND.maxXMm));
-  expect(p.z).toBeGreaterThanOrEqual(u(FRONT_SPAWN_BAND.minZMm));
-  expect(p.z).toBeLessThanOrEqual(u(FRONT_SPAWN_BAND.maxZMm));
-  expect(insideArena(p.x, p.z, "open")).toBe(true);
-  expect(Number.isSafeInteger(p.x) && Number.isSafeInteger(p.z)).toBe(true);
+  const band = FRONT_SPAWN_BAND;
+  if (Number.isSafeInteger(p.x) && Number.isSafeInteger(p.z)
+    && p.x >= u(band.minXMm) && p.x <= u(band.maxXMm)
+    && p.z >= u(band.minZMm) && p.z <= u(band.maxZMm)
+    && insideArena(p.x, p.z, "open") === true) return;
+  throw new Error(`Invalid front spawn at (${p.x}, ${p.z}): ${JSON.stringify(band)}`);
 };
 
 describe("647h front survival", () => {

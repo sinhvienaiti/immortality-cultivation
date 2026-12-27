@@ -1,3 +1,4 @@
+import { ownedElsewhere } from "../../match-resources";
 // Source: captures/tu-tien/sword-guard-v17/APPROVED-r1/sword-guard-v17-kit.ts sha256 96496269a171 @22/12/2026 (buildNoise unchanged).
 /** The one grain texture of the light-sword family, shared by every kit on a stage. */
 import * as THREE from "three";
@@ -53,7 +54,7 @@ export function createNoise(build: () => THREE.Texture = buildNoise): SharedNois
   const uniform: { value: THREE.Texture | null } = { value: null };
   return {
     uniform,
-    ensure: () => uniform.value ??= build(),
+    ensure: () => uniform.value ??= ownedElsewhere(build()),
     dispose() { uniform.value?.dispose(); uniform.value = null; },
   };
 }

@@ -29,6 +29,9 @@ const white = [.82, .86, .9] as const, blue = [.32, .54, .9] as const;
 const ivory = [.9, .79, .59] as const;
 const silver = [4, 4, 3.9] as const;
 const hot = [3.5, 3.7, 4] as const;
+const shaftFoot = [.42, .58, .95] as const;
+const outerPool = [.4, .56, 1] as const;
+const innerPool = [.55, .7, 1] as const;
 const frost = [.55, .76, .9] as const;
 const recolor = "flying-sword-v3/recolor/", rings = "flying-sword-v3/rings-v1/";
 const parts = {
@@ -1725,6 +1728,10 @@ export class SwordGalaxyV6 {
     cam.updateMatrixWorld();
   }
 
+  private readonly coreTint = [0, 0, 1];
+  private readonly traceTint = [0, 0, 0];
+  private readonly skyTint = [0, 0, 0];
+  private readonly rimTint = [0, 0, 0];
   private disc(t: number, gain: number) {
     const { cards: s, h, hand, p, sky, centre: c, q, skyQ, tune: k } = this, cam = h.camera;
     const rise = smooth((t - .14) / .57), pull = smooth((t - 3.6) / .7), shrink = smooth((t - 6.12) / 1.56);
@@ -1741,7 +1748,8 @@ export class SwordGalaxyV6 {
     this.skyLayers(t, gain, view, shrink);
     // Light shafts (row 8): 4 near-vertical shafts from the throat, 6 m wide on top, 17 m at the ground.
     // r26: 5 more fan out from the throat lip to the cloud sea 40–64 m out, lighting the cloud tops (row 8b).
-    for (const [sh, outer] of [[this.shafts, false], [this.shaftsOut, true]] as const) {
+    for (let band = 0; band < 2; band++) {
+      const outer = band === 1, sh = outer ? this.shaftsOut : this.shafts;
       const pos = sh.pos, n = sh.seg, count = outer ? 5 : 4;
       sh.mesh.visible = a > .002;
       sh.uniforms.uTime.value = t + (outer ? 7 : 0);
@@ -1756,7 +1764,7 @@ export class SwordGalaxyV6 {
         // Inner foot 6–7 m out from C (≤ 8° off vertical); outer feet on the cloud tops (y 3.4 m).
         const out = outer ? 40 + 24 * rand(i + 71) : 6 + i % 2, footY = outer ? 3.4 : 0;
         const fx = c.x + out * Math.cos(ang), fz = c.z + (outer ? 0 : 2.25) + out * Math.sin(ang);
-        if (outer) s.light.ground(p.set(fx, footY + .1, fz), 30, .5 * beam * smooth((view - .2) / .4), 0, ang + .1 * t, [.42, .58, .95]);
+        if (outer) s.light.ground(p.set(fx, footY + .1, fz), 30, .5 * beam * smooth((view - .2) / .4), 0, ang + .1 * t, shaftFoot);
         for (let cross = 0; cross < 2; cross++) {
           const yaw = ang * .7 + .11 * t * (i % 2 ? 1 : -1) + cross * Math.PI / 2, ax = Math.cos(yaw), az = Math.sin(yaw);
           for (let j = 0; j <= n; j++) {
@@ -1770,8 +1778,8 @@ export class SwordGalaxyV6 {
       pos.needsUpdate = true;
     }
     // r26 (row 8c): a soft bluish pool on the arena while the vortex light comes down.
-    s.light.ground(p.copy(c).setY(.16), 62, .34 * beam, 0, .1 * t, [.4, .56, 1]);
-    s.light.ground(p.copy(c).setY(.17), 30, .22 * beam, 0, -.13 * t, [.55, .7, 1]);
+    s.light.ground(p.copy(c).setY(.16), 62, .34 * beam, 0, .1 * t, outerPool);
+    s.light.ground(p.copy(c).setY(.17), 30, .22 * beam, 0, -.13 * t, innerPool);
     // Cloud horizon band (row 9a): only while the camera is low.
     this.seaLow.mesh.position.set(c.x, 0, c.z);
     this.seaLow.mesh.visible = view > .01;
@@ -1779,20 +1787,25 @@ export class SwordGalaxyV6 {
     this.seaLow.uniforms.uAlpha.value = smooth((view - .05) / .45) * gain * .9;
     // r26 cloud sea (row 9b): round and below the arena for the whole skill, lit by the vortex.
     // gx6=star: the clouds go down with the court and catch the blow.
-    const dusk = this.star ? this.star.dusk(this.clock - HIT) : 1, sky0 = frost.map(v => v * dusk);
+    const dusk = this.star ? this.star.dusk(this.clock - HIT) : 1, sky0 = this.skyTint;
+    for (let i = 0; i < 3; i++) sky0[i] = frost[i]! * dusk;
     for (const L of this.sea) {
       const u = L.uniforms;
       L.mesh.visible = a > .002 || view > .01;
       u.uTime!.value = t; u.uAlpha!.value = Math.max(smooth((t - .02) / .45), view) * (1 - shrink) * gain;
       u.uPool!.value = .2 * a + .6 * beam; u.uDusk!.value = dusk; (u.uC!.value as THREE.Vector3).copy(c);
     }
+    const rim = smooth((t - 4.52) / .33) * fade(t, 5.08, .84);
+    const tint = rim > 0 && !STAR ? this.rimTint : sky0;
+    if (tint !== sky0) {
+      tint[0] = frost[0] + .41 * rim; tint[1] = frost[1] + .38 * rim; tint[2] = frost[2] + .31 * rim;
+    }
     for (let i = 0; i < 9; i++) {
       const side = i < 3 || i === 7 ? -1 : 1, near = i > 6 ? 3 : i % 3;
       p.set(side * (19 + Math.sin(i + t * .7)), 2.6 + .5 * near, -15 + near * 7);
       if (i === 6) p.set(0, 2.25, -16.6);
-      const rim = smooth((t - 4.52) / .33) * fade(t, 5.08, .84);
       const f = (t * s.sea.meta.fps + 11 * i) % s.sea.meta.frames;
-      s.sea.billboard(cam, p, i === 6 ? 63 : 23, (1 - smooth((view - .45) / .4)) * a * k.cloud * (i === 6 ? .87 - .42 * smooth((t-1.55)/.6) * fade(t,4.45,.39) : .77), f, 0, rim > 0 && !STAR ? [frost[0]+.41*rim, frost[1]+.38*rim, frost[2]+.31*rim] : sky0, side < 0);
+      s.sea.billboard(cam, p, i === 6 ? 63 : 23, (1 - smooth((view - .45) / .4)) * a * k.cloud * (i === 6 ? .87 - .42 * smooth((t-1.55)/.6) * fade(t,4.45,.39) : .77), f, 0, tint, side < 0);
       for (let j = 0; j < 6; j++) {
         const key = 37 * i + j, r = rand(key);
         this.temp.copy(p);
@@ -2024,8 +2037,9 @@ export class SwordGalaxyV6 {
           if (span < .08) continue;
           const width = (fork ? .86 : 1.16) * size;
           p.copy(tip).addScaledVector(up, span * .5 - lead).addScaledVector(b.side, sign * gap);
+          this.traceTint[0] = sign * (fork ? .42 : -.43);
           s.trace.plane(p, q, width, sa * k.cut * (fork ? .94 : 1) * (j ? .58 : 1),
-            0, [sign * (fork ? .42 : -.43), 0, 0], span / width);
+            0, this.traceTint, span / width);
         }
       }
       // r22: the pale compression dome is gone; the tip itself flares hotter into the ground.
@@ -2089,7 +2103,9 @@ export class SwordGalaxyV6 {
     // painted share of the card (a 0.74, b 0.71, e 0.50, measured on the xm129 files).
     const variant = rand(land.x * 1.7 + land.z * 2.9), link = this.links[id]!, life = fade(age, 1.3, 1.3) * gain;
     if (life > 0) {
-      const [dark, seam, share] = variant < .34 ? [s.faultE, s.seamE, .5] : variant < .67 ? [s.faultB, s.seamB, .71] : [s.scar, s.seamA, .74];
+      const dark = variant < .34 ? s.faultE : variant < .67 ? s.faultB : s.scar;
+      const seam = variant < .34 ? s.seamE : variant < .67 ? s.seamB : s.seamA;
+      const share = variant < .34 ? .5 : variant < .67 ? .71 : .74;
       const across = (1.15 + .75 * rand(id * 5.3 + 1)) * (b.tier === 2 ? 1.25 : 1) * (.82 + .18 * smooth(age / .18));
       this.fracture(dark, land, across / share, phase, age * 1.65, .35 * k.crack * life,
         seam, 1.35 * (.55 + .45 * smooth(age / .06)) * (1 - .35 * smooth((age - .25) / .8)) * life, .46);
@@ -2098,7 +2114,8 @@ export class SwordGalaxyV6 {
       // r26: a white-hot core glow at the contact (≤ the star's size), cooling to pale blue by 0.9 s.
       const coreHot = fade(age, .05, .5), coreCool = fade(age, .4, .8);
       if (coreCool > .003) {
-        const tint = [.6 + .4 * coreHot, .72 + .28 * coreHot, 1] as const;
+        const tint = this.coreTint;
+        tint[0] = .6 + .4 * coreHot; tint[1] = .72 + .28 * coreHot;
         s.light.ground(p.copy(land).setY(.21), across * (.28 + .12 * coreHot), (.45 + .55 * coreHot) * coreCool * life, 0, phase, tint);
       }
     }

@@ -228,7 +228,7 @@ export function createOffscreenFoeArrows(overlay: HTMLElement, canvas: HTMLCanva
           marker.count.textContent = String(p.count); marker.countValue = p.count;
         }
         if (!previous || previous.count !== p.count || previous.kind !== p.kind || previous.danger !== p.danger) {
-          const label = `View ${p.count} offscreen ${p.danger ? "attacking " : ""}${p.kind === "normal" ? "foes" : p.kind === "boss" ? "boss group" : "elite group"}`;
+          const label = `View offscreen ${p.danger ? "attacking " : ""}${p.kind === "normal" ? "beasts" : p.kind === "boss" ? "boss group" : "elite group"}: ${p.count}`;
           marker.button.setAttribute("aria-label", label); marker.button.title = label;
         }
       });

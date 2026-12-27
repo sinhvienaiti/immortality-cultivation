@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 import { attachUiDelegate } from "../../src/audio/ui-delegate";
@@ -188,7 +189,7 @@ it.each([true, false])("passes saved levels to the single Meditation sink before
   const preload = vi.spyOn(RecordedCardAudio.prototype, "preload");
   const cue = vi.spyOn(MeditationAudio.prototype, "cue");
   startTinhTu(window.document);
-  await vi.waitFor(() => expect(window.document.querySelector(".tt-row")).toBeTruthy());
+  await waitForReady(() => expect(window.document.querySelector(".tt-row")).toBeTruthy());
   expect(levels).toHaveBeenCalledWith(settings);
   expect(preload).toHaveBeenCalledOnce();
   expect(levels.mock.instances[0]).toBe(preload.mock.instances[0]);

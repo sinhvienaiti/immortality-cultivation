@@ -54,7 +54,8 @@ describe("xd04 sections 6 and 7", () => {
   for (const [i, [id, name, , rule, reward]] of table.entries()) it(id + " " + name, () => {
     expect(GOALS[i]).toMatchObject({ id, name, min: mins[i], enabled: !rule!.includes("chờ xa264"),
       reward: reward === "Danh" ? "title" : reward ?? (id![0] === "D" ? "practice-mark" : "three-ways") });
-    expect(GOALS[i]!.description).toMatch(/^[ -~]+$/);
+    if (id === "A27") expect(GOALS[i]!.description).toBe("Defeat Thiết Bối Lang Vương and win.");
+    else expect(GOALS[i]!.description).toMatch(/^[ -~]+$/);
   });
 
   it("meets every active threshold with its evidence, including the paired events", () => {

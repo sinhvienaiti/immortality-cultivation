@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: s sha256 18aac576c25c @24/12/2026 (approved; only paths and loaders changed unless a comment says otherwise).
 /** Parts of the elemental gathering library (Claude, 23/12/2026). Every main shape has a real body: ray-marched volumes that shade themselves,
  * round limbs (ropes, roots, streams), solid pieces that fly to a slot on the blade, spires that break out of the ground, sheets of liquid.
@@ -11,7 +12,7 @@ const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** 64³ tileable: R smooth fbm, G billows (1 on the bumps, 0 in the creases), B fine billows, A ridged threads. Built once. */
 let grain3: THREE.Data3DTexture | null = null;
 export function volumeNoise(): THREE.Data3DTexture {
-  if (grain3) return grain3;
+  if (grain3) return forMatch(grain3);
   const S = 64, px = new Uint8Array(S ** 3 * 4), perm = new Uint8Array(512);
   { let s = 977; const a = Array.from({ length: 256 }, (_, i) => i); for (let i = 255; i > 0; i--) { s = s * 16807 % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j]!, a[i]!]; } for (let i = 0; i < 512; i++) perm[i] = a[i & 255]!; }
   const h3 = (x: number, y: number, z: number, n: number) => perm[perm[perm[((x % n) + n) % n]! + ((y % n) + n) % n]! + ((z % n) + n) % n]!;
@@ -39,7 +40,7 @@ export function volumeNoise(): THREE.Data3DTexture {
   }
   const t = new THREE.Data3DTexture(px, S, S, S);
   t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
-  return grain3 = t;
+  return forMatch(grain3 = t);
 }
 
 /** Shared by every shader here. `env` is a dark studio: a high soft window, a low warm floor and the element's own light, so wet and polished matter has something to mirror. */
@@ -110,7 +111,11 @@ export class Volume {
       void shade(vec3 p, float den, float crease, float depth, float sun, out vec3 e, out vec3 s, out float k) { ${shade} }
       void main() {
         vec3 ro = cameraPosition, rd = normalize(vW - ro), inv = 1. / rd, t0 = (uMin - ro) * inv, t1 = (uMax - ro) * inv, lo = min(t0, t1), hi = max(t0, t1);
-        float t = max(max(lo.x, lo.y), max(lo.z, 0.)), end = min(hi.x, min(hi.y, hi.z)); vec4 acc = vec4(0.);
+        float t = max(max(lo.x, lo.y), max(lo.z, 0.)), end = min(hi.x, min(hi.y, hi.z));
+        #ifdef SPLIT_DISTANCE
+        float surfaceT = end;
+        #endif
+        vec4 acc = vec4(0.);
         t += uStep * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
         for (int i = 0; i < ${steps}; i++) {
           if (t > end || acc.a > .985) break;
@@ -119,8 +124,15 @@ export class Volume {
           float crease = 1. - smoothstep(.36, .72, bump), den = clamp(-d / (uStep * 1.6), 0., 1.), keep = bump, keep2 = soft;
           float sun = clamp(.22 + 1.05 * (field(p + vec3(-.80, .34, -.49) * uStep * 2.4) - d) / (uStep * 2.4), 0., 1.) * (.25 + .75 * smoothstep(.34, .70, keep)); bump = keep; soft = keep2;
           vec3 e, s; float k; shade(p, den, crease, -d, sun, e, s, k);
-          float a = (1. - exp(-den * k * uDense * uStep)) * smoothstep(1.6, 3.2, distance(p.xz, uHero.xz)); acc.rgb += (1. - acc.a) * (e + s) * a; acc.a += (1. - acc.a) * a * step(.0001, k); t += uStep;
+          float a = (1. - exp(-den * k * uDense * uStep)) * smoothstep(1.6, 3.2, distance(p.xz, uHero.xz)); acc.rgb += (1. - acc.a) * (e + s) * a; acc.a += (1. - acc.a) * a * step(.0001, k);
+          #ifdef SPLIT_DISTANCE
+          if (acc.a > .08) surfaceT = min(surfaceT, t);
+          #endif
+          t += uStep;
         }
+        #ifdef SPLIT_DISTANCE
+        gl_FragDepth = surfaceT / 1024.;
+        #endif
         gl_FragColor = acc * uGain;
       }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = order; this.mesh.visible = false; this.mesh.name = "gather-volume"; parent.add(this.mesh);

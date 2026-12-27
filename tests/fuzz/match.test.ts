@@ -19,14 +19,15 @@ it("checks 40 seeded matches with saved inputs and world/local replay hashes", a
     1821, 1641, 964, 784, 1778, 783, 2013, 1951, 22, 2208,
   ];
   expect(new Set(sample).size).toBe(40);
-  // Use the same native Node runner as the long campaign. Split by parity
-  // to balance the two longer co-op games without blocking Vitest's event loop.
-  await Promise.all([0, 1].map(async lane => {
-    const indices = sample.filter((_, i) => i % 2 === lane);
-    const { stdout } = await promisify(execFile)(process.execPath,
-      ["--import", "tsx", "scripts/fuzz/match.ts", "--indices", ...indices.map(String)],
-      { encoding: "utf8", timeout: 29_500 });
-    const rows = stdout.trim().split("\n").map(line => JSON.parse(line) as ReturnType<typeof play>);
+  // One native runner keeps the simulation hot for both disjoint batches.
+  // Preserve both order/length checks, including any extra lines at the end.
+  const batches = [0, 1].map(lane => sample.filter((_, i) => i % 2 === lane));
+  const { stdout } = await promisify(execFile)(process.execPath,
+    ["--import", "tsx", "scripts/fuzz/match.ts", "--indices", ...batches.flat().map(String)],
+    { encoding: "utf8" });
+  const all = stdout.trim().split("\n").map(line => JSON.parse(line) as ReturnType<typeof play>);
+  for (const [lane, indices] of batches.entries()) {
+    const rows = lane === 0 ? all.slice(0, indices.length) : all.slice(batches[0]!.length);
     expect(rows.map(row => row.index)).toEqual(indices);
     for (const row of rows) {
       expect(row.end).not.toBe("quit");
@@ -35,8 +36,8 @@ it("checks 40 seeded matches with saved inputs and world/local replay hashes", a
       expect(row.noise / row.total).toBeLessThanOrEqual(.30);
       expect(row.hash.split("/")).toHaveLength(row.seats + 1);
     }
-  }));
-}, 30_000);
+  }
+});
 
 it("injects noise even before an early retreat", () => {
   const row = play(scenario(1263), "scripts/fuzz/retreat-" + process.pid + ".json");
@@ -109,4 +110,4 @@ it("returns to defend the heart when a wave stops progressing", () => {
   const row = play(scenario(1552), "scripts/fuzz/heart-" + process.pid + ".json");
   expect(row.end).not.toBe("quit");
   expect(row.active).toBeLessThanOrEqual(90_000);
-}, 15_000);
+});

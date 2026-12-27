@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
 import { showPath } from "../../src/ui/path-screen";
@@ -51,7 +52,7 @@ it("offers retry and back on a failed study load", async () => {
   const { win, host } = setup();
   const back = vi.fn(), retry = vi.fn();
   const screen = showGarden(host, Promise.reject(Error("offline")), back, retry);
-  await vi.waitFor(() => expect(host.textContent).toContain("Words unavailable"));
+  await waitForReady(() => expect(host.textContent).toContain("Words unavailable"));
   const buttons = [...host.querySelectorAll("button")];
   expect(buttons.map(b => b.textContent)).toContain("Try again");
   buttons.find(b => b.textContent === "Try again")!.click();

@@ -1,9 +1,12 @@
+import { SHOWN_PER_HP } from "../../src/view/damage-compile";
+import { waitForReady } from "../limits";
 /** One row per skill: what the game loads, whom an event reaches, what the hero does (skills3-ingame B6). */
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import type { SimEvent, SkillId, World } from "../../src/content/types";
 import { SKILL_REGISTRY } from "../../src/content/data/skill-registry";
+import { mToU } from "../../src/sim/fixed";
 import { SKILL_AUDIO } from "../../src/audio/skill-sounds";
 import { createFx, type FxDeps } from "../../src/view/fx";
 import type { Renderer3D } from "../../src/view/renderer";
@@ -37,7 +40,6 @@ const world = (skills: readonly string[] | null, tick = 10, more: object = {}): 
   ({ tick, phase: "wave", header: { mode: "survival", skillMode: "slots" }, seats: [{ loadout: skills ? { skills, slot4: "lac-kiem-tran" } : {}, runCards: [] }], beasts: { list: [] }, ...more }) as unknown as World;
 const info = { dt: 1 / 60, worldDt: 1 / 60, alpha: .5, now: 100, local: {} } as unknown as FrameInfo;
 const fxEvent = (skill: SkillId, stage: string): SimEvent => ({ type: "skill-fx", tick: 10, seat: 0, skill, stage, x: 0, z: 0, toX: 0, toZ: 1, count: 1 }) as unknown as SimEvent;
-const views = (fx: ReturnType<typeof make>["fx"]): boolean => fx.skillFx("lac-kiem-tran") !== null;
 function make(show: () => void = () => {}) {
   vi.stubGlobal("document", {});
   const scene = new THREE.Scene(), spark = vi.fn(), part = () => ({ show, spark, puff() {}, volley: () => 0, update() {}, dispose() {}, clear() {}, field: null, live: 0, ready: Promise.resolve() });
@@ -47,7 +49,7 @@ function make(show: () => void = () => {}) {
   vi.spyOn(SwordFxBridge.prototype, "ready").mockResolvedValue();
   return { fx: createFx(renderer, { deps: { hitFx: part, damageNumbers: part, inkSmoke: part, swords: part } as unknown as FxDeps }), spark };
 }
-const settle = async (fx: ReturnType<typeof make>["fx"], w: World) => { fx.onEvents([], w); await vi.waitFor(() => { for (const id of ids(fx)) expect(fx.skillFx(id)!.inner !== null || SKILL_VIEWS[id].create.name === "quiet").toBe(true); }); };
+const settle = async (fx: ReturnType<typeof make>["fx"], w: World) => { fx.onEvents([], w); await waitForReady(() => { for (const id of ids(fx)) expect(fx.skillFx(id)!.inner !== null || SKILL_VIEWS[id].create.name === "quiet").toBe(true); }); };
 const ids = (fx: ReturnType<typeof make>["fx"]): SkillId[] => (Object.keys(SKILL_VIEWS) as SkillId[]).filter(id => fx.skillFx(id) !== null);
 
 describe("skill rows", () => {
@@ -117,9 +119,9 @@ describe("fx.ts loops over the rows", () => {
     let now = 0; vi.spyOn(performance, "now").mockImplementation(() => now);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined), { fx } = make(), w = world(["lac-kiem-tran", "hoi-kiem-ho-than", "van-kiem", "thien-ha-kiem-vu"]);
     log.fail.add("lac-kiem-tran"); fx.onEvents([], w);
-    await vi.waitFor(() => expect(fx.skillFx("lac-kiem-tran")).toBeNull()); expect(warn).toHaveBeenCalled(); expect(log.calls).toContainEqual(["lac-kiem-tran", "dispose"]);
+    await waitForReady(() => expect(fx.skillFx("lac-kiem-tran")).toBeNull()); expect(warn).toHaveBeenCalled(); expect(log.calls).toContainEqual(["lac-kiem-tran", "dispose"]);
     log.fail.clear(); now = 1000; await settle(fx, w); expect(fx.skillFx("lac-kiem-tran")).not.toBeNull(); fx.dispose();
-    log.calls.length = 0; const late = make().fx; late.onEvents([], w); late.dispose(); await new Promise(r => setTimeout(r, 20));
+    log.calls.length = 0; const late = make().fx; late.onEvents([], w); late.dispose(); await vi.dynamicImportSettled();
     expect(log.calls.filter(c => c[1] === "new")).toEqual([]);
   });
 
@@ -128,10 +130,16 @@ describe("fx.ts loops over the rows", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined), { fx } = make(), w = world(["lac-kiem-tran", "hoi-kiem-ho-than", "van-kiem", "thien-ha-kiem-vu"]);
     const tries = (): number => log.calls.filter(c => c[0] === "lac-kiem-tran" && c[1] === "new").length, made: number[] = [];
     log.fail.add("lac-kiem-tran");
-    for (let frame = 0; frame <= 40 * 10; frame++) { now = frame * 100; const before = tries(); fx.onEvents([], w); for (let i = 0; i < 40 && (views(fx) || i < 3); i++) await new Promise(r => setTimeout(r, 0)); if (tries() > before) made.push(now); }
+    for (let frame = 0; frame <= 40 * 10; frame++) {
+      now = frame * 100;
+      const before = tries();
+      fx.onEvents([], w);
+      await vi.dynamicImportSettled();
+      if (tries() > before) made.push(now);
+    }
     expect(made).toEqual([0, 1000, 3000, 7000, 15000]);
     expect(warn).toHaveBeenCalledTimes(5); expect(fx.skillFx("van-kiem")).not.toBeNull();
-    log.fail.clear(); fx.preload!(w).catch(() => { /* the bridge needs a real document */ }); await vi.waitFor(() => expect(tries()).toBe(6)); await settle(fx, w);
+    log.fail.clear(); fx.preload!(w).catch(() => { /* the bridge needs a real document */ }); await waitForReady(() => expect(tries()).toBe(6)); await settle(fx, w);
     expect(fx.skillFx("lac-kiem-tran")).not.toBeNull(); fx.dispose();
   });
 
@@ -141,16 +149,18 @@ describe("fx.ts loops over the rows", () => {
     log.live.clear(); expect(fx.releaseUnused(next)).toBe(true); expect(fx.skillFx("frost-lance")).toBeNull(); expect(fx.releaseUnused(next)).toBe(true); fx.dispose();
   });
 
-  it("adds Myriad Swords' volley up in half-second beats, at the sword that hurt most; the great blow has its own number", async () => {
+  it("keeps each Myriad Swords target through the volley and great sword", async () => {
     const show = vi.fn(), { fx } = make(show), one = world(["frost-lance", "hoi-kiem-ho-than", "nguyet-nhan-lien-hoan", "van-kiem"]), w = (tick: number): World => Object.assign(one, { tick });
     const land = (tick: number, k: number, x: number, ...hits: number[]): SimEvent[] => [
       { type: "skill-fx", skill: "van-kiem", stage: "van-impact", tick, seat: 0, x: 0, z: 0, toX: 0, toZ: 0, count: 0, van: { stage: "van-impact", castId: 7, castTick: 0, k, x: x * 1000, z: -8000 } } as unknown as SimEvent,
       ...hits.map((amount, i) => ({ type: "hit", skill: "van-kiem", tick, beast: { slot: i, serial: i }, amount, source: "slot5", seat: 0, grade: "perfect", tier: 2, x: 0, z: 0 }) as unknown as SimEvent)];
-    const shown = () => show.mock.calls.map(c => [c[1], c[2]]);
-    fx.onEvents([...land(126, 0, 1, 10), ...land(141, 1, 2, 30, 20), ...land(156, 2, 3, 15)], w(157)); fx.frame(w(156), info); expect(shown()).toEqual([]);
-    fx.onEvents(land(163, 3, 4, 5), w(164)); fx.frame(w(164), info); expect(shown()).toEqual([[75, 2]]);
-    fx.onEvents(land(315, 26, 6, 100, 50), w(316)); fx.frame(w(316), info); expect(shown()).toEqual([[75, 2], [5, 4], [150, 6]]);
-    expect(show.mock.calls[2]![6]).toBeGreaterThan(show.mock.calls[0]![6]); expect(new Set(show.mock.calls.map(c => c[0])).size).toBe(3); fx.dispose();
+    fx.onEvents([...land(126, 0, 1, 10), ...land(141, 1, 2, 30, 20), ...land(156, 2, 3, 15)], w(157));
+    fx.onEvents(land(163, 3, 4, 5), w(164));
+    fx.onEvents(land(315, 26, 6, 100, 50), w(316));
+    expect(show.mock.calls.filter(c=>c[8]!==6).map(c=>[c[0],c[1] / SHOWN_PER_HP])).toEqual([[0,10],[0,30],[1,20],[0,15],[0,5],[0,100],[1,50]]);
+    expect(show.mock.calls.filter(c=>c[8]===6).at(-1)?.[1]).toBe(230 * SHOWN_PER_HP);
+    expect(new Set(show.mock.calls.map(c=>c[7])).size).toBe(1);
+    fx.dispose();
   });
 
   it("lets a skill on stage move the camera and play out after a win; a clear drops what it asked of the stage", async () => {
@@ -166,6 +176,26 @@ describe("fx.ts loops over the rows", () => {
     expect(fx.skillStage.dim.levels).toEqual({ light: 1, props: 1, sky: 1, grade: 0, ward: 1 }); expect(fx.skillStage.lamps.lights.every(l => l.intensity === 0)).toBe(true);
     fx.dispose();
   });
+});
+
+it("fires the soul swords from a Clear sentence's cast origin without a soul-word", () => {
+  const fire = vi.fn(), from = new THREE.Vector3();
+  const bridge = Object.create(SwordFxBridge.prototype) as SwordFxBridge;
+  const strike = { actionId: 7, seat: 0, source: "slot1", tick: 16, at: { x: 0, z: 0 }, to: { x: mToU(6), z: 0 } };
+  const w = world(null, 10, { header: { souls: 1 }, skills: { strikes: [strike] } });
+  Object.assign(bridge, {
+    enabled: true, options: { seat: 0, reduced: () => false }, targets: {}, pending: [], rain: {},
+    souls: [{ ready: true, from, fx: { fire, update() {} } }], nextSoul: 0,
+    sampleCaster() {}, yieldBackdrop() {}, activity: new SkillActivity(), renderer: {},
+    fx: { updateWorld(_: number, draw: () => void) { draw(); }, rainWorld() {} },
+    screen: { advance() {}, update() {} }, aura: { begin() {}, end() {} }, stage: { begin() {}, update() {} },
+    ground: { update() {} }, marks: { update() {} }, seen: [], wasSeen: [],
+  });
+  bridge.onEvents([{ type: "cast", state: "resolved", tick: 10, seat: 0, slot: 1, actionId: 7,
+    wordId: "golden-4", origin: { x: mToU(2), z: mToU(-3) } }], w);
+  bridge.frame(w, info, {} as Parameters<SwordFxBridge["frame"]>[2]);
+  expect(fire).toHaveBeenCalledWith(expect.objectContaining({ fromX: 2, fromZ: -3, hits: [.1] }));
+  expect(from).toMatchObject({ x: 2, z: -3 });
 });
 
 describe("the idle ward yields (bridge)", () => {

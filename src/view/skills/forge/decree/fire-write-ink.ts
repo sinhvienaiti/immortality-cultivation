@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/fire-write-r5/r5-src/fire-write-ink.ts sha256 e26a84133fd0 @25/12/2026 (adapted for the game field and clock).
 /** Hoa Tu Quyet (round 2, 25/12/2026): the character, its clock and its map.
  *
@@ -93,7 +94,7 @@ export const MAP = { x: 0, z: -4.5, side: 37 } as const;
 let maps: { edge: THREE.DataTexture; along: THREE.DataTexture } | null = null;
 /** Seen from above, one channel a stroke: `edge` metres to its edge, `along` metres along it. */
 export function inkMaps() {
-  if (maps) return maps;
+  if (maps) { forMatch(maps.edge); forMatch(maps.along); return maps; }
   const S = 368, D = new Uint16Array(S * S * 4), U = new Uint16Array(S * S * 4), half = THREE.DataUtils.toHalfFloat;
   for (let y = 0, o = 0; y < S; y++)
     for (let x = 0; x < S; x++)
@@ -108,7 +109,7 @@ export function inkMaps() {
     t.needsUpdate = true;
     return t;
   };
-  return (maps = { edge: make(D), along: make(U) });
+  return (maps = { edge: forMatch(make(D)), along: forMatch(make(U)) });
 }
 /** Uniforms every part of the skill shares. */
 export const inkUniforms = () => ({

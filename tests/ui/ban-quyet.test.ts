@@ -85,7 +85,7 @@ describe("the Bàn Quyết view", () => {
     expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "typing", typed: 1, text });
     vi.mocked(resolveCast).mockReturnValue(false);
     typeWord(fx.world, text.slice(1));
-    expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "held", text, note: "Waiting for target" });
+    expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "held", text, note: "No target yet" });
     vi.mocked(resolveCast).mockReturnValue(true);
     fx.world.tick += 1;
     stepWords(fx.world);

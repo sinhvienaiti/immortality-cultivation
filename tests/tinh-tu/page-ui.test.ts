@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 import { startTinhTu } from "../../src/tinh-tu/ui/page";
@@ -11,6 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 async function openHall() {
   const dom = new JSDOM("<body></body>", { url: "http://localhost/tinh-tu.html?seed=7&wpm=35", pretendToBeVisual: true });
   const win: Window = dom.window;
+  vi.spyOn(win.performance, "now").mockReturnValue(1000);
   const doc = win.document;
   let frame: FrameRequestCallback;
   const request = vi.fn((f: FrameRequestCallback) => { frame = f; return 1; });
@@ -23,7 +25,7 @@ async function openHall() {
   };
   startTinhTu(doc);
   const primary = () => doc.querySelectorAll<HTMLElement>('[data-tier="primary"]');
-  await vi.waitFor(() => expect(primary()).toHaveLength(1));
+  await waitForReady(() => expect(primary()).toHaveLength(1));
   function mantra() {
     key("Enter");
     const words = Array.from(doc.querySelectorAll<HTMLElement>(".tt-kq li"), e => e.dataset.word!);
@@ -52,7 +54,7 @@ it("shows the learning record notice only for portal records", async () => {
   try {
     const { win, doc } = await openHall();
     try {
-      expect(doc.querySelector(".tt-source")?.textContent).toBe("Your learning record is in use.");
+      expect(doc.querySelector(".tt-source")?.textContent).toBe("Using your learning history.");
     } finally { win.close(); }
   } finally { lookup.mockRestore(); }
 });
@@ -166,7 +168,7 @@ it("offers only the return action after a review session", async () => {
     key("Digit4"); key("Enter");
     expect(doc.querySelector(".tt-session")).toBeTruthy();
     finish();
-    expect(primary()[0]!.textContent).toBe("Return to Meditation Hall");
+    expect(primary()[0]!.textContent).toBe("Meditation Hall");
     expect(doc.querySelector('[data-tier="secondary"]')).toBeNull();
     primary()[0]!.click();
     expect(doc.querySelector(".tt-home")).toBeTruthy();

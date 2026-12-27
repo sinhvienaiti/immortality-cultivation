@@ -69,7 +69,7 @@ export const BATTLE_BAR_CSS = `
     top:auto; bottom:6px; left:calc(6px + var(--disc) / 2); right:auto; transform:translateX(-50%);
     font-size:var(--label); color:var(--th-keycap-ink); background:var(--th-keycap-paper); border-radius:8px; z-index:2;
   }
-  & .is-typing .ic-bq__letter.is-done::after {
+  & .is-typing .ic-bq__word:not(.keeps-letters) .ic-bq__letter.is-done::after {
     content:""; position:absolute; visibility:visible; inset:auto 0 0; height:3px;
     background:var(--hud-jade);
   }

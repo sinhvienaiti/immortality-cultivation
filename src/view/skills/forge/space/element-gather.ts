@@ -58,6 +58,7 @@ export interface Look {
 /** What an act sees of the moment: k 0…1 through the gathering, fill = heat climbed up the blade, pulse = the swell's beat, held = the breath, live = 1 − held. */
 export interface Moment { t: number; k: number; swell: number; fill: number; pulse: number; held: number; live: number; p: THREE.Vector3; d: THREE.Vector3; L: number; hub: THREE.Vector3; tip: THREE.Vector3; butt: THREE.Vector3; gain: number }
 export interface Act {
+  readonly apart?: readonly THREE.Scene[];
   plan(s: Stage): void;
   charge(m: Moment, s: Stage): void;
   burst(age: number, s: Stage): void;

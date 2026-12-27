@@ -36,7 +36,7 @@ describe("Tidebreaker on the game's field", () => {
       expect(u.uWallOn!.value).toBe(0); for (const c of seen) { const x = (c.x - mid.x) / WATER_SCALE, z = (c.z - mid.z) / WATER_SCALE; expect(Math.hypot(x, z)).toBeLessThan(74); expect(Math.abs(x)).toBeLessThan(box.max.x); expect(z).toBeGreaterThan(box.min.z); }
       const sword = new THREE.Vector3(HERO.x, 0, HERO.z - TIDEBREAKER.effect.minMm / 1000), far = Math.max(...seen.map(c => c.distanceTo(sword))) / WATER_SCALE; let hole = 0; to(tickOf(LEFT) + 80, () => { if (sea.visible) hole = (u.uHole!.value as THREE.Vector4).x; }); expect(sea.visible).toBe(false); expect(hole).toBeGreaterThan(far - 1);
     }
-  }, 60_000);
+  });
 
   it("works out what will fly over the first second instead of in one frame, and has all of it before it is due", async () => {
     const { view, start, to } = await field(), left = () => (view.inner as { film: { tasks: unknown[] } }).film.tasks.length; start(); expect(left()).toBeGreaterThan(20); to(tickOf(MEETS) - 6); expect(left()).toBe(0);
@@ -57,7 +57,7 @@ describe("Tidebreaker on the game's field", () => {
     const whole = () => { expect(disc.visible).toBe(true); expect([foeMesh.renderOrder, other.renderOrder]).toEqual([0, 1]); expect(lamps.lights.every(l => l.intensity === 0)).toBe(true); expect(dims.at(-1)).toBe(1); expect(scene.getObjectByName("water-sword")!.visible).toBe(false); scene.getObjectByName("open-scatter")!.children.forEach((o, i) => expect((o as THREE.InstancedMesh).instanceMatrix.array).toEqual(plants[i])); };
     for (const age of [20, tickOf(MEETS), tickOf(HIT) + 1, tickOf(BLOW) + 40, tickOf(TURN) + 40, tickOf(MEND) + 20]) { start(); to(age); view.clear(false); whole(); }
     start(); to(tickOf(BLOW) + 6); expect(lamps.lights.some(l => l.intensity > 0)).toBe(true); to(tickOf(END) + 2); whole();
-  }, 60_000);
+  });
 
   it("only bends the picture of a foe: the sea lifts him, he is drawn home when it is over, and the rules' place is never touched", async () => {
     const { start, to } = await field(), foe = { slot: 4, serial: 9, species: "phong-lang" } as unknown as BeastState, drawn = (): CrowdInstance => ({ x: 4, y: 0, z: -30, heading: 0, clip: 0, clipTime: 0, flash: 0, squash: 1, dissolve: 0, tint: 0, size: 1.25, lift: 0, lean: 0, knockX: 0, knockZ: 0 }); let high = 0, aside = 0; start();

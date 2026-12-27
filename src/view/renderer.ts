@@ -13,9 +13,11 @@
  * sub-budgets) live in rules.ts TT_BUDGETS; this file draws, it judges nothing.
  * Owner: Lane 1 (milestone 1a).
  */
+import { disposePrivate } from "./match-resources";
 import { releaseBladeMaterials } from "./blade-cache";
 import { sharedFile } from "./shared-files";
 import * as THREE from "three";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { OPEN_ARENA } from "../content/open-arena";
 import { primeBasis } from "./basis-pool";
 import { enableKtx2 } from "../kit/three/model-loader";
@@ -240,6 +242,51 @@ export const IC_LIGHTS: StageLights = {
 
 /** Indigo mist behind the field; the fog fades the far edge a little (distance mist, canon §21.1). */
 export const BACKGROUND = "#b9c0c4";
+// r170 adds the upsampled bloom into the scene with SRC_ALPHA, ONE.
+// When OutputPass reads it next, do that addition in linear HDR before
+// the same tone mapping. Keep the separate blend for masks, MSAA and FX.
+function fuseBloom(stage: Stage3D): OutputPass | undefined {
+  const { bloom, composer } = stage;
+  if (!bloom.fsQuad) return;
+  const output = composer.passes.find(p => p instanceof OutputPass);
+  if (!output) return;
+  const combined = new OutputPass();
+  const source = "gl_FragColor = texture2D( tDiffuse, vUv );";
+  const mat = combined.material;
+  const sampler = "uniform sampler2D tDiffuse;";
+  if (!mat.fragmentShader.includes(source) || !mat.fragmentShader.includes(sampler)) {
+    combined.dispose();
+    return;
+  }
+  mat.uniforms.tBloom = { value: bloom.renderTargetsHorizontal[0]!.texture };
+  mat.fragmentShader = mat.fragmentShader
+    .replace(sampler, "uniform sampler2D tDiffuse, tBloom;")
+    .replace(source, source + `
+      vec4 glow = texture2D(tBloom, vUv);
+      gl_FragColor += glow * glow.a;`);
+  let fused = false;
+  const quad = bloom.fsQuad, draw = quad.render.bind(quad), render = output.render.bind(output);
+  quad.render = renderer => {
+    if (quad.material !== bloom.blendMaterial) return draw(renderer);
+    const target = renderer.getRenderTarget();
+    if (!bloom.renderToScreen && target?.samples === 0 && !target.stencilBuffer) {
+      const passes = composer.passes;
+      let i = passes.indexOf(bloom) + 1;
+      while (i < passes.length && !passes[i]!.enabled) i++;
+      if (passes[i] === output) { fused = true; return; }
+    }
+    fused = false;
+    draw(renderer);
+  };
+  output.render = (...args) => {
+    if (!fused) return render(...args);
+    fused = false;
+    combined.renderToScreen = output.renderToScreen;
+    combined.render(...args);
+  };
+  return combined;
+}
+
 /** Bloom only for HDR light (threshold 1): emissive, additive effects. scene-dim.ts grades it while a sword skill plays, from these values and back to them. */
 const BLOOM = { strength: 0.55, radius: 0.4, threshold: 1 } as const;
 
@@ -250,15 +297,15 @@ function gpuString(renderer: THREE.WebGLRenderer): string {
 }
 
 function disposeMaterial(material: THREE.Material): void {
-  for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
-  material.dispose();
+  for (const value of Object.values(material)) if (value instanceof THREE.Texture) disposePrivate(value);
+  disposePrivate(material);
 }
 
-/** Everything under `root`: geometries, materials and their textures (shared ones are disposed once, harmlessly). */
+/** Release the scene’s private resources. The stage, arena and blade cache own their shared objects. */
 export function disposeTree(root: THREE.Object3D): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (mesh.geometry !== undefined) mesh.geometry.dispose();
+    if (mesh.geometry !== undefined) disposePrivate(mesh.geometry);
     const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
     if (material === undefined) return;
     for (const one of Array.isArray(material) ? material : [material]) disposeMaterial(one);
@@ -340,7 +387,9 @@ export function createRenderer(host: HTMLElement, quality: Quality, highMsaa?: 2
   // Each bloom intermediate receives a full-screen quad and never tests scene
   // depth. Only the main scene targets and actor masks need their depth buffers.
   const bloom = stage.bloom;
+  let fusedOutput: OutputPass | undefined;
   if (bloom) {
+    fusedOutput = fuseBloom(stage);
     bloom.renderTargetBright.depthBuffer = false;
     for (const target of bloom.renderTargetsHorizontal) target.depthBuffer = false;
     for (const target of bloom.renderTargetsVertical) target.depthBuffer = false;
@@ -516,6 +565,7 @@ export function createRenderer(host: HTMLElement, quality: Quality, highMsaa?: 2
       edgePan.dispose();
       disposeTree(stage.scene);
       releaseBladeMaterials();
+      fusedOutput?.dispose();
       stage.dispose();
       if (ownCanvas) {
         gl.forceContextLoss();

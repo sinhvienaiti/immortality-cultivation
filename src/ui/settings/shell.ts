@@ -1,18 +1,19 @@
 import { QUICK_PREVIEW_THROTTLE_MS, type QuickSettingsOptions, type QuickValue } from "../../kit/ui/quick-settings";
 import { createKeyedThrottle } from "../../kit/ui/quick-settings/logic";
 import { bindingsFor } from "../../app/input-router";
-import type { SettingsV1, LetterEffectSetting } from "../../app/storage";
+import { CALM, LIVELY, type SettingsV1, type LetterEffectSetting } from "../../app/storage";
 import type { Preset } from "../../content/types";
 import { keyLegend, menuIcon } from "../key-legend";
 import { el, keyCap } from "../skin";
 import { rankMark, RANKS } from "../theme/rank";
 import { watchScrollEdges } from "../theme/art-css";
-import { ACTION_LABELS, ControlsModel, keyFor, REMAPPABLE, type Keymap } from "./model";
+import { ACTION_LABELS, ControlsModel, keyFor, type Keymap } from "./model";
 import { cycle, difficulty, rows, TABS, type Row, type Tab } from "./rows";
 import { wordPreview } from "./preview";
 
 export interface GameOptions extends QuickSettingsOptions {
   readSettings?: () => SettingsV1;
+  souls?: () => boolean;
   onKeys?: (map: Keymap) => void;
   onPace?: () => void;
   onDifficulty?: (preset: Preset) => void;
@@ -41,7 +42,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   const map = () => read()?.keymap ?? {};
   const live = (typeof options.context === "function" ? options.context() : options.context) !== "title";
   const audio = createKeyedThrottle(group=>options.onPreview?.(group), QUICK_PREVIEW_THROTTLE_MS);
-  const keys = new ControlsModel(()=>({keymap:map()}), keymap=>{ options.onKeys?.(keymap); refresh(); });
+  const keys = new ControlsModel(()=>({keymap:map()}), keymap=>{ options.onKeys?.(keymap); refresh(); }, options.souls?.());
   let preview: ReturnType<typeof wordPreview> | undefined;
   let tab = initial;
   let list: Row | undefined;
@@ -62,9 +63,9 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     if (tab === "accessibility") {
       const ranks = el(doc,"div","ic-ranks");
       ranks.append(...RANKS.map(rank => rankMark(doc, rank)));
-      card.append(el(doc,"p","ic-ranks-title","Rank by petal count"), ranks);
+      card.append(el(doc,"p","ic-ranks-title","Petals show rank"), ranks);
     }
-    if (settings && ["wordStyle","letterEffect","letterTattoo","typingFx"].includes(row.id)) {
+    if (settings && ["wordStyle","letterEffect","livingText","letterTattoo","typingFx"].includes(row.id)) {
       preview ??= wordPreview(host.closest<HTMLElement>(".kit-qs__dialog") ?? host, settings, options.onLetterDeparture);
       preview.show(card,{...settings,[row.id]:current});
     }
@@ -103,6 +104,10 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     const choices = Object.keys(row.choices!);
     const selected = String(value(row.id));
     for (const choice of choices) {
+      if (row.id === "livingText") {
+        if (choice === CALM[0]) content.append(el(doc,"h3","","Calm"));
+        if (choice === LIVELY[0]) content.append(el(doc,"h3","","Lively"));
+      }
       const b = button(row,row.choices![choice]!,()=>{
         if (selected !== choice) change(row,choice);
         if (root.isConnected) returnTo(row);
@@ -115,7 +120,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function drawKeys(row: Row) {
     const group = el(doc,"div","ic-bindings");
     group.dataset.setting = row.id;
-    [...REMAPPABLE, null].forEach((action,i)=>{
+    [...keys.actions, null].forEach((action,i)=>{
       const label = action === "escape" ? "Unlock, pause" : action ? ACTION_LABELS[action] : "Reset to defaults";
       const b = button(row,label,()=>{
         keys.keyCursor = i;
@@ -186,7 +191,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
       if (row.id === "preset" && live) b.append(el(doc,"small","","Changes restart the run"));
     } else if (!options.onPace) {
       b.setAttribute("aria-disabled","true");
-      b.append(menuIcon(doc,"state-lock"),el(doc,"small","","Available in a run"));
+      b.append(menuIcon(doc,"state-lock"),el(doc,"small","","During play only"));
     }
   }
   function draw() {

@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -164,7 +165,7 @@ describe("Ice Meteor Rain v13 in the game", () => {
     const world = (tick: number, third: string): World => ({ tick, phase: "wave", header: { mode: "survival" }, seats: [{ loadout: { skills: ["nhat-tuyen-xuyen-van", "thien-ha-kiem-vu", third, "lac-kiem-tran"] }, runCards: [] }], beasts: { list: [] } }) as unknown as World;
     const lights = (): number => { let n = 0; scene.traverseVisible(o => { if (o instanceof THREE.Light) n += 1; }); return n; }, before = lights(), seen = new Set<number>();
     const lit = (): number => { let sum = 0; scene.traverse(o => { if (o instanceof THREE.PointLight) sum += o.intensity; }); return sum; };
-    fx.onEvents([], world(990, "frost-lance")); await vi.waitFor(() => { expect(fx.skillFx("frost-lance")?.inner).toBeTruthy(); });
+    fx.onEvents([], world(990, "frost-lance")); await waitForReady(() => { expect(fx.skillFx("frost-lance")?.inner).toBeTruthy(); });
     await (fx.skillFx("frost-lance") as unknown as { ready: Promise<void> }).ready; seen.add(lights());
     let peak = 0;
     fx.onEvents([{ type: "skill-fx", tick: 1000, seat: 0, skill: "frost-lance", stage: "frost-charge", x: 0, z: 0, toX: 0, toZ: 0, count: 0, frost: charge() } as unknown as SimEvent], world(1000, "frost-lance"));
@@ -214,20 +215,37 @@ describe("Ice Meteor Rain v13 in the game", () => {
     skill.dispose();
   });
 
-  it("shakes like the lab: contacts from the sim, launches from the picture, one hit-stop", async () => {
+  // Capture the solo control once. Cache numbers and digests only, never
+  // retain a live skill or renderer across the per-test loader teardown.
+  let solo: ReturnType<typeof recordSolo> | undefined;
+  async function recordSolo() {
     const { skill, calls } = await makeSkill(), camera = labCamera();
     skill.charge(charge(0));
-    expect(calls.splice(0)).toEqual([["dark", .2, darkSeconds(494 / 60)]]);
+    const dark = calls.splice(0);
+    let frame500 = "";
     const at: number[] = [];
-    for (let tick = 0; tick < 671; tick += 1) { skill.update(tick + 1, 0, camera); if (calls.splice(0).some(c => c[0] === "slam" && c[1] === 0 && c[2] === 2.1)) at.push(tick); }
-    expect(at.slice(0, 5)).toEqual([69, 109, 146, 180, 211]); expect(Math.abs(at[5]! - 448)).toBeLessThanOrEqual(1); expect(at).toHaveLength(6);
+    for (let tick = 0; tick < 671; tick += 1) {
+      skill.update(tick + 1, 0, camera);
+      if (tick === 500) frame500 = digest(skill.casts[0]!);
+      if (calls.splice(0).some(c => c[0] === "slam" && c[1] === 0 && c[2] === 2.1)) at.push(tick);
+    }
+    const idle = digest(skill.casts[1]!);
     skill.impact({ k: 0, castId: 0 }); skill.impact({ k: 6, castId: 0 }); skill.impact({ k: FINISH, castId: 0 });
-    expect(calls.splice(0)).toEqual([["slam", 0, 6.5, .16, .10], ["punch", .009, .12], ["rumble", 4.2, .075], ["slam", 70, 18, .46, .37], ["punch", .046, .34]]);
+    const impacts = calls.splice(0);
     skill.setReduced(true); calls.length = 0;
     skill.charge(charge(2000)); for (let tick = 2000; tick < 2460; tick += 1) skill.update(tick + 1, 0, camera);
     skill.impact({ k: 0, castId: 0 }); skill.impact({ k: 6, castId: 0 }); skill.impact({ k: FINISH, castId: 0 });
-    expect(calls).toEqual([["slam", 70, 0]]);
+    const reduced = calls.slice();
     skill.dispose();
+    return { dark, at, impacts, reduced, frame500, idle };
+  }
+
+  it("shakes like the lab: contacts from the sim, launches from the picture, one hit-stop", async () => {
+    const { dark, at, impacts, reduced } = await (solo ??= recordSolo());
+    expect(dark).toEqual([["dark", .2, darkSeconds(494 / 60)]]);
+    expect(at.slice(0, 5)).toEqual([69, 109, 146, 180, 211]); expect(Math.abs(at[5]! - 448)).toBeLessThanOrEqual(1); expect(at).toHaveLength(6);
+    expect(impacts).toEqual([["slam", 0, 6.5, .16, .10], ["punch", .009, .12], ["rumble", 4.2, .075], ["slam", 70, 18, .46, .37], ["punch", .046, .34]]);
+    expect(reduced).toEqual([["slam", 70, 0]]);
   });
 
   it("flashes the summit for one drawn frame, even while a hit-stop holds the clock", async () => {
@@ -240,20 +258,21 @@ describe("Ice Meteor Rain v13 in the game", () => {
   });
 
   it("overlaps two casts 454 ticks apart, each like it would look alone, and reuses the oldest for a third", async () => {
-    const { skill } = await makeSkill(), alone = await makeSkill(), camera = labCamera();
-    skill.charge(charge(0)); alone.skill.charge(charge(0));
+    const alone = await (solo ??= recordSolo());
+    const { skill } = await makeSkill(), camera = labCamera();
+    skill.charge(charge(0));
     for (let tick = 0; tick < 671; tick += 1) {
       if (tick === 454) skill.charge(charge(454));
-      skill.update(tick + 1, 0, camera); alone.skill.update(tick + 1, 0, camera);
-      if (tick === 500) { expect(skill.live).toBe(2); expect(digest(skill.casts[0]!)).toBe(digest(alone.skill.casts[0]!)); }
+      skill.update(tick + 1, 0, camera);
+      if (tick === 500) { expect(skill.live).toBe(2); expect(digest(skill.casts[0]!)).toBe(alone.frame500); }
     }
     skill.update(672, 0, camera);
-    expect(skill.live).toBe(1); expect(digest(skill.casts[0]!)).toBe(digest(alone.skill.casts[1]!));
+    expect(skill.live).toBe(1); expect(digest(skill.casts[0]!)).toBe(alone.idle);
     skill.charge(charge(700)); expect(skill.live).toBe(2);
     skill.charge(charge(720)); expect(skill.live).toBe(2);
     skill.update(721, 0, camera); expect(skill.casts[1]!.time).toBe(0);
     skill.end({ castId: 720 }); expect(skill.live).toBe(1);
-    skill.dispose(); alone.skill.dispose();
+    skill.dispose();
   });
 
   it("clears on defeat; a victory keeps only a cast whose finisher has landed and plays it out on world time", async () => {

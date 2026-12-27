@@ -208,3 +208,13 @@
 .ic-overlay:has(.path-study) .kit-qs__bar { display:none }
 .path-study .mode-prompt { text-align:left; font:700 4.4vh var(--serif); color:var(--jade) }
 .path-study .path-copy { font-size:3vh }
+
+.ic-modes .mode-souls {
+  position:absolute; bottom:11.2%; left:14.5%; translate:-50% 0; padding:.28em .65em;
+  background:rgb(var(--veil) / .9); color:var(--ink); border-radius:1em;
+  font:600 calc(1.95 * var(--u)) "Be Vietnam Pro",sans-serif;
+}
+.mode-souls::after { content:"Off"; color:var(--muted); font-weight:700 }
+.mode-souls[aria-checked=true]::after { content:"On"; color:var(--jade) }
+.mode-souls[aria-checked=true] { box-shadow:0 0 0 2px var(--jade) }
+.ic-modes .mode-souls[hidden] { display:none }

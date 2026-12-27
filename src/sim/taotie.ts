@@ -96,6 +96,7 @@ export function resolveTaotie(world: World, t: ActiveTelegraph, boss: BeastState
     } else {
       strikeTelegraph(world, t);
       // Removal is a loss, never a sale: no refund or stale upgrade value remains.
+      if (world.shop.stalls) { delete slot.rank; delete slot.owner; }
       slot.mech = null; slot.level = 0; slot.paid = 0; slot.paidInBreak = 0; slot.breakId = -1; slot.nextFire = 0;
       const state = world.boss.taotie;
       if (state?.serial === boss.serial) { state.meals = Math.min(TAOTIE.maxMeals, state.meals + 1); state.empoweredAt = world.tick; }

@@ -36,9 +36,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe("xn11 typing effects", () => {
   it("mounts only the game shell and groups typing choices together",()=>{
     expect(settingsRows(()=>{}).map(r=>r.id)).toEqual(["shell"]);
-    expect(rows.typing.map(r=>r.label)).toEqual(["Word style","Letter effect","Letter tattoo","Effect strength","Typing speed"]);
+    expect(rows.typing.map(r=>r.label)).toEqual(["Word style","Letter effect","Living text","Letter tattoo","Effect strength","Typing speed"]);
   });
-  it.each(["wordStyle", "letterEffect", "letterTattoo", "typingFx", "textScale"] as const)(
+  it.each(["wordStyle", "letterEffect", "livingText", "letterTattoo", "typingFx", "textScale"] as const)(
     "round trips every %s choice through saved settings and rejects invalid values", id => {
       const choices = Object.values(rows).flat().find(r=>r.id===id)!.choices!;
       expect(Object.keys(choices).length).toBeGreaterThan(0);

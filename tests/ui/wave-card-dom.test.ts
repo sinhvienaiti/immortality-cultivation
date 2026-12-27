@@ -43,7 +43,7 @@ describe("Wave card", () => {
     expect(card.dataset.themeArt).toBe("panel");
     expect(card.dataset.kind).toBe("wave");
     expect(find(card, "num").textContent).toBe("6");
-    expect(card.getAttribute("aria-label")).toBe("Next wave: Wave 6 of 6, 107 foes");
+    expect(card.getAttribute("aria-label")).toBe("Wave 6 of 6. Beasts: 107");
     expect(card.find(n => n.tag === "svg")).toBeUndefined();
     const gates = card.all(has("gate"));
     expect(gates).toHaveLength(six.gates.length);

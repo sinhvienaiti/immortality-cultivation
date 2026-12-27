@@ -18,15 +18,21 @@ export function trackEffort(seat: number, bossId: string | null = null) {
   const clean = new Map<string, boolean>(), held = new Map<number, boolean>();
   const casts = new Set<number>(), patterns = new Set<number>();
   let reviews = 0, killed = false;
+  let lastSoul: string | undefined;
   function observe(events: readonly SimEvent[]) {
     for (const e of events) {
       if (e.type === "death" && e.species === bossId) killed = true;
       if (!("seat" in e) || e.seat !== seat) continue;
       if (e.type === "linh-sa" && e.reason === "review-card" && e.delta > 0) reviews++;
       if (e.type === "word-complete") clean.set(e.wordId, e.errors === 0);
+      if (e.type === "soul-word") {
+        if (lastSoul && lastSoul !== e.wordId) clean.delete(lastSoul);
+        lastSoul = e.wordId;
+      }
       if (e.type === "cast" && e.skill && !casts.has(e.actionId)) {
         const good = held.get(e.actionId) ?? clean.get(e.wordId) ?? false;
-        clean.delete(e.wordId);
+        // The automatic sword and a later button press share one typed word.
+        if (lastSoul !== e.wordId) clean.delete(e.wordId);
         if (e.state === "held") held.set(e.actionId, good);
         else {
           casts.add(e.actionId);
@@ -68,9 +74,9 @@ const tactics = new Map<string,string>([
 const thresholds = [10, 50, 200];
 const tips = {
   basic: ["Use short words to reopen your rhythm.", "Start a clean pair here, then cast an attack.", "Leave time to finish the second word before the break."],
-  attack: ["Look for a target before the last letter.", "A held cast needs a target within three seconds.", "On the Sword Path, follow a clean Sword Command with a clean attack."],
+  attack: ["Look for a target before the last letter.", "A held cast needs a target within three seconds.", "On the Sword Path: type the slot 1 word, then an attack word. Both words must be error-free. Both skills must fire. Cut the attack cooldown by up to 0.5 s. Twice per wave."],
   guard: ["Find the guard word before the warning.", "Time the last letter for the incoming blow.", "Break an attack sequence if it would delay your guard."],
-  energy: ["Fill your energy before preparing this spell.", "Press Space when the beasts are in range.", "On the Sigil Path, resolve another spell before releasing this one."],
+  energy: ["Fill your energy before preparing this spell.", "Press Space when the beasts are in range.", "On the Sigil Path: type an ultimate word. Cast a basic, attack or guard skill. Release the ultimate to regain 3 energy. Twice per wave."],
   sword: ["Open with a clean Sword Command.", "Follow with a clean attack and resolve both.", "An interrupted pair resets. Start fresh after the break."],
   sigil: ["Prepare an ultimate at full energy.", "Resolve a regular spell before pressing Space.", "Release before the break or the stored spell fades."],
 };

@@ -166,7 +166,7 @@ describe("587 live words and independent outgoing snapshots", () => {
     const text = complete(2);
     frame(400);
     expect(word("slot-2").textContent).toBe(text);
-    expect(cell("slot-2").find(hasClass("ic-bq__note"))!.textContent).toBe("Waiting for target");
+    expect(cell("slot-2").find(hasClass("ic-bq__note"))!.textContent).toBe("No target yet");
     expect(draws.map(d => d.text).join("")).toBe(text);
     frame(1040); expect(draws).toEqual([]);
     vi.mocked(resolveCast).mockReturnValue(true);

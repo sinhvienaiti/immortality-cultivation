@@ -22,6 +22,7 @@ import { survivalRest } from "./survival-rest";
  * Owner: Lane 5.
  */
 import { clampToArena } from "./arena";
+import { HABITS } from "../content/data/habits";
 import { BOSSES } from "../content/data/boss";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
@@ -174,6 +175,9 @@ export function slowFactorPm(world: World, beast: BeastState): number {
 export function effectiveSpeedPm(world: World, beast: BeastState, generals: readonly BeastState[] = aurasOf(world)): number {
   const base = matchMode(world.header) === "survival" ? survivalSpeedMm(beast) : speciesDef(beast.species).speedMm;
   let speed = base * PRESETS[world.preset].speedPm;
+  const sprint = world.habits?.sprint;
+  if (sprint && sprint.until > world.tick && sprint.beast.serial === beast.serial && sprint.beast.slot === beast.slot)
+    speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, mulDiv(speed, 100 + HABITS.rules.relay.hastePct, 100));
   if (beast.elite !== null) speed = Math.round((speed * (100 + ELITE_TRAITS[beast.elite].speedPct)) / 100);
   const aura = auraPct(beast, generals);
   if (aura > 0) speed = Math.round((speed * (100 + aura)) / 100);

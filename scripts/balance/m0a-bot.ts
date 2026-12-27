@@ -28,7 +28,8 @@ export interface Scenario extends FeelProbe { seed: number; preset: BandMode; bo
   /** Four-slot match: what ô 2–5 hold; left out of the fixed matrix. */
   skills?: SkillSet;
   /** survival-bot.ts SurvivalOptions.iceRain. */
-  iceRain?: "lotus" }
+  iceRain?: "lotus";
+  evenHits?: 1 }
 export const scenarioName = (s: Scenario): string => s.bot + (s.mobile ? '@mobile' : s.tactics ? '@' + s.tactics : '');
 export function matrix(): Scenario[] {
   const rows: Scenario[] = [];
@@ -45,7 +46,8 @@ export function runM0a(options: Scenario, maxTicks = 60 * 60 * 60) {
   const body: ReplayEntry[] | undefined = options.record ? [] : undefined;
   const rng = createRng((options.seed ^ 0xb07b07) >>> 0);
   const hand = new HumanTypist(params, rng.ai);
-  const original = loadMatch({ ...(options.iceRain ? { iceRain: options.iceRain } : {}), mode: 'heart', seed: options.seed, stage: THANH_THACH_AI, preset: options.preset,
+  const original = loadMatch({ ...(options.evenHits === 1 ? { evenHits: 1 as const } : {}),
+    ...(options.iceRain ? { iceRain: options.iceRain } : {}), mode: 'heart', seed: options.seed, stage: THANH_THACH_AI, preset: options.preset,
     pacing: options.pacing, loadout: { guard: 'ward', tamPhap: 'kiem-tam', ...(options.skills ? { skills: options.skills } : {}) },
     profile: { e: options.bot === 'no-type' ? 35 : params.wpm, a: Math.round(params.accuracy * 1000), cv: Math.round(params.cv * 1000) },
     records: TRIAL_DECK_WORDS.map(w => ({ wordId: w.en, text: w.en, level: w.level, group: 'new', mastery: 0, recalls: 0 })), level: 2, dueCount: 0, nowMs: 10000000,

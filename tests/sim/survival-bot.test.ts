@@ -4,6 +4,7 @@ import { evaluate, matrix } from "../../scripts/balance/survival-gates";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { CHAN_NGUYEN, SIM } from "../../src/content/rules";
 import { createLocal } from "../../src/local/index";
+import { stockModel } from "../../src/sim/shop-ranks";
 import { spawnBeast } from "../../src/sim/spawn";
 import { applyCommand, createWorld, stepMatch } from "../../src/sim/world";
 
@@ -15,6 +16,26 @@ const setup = () => {
 };
 
 describe("survival bot policies and gate accounting", () => {
+  it("keeps the selected habit in the twin-pearl replay hash", () => {
+    const header = survivalHeader({ ...options, arena: "open", habits: 1, habitOnly: "eye", swordKey2: "twin-pearl" });
+    expect(header).toMatchObject({ habits: 1, habitOnly: "eye", swordKey2: "twin-pearl" });
+    expect(createWorld(THANH_THACH_AI, header.seed, header).header.habitOnly).toBe("eye");
+  });
+  it.each([[150, "buy"], [1000, "place"]] as const)("spends %i Gold against actual ranked offers (%s)", (money, type) => {
+    const header = survivalHeader({ ...options, shop: 2, stock: 2 });
+    const world = createWorld(THANH_THACH_AI, header.seed, header);
+    world.shop.stalls![0]!.ranks.fill("Epic");
+    const wallet = world.economy.wallets[0]!;
+    wallet.linhSa = money;
+    const command = shopCommand(world, 0);
+    expect(command).toMatchObject({ type, offer: expect.any(Number) });
+    if (command?.type !== "place" && command?.type !== "buy") throw Error("Missing purchase");
+    const item = stockModel(world, 0).items[command.offer!]!;
+    expect(item.id).toBe(command.type === "place" ? command.mech : command.item);
+    expect(item.state.available).toBe(true);
+    applyCommand(world, command);
+    expect(wallet.linhSa).toBe(money - item.price);
+  });
   it("no-type never types, moves, spends or releases an ultimate", () => {
     const run = runSurvival({ ...options, bot: "no-type", policy: "no-type", maxTicks: 3600, minTicks: 3600 });
     expect(run.outcome).toBe("defeat");

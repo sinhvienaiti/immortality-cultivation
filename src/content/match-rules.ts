@@ -1,3 +1,5 @@
+import { GOLDEN_SENTENCES } from "./data/golden-sentences";
+import { SOULS, isSoulAuto } from "./data/souls";
 import { PRACTICE } from "../typing/practice";
 import { EVENT_RULES, eventPlan, ordinarySurvival } from "./data/run-events";
 import { OPEN_ARENA } from "./open-arena";
@@ -7,10 +9,12 @@ import { BOSSES, OPEN_FRONT_BOSS } from "./data/boss";
 import { CARDS } from "./data/cards";
 import { TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS } from "./data/talisman-cards";
 import { CONSUMABLE_DEFS } from "./data/consumables";
+import { SHOP_V2 } from "./data/shop-ranks";
 import { SHOP_ITEMS } from "./data/economy";
 import { ELITE_TRAITS } from "./data/elites";
 import { MECHANISM_DEFS } from "./data/mechanisms";
 import { SCHOOL_KIEM, TAM_PHAP } from "./data/school-kiem";
+import { HABITS } from "./data/habits";
 import { FOES } from "./data/foes";
 import { LOTUS_RAIN } from "./data/frost-lance";
 import { skillRulesPart } from "./data/skill-registry";
@@ -23,10 +27,12 @@ import { BORROWED_V1, DAILY_TRIAL, TWIN_TIDE, validDay } from "./data/short-mode
 import { HIDDEN_PATHS, pathSkills, validPathActivity } from "./data/paths";
 import { KING_HUNT } from "./data/hunt";
 import { activityStage, MODES, STAGES, THANH_THACH_AI } from "./data/stage-m0a";
+import { HIT_AREA } from "./hit-area";
+import { EVEN_HITS } from "./even-hits";
 import { LIVING, type LivingActivity, type LivingHeader } from "./data/living";
 
-type RuleVariant = Pick<ReplayHeader, "mode" | "skillMode" | "arena" | "spawn" | "swordKey2" |
-  "runEvents" | "iceRain" | "path" | "foes" | "foeOnly" | "spacedPractice"> & {
+type RuleVariant = Pick<ReplayHeader, "shop" | "stock" | "souls" | "mode" | "skillMode" | "arena" | "spawn" | "swordKey2" |
+  "runEvents" | "hitArea" | "evenHits" | "iceRain" | "path" | "foes" | "foeOnly" | "habits" | "habitOnly" | "spacedPractice"> & {
   readonly loadout?: ReplayHeader["loadout"];
   readonly fourSkills?: true;
   readonly activity?: ReplayHeader["activity"] | LivingActivity;
@@ -35,12 +41,14 @@ type RuleVariant = Pick<ReplayHeader, "mode" | "skillMode" | "arena" | "spawn" |
 /**
  * Hash of every rule and data table a replay depends on: rules.ts, the stage
  * (with its waves) and each data file. A replay whose hash differs was made
- * under other rules. A header with a trial variant (`swordKey2`, `mode`, `skillMode`, `loadout.skills`, `iceRain`, `path`, `foes`, `activity`) adds that
+ * under other rules. A header with a trial variant (`swordKey2`, `mode`, `skillMode`, `loadout.skills`, `iceRain`, `evenHits`, `path`, `foes`, `activity`) adds that
  * variant's table, so its replays are covered too; without one the parts and
  * the hash are what they were.
  */
 export function matchRulesHash(stage: StageDef, variant: RuleVariant = {}): string {
   const parts: unknown[] = [RULES, stage, BEASTS, GENERALS, ELITE_TRAITS, BOSSES, TELEGRAPHS, SCHOOL_KIEM, TAM_PHAP, MECHANISM_DEFS, CONSUMABLE_DEFS, SHOP_ITEMS];
+  if (variant.shop === 2) parts.push(SHOP_V2);
+  if (variant.shop === 2 && variant.stock === 2) parts.push({ stock: 2 });
   if (variant.swordKey2 === "twin-pearl") parts.push(TWIN_PEARL);
   if (variant.mode === "survival") parts.push(SURVIVAL, CARDS, CARDS_RULES);
   if (variant.mode === "survival" && variant.skillMode === "talisman") parts.push(TALISMANS, TRIALS, GRADES, TALISMAN_RULES, TALISMAN_CARD_OVERRIDES, TALISMAN_NEW_CARDS);
@@ -48,8 +56,12 @@ export function matchRulesHash(stage: StageDef, variant: RuleVariant = {}): stri
   // The open field's front assault fights Xiangliu (OPEN_FRONT_BOSS), so its def and telegraphs hash with the field.
   if (variant.arena === "open") parts.push(OPEN_ARENA, OPEN_FRONT_BOSS, SUMMONED_TELEGRAPHS);
   if (variant.arena === "open" && variant.skillMode === "talisman") parts.push(OPEN_ARENA_TUNING);
+  if (variant.souls === 1) parts.push({ souls: 1, rules: SOULS, sentences: GOLDEN_SENTENCES });
   if (variant.fourSkills === true) parts.push(skillRulesPart());
+  if (variant.habits === 1) parts.push(HABITS, variant.habitOnly ?? "all");
   if (variant.foes === 2) parts.push(FOES, variant.foeOnly ?? "all");
+  if (variant.evenHits === 1) parts.push({ evenHits: 1, split: EVEN_HITS });
+  if (variant.hitArea === 1) parts.push({ hitArea: 1, radii: HIT_AREA });
   if (variant.iceRain === "lotus") parts.push(LOTUS_RAIN);
   // Hash the scheduling policy, never the player-specific deck indices.
   if (variant.spacedPractice) parts.push(PRACTICE);
@@ -80,12 +92,27 @@ export function checkActivity(h: ReplayHeader | LivingHeader): void {
     }
     return;
   }
+  if (h.souls !== undefined) {
+    const stage = STAGES[h.stageId];
+    if (h.souls !== 1 || !stage || stage.battle || h.mode !== "survival" || h.path || h.activity || h.foes || h.foeOnly ||
+        h.skillMode === "talisman" || !h.loadout.skills || h.seats.some(s => !Number.isSafeInteger(s.profile.e)) ||
+        (h.loadout.auto !== undefined && !isSoulAuto(h.loadout.auto)) ||
+        h.rulesHash !== matchRulesHash(stage, { ...h, fourSkills: true })) throw new Error("match: incompatible souls");
+  } else if (h.loadout.auto !== undefined) throw new Error("match: auto requires souls");
   if (h.runEvents) {
     const stage = STAGES[h.stageId];
     if (!stage || stage.battle || !ordinarySurvival(h) || contentHash([h.runEvents]) !== contentHash([eventPlan(h.seed, h.runEvents.previous)])
       || h.rulesHash !== matchRulesHash(stage, { ...h, fourSkills: h.loadout.skills ? true : undefined })) {
       throw new Error("match: incompatible run events");
     }
+  }
+  if (h.habits !== undefined || h.habitOnly !== undefined) {
+    const stage = STAGES[h.stageId];
+    if (h.habits !== 1 || !stage || h.mode !== "survival" || h.arena !== "open" ||
+        h.skillMode === "talisman" || h.path || h.activity || h.seats.length !== 1 ||
+        (h.habitOnly !== undefined && !HABITS.order.includes(h.habitOnly)) ||
+        h.rulesHash !== matchRulesHash(stage, { ...h, fourSkills: !!h.loadout.skills || undefined }))
+      throw new Error("match: incompatible habits");
   }
   const a = h.activity;
   if (!a) {

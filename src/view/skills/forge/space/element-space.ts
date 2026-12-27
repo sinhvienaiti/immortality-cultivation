@@ -24,6 +24,8 @@ import { columnsNow, girth, holds, JOLTS, kinkAt, lipAt, Rent, slipOf, standing 
 import { Mirrors } from "./element-space-mirror";
 import { SpaceSword, Splinters } from "./element-space-sword";
 import type { Rows, VoidWorld } from "./void-world";
+import { splitSmoke } from "../split-volume";
+import { HalfFire } from "../meteor/meteor-fall-half";
 import { BALL, BALL_VERTEX, Volume } from "./element-gather-kit";
 import { Jets, ShockFront } from "../sword-guard-v17-kit";
 
@@ -103,7 +105,10 @@ const w0 = v3(), w1 = v3(), w2 = v3(), at0 = v3();
 class Space implements Act {
   private readonly f: HoleFrame; private readonly court: Court; private readonly abyss: Abyss; private readonly sword: SpaceSword; private readonly lens: Lens; private readonly streams: Streams; private readonly stones: Stones; private readonly draft: Draft; private readonly quake: Quake; private readonly mirrors: Mirrors; private readonly blaze: Volume; private readonly rays: Jets; private readonly tide: Streams; private readonly bed: Draft; private readonly beyond: HoleFrame; private readonly flak: Splinters; private readonly far: Jets; private readonly rim: ShockFront; private readonly nova: Nova; private readonly rent: Rent; private readonly paving: Paving; private readonly well: Well; private readonly weld: Weld; private readonly last: Last; private readonly island: Island; private readonly falls: Streams; private readonly ash: Ash; private readonly dust: Swallow; private readonly fallen: Swallow; private readonly settle: Dust; /** Dust under the slabs of the last wave as they come down. */ private readonly puffs: Dust; private readonly drawn: Splinters; private readonly fold: Swept; private readonly arrival: Shatter; private seen = false; private readonly eyeIn = v3(); private folded = false; private split = 0; private readonly mid = v3(); private readonly along = v3(); readonly loaded: Promise<void>; private readonly shadows: Shadows; private readonly taken = new Taken();
   private readonly root = new THREE.Group(); private readonly hero = v3(); private readonly foe = v3(); private readonly from = v3(); private readonly lampAt = v3(); private readonly under = v3(); private readonly stood = v3(); private placed = false; private shot = false; private raised = false; private marks: THREE.Object3D[] = []; private orders: [THREE.Object3D, number][] = []; private readonly struck = new Set<number>();
-  constructor(private readonly s: Stage) {
+  private readonly picture?: HalfFire;
+  private readonly volume;
+  get apart() { return this.picture?.scenes ?? []; }
+  constructor(private readonly s: Stage, split = true) {
     const { tone } = s, P = this.root; P.name = "space-world"; s.g.parent!.add(P); this.f = holeFrame(tone.time, tone.grain);
     this.mirrors = new Mirrors(P, this.f, s.base, s.upload); this.loaded = this.mirrors.loaded; this.court = new Court(P, this.f, this.direct);  this.abyss = new Abyss(P, this.f, this.court.outline, this.mirrors.u.uClouds, this.mirrors.u.uGalaxy); this.ash = new Ash(P, this.f, this.mirrors.u.uClouds!);
     this.mirrors.u.uPrint = this.court.u.uPrint!;
@@ -112,6 +117,11 @@ class Space implements Act {
       vec3 o1 = (p - uC - vec3(0., uH * .20, 0.)) * vec3(1., 1.35, 1.); vec3 rd0 = normalize(p - cameraPosition); float rr = mix(length(o1), length(cross(p - uC - vec3(0., uH * .30, 0.), rd0)), .72) / (uR * .50 * uGrow), heart = exp(-rr * rr * 13.), shell = exp(-pow((rr - .42) / .27, 2.)), rim = smoothstep(.72, 1.08, rr + .16 * (soft - .5)), fil = pow(crease, 3.), cl = crease * crease;
       e = vec3(3.6, 3.7, 4.6) * heart * (.25 + 1.1 * cl + .25 * soft) * uHot * 1.35 + mix(vec3(.16, .20, 1.45), vec3(1.25, 1.55, 3.3), fil) * shell * (.05 + 1.15 * cl) * uHot + vec3(.17, .05, .85) * (.05 + .62 * cl) * (1. - heart) * (.35 + .65 * uHot) + vec3(2.1, .30, .80) * rim * (.03 + 1.0 * cl) * (.30 + .70 * uHot);
       s = mix(vec3(.012, .005, .050), mix(vec3(.30, .26, 1.05), vec3(.62, .18, .52), rim), sun * sun) * (.05 + .55 * sun); k = mix(1.25, .30, smoothstep(.15, .8, crease)) * mix(.55, 1., smoothstep(.15, .6, rr));`, 13, s.reduced ? 28 : 44, BALL_VERTEX); this.blaze.u.uTall!.value = .78; this.blaze.u.uRise!.value = 1.2;
+    if (split && s.page?.view) {
+      this.picture = new HalfFire(P, s.page.view.eye, [13, 13]);
+      this.picture.scenes[0].add(this.blaze.mesh);
+      this.volume = splitSmoke(this.picture.scenes[0], this.blaze.mesh, "uStep", split);
+    }
     // The whole court runs to the gathering sword: broad soft bands from every side, dust under them.
     this.beyond = holeFrame(tone.time, tone.grain); this.beyond.u.uEnd!.value = .45; this.tide = new Streams(P, this.beyond, s.n(42), s.n(28), 4); this.tide.u.uTurn!.value = 0; { const m = this.tide.mesh.material, put = (a: string, b: string) => { if (!(m.fragmentShader + m.vertexShader).includes(a)) throw new Error("element-space: streams moved: " + a); m.fragmentShader = m.fragmentShader.replace(a, b); m.vertexShader = m.vertexShader.replace(a, b); };
       // Here they are broad and soft, strongest half way over the court; at the sword they have thinned out, so the pages of night stay clear.
@@ -212,7 +222,7 @@ class Space implements Act {
     air: (t, age) => { const c = age - BLAST; return age < 0 ? [.26 * ease(t / 1.6), .10, 0, 0] : c < 0 ? [.26 + .52 * this.strain(age), .12, 0, 0] : [.9 * fade(c, .7, 1.2), .75 * Math.exp(-c * 2.2), 1.3 * (1 - Math.exp(-c * 3.4)), fade(c, .3, .8)]; },
   };
   /** What is slow only the first time is done here, not on the frame of the fold or the tear: room for both pictures, and the first runs of the two shapes that are worked out on the processor (20-40 ms unwarmed, 3 ms after). */
-  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, eye: THREE.PerspectiveCamera) { const own = [this.fold.sheet, this.fold.eye, this.rent.halves, this.rent.face]; this.quake.pick(true); this.fold.take({ renderer, scene, eye }, camera, own, [this.court.mesh, this.abyss.mesh, this.quake.pit, this.quake.slabs]); this.quake.pick(false); this.court.take({ renderer, scene, eye }, camera, [...this.root.children, this.s.g.parent!.parent]); /* hidden as it is after the cast: with fewer lamps every lit material needs its own version */ for (let i = 0; i < 6; i++) { this.rent.shape(.5 + .3 * i, this.hero, 0, 1); } this.fold.hide(); this.rent.show(false); }
+  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, eye: THREE.PerspectiveCamera) { this.picture?.hook(scene); this.picture?.warm(renderer); const own = [this.fold.sheet, this.fold.eye, this.rent.halves, this.rent.face]; this.quake.pick(true); this.fold.take({ renderer, scene, eye }, camera, own, [this.court.mesh, this.abyss.mesh, this.quake.pit, this.quake.slabs]); this.quake.pick(false); this.court.take({ renderer, scene, eye }, camera, [...this.root.children, this.s.g.parent!.parent]); /* hidden as it is after the cast: with fewer lamps every lit material needs its own version */ for (let i = 0; i < 6; i++) { this.rent.shape(.5 + .3 * i, this.hero, 0, 1); } this.fold.hide(); this.rent.show(false); }
   /** The court's own light after the burst: up with it, then low, so that the wound lights it; whole again as it closes. */
   private after(c: number) { return .08 + .52 * ease(c / .05) - .34 * smooth(.22, 1.50, c) + .10 * smooth(CLOSES - .4, CLOSES + .6, c) + .64 * smooth(CLOSES + .5, SHUTS + .40, c); }
   /** How hard the hole draws: from the stab on, always harder, until all is in. */
@@ -320,6 +330,7 @@ class Space implements Act {
     for (const m of [this.court.mesh, this.court.over, this.abyss.mesh, this.streams.mesh, this.falls.mesh, this.stones.mesh, this.draft.mesh, this.fallen.mesh]) m.visible = false; this.fold.thrown(c, this.lamps(Math.max(dim, .16)) , c > .28 ? slipOf(1, c) : 0, c > .28 ? slipOf(-1, c) : 0); if (c < ISLE_LANDS + .03) this.island.show(-1, Island.settles(c), this.lamps(dim), 2.2 * Math.exp(-c * 3), .46 * pourAt(c) + .24 * wellAt(c)); else if (c < 2.6) this.island.show(-1, 0, this.lamps(dim), 0, .42 * pourAt(c), true);
     if (c < .6) { s.flares.add(1, at, 13 * (1 + 1.4 * c), 1.25 * white * G, .85, s.seed + 5); s.flares.add(3, at, 42, 1.15 * white * G, .8, s.seed + 5); s.flares.add(0, at, 30, .22 * fade(c, .1, .4) * G); }
     if (c < .55) this.fire(c, 31, 7.6, 22.5, 27 * ease((c - .12) / .44), fade(c, .16, .30)); else this.blaze.hide();
+    this.picture?.frame(13);
     // The white heart outlasts the fire round it, so the eye keeps its middle; then it sinks into the wound.
     if (c > .10 && c < 1.0) { const h = ease((c - .10) / .10) * (1 - ease((c - .44) / .40)), size = 8.6 * (1 - .80 * ease((c - .26) / .44)); s.flares.add(1, low0, size * 1.25, 1.35 * h * G, .86, s.seed + 7); s.flares.add(1, low0, size * .62, 1.1 * h * G, .9, s.seed + 8); s.flares.add(0, low0, size * 2.2, .42 * h * G); }
     this.nova.set(c, 2 + 23 * run, 23 * ease((c - .34) / .72) ** 1.2, 1.25 * ease(c / .05) * (1 - .78 * smooth(.16, .36, c)) * fade(c, .60, .80) * G, this.hero); this.far.show(w0.copy(C).setY(.6), c, .95, 1.9 * G); this.rays.show(w1.copy(C).setY(.6), c, .90, 1.5 * G); this.sword.tongues.show(w2.copy(C).setY(.5), c, .8, 1.3 * G);
@@ -377,8 +388,8 @@ class Space implements Act {
   private readonly tmp = v3(); private local(p: THREE.Vector3, y: number) { return this.s.place.toLocal(this.tmp.copy(p).setY(y)); }
   private readonly keep = { value: .88 }; private readonly tmp2 = v3(); private local2(p: THREE.Vector3, y: number) { return this.s.place.toLocal(this.tmp2.copy(p).setY(y)); }
   /** What hangs in no tree: the photographs, the chart of the landings, the court that is not shown just now. The rest goes with the skill's frame (view.ts). */
-  dispose() { this.taken.stop(); this.court.dispose(); this.fold.dispose(); this.quake.dispose(); }
-  hide() { this.settle.show(-1, 1); this.puffs.show(-1, 1); this.arrival.hide(); this.paving.hide(); this.well.show(-1, 0); this.weld.show(-1, 0); this.last.show(0, this.mid, 0); this.island.hide(); this.fold.hide(); this.rent.show(false); this.ash.under(false); this.sword.hide(); this.mirrors.hide(); this.blaze.hide(); this.rays.hide(); this.far.hide(); this.rim.hide(); this.ash.hide(); this.quake.hide();
+  dispose() { this.volume?.dispose(); this.picture?.dispose(); this.taken.stop(); this.court.dispose(); this.fold.dispose(); this.quake.dispose(); }
+  hide() { this.settle.show(-1, 1); this.puffs.show(-1, 1); this.arrival.hide(); this.paving.hide(); this.well.show(-1, 0); this.weld.show(-1, 0); this.last.show(0, this.mid, 0); this.island.hide(); this.fold.hide(); this.rent.show(false); this.ash.under(false); this.sword.hide(); this.mirrors.hide(); this.blaze.hide(); this.picture?.hide(); this.rays.hide(); this.far.hide(); this.rim.hide(); this.ash.hide(); this.quake.hide();
     for (const m of [this.drawn, this.fallen, this.court.over, this.court, this.falls, this.nova, this.dust, this.flak, this.tide, this.bed, this.abyss, this.lens, this.streams, this.stones, this.draft, this.shadows] as readonly ({ mesh: THREE.Object3D } | THREE.Object3D)[]) ("mesh" in m ? m.mesh : m).visible = false; }
 }
 const UPV = v3(0, 1, 0);

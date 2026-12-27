@@ -106,7 +106,7 @@ export class ReviewModel {
 
 const KIND_TITLES: Readonly<Record<ReviewQuestion["kind"], string>> = {
   listening: "Listen, then type",
-  "meaning-type": "Read the meaning, then type",
+  "meaning-type": "Type the word for this clue.",
   "meaning-pick": "Choose the meaning",
 };
 
@@ -128,7 +128,7 @@ export type ReviewCardPanel = KeyPanel & Presenter & { open(questions?: readonly
 
 export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: number, hooks: ReviewHooks = {}): ReviewCardPanel {
   const doc = host.ownerDocument;
-  const box = panelBox(host, "Review Card");
+  const box = panelBox(host, "Review card");
   attachOrnaments("review", box.root);
   const now = hooks.now ?? (() => performance.now());
   const later = hooks.later ?? ((ms: number, run: () => void) => void setTimeout(run, ms));
@@ -154,7 +154,7 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
     if (question === null) return;
     const keymap = typeof hooks.keymap === "function" ? hooks.keymap() : hooks.keymap ?? {};
     const label = (action: KeyAction) => keyCap(keyFor(action, keymap));
-    box.title.textContent = "Review Card";
+    box.title.textContent = "Review card";
     box.close.textContent = label("escape") + " · Close";
     box.submit.textContent = label("enter") + " · Submit";
     box.submit.disabled = true;
@@ -227,7 +227,7 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
         box.word.textContent = question.text;
         box.ipa.textContent = question.ipa;
         box.mean.textContent = question.vi;
-        box.result.textContent = "Not quite. Remember this word.";
+        box.result.textContent = "Not quite. Check the word.";
         box.result.className = "ic-lpanel__result is-wrong";
         hooks.speak?.(question.text);
       }

@@ -323,7 +323,7 @@ describe("optional Survival encounters", () => {
     const { world,local } = runLog(run.header, run.log!, run.endTick);
     expect(run.checkpoints.at(-1)).toEqual({tick:world.tick,world:hashWorldHex(world),local:hashLocalHex(local)});
     expect(hashedFloats(world,HASH_SKIP)).toEqual([]);
-  },60000);
+  });
   it("rebuilds the live input log through the match runner", () => {
     const runner = createMatchRunner(fixture("treasure").header);
     runner.send({type:"start"});
@@ -344,7 +344,7 @@ describe("optional Survival encounters", () => {
     runner.stop();
     expect(runner.log.some(e => "command" in e && e.command.type==="run-event")).toBe(true);
     expect(replayCheck(runner)).toMatchObject({same:true,official:{same:true}});
-  },60000);
+  });
 });
 
 function offerAt(seed: number, only?: typeof EVENT_RULES.stock[number], base = fixture("merchant")) {

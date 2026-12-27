@@ -39,7 +39,7 @@ export async function saveReplay(id: string, source: Replay, store?: KeyStore): 
   // Only carry uses key times in hashed state. Keep the legacy redaction otherwise.
   const replay: Replay = {
     header: source.header, tail: source.tail,
-    body: source.body.filter(entry => entry.tick < end.tick).map(entry => source.header.carry !== 1 && "command" in entry && entry.command.type === "key"
+    body: source.body.filter(entry => entry.tick < end.tick).map(entry => source.header.carry !== 1 && "command" in entry && (entry.command.type === "key" || entry.command.type === "golden-space")
       ? { tick: entry.tick, command: { ...entry.command, ms: 0 } } : entry),
   };
   const first = JSON.stringify({ id, replay, checksum: contentHash([id, replay]) });

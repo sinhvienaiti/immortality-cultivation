@@ -117,6 +117,9 @@ export function dissolvePose(p: DissolvePiece, age: number, kind: DissolveKind) 
     sx: kind === "petals" ? .55 + .45 * Math.abs(Math.cos(t / 1000 * p.flipHz * Math.PI + p.flipPhase)) : 1 - .25 * f,
     frame: f < .4 ? 0 : f < .75 ? 1 : 2 };
 }
+export function pieceOpacity(box: DOMRect | undefined, x: number, y: number): number {
+  return box && x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height ? .2 : 1;
+}
 function stamp(ctx: CanvasRenderingContext2D, sprite: DissolveSprite | undefined, x: number, y: number, size: number, alpha: number, turn = 0, sx = 1): void {
   if (!sprite || alpha <= .003 || size <= .2) return;
   const k = size / Math.max(sprite.w, sprite.h), w = sprite.w * k, h = sprite.h * k;
@@ -124,7 +127,7 @@ function stamp(ctx: CanvasRenderingContext2D, sprite: DissolveSprite | undefined
   if (turn === 0 && sx === 1) { ctx.drawImage(sprite.img, x - w / 2, y - h / 2, w, h); return; }
   ctx.save(); ctx.translate(x, y); ctx.rotate(turn); ctx.scale(sx, 1); ctx.drawImage(sprite.img, -w / 2, -h / 2, w, h); ctx.restore();
 }
-export function drawDissolve(ctx: CanvasRenderingContext2D, doc: Document, kind: DissolveKind, gd: DissolveGlyph, run: DissolveRun, age: number, x: number, y: number, font: number, px: number, killA = 1, style: WordStyleSetting = "sakura-dawn"): void {
+export function drawDissolve(ctx: CanvasRenderingContext2D, doc: Document, kind: DissolveKind, gd: DissolveGlyph, run: DissolveRun, age: number, x: number, y: number, font: number, px: number, killA = 1, style: WordStyleSetting = "sakura-dawn", next?: DOMRect): void {
   const art = dissolveArt(doc, style);
   const D = DISSOLVE, P = D[kind], kit = art?.kit[kind];
   ctx.save();
@@ -134,27 +137,29 @@ export function drawDissolve(ctx: CanvasRenderingContext2D, doc: Document, kind:
   ctx.globalCompositeOperation = "source-over";
   if (age < D.GLYPH_MS) {
     const f = clampSpirit(age / D.GLYPH_MS) * (D.STAGES + 1), i = Math.floor(f), r = f - i;
-    const at = (k: number): CanvasImageSource | undefined => k <= 0 ? gd.tile.img : k > D.STAGES ? undefined : gd.stages[k - 1];
-    const A = at(i), B = at(i + 1);
+    const A = i === 0 ? gd.tile.img : gd.stages[i - 1], B = gd.stages[i];
     if (B) { ctx.globalAlpha = killA; ctx.drawImage(B, x - gd.tile.w / 2, y - gd.tile.h / 2, gd.tile.w, gd.tile.h); }
     if (A && 1 - r > .01) { ctx.globalAlpha = (1 - r) * killA; ctx.drawImage(A, x - gd.tile.w / 2, y - gd.tile.h / 2, gd.tile.w, gd.tile.h); }
   }
   if (!art || !kit) { ctx.restore(); return; }
   for (const piece of run.pieces) {
     const p = dissolvePose(piece, age, kind); if (p.alpha <= .003) continue;
+    const alpha = p.alpha * killA * pieceOpacity(next, x + p.x * px, y + p.y * px);
     const images = kind === "petals" ? art.petals[piece.variant]! : art.butterflies[p.frame]![piece.variant]!;
-    ctx.globalCompositeOperation = "lighter"; stamp(ctx, images.glow, x + p.x * px, y + p.y * px, p.size * px * (kind === "petals" ? 1.4 : 1.3), p.alpha * P.GLOW * killA, p.turn, p.sx);
-    ctx.globalCompositeOperation = "source-over"; stamp(ctx, images.art, x + p.x * px, y + p.y * px, p.size * px, p.alpha * killA, p.turn, p.sx);
+    ctx.globalCompositeOperation = "lighter"; stamp(ctx, images.glow, x + p.x * px, y + p.y * px, p.size * px * (kind === "petals" ? 1.4 : 1.3), alpha * P.GLOW, p.turn, p.sx);
+    ctx.globalCompositeOperation = "source-over"; stamp(ctx, images.art, x + p.x * px, y + p.y * px, p.size * px, alpha, p.turn, p.sx);
   }
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < run.sparks.length; i++) {
     const p = run.sparks[i]!, t = (age - p.born) / D.SPARK_LIFE; if (t < 0 || t > 1) continue;
     const a = bell(t, .25) * killA;
-    stamp(ctx, kit.spark[i % 2], x + (p.point[0] + p.x) * px, y + (p.point[1] - t * 12) * px, p.size * px * (.6 + .4 * a), a * .9, p.turn);
+    const X = x + (p.point[0] + p.x) * px, Y = y + (p.point[1] - t * 12) * px;
+    stamp(ctx, kit.spark[i % 2], X, Y, p.size * px * (.6 + .4 * a), a * .9 * pieceOpacity(next, X, Y), p.turn);
   }
   for (let i = 0; i < run.motes.length; i++) {
     const p = run.motes[i]!, t = (age - p.born) / D.MOTE_LIFE; if (t < 0 || t > 1) continue;
-    stamp(ctx, i % 2 ? kit.mote : kit.glint, x + (p.point[0] + Math.sin(t * 5 + i) * 4 + p.x * t) * px, y + (p.point[1] - out(t) * D.MOTE_RISE) * px, p.size * px, bell(t, .2) * .8 * killA);
+    const X = x + (p.point[0] + Math.sin(t * 5 + i) * 4 + p.x * t) * px, Y = y + (p.point[1] - out(t) * D.MOTE_RISE) * px;
+    stamp(ctx, i % 2 ? kit.mote : kit.glint, X, Y, p.size * px, bell(t, .2) * .8 * killA * pieceOpacity(next, X, Y));
   }
   ctx.restore();
 }

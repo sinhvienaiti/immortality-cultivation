@@ -74,7 +74,7 @@ export class EarthSword {
   get watch() { return this.active ? this.real : 0; }
   /** What is slow only the first time. */
   prepareWater(renderer: THREE.WebGLRenderer) { const { view, scene } = this.host; this.inks(renderer); inkForLow(this.group, this.low); if (view) this.print.ready(renderer); this.soft.hook(scene); this.soft.warm(renderer); /* its first cast is planned once here, so that the engine has compiled the planning before a fight */ this.dry = true; this.cast(1); this.cast(2); this.clear(); this.dry = false; }
-  dispose() { this.clear(); this.print.dispose(); this.soft.dispose(); }
+  dispose() { this.clear(); this.print.dispose(); this.blast.volume?.dispose(); this.soft.dispose(); }
   private hide() { for (const x of [this.broken, this.pit, this.teeth, this.big, this.small, this.huge, this.shades, this.stroke, this.dust, this.smoke, this.ember, this.slabs, this.fissures, this.holes, this.tongues, this.jet, this.dents, this.blast, this.spear, this.echoes, this.bell, this.gust, this.torn]) x.hide(); if (this.sword) this.sword.visible = false; this.bulb.intensity = 0; }
   clear() { this.queued = null; this.active = this.group.visible = this.frame.pass.enabled = false; this.frame.still(); this.dusk.value = 0; this.frame.pass.material.uniforms.uCast!.value = 0; this.air.off(); this.host.dim(1); this.hide(); this.grit.clear(); this.motes.clear(); this.dust.clear(); this.smoke.clear(); this.ember.clear(); this.dents.clear(); this.soft.frame(); this.fell.clear(); this.loose = []; this.sooty = false; this.sway.stop(); for (const [o, n] of this.orders) o.renderOrder = n; this.orders = []; this.stones = []; this.clock = this.real = this.tick = 0; this.taken = this.raised = this.broke = false; KEEP.value.w = 0; }
 

@@ -112,4 +112,4 @@ it("replays its locked match: the first 3600 ticks", () => {
   const want = (JSON.parse(readFileSync(LOTUS_PATH, "utf8")) as { cases: { run: FourEntry }[] }).cases[0]!.run, now = fourEntry(LOTUS_CASES[0]!, 3600);
   expect(want.header.iceRain).toBe("lotus"); expect(now.header).toEqual(want.header);
   expect(now.checkpoints).toHaveLength(6); expect(now.checkpoints).toEqual(want.checkpoints.filter((p) => p.tick <= 3600));
-}, 60_000);
+});

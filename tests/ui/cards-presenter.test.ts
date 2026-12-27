@@ -64,9 +64,9 @@ describe("cards for one skill family name the player's own skills", () => {
       "lotus-ward": "Sword Ward: +1 block and stronger knockback.", "tide-crescent": "Frost Lance: +12% damage and −1 s cooldown.", "heaven-seal": "Myriad Swords: +15% damage.",
     });
     expect(Object.values(moved).join()).not.toMatch(/Slot/);
-    expect(cardDescription(four(["thien-ha-kiem-vu", "lac-kiem-tran", "frost-lance", "nguyet-nhan-lien-hoan"]), "heaven-seal")).toBe("Sword Rain: +15% damage and +1 m radius.");
+    expect(cardDescription(four(["thien-ha-kiem-vu", "lac-kiem-tran", "frost-lance", "nguyet-nhan-lien-hoan"]), "heaven-seal")).toBe("Celestial Sword Rain: +15% damage and +1 m radius.");
     expect(cardDescription(four(["thien-ha-kiem-vu", "lac-kiem-tran", "frost-lance", "nguyet-nhan-lien-hoan"]), "tide-crescent")).toBe("Swordfall, Frost Lance and Crescents: +12% damage and −1 s cooldown.");
-    expect(cardDescription(four(["thien-ha-kiem-vu", "van-kiem", "frost-lance", "nguyet-nhan-lien-hoan"]), "heaven-seal")).toBe("Sword Rain and Myriad Swords: +15% damage. Sword Rain: +1 m radius.");
+    expect(cardDescription(four(["thien-ha-kiem-vu", "van-kiem", "frost-lance", "nguyet-nhan-lien-hoan"]), "heaven-seal")).toBe("Celestial Sword Rain and Myriad Swords: +15% damage. Celestial Sword Rain: +1 m radius.");
   });
   it("shows them on the card and in the HUD; older matches keep the slot texts", async () => {
     const doc = new CardDocument(), w = four(DEFAULT_SKILLS); w.phase = "break"; w.waves.index = 1; w.cards!.owned.push("tide-crescent");

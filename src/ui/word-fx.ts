@@ -43,6 +43,8 @@ export class WordFx {
   private errorIndex = -1;
   readonly sprites = new TypingFxSprites();
   private effects: TypingFxSetting = "full";
+  /** A letter strike owns the key: no swell, halo or rays of the old recipe. */
+  private struck = false;
   private readonly motion = new MotionBlend();
   private promoted = false;
   private promotionAt = -Infinity;
@@ -51,8 +53,9 @@ export class WordFx {
   private compressed = false;
   private readonly keys: number[] = [];
 
-  setEffects(effects: TypingFxSetting): void {
+  setEffects(effects: TypingFxSetting, struck = false): void {
     this.effects = effects;
+    this.struck = struck;
     this.sprites.setEffects(effects);
   }
 
@@ -106,7 +109,7 @@ export class WordFx {
     this.clearError();
     this.compress(now);
     this.keys[typed - 1] = now;
-    this.sprites.correct(typed - 1, now);
+    if (!this.struck) this.sprites.correct(typed - 1, now);
   }
 
   wrong(now: number, index = this.typed, letter = ""): void {
@@ -137,7 +140,7 @@ export class WordFx {
   }
 
   private keyEmphasis(index: number, now: number): number {
-    if (!this.locked) return 0;
+    if (!this.locked || this.struck) return 0;
     const age = now - (this.keys[index] ?? -Infinity);
     if (age < 0 || age >= WORD_FX.keyMs) return 0;
     return age <= WORD_FX.keyPeakMs ? bezier(age / WORD_FX.keyPeakMs, .16, 1, .3, 1) :

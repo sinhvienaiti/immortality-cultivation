@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { describe, expect, it, vi } from "vitest";
 import { createInputRouter, type KeyPanel } from "../../src/app/input-router";
 import { createMatchRunner } from "../../src/app/match";
@@ -161,7 +162,7 @@ describe("view-owned typing (557)", () => {
     const frame = () => panel.frame(world, { alpha: 0 } as FrameInfo);
     const cards = () => host.all(node => node.className === "ic-run-cards__card");
     try {
-      await vi.waitFor(() => { frame(); expect(cards()).toHaveLength(3); });
+      await waitForReady(() => { frame(); expect(cards()).toHaveLength(3); });
       world.tick += CARD_REVEAL_TICKS + CARD_REVEAL.lockTicks;
       panel.handleLetter("n"); panel.handleLetter("e"); frame();
       expect(cards().map(node => node.dataset.highlight)).toEqual(["true", "true", "true"]);

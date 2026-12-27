@@ -1,11 +1,12 @@
 // Source: captures/tu-tien/element-swords/tho-r11-src/earth-fire.ts sha256 ee9d4ba35b65 @25/12/2026 (approved; only paths, loaders, the ground and the page changed; unused parts left out).
 /** The blast of the earth sword, r9 (Claude, 24/12/2026): the burst and the wall of fire of the Sea of Fire r9 (fire-sea-storm.ts), without what burns there afterwards; its smoke brown and violet. White-gold and larger than the mountain for a
  * third of a second, torn open from the middle, its rim rolls out low over the court; then it is dark smoke. Marched at half size (fire-sea-soft.ts), cut by the depth of the picture: rock before it stands black. */
+import { fireFolds, SplitVolume } from "../split-volume";
 import * as THREE from "three";
 import { FIRE, volumeNoise } from "./earth-flame";
 import { clamp, ease, fade, hash } from "../light-skill-kit";
 
-const storm = /* glsl */ `
+const field = /* glsl */ `
   precision highp sampler3D;
   uniform mat4 projectionMatrix;
   uniform sampler3D grain;
@@ -67,6 +68,8 @@ const storm = /* glsl */ `
     heat-=.17*(1.-a); rgb=fire(heat); if(heat<.50) rgb+=soot(n,under)*(1.-smoothstep(.24,.50,heat));
     return -all;
   }
+`;
+const storm = /* glsl */ `${field}
   void main() {
     vec3 eye=cameraPosition-origin, dir=normalize(local-eye);
     vec3 nearT=(-halfBox-eye)/dir, farT=(halfBox-eye)/dir, lo=min(nearT,farT), hi=max(nearT,farT);
@@ -87,17 +90,23 @@ const storm = /* glsl */ `
     }
     if(sum.a>.955) sum/=sum.a; // what little was still to come is the same fire
     if(sum.a<.003) discard;
+    #ifdef SPLIT_DISTANCE
+    gl_FragDepth=first/1024.;
+    #else
     vec4 clip=projectionMatrix*viewMatrix*vec4(cameraPosition+first*dir,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
+    #endif
     gl_FragColor=sum;
   }
 `;
 
 export class Blast {
   private readonly u; private readonly mesh;
-  constructor(soft: THREE.Scene) {
+  readonly volume?: SplitVolume;
+  constructor(soft: THREE.Scene, split = true) {
     this.u = { grain: { value: volumeNoise() }, origin: { value: new THREE.Vector3() }, halfBox: { value: new THREE.Vector3(1, 1, 1) }, hero: { value: new THREE.Vector2() }, age: { value: 0 }, seed: { value: 0 }, stepSize: { value: .2 }, dome: { value: new THREE.Vector4() }, wall: { value: new THREE.Vector4() } };
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, premultipliedAlpha: true, side: THREE.BackSide, vertexShader: "uniform vec3 origin,halfBox; varying vec3 local; void main() { local=position*halfBox; gl_Position=projectionMatrix*viewMatrix*vec4(origin+local,1.); }", fragmentShader: storm })); this.mesh.frustumCulled = this.mesh.visible = false; this.mesh.name = "es-blast"; soft.add(this.mesh);
+    if (split) this.volume = new SplitVolume(soft, this.mesh, fireFolds(field));
   }
   hide() { this.mesh.visible = false; }
   /** How far the wall of fire has run (m), s seconds after the burst. */

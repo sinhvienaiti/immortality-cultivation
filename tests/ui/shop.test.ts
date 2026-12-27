@@ -172,7 +172,7 @@ describe("shop mode by keys (canon §5.1, D45)", () => {
     t.model.handleAction("upgrade");
     t.model.handleAction("upgrade");
     expect(t.commands).toHaveLength(2);
-    expect(t.model.message).toContain("maximum level");
+    expect(t.model.message).toContain("max level");
     // An empty slot: nothing to upgrade or sell.
     t.model.point(0);
     t.model.handleAction("sell");
@@ -267,7 +267,7 @@ it("refreshes both shop hints and confirmation keys from current settings", () =
     strip.frame(world, {} as FrameInfo);
     expect(host.querySelector(".ic-shop__title")!.textContent).toBe("Shop " + shop);
     expect([...host.querySelectorAll(".ic-shop__legend")].map(n => [...n.children].map(c=>c.textContent).join(" · "))).toEqual([
-      `←→ Item · ${arrows.replace(" ","")} Slot · ${enter} Buy/Place · ${upgrade} Upgrade · ${sell} Sell · Esc Close`,
+      `←→ Item · ${arrows.replace(" ","")} Slot · ${enter} Buy/place · ${upgrade} Upgrade · ${sell} Sell · Esc Close`,
       shop + " Keyboard shop",
     ]);
     (host.ownerDocument.activeElement as HTMLElement).blur();
@@ -335,12 +335,12 @@ it("classifies every shop id exactly once and ships both icon sizes",()=>{
 });
 it("formats all six base effects, units, fit and rebound pouch keys",()=>{
   expect(shopItems().map(id=>itemDescription(id))).toEqual([
-    "Slows foes on a 4 × 2 m strip by 25% and wounds them each second.",
-    "Every 4 s, lightning arcs to up to 3 foes within 7 m.",
-    "Every 10 s, binds a foe within 7 m for 3 s and wears down its Posture.",
-    "Restores 25% Health over 2 s.",
-    "Shields 20% of your max Health for 8 s.",
-    "Blasts foes within 3 m of a point up to 14 m away.",
+    "Strip: 4 × 2 m. Slows ground beasts by 25% and hits each second.",
+    "Every 4 s, hits up to 3 beasts within 7 m.",
+    "Every 10 s, traps a beast within 7 m. Holds it for up to 3 s and lowers posture.",
+    "Restores 25% health over 2 s.",
+    "Shield: 20% of max health for 8 s.",
+    "Blast radius: 3 m. Range: 14 m.",
   ]);
   const effect=MECHANISM_DEFS["kiem-thung"].effect;
   if(effect.kind!=="strip")throw Error("Expected strip");

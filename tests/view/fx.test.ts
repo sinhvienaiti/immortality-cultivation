@@ -1,3 +1,5 @@
+import { Kind } from "../../src/view/damage-numbers";
+import { SHOWN_PER_HP } from "../../src/view/damage-compile";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
@@ -190,7 +192,7 @@ describe("swords from the shared pool (canon §12.1, §20.2)", () => {
 });
 
 describe("hits, deaths and other events", () => {
-  it("puts a spark and a damage number on the beast, smoke on a death; numbers only for tiers that have one", () => {
+  it("puts a spark and a damage number on the beast, smoke on a death; including auto attacks", () => {
     const log = newLog();
     const fx = createFx(fakeRenderer(), {
       deps: fakeDeps(log),
@@ -203,19 +205,17 @@ describe("hits, deaths and other events", () => {
     });
     fx.onEvents([hit(), hit({ tier: 0, source: "auto", grade: null }), { tick: 100, type: "death", beast: { slot: 3, serial: 42 }, species: "phong-lang", by: "slot1", x: 2, z: -6, cluster: -1, clusterDone: false, tier: 2 }], world());
     expect(log.sparks).toEqual([[5, 3, -7, 1], [5, 3, -7, 0]]);
-    // T0 (đánh nền) shows no number (feedback-profile.ts); the number sits on the drawn body.
-    expect(log.numbers).toEqual([[42, 37, 5, 3.6, -7, 1, STYLE.normal]]);
+    expect(log.numbers.map(a=>a.slice(0,7))).toEqual([[42,37 * SHOWN_PER_HP,5,3,-7,1,STYLE.normal],[42,37 * SHOWN_PER_HP,5,3,-7,0,STYLE.normal]]);
     expect(log.puffs).toHaveLength(1);
     expect(log.puffs[0]!.slice(0, 3)).toEqual([2, 0.5, -6]);
   });
 
-  it("styles numbers: Chớp and Hoàn hảo, zone and mechanism ticks, T4+ blows", () => {
-    expect(numberStyle({ grade: "flash", source: "slot1", tier: 1 })).toBe(STYLE.perfect);
-    expect(numberStyle({ grade: "perfect", source: "slot2", tier: 2 })).toBe(STYLE.perfect);
-    expect(numberStyle({ grade: "good", source: "slot4", tier: 1 })).toBe(STYLE.tick);
-    expect(numberStyle({ grade: null, source: "mechanism", tier: 0 })).toBe(STYLE.tick);
-    expect(numberStyle({ grade: "good", source: "slot5", tier: 4 })).toBe(STYLE.crit);
-    expect(numberStyle({ grade: "ok", source: "slot1", tier: 1 })).toBe(STYLE.normal);
+  it("reserves gold for flash or applied critical damage", () => {
+    const event={grade:"perfect",source:"slot5",tier:4} as const;
+    expect(numberStyle(event)).toBe(STYLE.normal);
+    expect(numberStyle({...event,grade:"flash"})).toBe(STYLE.crit);
+    expect(numberStyle({...event,crit:true})).toBe(STYLE.crit);
+    expect(numberStyle({...event,crit:true,dot:true})).toBe(STYLE.tick);
   });
 
   it("stops the world for the frame's strongest blow only, and slows it, never the keys", () => {
@@ -321,27 +321,25 @@ describe("Crescent Barrage feedback", () => {
   });
 });
 
-it("switches both damage number paths live without muting impacts", () => {
+it("switches the single overlay live without muting impacts", () => {
   const log = newLog();
-  let enabled = false, calls = 0, owned = true;
-  const fx = createFx(fakeRenderer(), {
-    deps:{ ...fakeDeps(log), swordNumbers:{ number() { calls++; return owned; } } },
-    damageNumbers: () => enabled,
-  });
-  fx.onEvents([hit()],world());
-  expect(calls).toBe(0);
-  expect(log.numbers).toHaveLength(0);
-  enabled = true;
-  fx.onEvents([hit()],world());
-  expect(calls).toBe(1);
-  expect(log.numbers).toHaveLength(0);
-  owned = false;
-  fx.onEvents([hit()],world());
-  expect(log.numbers).toHaveLength(1);
-  enabled = false;
-  fx.onEvents([hit()],world());
-  expect(calls).toBe(2);
-  expect(log.numbers).toHaveLength(1);
+  let mode: "off"|"simple"|"full" = "off";
+  const fx=createFx(fakeRenderer(),{deps:fakeDeps(log),damageNumbers:()=>mode});
+  for(mode of ["off","simple","full","off"] as const) fx.onEvents([hit()],world());
+  expect(log.numbers).toHaveLength(2);
   expect(log.sparks).toHaveLength(4);
+  fx.dispose();
+});
+
+it("passes local HP without enemy scaling, and renders a full shield as Block only", () => {
+  const log = newLog();
+  const fx = createFx(fakeRenderer(), { deps: fakeDeps(log), seat: 0 });
+  const local = { type: "player-hit", tick: 100, seat: 0, x: 0, z: 0 } as const;
+  fx.onEvents([
+    { ...local, amount: 0, blocked: true },
+    { ...local, amount: 15, blocked: false },
+    { ...local, seat: 1, amount: 20, blocked: false },
+  ], world());
+  expect(log.numbers.map(row => [row[1], row[8]])).toEqual([[0, Kind.Block], [15, Kind.Hurt]]);
   fx.dispose();
 });

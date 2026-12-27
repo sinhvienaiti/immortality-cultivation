@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../match-resources";
 // Source: captures/tu-tien/sword-guard-v17/APPROVED-r1/sword-guard-v17-kit.ts sha256 96496269a171 @22/12/2026 (RefractPass; same maths, one pass shared by every cast, a tint per lamp, half or quarter size by quality).
 /**
  * One pass between the scene and the bloom, shared by every light-sword cast:
@@ -147,7 +148,7 @@ export class RefractPass extends Pass {
     own.projectionMatrix.copy(camera.projectionMatrix); own.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     own.matrixWorld.copy(camera.matrixWorld); own.matrixWorldInverse.copy(camera.matrixWorld).invert();
   }
-  override dispose(): void { this.target.dispose(); this.material.dispose(); this.quad.dispose(); }
+  override dispose(): void { this.target.dispose(); this.material.dispose(); releaseQuad(this.quad); }
 }
 
 /** The post chain and scene the pass lives in; test hosts have neither. */

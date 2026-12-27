@@ -1,3 +1,4 @@
+import { trialCopy } from "../../src/ui/run-cards-art";
 /** T7: the talisman overlay must never replace the legacy catalogue or its rules. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -60,7 +61,8 @@ describe("T7 catalogue, draw and view boundaries", () => {
     const w = equipped(id), old = makeWorld({ mode: "survival" }).world;
     expect(cardDefsFor(old)[id]).toBe(CARDS[id]);
     expect(cardDefsFor(w)[id].params).toEqual(TALISMAN_CARD_OVERRIDES[id]!.params);
-    expect(cardDescription(w, id)).toBe(TALISMAN_CARD_OVERRIDES[id]!.description);
+    expect(cardDefsFor(w)[id].description).toBe(TALISMAN_CARD_OVERRIDES[id]!.description);
+    expect(cardDescription(w, id)).toBe(trialCopy[id] ?? TALISMAN_CARD_OVERRIDES[id]!.description);
     expect(cardDefsFor(old)[id]).toBe(CARDS[id]);
     expect(cardDefsFor(w)[id].max).toBe(CARDS[id].max);
     expect(cardDefsFor(w)[id].passiveDamage).toBe(CARDS[id].passiveDamage);

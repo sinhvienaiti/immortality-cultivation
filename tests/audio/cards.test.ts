@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { BACKLOG_SOUNDS, CALLOUT_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
 import { ARRAY_SOUNDS } from "../../src/audio/sword-array-v3";
@@ -166,11 +167,11 @@ describe("558 recorded playback lifecycle", () => {
     const { player, ctx, gestures } = setup();
     player.preload();
     expect(fetch).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0));
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     player.play(soundCard("card-pick")!);
     expect(ctx.sources).toHaveLength(0);
     gestures.dispatchEvent(new Event("keydown"));
-    await vi.waitFor(() => expect(ctx.resume).toHaveBeenCalledTimes(1));
+    await waitForReady(() => expect(ctx.resume).toHaveBeenCalledTimes(1));
     expect(ctx.sources).toHaveLength(0);
     player.play(soundCard("card-pick")!);
     expect(ctx.sources).toHaveLength(1);
@@ -184,7 +185,7 @@ describe("558 recorded playback lifecycle", () => {
   it("makes new one-shot nodes, avoids an immediate repeat and confines pitch to ±3%", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     player.play(soundCard("proc-burn")!);
     next = 1 - Number.EPSILON;
@@ -198,7 +199,7 @@ describe("558 recorded playback lifecycle", () => {
   it("preloads and uses all four fire/ash takes without adjacent repeats at ±3% pitch", async () => {
     let next = 0;
     const { player, ctx, gestures } = setup(() => next);
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     gestures.dispatchEvent(new Event("pointerdown"));
     const takes: { file: string; rate: number }[] = [];
     player.onTake = take => takes.push(take);

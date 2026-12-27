@@ -39,7 +39,7 @@ describe("Results", () => {
     const view = harvestView(endWorld(), 0, "victory", 3, { words: [word("lantern", { isNew: true }), word("stone", { errors: 1 }), word("moon")], book: [] });
     expect(view.title).toContain("Pass defended");
     expect(view.stars).toBe(3);
-    expect(view.rpg.map((line) => line.label)).toEqual(["Core remaining", "Waves held", "Beasts slain", "Beast Cores", "Gold left"]);
+    expect(view.rpg.map((line) => line.label)).toEqual(["Core remaining", "Waves won", "Beasts killed", "Beast Cores", "Gold left"]);
     expect(view.rpg.map((line) => line.value)).toEqual(["71%", "6 / 6", "451", "11", "230"]);
     expect(view.learning.map((line) => line.label)).toEqual(["Words typed", "Flash", "Perfect", "Good", "Fair", "Sloppy", "New words seen", "Mistyped words"]);
     expect(view.learning.map((line) => line.value)).toEqual(["128", "20", "61", "18", "22", "7", "1", "1"]);
@@ -67,7 +67,7 @@ describe("Results", () => {
       const view = harvestView(endWorld({ formation: { heart: 0, heartMax: 1000 }, waves: { endedThrough: 3 } }), 0, outcome, 0, null);
       expect(view.stars).toBe(0);
       expect(harvestView(endWorld({ phase: "defeat" }), 0, outcome, 0, null).rpg[3]).toEqual(view.rpg[3]);
-      expect(view.rpg[3]).toEqual({ key: "cores", label: "Beast Cores (keep " + THU_HACH.defeatKeepPct + "%)", value: "5" });
+      expect(view.rpg[3]).toEqual({ key: "cores", label: "Beast Cores (" + THU_HACH.defeatKeepPct + "%)", value: "5" });
       expect(view.rpg[1]!.value).toBe("3 / 6");
       expect(view.learning[0]).toEqual({ label: "Words typed", value: "128" });
     }
@@ -306,7 +306,7 @@ it.each(["victory", "defeat", "retreat"] as const)("wires gated %s artwork and r
   } finally { results.dispose(); }
 });
 
-/** xa134: Beasts slain, Beast Cores and Gold left count up over 900 ms with reward-tally-tick. */
+/** xa134: Beasts killed, Beast Cores and Gold left count up over 900 ms with reward-tally-tick. */
 describe("Results tally", () => {
   afterEach(() => { vi.useRealTimers(); });
 
@@ -425,7 +425,7 @@ describe("Difficulty suggestion", () => {
   it.each([["relax", "Relax"], ["balanced", "Balanced"]] as const)("offers %s by button and Digit2", (preset, label) => {
     const onLower = vi.fn();
     const { host, results, onAgain } = resultsFixture({ suggestLower: () => preset, onLower });
-    expect(host.textContent).toContain(`Two defeats in a row. Try ${label}? (Difficulty in the pause menu)`);
+    expect(host.textContent).toContain(`Lost twice? Try ${label} for an easier run.`);
     const button = host.find(node => node.tag === "button" && node.textContent === `2 · Try ${label}`) as ButtonNode;
     expect(onLower).not.toHaveBeenCalled();
     button.click();

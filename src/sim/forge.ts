@@ -10,6 +10,7 @@
  * as in van-kiem.ts: a blow's cap is shared evenly over its beasts, none takes
  * more than its own limit, a boss no more than its part of the whole cast.
  */
+import { HIT_AREA } from "../content/hit-area";
 import { STRENGTH } from "../content/rules";
 import { skillById } from "../content/data/skill-registry";
 import type { BeastState, CardWordEffect, Cast, ForgeEffect, ForgeFx, ForgeStrike, Grade, PointU, SkillDef, SkillId, World } from "../content/types";
@@ -17,7 +18,7 @@ import { EARTH_DOME } from "../content/data/earthsplitter";
 import { whaleStrikes } from "../content/data/forge";
 import { swordRainStrikes } from "../content/data/sword-rain";
 import { holdAllowance } from "./mechanisms";
-import { addSlow, createAreaHit, damageBeast, scaleHit, type AreaHit } from "./combat";
+import { addSlow, clusterHits, createAreaHit, damageBeast, scaleHit, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { dist2, isqrt, mmToU, mulDiv, mulDivSym, U_PER_MM, uToM, within } from "./fixed";
 import { postureHit } from "./posture";
@@ -28,6 +29,7 @@ import { bellAge, createBellWall, wearBell, type BellWall } from "./bell-wall";
 import { bellUntil } from "./wards";
 
 export interface ForgeCast {
+  readonly finishHitRadiusMm?: number;
   readonly id: number;
   readonly castTick: number;
   readonly seat: number;
@@ -87,6 +89,7 @@ export function resolveForge(world: World, cast: Cast, def: SkillDef): boolean {
   const id = world.skills.nextId++;
   const state: ForgeCast = {
     ...(def.id === "chuong-ho-the" && echo === undefined ? { bellGuard: true as const, wall: createBellWall(world) } : {}),
+    ...(world.header.hitArea === 1 && def.id === "ngu-kiem-giang" ? { finishHitRadiusMm: HIT_AREA.bladefallFinishMm } : {}),
     ...(def.id === "phi-kinh" ? { blows: whaleStrikes(id) } : {}),
     ...(def.id === "mua-kiem" ? { blows: swordRainStrikes(id) } : {}),
     id, castTick: world.tick, seat: cast.seat, skill: def.id as SkillId, grade: cast.quality, ...(cast.card ? { card: cast.card } : {}),
@@ -128,7 +131,10 @@ function met(state: ForgeCast, blow: ForgeStrike, at: PointU, beast: BeastState)
     }
     if (blow.innerMm > 0 && within(beast.x, beast.z, at.x, at.z, mmToU(blow.innerMm))) return false;
   }
-  if (blow.lengthMm === undefined) return within(beast.x, beast.z, at.x, at.z, mmToU(blow.radiusMm));
+  if (blow.lengthMm === undefined) {
+    const radius = blow.great ? state.finishHitRadiusMm ?? blow.radiusMm : blow.radiusMm;
+    return within(beast.x, beast.z, at.x, at.z, mmToU(radius));
+  }
   const x = beast.x - at.x, z = beast.z - at.z, along = mulDivSym(x * state.dirX1e6 + z * state.dirZ1e6, 1, 1_000_000), across = mulDivSym(z * state.dirX1e6 - x * state.dirZ1e6, 1, 1_000_000);
   return along >= 0 && along <= mmToU(blow.lengthMm) && Math.abs(across) <= mmToU(blow.radiusMm);
 }
@@ -162,15 +168,56 @@ function land(world: World, state: ForgeCast, effect: ForgeEffect, blow: ForgeSt
   const room = (beast: BeastState): number => beast.boss ? Math.min(each, Math.max(0, bossCap - (state.bossSpent[beast.serial] ?? 0))) : each;
   let left = milli(world, state, effect, blow.capW100);
   const takers = victims.filter((beast) => room(beast) > 0);
+  const even = world.header.evenHits === 1;
+  // All blows in this recipe share one cluster cap. Count future contacts
+  // at current positions, including only one pass of each wave/stroke.
+  const future = new Map<number, number>();
+  const laterByBeast = new Map<number, number>();
+  if (even && takers.some(b => b.cluster >= 0)) {
+    const blows = state.blows ?? effect.strikes;
+    for (const b of world.beasts.list) {
+      if (!b.alive || b.cluster < 0) continue;
+      const seen = new Set<number>();
+      if (takers.includes(b) && blow.once !== undefined) seen.add(blow.once);
+      let pulled = false;
+      let wave = takers.includes(b) && blow.innerMm !== undefined;
+      for (let j = k + 1; j < blows.length; j++) {
+        const next = blows[j]!;
+        // A pull to the cast centre can bring this body into the closing
+        // discs. An off-centre pull does not predict the separate spear hits.
+        if (next.pullMm && !next.alongMm && !next.acrossMm && met(state, next, state.centre, b)) pulled = true;
+        // A line pushes each side outwards before the next line lands.
+        if (blow.lengthMm !== undefined && next.lengthMm !== undefined && takers.includes(b) &&
+          blow.pushMm > next.radiusMm && next.acrossMm === blow.acrossMm) continue;
+        if (!next.w100 || !next.capW100 || (next.innerMm !== undefined && wave) ||
+          (next.once !== undefined && seen.has(next.once)) || (!pulled && !met(state, next, state.bellGuard ? at : placeOf(state, next), b))) continue;
+        if (next.once !== undefined) seen.add(next.once);
+        if (next.innerMm !== undefined) wave = true;
+        laterByBeast.set(b.serial, (laterByBeast.get(b.serial) ?? 0) + 1);
+        future.set(b.cluster, (future.get(b.cluster) ?? 0) + 1);
+      }
+    }
+  }
   takers.forEach((beast, i) => {
     if (!beast.alive || left <= 0) return;
     const share = Math.min(room(beast), Math.ceil(left / (takers.length - i))), full = scaleHit(world, state.seat, share, state.grade, source, speciesDef(beast.species).element, state.card, beast);
     const amount = Math.max(1, Math.floor(full / 1000));
     primeGradedArea(world, state.area, beast, state.slotDamagePm);
-    damageBeast(world, beast, amount, "typed", { seat: state.seat, source, skill: state.skill, grade: state.grade, scaled: true, area: state.area });
+    const contacts = even ? clusterHits(takers, i) : 1;
+    damageBeast(world, beast, amount, "typed", { clusterHits: contacts, later: laterByBeast.get(beast.serial), clusterReserve: future.get(beast.cluster), seat: state.seat, source, skill: state.skill, grade: state.grade, scaled: true, preScaledCrit: (state.card?.critPm ?? 1000) > 1000, area: state.area });
     left -= share;
     if (beast.boss) state.bossSpent[beast.serial] = (state.bossSpent[beast.serial] ?? 0) + share;
   });
+  // Only the boss cap can exclude a taker. A pin or a push with no damage budget is not a blow.
+  if (world.header.evenHits === 1 && each > 0 && blow.capW100 > 0) {
+    for (const beast of victims) {
+      if (!beast.alive || !beast.boss || takers.includes(beast)) continue;
+      const full = scaleHit(world, state.seat, each, state.grade, source, speciesDef(beast.species).element, state.card, beast);
+      damageBeast(world, beast, Math.max(1, Math.floor(full / 1000)), "typed", {
+        seat: state.seat, source, skill: state.skill, grade: state.grade, scaled: true, preScaledCrit: (state.card?.critPm ?? 1000) > 1000, area: state.area, limit: 0,
+      });
+    }
+  }
   for (const beast of victims) {
     if (blow.once !== undefined) {
       const groups = state.strokeHits ??= {};

@@ -214,7 +214,7 @@ describe("UI-05 theme tokens", () => {
       const book = doc.createElement("div");
       doc.body.append(book);
       renderWordBook(book, [{ kind: "new", wordId: "sky", text: "sky", ipa: "/skaɪ/" }]);
-      const panel = panelBox(doc.body, "Review Card");
+      const panel = panelBox(doc.body, "Review card");
       panel.root.hidden = false;
       expect(book.querySelector(".ic-book__word")).toBeTruthy();
       expect(doc.querySelector(".ic-lpanel")).toBe(panel.root);
@@ -238,7 +238,7 @@ describe("UI-05 theme tokens", () => {
       const frame = createLearningFrame(doc.body, { speak: () => {} });
       frame.model.lock({ wordId: "sky", text: "sky", ipa: "/skaɪ/", vi: "bầu trời", isNew: true }, 1, true);
       frame.frame(makeWorld().world, { now: 0 } as FrameInfo);
-      const panel = panelBox(doc.body, "Review Card");
+      const panel = panelBox(doc.body, "Review card");
       drawAnswer(doc, panel.answer, "sx", 3, "sky");
       const rules = Array.from(doc.styleSheets).flatMap(sheet => Array.from(sheet.cssRules));
       for (const [selector, roles] of [

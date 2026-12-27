@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/meteor-fall/r14-src/meteor-fall-stone.ts sha256 deda4d101bde @24/12/2026 (approved; only paths and loaders changed unless a comment says otherwise).
 /** Stone for the burning meteor fall (Claude, 23/12/2026; owner: "thiên thạch nhìn hơi kiểu ảo ảo, thiếu độ màu sắc chân thật… đá văng ra cũng hơi ảo ảo").
  * Everything here is solid: chipped boulders with thumb-pressed hollows, the pieces they throw (they bounce, roll, lie still and cool), broken
@@ -64,7 +65,7 @@ export const CRUST = LIB + STONE + /* glsl */ `
 
 export const SHAPES = 3;
 let shapes: THREE.BufferGeometry[] | null = null;
-export const shape = (i: number) => (shapes ??= [chipped(3, 34, 26, 15, .10), chipped(11, 34, 20, 19, .12), chipped(23, 34, 30, 12, .13)])[i % SHAPES]!;
+export const shape = (i: number) => forMatch((shapes ??= [chipped(3, 34, 26, 15, .10), chipped(11, 34, 20, 19, .12), chipped(23, 34, 30, 12, .13)])[i % SHAPES]!);
 
 /** One burning boulder and the fire that wraps its nose and streams off its back. */
 export class Boulder {

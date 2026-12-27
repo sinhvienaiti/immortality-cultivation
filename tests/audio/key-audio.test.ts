@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { BACKLOG_SOUNDS, CALLOUT_SOUNDS } from "../../src/audio/catalog";
 import { COMPONENT_SOUNDS } from "../../src/audio/skill-library";
 import { ARRAY_SOUNDS } from "../../src/audio/sword-array-v3";
@@ -139,7 +140,7 @@ describe("586 recorded key playback", () => {
     const ctx = new Context(); let random = 0;
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) })));
     const player = new RecordedCardAudio(() => ctx as unknown as AudioContext, undefined, () => random);
-    player.preload(); await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
+    player.preload(); await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(115 + [...COMPONENT_SOUNDS, ...BACKLOG_SOUNDS, ...CALLOUT_SOUNDS, ...CRESCENT_SOUNDS, ...ARRAY_SOUNDS, ...GUARD_SOUNDS, ...GUARD_V17_SOUNDS.filter(card => card.id.startsWith("sword-guard-v17:")), ...ICE_METEOR_SOUNDS, ...VAN_SOUNDS, ...BEAST_SOUNDS, ...METEOR_SOUNDS, ...VOID_SOUNDS, ...BELL_SOUNDS, ...EARTH_SOUNDS, ...WATER_SOUNDS, ...FIRE_SEA_SOUNDS, ...BLOOD_MOON_SOUNDS, ...FLAME_DECREE_SOUNDS, ...ONE_THOUGHT_SOUNDS, ...TEMPEST_PALMS_SOUNDS, ...SWORD_RAIN_SOUNDS].reduce((n, card) => n + (card.files?.length ?? 0), 0)));
     const word = soundCard("key-word")!;
     player.play(word); random = 1 - Number.EPSILON; player.play(word);
     player.play(word, { shortTail: true }); random = 0; player.play(word, { shortTail: true });

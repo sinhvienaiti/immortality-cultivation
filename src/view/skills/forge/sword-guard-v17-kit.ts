@@ -1,3 +1,4 @@
+import { forMatch, releaseQuad } from "../../match-resources";
 // Source: games/.wt-ic-lab-all/src/lab/sword-guard-v17-kit.ts sha256 65f815b88440 @23/12/2026 (approved films of 23/12; only paths and URL switches changed).
 /** Returning Sword Aegis v17 kit (Claude Opus 5.6, 22/12/2026): the light-sword techniques as reusable GPU parts.
  * Every shape is a mesh and a shader; the noise texture only gives grain. One heat ramp (RAMP) colours all of them, so
@@ -47,6 +48,7 @@ vec3 ramp(float h) {
 
 /** Tileable grain: R fbm, G ridged fbm (filaments), B fine fbm, A cells. Built once at load. */
 export function buildNoise(size = 256): THREE.DataTexture {
+  if (NOISE.value instanceof THREE.DataTexture && NOISE.value.image.width === size) return forMatch(NOISE.value);
   const perm = new Uint8Array(512);
   { let s = 4711; const a = Array.from({ length: 256 }, (_, i) => i);
     for (let i = 255; i > 0; i--) { s = s * 16807 % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j]!, a[i]!]; }
@@ -81,7 +83,7 @@ export function buildNoise(size = 256): THREE.DataTexture {
   t.generateMipmaps = true;
   t.anisotropy = 4;
   t.needsUpdate = true;
-  NOISE.value = t;
+  NOISE.value = forMatch(t);
   return t;
 }
 
@@ -390,14 +392,14 @@ export class Streak {
   private static readonly geometry = strip(56);
   constructor(parent: THREE.Object3D, warpScene: THREE.Object3D | null, kind: "sheath" | "wake", order: number) {
     this.u = streakUniforms();
-    this.mesh = new THREE.Mesh(Streak.geometry, new THREE.ShaderMaterial({ ...ADD, depthTest: kind === "wake", uniforms: this.u, vertexShader: STREAK_VERT, fragmentShader: kind === "sheath" ? SHEATH_FRAG : WAKE_FRAG }));
+    this.mesh = new THREE.Mesh(forMatch(Streak.geometry), new THREE.ShaderMaterial({ ...ADD, depthTest: kind === "wake", uniforms: this.u, vertexShader: STREAK_VERT, fragmentShader: kind === "sheath" ? SHEATH_FRAG : WAKE_FRAG }));
     this.mesh.name = "aegis17-" + kind;
     this.mesh.renderOrder = order;
     this.mesh.frustumCulled = false;
     parent.add(this.mesh);
     this.warp = null;
     if (warpScene) {
-      this.warp = new THREE.Mesh(Streak.geometry, new THREE.ShaderMaterial({ ...WARP, uniforms: { ...this.u, uWidth: { value: 1 } }, vertexShader: STREAK_VERT, fragmentShader: WAKE_WARP }));
+      this.warp = new THREE.Mesh(forMatch(Streak.geometry), new THREE.ShaderMaterial({ ...WARP, uniforms: { ...this.u, uWidth: { value: 1 } }, vertexShader: STREAK_VERT, fragmentShader: WAKE_WARP }));
       this.warp.frustumCulled = false;
       warpScene.add(this.warp);
     }
@@ -673,7 +675,7 @@ export class ShockFront {
     return g;
   }
   constructor(parent: THREE.Object3D, warpScene: THREE.Object3D) {
-    const g = ShockFront.geometry ??= ShockFront.grid();
+    const g = forMatch(ShockFront.geometry ??= ShockFront.grid());
     this.u = { ...shared(), uR: { value: 1 }, uL: { value: 1 }, uBow: { value: .7 }, uSeed: { value: 0 }, uTear: { value: 0 }, uGain: { value: 1 }, uHeat: { value: 1 }, uShell: { value: 3 }, uWild: { value: 5.5 }, uFreq: { value: 1 }, uRay: { value: 0 }, uLens: { value: 0 }, uFore: { value: 0 }, uBend: { value: .02 }, uLobe: { value: 0 }, uLean: { value: new THREE.Vector3() } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...ADD, depthTest: false, uniforms: this.u, vertexShader: CONE_VERT, fragmentShader: CONE_FRAG }));
     this.warp = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...WARP, uniforms: this.u, vertexShader: CONE_VERT, fragmentShader: CONE_WARP }));
@@ -896,12 +898,17 @@ export class Bolts {
   begin() { this.n = 0; }
   private static h(i: number) { const n = Math.sin(i * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); }
   private static jag(seed: number, u: number, f: number) { const x = u * f, i = Math.floor(x), k = x - i; return (Bolts.h(seed + i) * (1 - k) + Bolts.h(seed + i + 1) * k) * 2 - 1; }
+  private deadPair(p: THREE.Vector3, heat: number) {
+    for (let k = -1; k <= 1; k += 2) {
+      this.p.setXYZ(this.n, p.x, p.y, p.z);
+      this.d.setXYZ(this.n++, k, 0, heat);
+    }
+  }
   private ribbon(pts: readonly THREE.Vector3[], count: number, width: number, gain: number, heat: number, tip: number, seedW = 0) {
     if (this.n + count * 2 + 4 > BOLT_VERTS) return;
     const { t, s, e } = this;
     // A dead pair at each end keeps neighbouring strips apart.
-    const dead = (p: THREE.Vector3) => { for (const k of [-1, 1]) { this.p.setXYZ(this.n, p.x, p.y, p.z); this.d.setXYZ(this.n++, k, 0, heat); } };
-    dead(pts[0]!);
+    this.deadPair(pts[0]!, heat);
     for (let j = 0; j < count; j++) {
       const p = pts[j]!, u = j / (count - 1);
       t.subVectors(pts[Math.min(count - 1, j + 1)]!, pts[Math.max(0, j - 1)]!);
@@ -909,9 +916,9 @@ export class Bolts {
       // Thick here, a hair there (about 1:5), with knots that burn and stretches that nearly go out.
       const v = Math.max(0, Bolts.jag(seedW, u, 6.3) * .5 + .5), knot = v * v * (3 - 2 * v);
       const w = width * (tip * (1 - u) + (1 - tip) * Math.sin(Math.PI * Math.min(1, u + .08)) + .12) * (.32 + 1.35 * knot), g = gain * Math.min(1, (1 - u) * 8) * Math.min(1, u * 14 + .25) * (.22 + 1.05 * Math.min(1, knot * 1.5));
-      for (const k of [-1, 1]) { this.p.setXYZ(this.n, p.x + s.x * w * k, p.y + s.y * w * k, p.z + s.z * w * k); this.d.setXYZ(this.n++, k, g, heat); }
+      for (let k = -1; k <= 1; k += 2) { this.p.setXYZ(this.n, p.x + s.x * w * k, p.y + s.y * w * k, p.z + s.z * w * k); this.d.setXYZ(this.n++, k, g, heat); }
     }
-    dead(pts[count - 1]!);
+    this.deadPair(pts[count - 1]!, heat);
   }
   /** One arc from a to b that bows out by `bow` along `out`, with `forks` branches. frame: whole frames (re-seeds in twos). */
   arc(a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3, bow: number, rough: number, width: number, gain: number, heat: number, seed: number, frame: number, forks: number, tail = .45) {
@@ -1124,6 +1131,7 @@ export class RefractPass extends Pass {
     this.quad = new FullScreenQuad(this.material);
     this.enabled = false;
   }
+  override dispose(): void { releaseQuad(this.quad); }
   override setSize(w: number, h: number) { this.target.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.material.uniforms.uAspect!.value = w / Math.max(1, h); }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     if (this.target.width !== read.width >> 1) this.setSize(read.width, read.height);

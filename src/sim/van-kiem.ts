@@ -10,7 +10,7 @@
 import { VAN_KIEM } from "../content/data/van-kiem";
 import { STRENGTH } from "../content/rules";
 import type { BeastRef, BeastState, CardWordEffect, Cast, Grade, PointU, SkillDef, VanFx, World } from "../content/types";
-import { areaClusterLeft, areaVictims, beastByRef, createAreaHit, damageBeast, scaleHit, type AreaHit } from "./combat";
+import { areaClusterLeft, areaVictims, beastByRef, createAreaHit, clusterHits, splitLimit, damageBeast, scaleHit, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { dist2, isqrt, mmToU, mulDiv, mulDivSym, U_PER_MM, uToM, within } from "./fixed";
 import { postureHit } from "./posture";
@@ -42,6 +42,7 @@ export interface VanSword {
   dirZ1e6: number;
 }
 export interface VanCast {
+  legacy?: { spent: number; bossSpent: Record<number, number> };
   readonly id: number;
   readonly castTick: number;
   readonly seat: number;
@@ -55,6 +56,9 @@ export interface VanCast {
   /** Spent before quality and cards, mHP: by the small swords, and by the whole cast on each boss. */
   spent: number;
   readonly bossSpent: Record<number, number>;
+  /** HP deferred on each swarm member when small blades fund floor contacts. */
+  deferred?: Record<number, number>;
+  paid?: Record<number, number>;
   readonly smallArea: AreaHit;
   readonly greatArea: AreaHit;
 }
@@ -206,23 +210,88 @@ function throwAlong(world: World, beast: BeastState, dx: number, dz: number, pus
 }
 
 /** Damage of one blow over `victims`, nearest first; `pool` mHP shared evenly, what one foe cannot take goes to the next. Returns what it spent. */
-function strike(world: World, state: VanCast, victims: readonly BeastState[], great: boolean, pool: number): number {
+function strike(world: World, state: VanCast, victims: readonly BeastState[], great: boolean, pool: number, k = VAN_GREAT_K): number {
   const each = milli(world, great ? EFFECT.bigW100 : EFFECT.smallW100), bossCap = milli(world, great ? EFFECT.bossCapW100 : Math.min(EFFECT.smallBossCapW100, EFFECT.bossCapW100));
-  const room = (beast: BeastState): number => beast.boss ? Math.min(each, Math.max(0, bossCap - (state.bossSpent[beast.serial] ?? 0))) : each;
-  const takers = victims.filter((beast) => room(beast) > 0);
+  const even = world.header.evenHits === 1;
+  const old = even ? state.legacy ??= { spent: 0, bossSpent: {} } : undefined;
+  const room = (beast: BeastState, legacy = false): number => {
+    if (!beast.boss) return each;
+    const left = Math.max(0, bossCap - ((legacy ? old! : state).bossSpent[beast.serial] ?? 0));
+    if (legacy || !even || great) return Math.min(each, left);
+    // Count swords already in the air at their actual aim. Undrawn swords
+    // will still seek a lone boss, but may seek the surrounding crowd instead.
+    let contacts = 1;
+    for (let j = k + 1; j < VAN_GREAT_K; j++) {
+      const at = state.swords[j]?.at;
+      if (at ? within(beast.x, beast.z, at.x, at.z, mmToU(EFFECT.smallRadiusMm))
+        : !world.beasts.list.some(b => b.alive && !b.boss)) contacts++;
+    }
+    return Math.min(each, splitLimit("van-kiem", bossCap, left, contacts));
+  };
+  const takers = even ? victims : victims.filter((beast) => room(beast) > 0);
   let left = pool;
-  for (let i = 0; i < takers.length && left > 0; i += 1) {
+  // A sword unlocks the same fraction of the old pool regardless of the
+  // new boss split. Exhausted bosses did not count in the old divisor.
+  let oldLeft = old && !great ? Math.max(0, pool + state.spent - old.spent) : pool;
+  let oldCount = old ? victims.filter(b => room(b, true) > 0).length : 0;
+  const future = new Map<number, number>();
+  if (even && !great) for (const b of world.beasts.list) {
+    if (!b.alive || b.cluster < 0 || !victims.some(v => v.cluster === b.cluster)) continue;
+    // Each shove moves the swarm out of acquisition range. Reserve the
+    // remaining small sword contacts up to the outer edge of the last disc.
+    const distance = mmOf(isqrt(dist2(b.x, b.z, state.origin.x, state.origin.z)));
+    const more = Math.max(0, Math.ceil((EFFECT.aimMaxMm + EFFECT.smallRadiusMm - distance) / EFFECT.smallPushMm));
+    // Already released blades can still reach a cluster as it crosses a
+    // disc. Allow one final contact for each shove across its diameter.
+    const crossing = Math.ceil(2 * EFFECT.smallRadiusMm / EFFECT.smallPushMm);
+    future.set(b.cluster, (future.get(b.cluster) ?? 0) + Math.min(more + crossing, VAN_GREAT_K - k - 1));
+  }
+  if (great && state.paid && state.deferred) {
+    // The large blade has its own allowance, but unused HP on a survivor
+    // can already have paid for small contacts on other members. Bound
+    // the final front by what the original swarm could still give.
+    const room = state.greatArea.floorRoom ??= {};
+    const old = new Map<number, number>();
+    for (const b of world.beasts.list) {
+      if (b.cluster < 0 || state.paid[b.cluster] === undefined) continue;
+      const saved = state.deferred[b.serial] ?? 0;
+      old.set(b.cluster, (old.get(b.cluster) ?? state.paid[b.cluster]!) + saved +
+        (takers.includes(b) ? Math.max(0, b.hp - saved) : 0));
+    }
+    for (const [cluster, potential] of old)
+      room[cluster] = Math.max(0, Math.floor(potential * 6 / 5) - state.paid[cluster]!);
+  }
+  for (let i = 0; i < takers.length && (even || left > 0); i += 1) {
     const beast = takers[i]!;
     if (!beast.alive) continue; // A card effect of an earlier body took it down.
     const element = speciesDef(beast.species).element;
     const scaled = (p: number): number => scaleHit(world, state.seat, p, state.grade, "slot5", element, state.card, beast);
+    const oldRoom = old ? room(beast, true) : 0;
+    const oldShare = oldRoom ? Math.min(oldRoom, Math.ceil(oldLeft / oldCount--)) : 0;
+    const oldFull = oldShare ? scaled(oldShare) : 0;
+    const deferred = state.deferred?.[beast.serial] ?? 0;
+    const legacy = old ? { dealt: 0, limit: deferred > 0 ? Math.max(0, beast.hp - deferred) : undefined, amount: Math.floor(oldFull / 1000) ||
+      (oldRoom && scaled(Math.min(oldRoom, oldLeft)) >= 1000 ? 1 : 0) } : undefined;
     const share = Math.min(room(beast), Math.ceil(left / (takers.length - i))), full = scaled(share);
     let amount = Math.floor(full / 1000);
     // A share under 1 HP still lands as 1 while the pool and the boss's allowance hold one.
     if (amount === 0) amount = scaled(Math.min(room(beast), left)) >= 1000 ? 1 : 0;
-    if (amount === 0) continue;
+    if (amount === 0 && !even) continue;
     primeCluster(world, state, beast);
-    const dealt = damageBeast(world, beast, amount, "typed", { seat: state.seat, source: "slot5", skill: "van-kiem", grade: state.grade, scaled: true, area: great ? state.greatArea : state.smallArea, card: state.card });
+    const dealt = damageBeast(world, beast, amount || Math.max(1, Math.floor(scaled(each) / 1000)), "typed", {
+      legacy, limit: amount ? undefined : 0, clusterHits: clusterHits(takers, i), clusterReserve: future.get(beast.cluster), seat: state.seat, source: "slot5", skill: "van-kiem", grade: state.grade, scaled: true, area: great ? state.greatArea : state.smallArea, card: state.card });
+    if (!great && legacy && beast.cluster >= 0) {
+      const paid = state.paid ??= {};
+      paid[beast.cluster] = (paid[beast.cluster] ?? 0) + dealt;
+      if (legacy.dealt !== dealt) (state.deferred ??= {})[beast.serial] = deferred + legacy.dealt - dealt;
+    }
+    if (old && legacy && legacy.dealt > 0) {
+      const cost = Math.min(oldLeft, Math.ceil(oldShare * Math.min(legacy.dealt, legacy.amount) * 1000 / oldFull));
+      oldLeft -= cost;
+      if (!great) old.spent += cost;
+      if (beast.boss) old.bossSpent[beast.serial] = (old.bossSpent[beast.serial] ?? 0) + cost;
+    }
+    if (!amount) continue;
     // Charged by what the blow really took; a broken foe's × 1.5 comes on top of the caps, as for every skill.
     const spent = Math.min(left, Math.ceil(share * Math.min(dealt, amount) * 1000 / full));
     left -= spent;
@@ -244,7 +313,7 @@ function landSmall(world: World, state: VanCast, k: number, hero: PointU): void 
   vanEvent(world, state, hero, at, { stage: "van-impact", castId: state.id, castTick: state.castTick, k, x: mmOf(at.x), z: mmOf(at.z), radiusMm: EFFECT.smallRadiusMm }, victims.length);
   // Each sword opens 1/26 more of the pool, so a crowd at the first swords never leaves the later ones empty.
   const open = Math.floor(milli(world, EFFECT.smallCapW100) * (k + 1) / VAN_GREAT_K) - state.spent;
-  state.spent += strike(world, state, victims, false, Math.max(0, open));
+  state.spent += strike(world, state, victims, false, Math.max(0, open), k);
   const shoved = victims.map((beast): Shoved => ({ beast, from: { x: beast.x, z: beast.z }, pushMm: 0 }));
   for (const row of shoved) if (movable(row.beast)) row.pushMm = throwAlong(world, row.beast, sword.dirX1e6, sword.dirZ1e6, EFFECT.smallPushMm, hero);
   hitEvents(world, state, k, shoved);
@@ -253,7 +322,7 @@ function landSmall(world: World, state: VanCast, k: number, hero: PointU): void 
 function landGreat(world: World, state: VanCast, hero: PointU): void {
   const at = state.great!, victims = areaVictims(world, at.x, at.z, mmToU(EFFECT.bigRadiusMm));
   vanEvent(world, state, hero, at, { stage: "van-impact", castId: state.id, castTick: state.castTick, k: VAN_GREAT_K, x: mmOf(at.x), z: mmOf(at.z), radiusMm: EFFECT.bigRadiusMm }, victims.length);
-  strike(world, state, victims, true, milli(world, EFFECT.bigCapW100));
+  strike(world, state, victims, true, milli(world, EFFECT.bigCapW100), VAN_GREAT_K);
   const shoved = victims.map((beast): Shoved => ({ beast, from: { x: beast.x, z: beast.z }, pushMm: 0 }));
   for (const row of shoved) {
     const { beast } = row;

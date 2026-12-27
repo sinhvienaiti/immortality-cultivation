@@ -4,6 +4,7 @@
  * went into the ground, so there the melt stirs: its light spreads from the middle outwards in the cracks under the shut crust, the crust swells, and
  * after one still beat it breaks out once, where the sun went in, as melt (fire-sea-melt.ts). What burns here then is
  * only the smoke at its sides, lit from within, the dust it presses out, small fires where drops fell and thin smoke that drifts one way. */
+import { fireFolds, SplitVolume } from "../split-volume";
 import * as THREE from "three";
 import { HIT, SPREAD as SPREADS, WALL as WALLS } from "../../../../content/data/fire-sea-clock";
 import { volumeNoise } from "../../volume-noise";
@@ -25,7 +26,7 @@ export const swell = (t: number) => (t > BREAK ? 0 : 3.0 * clamp((t - 0.78) / 0.
 export const REACH = 17;
 /** How far the burst has come (m) `t` seconds after the blow: over the whole court in a quarter of a second. */
 export const front = (t: number) => REACH * (1 - (1 - clamp(t / 0.25)) ** 6);
-const storm = /* glsl */ `
+const field = /* glsl */ `
   precision highp sampler3D;
   uniform mat4 projectionMatrix;
   uniform sampler3D grain; uniform sampler2D crack;
@@ -131,6 +132,8 @@ const storm = /* glsl */ `
     rgb=mix(smoke,burn,a/all);
     return -all;
   }
+`;
+const storm = /* glsl */ `${field}
   void main() {
     vec3 eye=cameraPosition-origin, dir=normalize(local-eye);
     vec3 nearT=(-halfBox-eye)/dir, farT=(halfBox-eye)/dir, lo=min(nearT,farT), hi=max(nearT,farT);
@@ -150,8 +153,12 @@ const storm = /* glsl */ `
       t+=ds;
     }
     if(sum.a<.003) discard;
+    #ifdef SPLIT_DISTANCE
+    gl_FragDepth=first/1024.;
+    #else
     vec4 clip=projectionMatrix*viewMatrix*vec4(cameraPosition+first*dir,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
+    #endif
     gl_FragColor=sum;
   }
 `;
@@ -162,7 +169,8 @@ export class FireStorm {
   private readonly u;
   private readonly mesh;
   /** `soft`: marched there at half size. */
-  constructor(soft: THREE.Scene) {
+  readonly volume?: SplitVolume;
+  constructor(soft: THREE.Scene, split = true) {
     const num = () => ({ value: 0 }),
       four = () => ({ value: new THREE.Vector4() });
     this.u = {
@@ -197,6 +205,7 @@ export class FireStorm {
     this.mesh.frustumCulled = this.mesh.visible = false;
     this.mesh.name = "fire-storm";
     soft.add(this.mesh);
+    if (split) this.volume = new SplitVolume(soft, this.mesh, fireFolds(field));
     nearCrack(FOOT.x, FOOT.z, this.foot);
   }
   begin() {

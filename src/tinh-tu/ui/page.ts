@@ -181,7 +181,7 @@ export function startTinhTu(doc: Document): void {
   });
   app.innerHTML =
     '<header class="tt-top"><span><b>Immortality Cultivation</b> · Meditation</span><span class="tt-top-status"></span></header>' +
-    '<div class="tt-ime" role="status" hidden>Vietnamese input is on. Switch Unikey, EVKey or your system keyboard to English (E) to keep typing.</div>' +
+    '<div class="tt-ime" role="status" hidden>Vietnamese input is on. Switch your keyboard to English to keep typing.</div>' +
     '<main class="tt-main" data-theme-art="panel"><div class="tt-view"></div></main><footer class="tt-keys"></footer>';
   // Each screen is drawn into .tt-view, so what is attached to .tt-main stays.
   const main = app.querySelector<HTMLElement>(".tt-view")!;
@@ -283,14 +283,14 @@ export function startTinhTu(doc: Document): void {
       );
     });
     rows.push('<li class="tt-row tt-row--lesson" data-row="' + REVIEW_ROW + '"><span class="tt-num">' + (REVIEW_ROW + 1) + '</span>' +
-      REVIEW + '<span><span class="tt-title">Review session</span><br><span class="tt-detail">Only words due for review. No new words.</span></span></li>');
+      REVIEW + '<span><span class="tt-title">Review session</span><br><span class="tt-detail">Practice words due for review.</span></span></li>');
     rows.push('<li class="tt-divider" role="separator"></li>');
     rows.push('<li class="tt-row" data-row="' + TIER_ROW + '">' + TIER_ICON[tier] + '<span class="tt-choice">Tier: ‹ <b>' + TIER_NAME[tier] + "</b> ›</span>" +
-      '<span class="tt-detail">' + (tier === "nhap-mon" ? "All talismans are labeled" : "Lesson topic shown. One in three inner demons is unlabeled.") + "</span></li>");
+      '<span class="tt-detail">' + (tier === "nhap-mon" ? "Each talisman has a label." : "One in three inner demons has no label. Check the topic.") + "</span></li>");
     rows.push('<li class="tt-row" data-row="' + SPEED_ROW + '">' + SPEED + '<span class="tt-choice">Typing speed: ' + (fixedSpeed === null ? "‹ " : "") + "<b>" + escapeHtml(speedLabel()) + "</b>" + (fixedSpeed === null ? " ›" : "") + "</span></li>");
     main.innerHTML =
       '<section class="tt-home" data-screen="home"><h1>Meditation Hall</h1><p class="tt-muted">Earn 100 points to master a technique. Each session lasts 60 seconds. Avoid inner demons.</p>' +
-      (recordSource === "portal" ? '<p class="tt-source">Your learning record is in use.</p>' : "") +
+      (recordSource === "portal" ? '<p class="tt-source">Using your learning history.</p>' : "") +
       '<ol class="tt-rows">' + rows.join("") + '</ol><p class="tt-note" role="status">' + escapeHtml(notice) + "</p></section>";
     const controls = main.querySelectorAll?.<HTMLElement>(".tt-row") ?? [];
     const sync = () => {
@@ -429,9 +429,9 @@ export function startTinhTu(doc: Document): void {
       .join("");
     main.innerHTML =
       '<section class="tt-card" data-screen="khau-quyet"><h1>Mantra · ' + escapeHtml(card.lesson.name) + "</h1>" +
-      '<p class="tt-muted">Lesson "' + escapeHtml(card.lesson.topicLabel) + '". Read the IPA and meaning, then type each word once. Take your time.</p>' +
+      '<p class="tt-muted">Lesson "' + escapeHtml(card.lesson.topicLabel) + '". Check the pronunciation and meaning. Type each word once.</p>' +
       '<ol class="tt-kq">' + items + "</ol>" +
-      '<p class="tt-note" role="status">' + (finished ? "All 6 words typed. Your 60-second session is ready (" + TIER_NAME[tier] + ")." : "Read each word aloud as you type it.") + "</p>" +
+      '<p class="tt-note" role="status">' + (finished ? "All 6 words done. Start your 60-second session (" + TIER_NAME[tier] + ")." : "Read each word aloud as you type it.") + "</p>" +
       (finished ? '<div class="tt-actions"><button type="button" data-tier="primary">Start session</button></div>' : "") + "</section>";
     if (finished) {
       const start = main.querySelector<HTMLButtonElement>(".tt-actions button")!;
@@ -510,8 +510,8 @@ export function startTinhTu(doc: Document): void {
         : legendItem("minh", "New word +5") +
           legendItem("plain", tier === "tham-ngo" ? "On-topic review +2" : "Review +2") +
           legendItem("other", "Other topics +2") +
-          legendItem("tamma", "Avoid inner demons −3") +
-          (tier === "tham-ngo" ? "<span>Seeker · One in three inner demons looks like plain paper. Check the topic before typing.</span>" : "");
+          legendItem("tamma", "Inner demon −3") +
+          (tier === "tham-ngo" ? "<span>Seeker · One in three inner demons has no label. Check the topic.</span>" : "");
     main.innerHTML =
       '<section class="tt-session" data-screen="session"><div class="tt-hud"><span class="tt-time"></span><span class="tt-score"></span>' +
       (lesson !== null ? '<span>New words: <span class="tt-minh-dots" role="img"></span></span>' : "") + "<span>" + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[tier] + "</span></div>" +
@@ -696,16 +696,16 @@ export function startTinhTu(doc: Document): void {
           result.wrongWords
             .map((text) => {
               const gloss = glosses.get(text);
-              return "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(gloss?.vi ?? "")) + '<br><span class="tt-muted">Outside the lesson topic</span></li>';
+              return "<li><b>" + escapeHtml(text) + "</b> " + escapeHtml(shortGloss(gloss?.vi ?? "")) + '<br><span class="tt-muted">Different topic</span></li>';
             })
             .join("") +
           "</ul>";
     const next = lesson !== null && !done?.linhNgo;
-    const label = next ? "Next session" : "Return to Meditation Hall";
+    const label = next ? "Next session" : "Meditation Hall";
     main.innerHTML =
       '<section class="tt-end" data-screen="end"><h1>Session results · ' + (lesson === null ? "Review session" : escapeHtml(lesson.name)) + " · " + TIER_NAME[result.tier] + "</h1>" +
       '<p class="tt-end-score">Session score: ' + result.score + '</p>' +
-      '<div class="tt-end__body" role="region" aria-label="Session details and words" tabindex="0"><p>' + escapeHtml(status) + "</p>" +
+      '<div class="tt-end__body" role="region" aria-label="Session details" tabindex="0"><p>' + escapeHtml(status) + "</p>" +
       "<p>New words ×" + TINH_TU.minhPoints + ": " + result.minh + " · Review words ×" + TINH_TU.thuongPoints + ": " + result.thuong + " · Mistakes ×−" + TINH_TU.wrongPoints + ": " + result.wrong + "</p>" +
       (done === null ? "" : '<p class="tt-progress">Mastery: <b>' + done.points + "/" + TINH_TU.full + "</b> · Sessions: " + done.sessions + (done.linhNgo ? '<span class="tt-done">' + LOOK_ICON.minh + 'Mastered</span>' : "") + "</p>") +
       minhList + thuongList + wrongList + '</div><div class="tt-actions">' +

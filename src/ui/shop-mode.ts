@@ -1,3 +1,4 @@
+import { stockModel, stockPrice } from "../sim/shop-ranks";
 /**
  * Shop mode by keyboard (canon §5.1, §14.3, D45, PB-23): ` opens it in prep
  * and breaks (the router toggles it and stops the walk); ← → pick the item,
@@ -12,6 +13,7 @@
  * (the HUD shows it). The sim quotes purchases, upgrades and refunds.
  * Owner: Lane 6.
  */
+import { withStockKeys } from "./shop-rank-keys";
 import { carriedRows, createShopView } from "./shop-view";
 import { trackFocus } from "./theme/art-css";
 import { CURRENCY_NAME } from "./currency";
@@ -62,7 +64,8 @@ export function itemName(id: ShopItemId): string {
   return NAMES[id];
 }
 
-export function itemPrice(world: World, seat: number, id: ShopItemId): number {
+export function itemPrice(world: World, seat: number, id: ShopItemId, offer?: number): number {
+  if (world.shop?.stalls) return stockPrice(world, seat, id, offer);
   const base = isMechanism(id) ? MECHANISM_DEFS[id].price : CONSUMABLE_DEFS[id].price;
   // Static UI previews omit the match header and have no cards.
   return world.header ? cardShopPrice(world, seat, base) : base;
@@ -235,8 +238,12 @@ export class ShopModeModel implements ShopModePanel {
     this.options.onCursor?.(-1);
   }
 
+  items() {
+    return this.world?.shop?.stalls?.[this.seat]?.ids ?? shopItems();
+  }
+
   accepts(row: ShopRow, item = this.item): boolean {
-    const id = shopItems()[item];
+    const id = this.items()[item];
     return id !== undefined && isMechanism(id) && row.kind === "mech" && row.mech === null &&
       slotAccepts(id, row.slotKind, matchMode(this.world?.header ?? {}) === "survival");
   }
@@ -247,7 +254,7 @@ export class ShopModeModel implements ShopModePanel {
 
   /** Points the item cursor at `index` (mouse). */
   pick(index: number): void {
-    const items = shopItems();
+    const items = this.items();
     if (items.length === 0) return;
     const next = ((index % items.length) + items.length) % items.length;
     if (this.isOpen && next !== this.item) this.options.onSound?.("ui-cursor-move");
@@ -319,15 +326,16 @@ export class ShopModeModel implements ShopModePanel {
   }
 
   private enter(): void {
-    const items = shopItems();
+    const items = this.items();
     const id = items[this.item];
     const row = this.rows()[this.row];
     if (id === undefined || row === undefined || !this.world) return;
-    const price = itemPrice(this.world, this.seat, id);
+    const selection = this.world.shop?.stalls?.[this.seat]?.ids ? { offer: this.item } : {};
+    const price = itemPrice(this.world, this.seat, id, selection.offer);
     const cost = " (" + uiNumber(price) + " " + CURRENCY_NAME + ")";
     const refusal = this.purchaseRefusal(id, price);
     if (!isMechanism(id)) {
-      this.send({ type: "buy", seat: this.seat, item: id }, "Buy " + itemName(id) + cost, refusal);
+      this.send({ type: "buy", seat: this.seat, ...selection, item: id }, "Buy " + itemName(id) + cost, refusal);
       return;
     }
     if (row.kind !== "mech") {
@@ -340,23 +348,23 @@ export class ShopModeModel implements ShopModePanel {
       return;
     }
     if (!slotAccepts(id, row.slotKind, matchMode(this.world?.header ?? {}) === "survival")) {
-      this.message = itemName(id) + " requires " + SLOT_KIND_NAMES[slotKindFor(id)] + ", slot " + (row.index + 1) + " is " + SLOT_KIND_NAMES[row.slotKind ?? "post"];
+      this.message = itemName(id) + ": use a " + SLOT_KIND_NAMES[slotKindFor(id)] + ". Slot " + (row.index + 1) + " is a " + SLOT_KIND_NAMES[row.slotKind ?? "post"] + ".";
       return;
     }
-    this.send({ type: "place", seat: this.seat, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1) + cost, refusal);
+    this.send({ type: "place", seat: this.seat, ...selection, slot: row.index, mech: id }, "Place " + itemName(id) + " · slot " + (row.index + 1) + cost, refusal);
   }
 
   /** Shared slots can change between presses. Confirm only the same trap and quote (canon §5.1, D45). */
   private twice(action: "upgrade" | "sell"): void {
     const row = this.rows()[this.row];
     if (row === undefined || row.kind !== "mech" || row.mech === null) {
-      this.message = "Choose a built mechanism (" + this.slotKeys() + ")";
+      this.message = "Select a mechanism (" + this.slotKeys() + ")";
       this.confirm = null;
       return;
     }
     const price = action === "upgrade" ? row.upgradeCost : row.refund;
     if (price === null) {
-      this.message = itemName(row.mech) + " is at maximum level";
+      this.message = itemName(row.mech) + " is at max level";
       this.confirm = null;
       return;
     }
@@ -463,17 +471,18 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
   }
 
   function activate(index: number): void {
+    // Keep repeated Enter on a built slot, away from the counter hold action.
     if (held < 0 && model.rows()[index]?.mech) {
       model.point(index);
       focusSlot = moveFocus = true;
-      if (isMechanism(shopItems()[model.item]!)) model.handleAction("enter");
+      if (isMechanism(model.items()[model.item]!)) model.handleAction("enter");
       else model.message = "";
       return;
     }
     model.point(index);
     if (held >= 0) model.pick(held);
     // Built slots are for upgrade/sell. A consumable is only bought on its item.
-    if (held >= 0 || isMechanism(shopItems()[model.item]!)) model.handleAction("enter");
+    if (held >= 0 || isMechanism(model.items()[model.item]!)) model.handleAction("enter");
     held = -1;
     focusSlot = false;
     moveFocus = true;
@@ -536,10 +545,11 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
       map = current;
       drawnKey="";
     }
-    const list = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
+    const stock = world.shop?.stalls ? stockModel(world,seat) : undefined;
+    const list = stock?.items ?? shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
     const rowList = carriedRows(model.rows(), world, seat);
     const wallet = linhSaOf(world, seat);
-    const key = [held, focusSlot, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, list.map(item => item.price).join(","), rowList.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
+    const key = [held, focusSlot, model.item, model.row, model.message, model.confirm?.action ?? "", wallet, stock?.message, list.map(item => item.id + item.price + ("rank" in item ? item.rank : "")).join(","), rowList.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
     view.clock(world);
     if (!view.pending && key === drawnKey && !moveFocus) return;
     const active = doc.activeElement as HTMLElement | null;
@@ -554,9 +564,9 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
       options.onCursor?.(-1);
     }
     view.render({item:model.item,held,selected:focusSlot?model.row:-1,rows:rowList,wallet,
-      prices:list.map(i=>i.price),map,message:model.message,confirming:!!model.confirm,refused:model.refused});
+      offers:stock?.items,prices:list.map(i=>i.price),map,message:model.message || stock?.message || "",confirming:!!model.confirm,refused:model.refused});
     if(restore){
-      const selector=focusSlot?'[data-row="'+model.row+'"]':'[data-item="'+shopItems()[model.item]+'"]';
+      const selector=focusSlot?'[data-row="'+model.row+'"]':'[data-offer="'+model.item+'"]';
       // A redraw keeps a pressed action's button until the player confirms or leaves it.
       const target=(pressed ? root.querySelector<HTMLElement>('[data-action="'+pressed+'"]:enabled') : null)
         ??root.querySelector<HTMLElement>(selector);
@@ -564,7 +574,7 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
     }
   };
 
-  return {
+  return withStockKeys({
     model,
     get isOpen() {
       return model.isOpen;
@@ -596,5 +606,9 @@ export function createShopMode(host: HTMLElement, sink: CommandSink, seat: numbe
       view.dispose();
       root.remove();
     },
-  };
+  }, seat, sink, () => {
+    const active = doc.activeElement;
+    // Arrow navigation can move the cursor before the next frame moves DOM focus.
+    return !focusSlot && (!active || active === doc.body || (root.contains(active) && active.matches("[data-offer]")));
+  });
 }

@@ -12,7 +12,7 @@ describe("557b: English perfect feedback", () => {
   it("uses the game's English profile for actual damage-number labels", () => {
     expect(IC_NUMBERS.numbers.label).toBe("PERFECT");
     expect(IC_NUMBERS.numbers.label).toBe(IC_FEEDBACK_PROFILE.numbers.label);
-    expect(IC_NUMBERS.numbers.mergeS).toBe(.25);
+    expect(IC_NUMBERS.numbers.mergeS).toBe(.35);
     expect(feedbackFor(true).numbers.label).toBe("PERFECT");
   });
   it("keeps the old perfect label out of game UI and the active feedback profile", () => {

@@ -1,4 +1,5 @@
 /** The game's paving for slabs that a lab court cuts itself: the field's own maps, tone and seed, laid where the slab came from whatever way the skill faces. */
+import { ownedElsewhere } from "../../../match-resources";
 import * as THREE from "three";
 import { OPEN_ARENA } from "../../../../content/open-arena";
 import { OPEN_DISC_M, OPEN_EDGE_BRIGHTNESS, openFloorMaterial } from "../../../open-ground";
@@ -11,6 +12,8 @@ export const FIELD_FRAGMENT = NOISE + "varying vec2 vField; vec3 fieldTone(vec2 
 export function fieldPaving(from: THREE.Object3D): { material: THREE.MeshStandardMaterial; uniforms: Record<string, THREE.IUniform> } | null {
   let top = from, frame = from; while (top.parent) { if (top.userData.forgeFrame) frame = top; top = top.parent; }
   const floor = top.getObjectByName("ground-field") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined, { map, normalMap, roughnessMap } = floor?.material ?? {}; if (!map || !normalMap || !roughnessMap) return null;
+  // These maps remain on the field after the skill releases its slabs.
+  ownedElsewhere(map); ownedElsewhere(normalMap); ownedElsewhere(roughnessMap);
   const material = openFloorMaterial({ floor: map, normal: normalMap, roughness: roughnessMap, disc: map, emissive: map }, 0); material.onBeforeCompile = () => {};
   return { material, uniforms: { uField: { value: frame.matrixWorld }, openSeed: { value: Number(top.getObjectByName("open-scatter")?.userData.seed ?? 0) % 65536 } } };
 }
@@ -24,7 +27,7 @@ export function fieldEdges(): { uniforms: Record<string, THREE.IUniform>; declar
 /** The painted disc round the hero's place, worn by the slabs that are cut out under it: it breaks with the stones it lies on. While they carry it the disc itself is put away. */
 export class FieldDisc {
   readonly uniforms; private away = false;
-  private constructor(private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) { const { map, emissiveMap } = mesh.material; this.uniforms = { uDisc: { value: map }, uDiscGlow: { value: emissiveMap }, uDiscAt: { value: new THREE.Vector4(0, 0, 1, 0) }, uDiscLit: { value: 0 }, uDiscWay: { value: map!.matrix } }; }
+  private constructor(private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) { const { map, emissiveMap } = mesh.material; this.uniforms = { uDisc: { value: ownedElsewhere(map!) }, uDiscGlow: { value: ownedElsewhere(emissiveMap!) }, uDiscAt: { value: new THREE.Vector4(0, 0, 1, 0) }, uDiscLit: { value: 0 }, uDiscWay: { value: map!.matrix } }; }
   static find(from: THREE.Object3D): FieldDisc | null { let top = from; while (top.parent) top = top.parent; const mesh = top.getObjectByName("open-formation-disc") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined; return mesh?.material.map && mesh.material.emissiveMap ? new FieldDisc(mesh) : null; }
   readonly declare = "uniform sampler2D uDisc, uDiscGlow; uniform vec4 uDiscAt; uniform mat3 uDiscWay; uniform float uDiscLit;\n";
   /** After the map is read; `deep`: the varying that is 0 on top of a slab. */

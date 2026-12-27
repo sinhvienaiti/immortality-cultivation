@@ -16,7 +16,7 @@ describe("xa45 balance measurement", () => {
     expect(probe.boss.spawnedAt).not.toBeNull();
     expect(probe.boss.frostDamage).toBe(original.damage.typedBySlot[4]);
     expect(probe.boss.hpDamage + probe.boss.shieldDamage).toBe(probe.boss.dealt);
-  }, 30_000);
+  });
 
   it("changes only the final boss fixture and accounts for actual incoming HP and shield loss", () => {
     const xiangliu = observed("tuong-lieu");
@@ -28,5 +28,5 @@ describe("xa45 balance measurement", () => {
     expect(Object.keys(taotie.boss.byAttack).every(id => id.startsWith("taotie-"))).toBe(true);
     expect(Object.values(taotie.boss.byAttack).reduce((n, hit) => n + hit.hp + hit.shield, 0)).toBe(taotie.boss.dealt);
     expect(taotie.boss.frostDamage).toBe(taotie.run.damage.typedBySlot[4]);
-  }, 30_000);
+  });
 });

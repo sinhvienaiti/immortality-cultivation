@@ -1,3 +1,4 @@
+import { stockModel } from "../sim/shop-ranks";
 /**
  * Shop strip (canon §14.3): the mouse way to the fixed shop in prep and
  * breaks, above the Bàn Quyết band: the six items with prices (Linh Sa,
@@ -31,7 +32,7 @@ export class ShopStripModel {
   constructor(readonly shop: ShopModeModel) {}
 
   clickItem(index: number): void {
-    const id = shopItems()[index];
+    const id = this.shop.items()[index];
     if (id === undefined) return;
     this.selected = -1;
     this.shop.pick(index);
@@ -105,7 +106,7 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
   head.append(title);
   root.dataset.themeArt="panel";
   const view=createShopView(root,head,{
-    tab(index){model.reset();shop.pick(index);shop.message="";redraw();root.querySelector<HTMLElement>('[data-item="' + shopItems()[index] + '"]')?.focus()},
+    tab(index){model.reset();shop.pick(index);shop.message="";redraw();root.querySelector<HTMLElement>('[data-offer="' + index + '"]')?.focus()},
     item(index){model.clickItem(index);redraw()},
     row(index){model.clickRow(index);redraw()},
     act(action){model.act(action);redraw()},
@@ -158,26 +159,27 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
       drawnKey = "";
       return;
     }
-    const items = shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
+    const stock = world.shop?.stalls ? stockModel(world,seat) : undefined;
+    const items = stock?.items ?? shopItems().map(id => ({ id, price: itemPrice(world, seat, id) }));
     const rows = carriedRows(shop.rows(), world, seat);
     const wallet = linhSaOf(world, seat);
-    const key = [model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, items.map(item => item.price).join(","), rows.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
+    const key = [model.armed, model.selected, shop.message, shop.confirm?.action ?? "", wallet, stock?.message, items.map(item => item.id + item.price + ("rank" in item ? item.rank : "")).join(","), rows.map(row => [rowLabel(row),row.refund,row.upgradeCost].join(":")).join("|")].join("/");
     view.clock(world);
     if (!view.pending && key === drawnKey) return;
     drawnKey = key;
     setShown(root, true);
     setClass(root, "is-placing", model.armed >= 0);
-    const free = !isMechanism(shopItems()[shop.item]!) || shop.rows().some(row => shop.accepts(row));
+    const free = !isMechanism(shop.items()[shop.item]!) || shop.rows().some(row => shop.accepts(row));
     const active = doc.activeElement as HTMLElement | null;
     const restore = active && root.contains(active) ? active.dataset : null;
     if(model.selected>=0 && !rows[model.selected]?.mech){model.selected=-1;options.onCursor?.(-1)}
     view.render({item:shop.item,held:model.armed,selected:model.selected,rows,wallet,
-      prices:items.map(i=>i.price),map,message:shop.message || (free || model.selected >= 0 ? "" : NO_FREE_SLOT),
+      offers:stock?.items,prices:items.map(i=>i.price),map,message:shop.message || (free || model.selected >= 0 ? stock?.message ?? "" : NO_FREE_SLOT),
       confirming:!!shop.confirm,refused:shop.refused,blocked:!free});
     if(restore){
-      const attr=restore.action?"action":restore.row?"row":"item";
+      const attr=restore.action?"action":restore.row?"row":"offer";
       const target=root.querySelector<HTMLElement>('[data-'+attr+'="'+restore[attr]+'"]:enabled')
-        ??root.querySelector<HTMLElement>('[data-item="'+shopItems()[shop.item]+'"]');
+        ??root.querySelector<HTMLElement>('[data-offer="'+shop.item+'"]');
       target?.focus({preventScroll:true});
     }
   }
@@ -190,6 +192,10 @@ export function createShopStrip(host: HTMLElement, sink: CommandSink, seat: numb
     frame(world: World, _info: FrameInfo): void {
       shop.setWorld(world);
       lastWorld = world;
+      if (world.shop?.stalls && world.phase !== phase) {
+        shop.message = "";
+        shop.confirm = null;
+      }
       if (world.phase !== phase || (expanded && options.mode?.isOpen)) close();
       phase = world.phase;
       setShown(handle, canShop(phase));

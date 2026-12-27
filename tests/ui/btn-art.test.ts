@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { createQuickSettings } from "../../src/app/quick";
 import { themeArt } from "../../src/ui/theme/kits";
 import { createRequire } from "node:module";
@@ -63,7 +64,7 @@ describe('xa122 baseline',()=>{
      const html=f.host.outerHTML.replace(/ data-tier="(quiet|primary|secondary)"/g,"").replace(' data-theme-art="panel"','').replace(' ic-btn--primary','');
      const baseline = readFileSync(new URL(screen+'.jsdom.html',before),'utf8').replace('<span class="ic-shop__money">Gold 230</span>', '').replace('ic-shop__slot is-cursor" aria-current="true"', 'ic-shop__slot"');
      if (screen==="pause") {
-       expect([...f.host.querySelectorAll("button")].map(b=>b.textContent)).toEqual(["Resume","Settings","Know-How","Restart","Quit to Home"]);
+       expect([...f.host.querySelectorAll("button")].map(b=>b.textContent)).toEqual(["Resume","Settings","Controls","Restart","Quit run"]);
        expect(f.host.querySelectorAll(".ic-nav-icon")).toHaveLength(5);
        expect(f.host.querySelectorAll(".ic-word-preview")).toHaveLength(0);
      } else if (screen==="results") {
@@ -73,12 +74,12 @@ describe('xa122 baseline',()=>{
        const toggle = f.host.querySelector<HTMLButtonElement>(".ic-details")!;
        expect(ledger.hidden).toBe(true);
        expect([...f.host.querySelectorAll(".ic-summary__stat span")].map(n => n.textContent))
-         .toEqual(["Waves held", "Words typed", "Beasts slain"]);
+         .toEqual(["Waves won", "Words typed", "Beasts killed"]);
        toggle.click();
        expect(ledger.hidden).toBe(false);
        expect(toggle.getAttribute("aria-expanded")).toBe("true");
        const values = (panel: Element) => [...panel.querySelectorAll(".ic-results__line")].map(row => row.textContent);
-       expect(values(ledger)).toEqual(values(old).map(row => row?.replace(" (keep 50%)", "−50% penalty")));
+       expect(values(ledger)).toEqual(values(old).map(row => row?.replace("Waves held","Waves won").replace("Beasts slain","Beasts killed").replace(" (keep 50%)", "−50% penalty")));
        expect(ledger.querySelector(".ic-penalty")?.textContent).toBe("−50% penalty");
        expect(ledger.querySelector("[data-tone=up]")?.textContent).toBe("5");
        expect(f.host.querySelector("[data-score] b")?.textContent).toBe("128");
@@ -178,7 +179,7 @@ describe("Skin surfaces", () => {
     try {
       startTinhTu(win.document);
       const rows = (): HTMLElement[] => Array.from(win.document.querySelectorAll(".tt-home .tt-row"));
-      await vi.waitFor(() => expect(rows().length).toBeGreaterThan(2));
+      await waitForReady(() => expect(rows().length).toBeGreaterThan(2));
       verifyControls(win.document.querySelector(".tt-home"), 1);
       rows()[0]!.focus();
       const count = rows().length;
@@ -194,14 +195,14 @@ describe("Skin surfaces", () => {
   });
 });
 
-it("keeps Know-How read-only with one way back by mouse",()=>{
+it("keeps Controls read-only with one way back by mouse",()=>{
   const {dom,host}=fixture("pause");
   try {
     host.querySelectorAll("button")[2]!.click();
     expect(host.querySelectorAll("button")).toHaveLength(1);
     expect(host.querySelectorAll(".ic-help kbd")).toHaveLength(14);
     host.querySelector<HTMLButtonElement>(".ic-help-back")!.click();
-    expect(host.ownerDocument.activeElement?.textContent).toBe("Know-How");
+    expect(host.ownerDocument.activeElement?.textContent).toBe("Controls");
   } finally { dom.window.close(); }
 });
 

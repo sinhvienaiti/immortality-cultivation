@@ -1,3 +1,4 @@
+import { joinMatchResources, ownedElsewhere } from "./match-resources";
 /**
  * What all skill views of a match share (skills3-ingame B7): the world's light
  * (scene-dim.ts), four lamps (skill-lamps.ts), the refraction pass
@@ -14,7 +15,7 @@ import { createNoise, type SharedNoise } from "./skills/light-sword/noise";
 import { RefractShare, type RefractHost } from "./skills/light-sword/refract";
 
 export interface SharedTextures {
-  /** The texture at `url`, loaded once; sRGB. Give it back with `release` as often as it was acquired. */
+  /** The texture at `url`, loaded once; sRGB. Release each loan. The stage keeps the sampler until match exit. */
   acquire(url: string): Promise<THREE.Texture>;
   release(url: string): void;
   dispose(): void;
@@ -28,7 +29,7 @@ export function createSharedTextures(load: (url: string) => Promise<THREE.Textur
     acquire(url) {
       let row = rows.get(url);
       if (!row) {
-        row = { users: 0, ready: load(url).then(texture => { texture.colorSpace = THREE.SRGBColorSpace; return texture; }) };
+        row = { users: 0, ready: load(url).then(texture => { texture.colorSpace = THREE.SRGBColorSpace; return ownedElsewhere(texture); }) };
         const made = row;
         rows.set(url, made);
         // A failed file may be asked for again.
@@ -39,14 +40,16 @@ export function createSharedTextures(load: (url: string) => Promise<THREE.Textur
     },
     release(url) {
       const row = rows.get(url);
-      if (!row || --row.users > 0) return;
-      rows.delete(url); free(row);
+      // A loadout swap can request this card again before the match ends.
+      if (row && row.users) row.users--;
     },
     dispose() { for (const row of rows.values()) free(row); rows.clear(); },
   };
 }
 
 export interface SkillStage {
+  /** Retain stage-local geometry across loadout changes. */
+  keepGeometry?(shape: THREE.BufferGeometry): void;
   readonly dim: SceneDim;
   readonly lamps: SkillLamps;
   readonly refract: RefractShare;
@@ -80,20 +83,41 @@ export function createSkillStage(renderer: Renderer3D): SkillStage {
   // Low bypasses the composer. A pass that can read the canvas must run
   // before all screen overlays, including hit numbers.
   const direct = new Map<Pass, () => void>();
+  const shapes = new Set<THREE.BufferGeometry>();
+  const leave = joinMatchResources();
+  let disposed = false;
   const made: SkillStage = {
+    keepGeometry(shape) { shapes.add(ownedElsewhere(shape)); },
     dim, lamps, refract, noise, textures, quality: () => renderer.quality, compiled: (renderer.stage as Renderer3D["stage"] | undefined)?.renderer?.properties,
     overlay: o => renderer.addOverlay?.(o, true) ?? (() => {}),
     mount(pass) {
+      own.add(pass);
       if ("drawDirect" in pass && typeof pass.drawDirect === "function") {
         const draw = pass.drawDirect.bind(pass);
         direct.set(pass, renderer.addOverlay({
           draw(gl) { if (pass.enabled && renderer.quality === "low") draw(gl); },
         }, true));
       }
-      const at = bloom ? composer?.passes.indexOf(bloom) ?? -1 : -1; if (!composer?.insertPass || at < 0) return; composer.insertPass(pass, at); own.add(pass); },
-    unmount(pass) { direct.get(pass)?.(); direct.delete(pass); if (own.delete(pass)) composer!.removePass(pass); pass.dispose?.(); },
+      const at = bloom ? composer?.passes.indexOf(bloom) ?? -1 : -1; if (!composer?.insertPass || at < 0) return; composer.insertPass(pass, at);
+    },
+    unmount(pass) {
+      if (!own.delete(pass)) return;
+      direct.get(pass)?.(); direct.delete(pass);
+      if (composer?.passes.includes(pass)) composer.removePass(pass);
+      pass.dispose?.();
+    },
     frame(paused = false) { dim.frame(paused); lamps.setPaused(paused); refract.frame(); },
-    dispose() { for (const remove of direct.values()) remove(); direct.clear(); for (const pass of own) { composer!.removePass(pass); pass.dispose?.(); } own.clear(); dim.dispose(); lamps.dispose(); refract.dispose(); noise.dispose(); textures.dispose(); if (stageOf.get(renderer) === made) stageOf.delete(renderer); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const remove of direct.values()) remove(); direct.clear();
+      for (const pass of own) made.unmount(pass);
+      dim.dispose(); lamps.dispose(); refract.dispose(); noise.dispose(); textures.dispose();
+      for (const shape of shapes) shape.dispose();
+      shapes.clear();
+      leave();
+      if (stageOf.get(renderer) === made) stageOf.delete(renderer);
+    },
   };
   stageOf.set(renderer, made);
   return made;

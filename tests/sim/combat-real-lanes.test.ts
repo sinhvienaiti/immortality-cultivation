@@ -173,7 +173,7 @@ describe("all lanes real: one scripted match is deterministic (canon §23.2)", (
       expect(world.tick + ":" + hashWorldHex(atEnd.world) + ":" + hashLocalHex(atEnd.local)).toBe(a.hashes[a.hashes.length - 1]);
       const c = play(header(12, preset));
       expect(c.hashes).not.toEqual(a.hashes);
-    }, 300_000);
+    });
   }
 
   it("at the Chuẩn bot's pace (35 WPM ≈ a key every 21 ticks), Cân bằng: deterministic; the shares are printed for Lane 7", () => {
@@ -185,5 +185,5 @@ describe("all lanes real: one scripted match is deterministic (canon §23.2)", (
     console.log(`HASHLINE chuan ${a.hashes.join(" ")}`);
     expect(a.world.stats.linhSaEarned + LINH_SA.start).toBeLessThanOrEqual(stageLinhSaMax(a.world));
     expect(a.world.shares.typedBySlot[5]!).toBeGreaterThan(0);
-  }, 300_000);
+  });
 });

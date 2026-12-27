@@ -33,6 +33,9 @@ function assets() {
   return { all, freed, made };
 }
 interface Options { readonly foes?: readonly (readonly [number, number])[]; readonly reduced?: boolean; readonly ownSeat?: number }
+// The first stage builds the real deterministic grain. Subsequent stages
+// own separate textures and uniforms, sharing only the read-only source.
+let grain: THREE.Texture | null = null;
 async function stageUp({ foes = [[0, -9], [6, -12], [-6, -11], [3, -14], [-3, -8]], reduced = false, ownSeat = 0 }: Options = {}) {
   const { world, sink } = makeWorld({ mode: "survival", skills: DEFAULT_SKILLS });
   world.heroes![0]!.x = 0; world.heroes![0]!.z = 0;
@@ -45,8 +48,10 @@ async function stageUp({ foes = [[0, -9], [6, -12], [-6, -11], [3, -14], [-3, -8
   let ms = 0, isReduced = reduced;
   const host = { seat: ownSeat, layer: fxLayer, camera: cam, scene, stage, reduced: () => isReduced, warm: async () => undefined,
     jolt: (px: number, s: number, roll = 0) => { jolts.push([world.tick - 1, px, s, roll]); }, stop: (v: number) => { stops.push(v); } } as unknown as SkillViewHost;
+  if (grain) stage.noise.uniform.value = grain.clone();
   const loadedAssets = assets(), view = new VanKiemV13(host, async () => loadedAssets.all, () => ms);
   await view.ready;
+  grain ??= stage.noise.uniform.value;
   world.seats[0]!.chanNguyenPm = 100_000; world.casts.prepared[0] = castOf(world, 5, { actionId: 900 });
   const start = world.tick; let seen = sink.all.length;
   applyCommand(world, { type: "ultimate", seat: 0, origin: at(0, 0), aim: null });

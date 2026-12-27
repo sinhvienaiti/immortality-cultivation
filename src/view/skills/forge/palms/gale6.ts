@@ -77,7 +77,7 @@ export class GalePalms {
   private plan() { this.list = blows(this.hero); this.wind.plan(this.list);this.beats.plan(this.list);this.marks.plan(this.list); this.puffs.plan(this.list, this.reduced); const pair = this.list.filter(b => b.pair); this.light.plan(pair);
     // The pair has a shadow of its own, and no ring of air: the earth itself runs out.
     const m = this.marks as unknown as { b: THREE.InstancedBufferAttribute; c: THREE.InstancedBufferAttribute }; for (const b of pair) { m.b.setX(b.n, 9e3); m.c.setZ(b.n, 9e3); } m.b.needsUpdate = m.c.needsUpdate = true; }
-  clear() { this.holding = false; this.part.value = 0; this.bould.stop(); this.court?.blow(-1, -1, 0, 0, 0); this.flash.clear(); this.beats.clear();this.queued = null; this.active = this.group.visible = false; this.works.clear(); if (this.shot) { this.host.shot.cancel(this.shot); this.shot = 0; } if (this.bowed) { this.host.court.clear(.8); this.bowed = false; } if (this.owns) { closeThought(this.host.scene); this.owns = false; } this.hideAll(); this.clock = 0; }
+  clear() { this.holding = false; this.part.value = 0; this.bould.stop(); this.court?.blow(-1, -1, 0, 0, 0); this.flash?.clear(); this.beats.clear();this.queued = null; this.active = this.group.visible = false; this.works.clear(); if (this.shot) { this.host.shot.cancel(this.shot); this.shot = 0; } if (this.bowed) { this.host.court.clear(.8); this.bowed = false; } if (this.owns) { closeThought(this.host.scene); this.owns = false; } this.hideAll(); this.clock = 0; }
   cast(seed = ++this.serial) {
     this.clear(); if (!this.ready) { this.queued = seed; return; } const h = this.host, w = this.works; this.hero.set(0, 0, 3); this.audit.hits.length = 0; this.spin = this.shake = this.old = 0; this.plan(); this.court.pair(this.list); this.court.start(); this.ran = this.ran2 = 0; this.stood = false; this.swept.fill(0); this.slabs.open = false; this.slabs.shiver = 0; this.slabs.start(); this.bould.plan(this.court.rims, this.hero, this.reduced); this.court.dress(); const c = (this.court as unknown as { mesh: THREE.Mesh }).mesh; if (c) c.onBeforeRender = r => this.court.print(r);
     w.inflow(this.a.set(this.hero.x, 1.9, this.hero.z - .5), .05, 80 * F, 300, seed, { r: [3, 15], life: [.28, .5], size: [.03, .09], heat: [.55, .96] });
@@ -135,7 +135,7 @@ export class GalePalms {
     storm(this.heaps, this.near, this.list, f, this.spin, k, open + part * .048, sag + .9 * hang, this.eye, this.hero.z, this.reduced, this.shreds.slice(0, this.torn)); const gold = .55 + .75 * soft((f - BURST) / 100) - .33 * soft((f - FIRST + 36) / 36) * (1 - soft((f - PAIR) / 30)); this.heaps.u.uGold.value = this.near.u.uGold.value = gold;
     const { u, mesh } = this.sea; u.uT.value = f * F; u.uSpin.value = (f - 420) / 390 * .06 * (this.reduced ? .3 : 1); u.uK.value = light; u.uGold.value = .4 + soft((f - BURST) / 100); mesh.visible = light > .004; this.court.u.uDay!.value = DAY * light;
   }
-  dispose() { this.clear(); this.unlay?.(); this.flash?.dispose(); this.red?.dispose(); this.court?.dispose(); (this.sea as unknown as { shot: THREE.WebGLRenderTarget }).shot.dispose(); }
+  dispose() { this.clear(); this.unlay?.(); this.beats.dispose(); this.flash?.dispose(); this.red?.dispose(); this.court?.dispose(); (this.sea as unknown as { shot: THREE.WebGLRenderTarget }).shot.dispose(); }
 }
 /** The game's stone is lighter than the lab's: under the storm it is brought down to the film's, so that gold stands on dark stone. */
 const DAY = -.30;

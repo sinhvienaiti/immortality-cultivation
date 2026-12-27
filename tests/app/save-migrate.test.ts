@@ -192,10 +192,10 @@ describe("pause volume persistence", () => {
 it("migrates legacy and invalid HUD preferences without changing v1", () => {
   for (const extra of [{}, { hud:"invalid", damageNumbers:0 }]) {
     const settings = loadSettings(memoryStore({ [storageKey("settings")]: JSON.stringify({ v:1, textScale:150, ...extra }) }));
-    expect(settings).toMatchObject({ v:1, textScale:150, hud:"full", damageNumbers:true });
+    expect(settings).toMatchObject({ v:1, textScale:150, hud:"full", damageNumbers:"full" });
   }
   expect(loadSettings(memoryStore({ [storageKey("settings")]: '{"v":1,"hud":"minimal","damageNumbers":false}' })))
-    .toMatchObject({ v:1, hud:"minimal", damageNumbers:false });
+    .toMatchObject({ v:1, hud:"minimal", damageNumbers:"off" });
 });
 
 it("keeps C11 zoom levels and both legacy sizes, defaulting malformed reading preferences",()=>{
@@ -205,4 +205,14 @@ it("keeps C11 zoom levels and both legacy sizes, defaulting malformed reading pr
   }
   expect(migrate("settings",JSON.stringify({v:1,highContrastWords:1,keyHints:"false"})))
     .toMatchObject({highContrastWords:false,keyHints:true});
+});
+
+it("accepts only valid damage number modes and migrates old toggles", async () => {
+  const {quickPatch}=await import("../../src/app/quick");
+  for(const [value,mode] of [[true,"full"],[false,"off"],["off","off"],["simple","simple"],["full","full"],["bad","full"]] as const){
+    const data=memoryStore({[storageKey("settings")]:JSON.stringify({v:1,damageNumbers:value})});
+    expect(loadSettings(data).damageNumbers).toBe(mode);
+    expect(quickPatch("damageNumbers",mode)).toEqual({damageNumbers:mode});
+  }
+  expect(quickPatch("damageNumbers","bad")).toEqual({});
 });

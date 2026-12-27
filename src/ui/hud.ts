@@ -64,7 +64,7 @@ export interface HudView {
 
 /** A species' display name (data tables of Lane 5). */
 export function speciesName(species: SpeciesId): string {
-  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Iron-Back Wolf King", "tuong-lieu": "Xiangliu" };
+  const names: Partial<Record<SpeciesId, string>> = { "thach-thu": "Stone swarm", "phong-lang": "Wind wolf", "hoa-nha": "Fire crow", "nham-vien": "Rock ape", "thiet-giap-tru": "Armored boar", "lang-dau-dan": "Pack leader", "thiet-boi-lang-vuong": "Thiết Bối Lang Vương", "tuong-lieu": "Xiangliu" };
   return names[species] ?? "Beast";
 }
 
@@ -148,26 +148,26 @@ export function lowHealthNotice(view: Pick<HudView, "healthPrimary" | "healthLow
 /** Commands whose rejection warrants an English HUD notice. Routine actions stay silent. */
 export const TOLD: ReadonlySet<SimCommandType> = new Set(["buy", "place", "upgrade", "sell", "consumable", "start", "continue", "loadout", "ultimate"]);
 
-const NOT_ENOUGH_GOLD = "Not enough " + CURRENCY_NAME.toLowerCase();
+const NOT_ENOUGH_GOLD = "Not enough " + CURRENCY_NAME;
 
-const SHOP_CLOSED = { phase: "Shop opens between waves" };
+const SHOP_CLOSED = { phase: "Shop before each wave" };
 const COMMAND_NOTICES: Partial<Record<SimCommandType, Readonly<Record<string, string>>>> = {
   buy: SHOP_CLOSED, place: SHOP_CLOSED, upgrade: SHOP_CLOSED, sell: SHOP_CLOSED,
-  start: { phase: "The stage has already started" },
+  start: { phase: "The run has started" },
   continue: { phase: "Wait for the next break to continue" },
-  loadout: { phase: "Change your loadout before the stage starts" },
-  consumable: { phase: "The stage has ended", slot: "Third pouch slot is locked" },
+  loadout: { phase: "Choose skills before the run starts" },
+  consumable: { phase: "The run has ended", slot: "Pouch slot 3 is locked" },
 };
 
 const REASON_NOTICES: Readonly<Record<string, string | null>> = {
   "internal-only": null, "trial-result": null, realm: null, "dev-state": null,
-  "card-offer": "Choose a card first", "no-waves": "No waves in this stage",
-  pick: "That card is no longer offered", choice: "That card is no longer offered",
-  "renew-limit": "No rerolls left this break", skill: "Skill unavailable", range: "Target out of range",
-  slot4: "Choose a different skill for slot 4", skills: "Pick four different skills", busy: "That skill is still running",
+  "card-offer": "Choose a card first", "no-waves": "This run has no waves",
+  pick: "That card is gone", choice: "That card is gone",
+  "renew-limit": "Renew limit reached", skill: "Skill unavailable", range: "Target out of range",
+  slot4: "Choose a different skill for slot 4", skills: "Pick four different skills", busy: "That skill is active",
   phase: "Unavailable right now", money: NOT_ENOUGH_GOLD, "linh-sa": NOT_ENOUGH_GOLD, funds: NOT_ENOUGH_GOLD,
   cooldown: "Item cooling down", down: "You are down", empty: "Empty slot", full: "Item slots full", occupied: "Slot occupied", taken: "Slot occupied",
-  slot: "Invalid slot", kind: "Requires a different slot", item: "Item unavailable", target: "No target", "max-level": "Maximum level", max: "Maximum level", level: "Maximum level", stack: "Maximum stack: 3", seat: "Invalid player",
+  slot: "Pick a slot", kind: "Choose another slot", item: "Item unavailable", target: "No target", "max-level": "Max level", max: "Max level", level: "Max level", stack: "Limit of 3", seat: "No such player",
 };
 const PILLAR_NAMES: Readonly<Record<string, string>> = { west: "West", east: "East" };
 
@@ -184,14 +184,14 @@ export function noticeFor(event: SimEvent, seat: number, canRevive = true): Noti
     case "posture":
       return event.stage === "break" ? { text: "Posture broken! Damage × 1.5", kind: "good" } : null;
     case "formation":
-      if (event.what === "node-off") return { text: "Node captured: type Cleanse", kind: "warn" };
+      if (event.what === "node-off") return { text: "Type the Cleanse word", kind: "warn" };
       if (event.what === "node-on") return { text: "Node restored", kind: "good" };
       if (event.what === "linh-dich") return { text: "Spirit surge: core recovering", kind: "good" };
       return null;
     case "pillar":
       return event.stage === "crack" ? { text: "Pillar " + (PILLAR_NAMES[event.pillar] ?? event.pillar) + " cracked", kind: "warn" } : null;
     case "player-down":
-      return event.seat === seat ? { text: canRevive ? "Down: revive at core in " + PLAYER.downMs / 1000 + " s" : "You fell", kind: "warn" } : null;
+      return event.seat === seat ? { text: canRevive ? "Revive at the core in " + PLAYER.downMs / 1000 + " s" : "You fell", kind: "warn" } : null;
     case "player-up":
       return event.seat === seat ? { text: "Revived", kind: "soft" } : null;
     case "rejected": {
@@ -536,7 +536,8 @@ export function createHud(host: HTMLElement, seat: number, onNotice?: () => void
       if (life.over) setVar(life.over, "--s", ratio(view.shield, view.hpMax));
       setText(life.num, view.shield > 0 ? view.hp + " +" + view.shield : view.healthPrimary && view.healthLow ? view.hp + " / " + view.hpMax : String(view.hp));
       setVar(chan.fill, "--v", ratio(view.chanNguyen, CHAN_NGUYEN.full));
-      setText(chan.num, view.chanNguyen + "/" + CHAN_NGUYEN.full);
+      if (world.header?.souls) chan.root.hidden = true;
+      setText(chan.num, world.header?.souls ? "" : view.chanNguyen + "/" + CHAN_NGUYEN.full);
       setClass(self, "is-down", view.down);
       setText(down, view.down && view.downLeftS > 0 ? "Revive in " + view.downLeftS + " s" : "");
       setVar(heartFill, "--v", ratio(view.heart, view.heartMax));

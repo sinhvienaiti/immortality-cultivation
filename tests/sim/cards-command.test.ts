@@ -313,5 +313,5 @@ describe("card turn and command (552)", () => {
     expect(world.cards!.owned).toHaveLength(1);
     expect(world.cards!.renewsTotal).toBe(1);
     expect(world.cardOffer).toBeUndefined();
-  }, 60_000);
+  });
 });

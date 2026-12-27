@@ -20,7 +20,7 @@ import { makeWorld } from "../sim/combat-fixture";
 const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
 const open: { close(): void }[] = [];
 beforeEach(() => { vi.stubGlobal("Image", class { src = ""; }); });
-afterEach(() => { vi.unstubAllGlobals(); open.splice(0).forEach((win) => win.close()); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); open.splice(0).forEach((win) => win.close()); });
 
 const four = (...ids: SkillId[]): LoadoutV1 => ids.reduce((save, id, index) => pickSkill(save, (index + 2) as PrioritySlot, id), defaultLoadout());
 
@@ -103,7 +103,7 @@ describe("skill picker", () => {
     f.trigger.click(); f.slot(2).click(); f.skill("van-kiem").click();
     expect(skillSetOf(f.save())).toEqual(["van-kiem", "hoi-kiem-ho-than", "frost-lance", "nguyet-nhan-lien-hoan"]);
     expect(f.skill("nguyet-nhan-lien-hoan").textContent).toContain("In slot 5");
-    expect(f.node(".ic-loadout__hint").textContent).toBe("Swapped. Myriad Swords is in slot 2 and Crescent Barrage is in slot 5.");
+    expect(f.node(".ic-loadout__hint").textContent).toBe("Swapped. Myriad Swords is in slot 2. Crescent Barrage is in slot 5.");
   });
 
   it("asks for a slot first, and a skill in use then points at its own", () => {
@@ -258,7 +258,8 @@ describe("skill picker", () => {
     const pause = vi.spyOn(proto, "pause").mockImplementation(() => {});
     const load = vi.spyOn(proto, "load").mockImplementation(() => {});
     const video = () => f.host.querySelector("video");
-    const settle = () => new Promise(resolve => f.window.setTimeout(resolve, 140));
+    vi.useFakeTimers();
+    const settle = () => vi.advanceTimersByTimeAsync(140);
     f.trigger.click();
     f.skill("kiem-khong").focus();
     f.skill("thien-ha-kiem-vu").focus();
@@ -379,7 +380,7 @@ describe("picker helpers", () => {
     const ranges = Object.fromEntries([...BASE_SKILLS, ...SKILL_REGISTRY].map(entry => [entry.shortName, skillRange(entry.def.effect)]));
     expect(ranges).toMatchObject({
       "Flying Sword": "10 m range", "Sword Command": "20 m long, 3 m wide", "Radiant Step": "5 m dash",
-      Cloudpiercer: "14 m long, 1 m wide", Swordfall: "9 m radius", "Sword Rain": "11 m radius",
+      Cloudpiercer: "14 m long, 1 m wide", Swordfall: "9 m radius", "Celestial Sword Rain": "11 m radius",
       Crescents: "42 m wide sweep", "Sword Ward": "Around you", "Frost Lance": "16 m radius",
       "Myriad Swords": "11 m radius", Bladefall: "11 m radius", Skycleaver: "15 m long",
       "Mirror Selves": "Beside you · 50% damage each",
@@ -391,7 +392,7 @@ describe("skill bar reads the skills, not the slot numbers", () => {
   it("names the four equipped skills and gives them their registry icon", () => {
     const { world } = makeWorld({ skills: ["thien-ha-kiem-vu", "nhat-tuyen-xuyen-van", "hoi-kiem-ho-than", "van-kiem"] });
     const cells = banQuyetView(world, 0).slots;
-    expect(cells.map((cell) => cell.label)).toEqual(["Sword Command", "Sword Rain", "Cloudpiercer", "Sword Ward", "Myriad Swords"]);
+    expect(cells.map((cell) => cell.label)).toEqual(["Sword Command", "Celestial Sword Rain", "Cloudpiercer", "Sword Ward", "Myriad Swords"]);
     expect(cells.map((cell) => skillAuraStyle(cell.skill!).tier)).toEqual(["common", "legendary", "rare", "rare", "legendary"]);
     expect(cells.map((cell) => skillAuraStyle(cell.skill!).shape)).toEqual(["round", "square", "round", "round", "square"]);
     for (const entry of SKILL_REGISTRY) expect(skillAuraStyle(entry).icon.endsWith("/" + entry.icon)).toBe(true);
@@ -402,7 +403,7 @@ describe("skill bar reads the skills, not the slot numbers", () => {
     world.words.awake[0] = true;
     world.seats[0]!.chanNguyenPm = 100_000;
     for (const slot of [2, 5] as const) { const entry = slotEntry(world, 0, slot)!; entry.state = "cooldown"; entry.until = -1; entry.next = -1; entry.kitSlot = -1; }
-    expect(banQuyetView(world, 0).slots[1]!.note).toBe("Full energy");
+    expect(banQuyetView(world, 0).slots[1]!.note).toBe("Energy full");
     world.casts.prepared[0] = { slot: 2, wordId: "w" } as never;
     const cells = banQuyetView(world, 0).slots;
     expect(cells[1]!.state).toBe("ultimate-ready");
@@ -439,6 +440,6 @@ describe("skill bar reads the skills, not the slot numbers", () => {
   it("explains the new refusals", () => {
     const text = (command: "loadout" | "ultimate", reason: string) => noticeFor({ type: "rejected", tick: 1, command, reason }, 0)?.text;
     expect(text("loadout", "skills")).toBe("Pick four different skills");
-    expect(text("ultimate", "busy")).toBe("That skill is still running");
+    expect(text("ultimate", "busy")).toBe("That skill is active");
   });
 });

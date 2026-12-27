@@ -62,7 +62,7 @@ import { DeathFx } from "./death-fx";
 import { VictimDirector } from "./victims";
 import { CutIn, CUTIN_ART, CUTIN_SHOUT_CANDIDATES } from "./cutin";
 import { LabSound, type SoundTake } from "./sound";
-import { createSkillNumbers } from "../view/hitfx";
+import { createDamageNumbers } from "../view/hitfx";
 import { DamageCompiler } from "../view/damage-compile";
 import { Rand } from "../view/skills/fxkit";
 import { MYRIAD_SWORDS_PER_TIER, MyriadSwordsFx, type SwordPose, type MyriadSwordsPhase } from "../view/skills/myriad-swords";
@@ -567,17 +567,16 @@ function gripFromParams(): GripPose {
   return { tiltDeg: pick(0, d.tiltDeg), rollDeg: pick(1, d.rollDeg), yawDeg: pick(2, d.yawDeg), x: pick(3, d.x), y: pick(4, d.y), z: pick(5, d.z) };
 }
 void ribbonNoise;
-// Damage numbers (canon D58 (5)): compiled per target over 150 ms (key 7: 500 ms), a cluster total for 5+ small
-// beasts together, gold-edged crits, the skill's colour on the lower stroke. Lab hits are stand-ins: each skill's
-// damage comes from canon §12.1 in W (1 W = 90 × g(K), g = 1.12^K; ?realm=K, default 0) with a seeded 15 % crit.
-// Elegant serif numerals (Cormorant Garamond, OFL; loaded before the atlas is painted at the first number).
-const numbers = createSkillNumbers(view, 140, 'italic 700 54px "Cormorant Garamond", "Be Vietnam Pro", serif');
+// The lab uses the match overlay and its per-release, per-victim merge. Each skill's
+// damage comes from canon §12.1 in W (1 W = 90 × g(K), g = 1.12^K; ?realm=K, default 0) with an explicit finisher as the critical preview.
+// ?num=a|b|c selects the same atlas face as in a match.
+const numbers = createDamageNumbers(view, 64);
 const compiler = new DamageCompiler(numbers);
 const realmG = Math.pow(1.12, Math.max(0, Number(params.get("realm") ?? "0") || 0));
 const W_HP = 90 * realmG;
 /** Canon §12.1 per blow, in W (key 7 is not in the canon yet: a stand-in). */
 const SKILL_W: Record<string, number> = { auto: 0.25, k1: 0.37, k2: 2.5, guard: 0.3, dash: 0.3, k4: 0.15, k5: 2.0, k7: 0.35 };
-const critRand = new Rand(1503);
+
 const dmgRand = new Rand(907);
 /** Releases so far (an attack id each) and the latest attack of each skill; K2's hits so far in its attack (−15 % each). */
 let attacks = 0;
@@ -614,8 +613,7 @@ bus.on((e) => {
     hitsOf[e.slot] = 0;
     castDamage[e.slot] = 0;
     castHits[e.slot] = 0;
-    // Field-wide, ultimate and multi-target skills show one running headline total at the top of the view (round
-    // 3a: their small blows count only there).
+    // Field-wide, ultimate and multi-target skills show one running headline total at the top of the view.
     if (e.slot === "k7" || e.slot === "k5" || e.slot === "k2" || e.slot === "k4") compiler.headline(attacks);
   } else if (e.kind === "impact") {
     const n = hitsOf[e.slot] ?? 0;
@@ -624,13 +622,11 @@ bus.on((e) => {
     if (e.slot === "k2") w *= Math.max(0.4, 1 - 0.15 * n);
     if (e.role === "finisher" && e.slot === "k7") w = 1.5;
     if (e.role === "secondary" && e.slot !== "k4" && e.slot !== "k7") w *= 0.6;
-    const crit = critRand.next() < 0.15;
+    const crit = e.role === "finisher";
     const dmg = w * W_HP * dmgRand.range(0.92, 1.08) * (crit ? 1.5 : 1);
     castDamage[e.slot] = (castDamage[e.slot] ?? 0) + dmg;
     castHits[e.slot] = (castHits[e.slot] ?? 0) + 1;
-    // Key 7 is an area attack: its blows on small beasts add up per 8 m cell over 1 s (about 70 % fewer numbers).
     compiler.add(attackOf[e.slot] ?? 0, e.target, dmg, crit, e.x, e.y, e.z, skillRgb(e.slot), e.beastTier, 0.15, e.role === "finisher" || e.power >= 0.9, e.slot === "k7");
-    if (e.role === "finisher") compiler.finisher(attackOf[e.slot] ?? 0);
   }
 });
 // Deaths that change the silhouette: a light burst, spirit threads and ink flecks on the death event's frame.
@@ -1374,7 +1370,6 @@ function frame(dt: number): void {
   deathFx.update(world);
   victims.update(world);
   // Numbers are UI: they compile and float on real time (through a hit-stop or the cut-in).
-  compiler.update(dt);
   numbers.update(dt);
   sound.update(dt);
   enemyBolt.update(world);
@@ -2082,16 +2077,12 @@ void (async () => {
     setFx: (k) => (screen.intensity = Math.max(0, Math.min(1, k))),
     events: () => ({ ...bus.counts }),
     numbers() {
-      // Live numbers by kind (round 3a, P7: at most 2 headlines, 4 victims, 2 crits or elites; 8 in all).
-      const f = numbers.field;
-      let headlines = 0;
-      let crits = 0;
-      let victims = 0;
-      for (let i = 0; i < f.alive.length; i += 1) {
-        if (f.alive[i] === 0) continue;
-        if (f.tier[i]! >= 5) headlines += 1;
-        else if (f.tier[i]! >= 4) crits += 1;
-        else victims += 1;
+      const f = numbers;
+      let headlines = 0, crits = 0, victims = 0;
+      for (const row of numbers.rows) if (row.live) {
+        if (row.kind === 6) headlines++;
+        else if (row.crit) crits++;
+        else victims++;
       }
       return { shown: compiler.shown, totalOnly: compiler.totalOnly, clusters: compiler.clusters, live: numbers.live, headlines, victims, crits, dropped: f.dropped, castK7: castDamage.k7 ?? 0, castK5: castDamage.k5 ?? 0, hitsK7: castHits.k7 ?? 0, hitsK5: castHits.k5 ?? 0 };
     },

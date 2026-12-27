@@ -3,6 +3,7 @@
  * hơn"). A heart of white-gold melt with crust islands of every size that crack, melt and sink; one volume of real fire round it: a crown two to
  * three times its height, thick arcs that leap off it, six rivers of flame that pour in over the court, the wall of fire of each beat, black
  * smoke between the tongues. A few rough boulders circle, melt and are swallowed. No tiles, no wire loops, no lightning, nothing to the hero. */
+import { fireFolds, SplitVolume } from "../split-volume";
 import * as THREE from "three";
 import { gameModels } from "../../../game-assets";
 import { volumeNoise } from "../../volume-noise";
@@ -86,7 +87,7 @@ const heart = /* glsl */ `
 
 // One volume for all the fire of the gathering, in metres over the court: the same rising noise eats the crown, the arcs, the rivers and
 // the wall of each beat, so they run into one another without joins.
-const blaze = /* glsl */ `
+const field = /* glsl */ `
   uniform mat4 projectionMatrix;
   uniform vec3 origin, halfBox;
   uniform float tall, crown, river, inner, wallAt, wallHigh, stepSize, soot;
@@ -168,6 +169,8 @@ const blaze = /* glsl */ `
     if(density<.002) return stepSize;
     return -density;
   }
+`;
+const blaze = /* glsl */ `${field}
   void main() {
     vec3 eye=cameraPosition-origin, dir=normalize(local-eye);
     vec3 nearT=(-halfBox-eye)/dir, farT=(halfBox-eye)/dir, lo=min(nearT,farT), hi=max(nearT,farT);
@@ -195,8 +198,12 @@ const blaze = /* glsl */ `
     }
     sum*=clear;
     if(sum.a<.003) discard;
+    #ifdef SPLIT_DISTANCE
+    gl_FragDepth=first/1024.;
+    #else
     vec4 clip=projectionMatrix*viewMatrix*vec4(cameraPosition+first*dir,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
+    #endif
     gl_FragColor=sum;
   }
 `;
@@ -264,12 +271,14 @@ export class FireSun {
   private readonly tilt = new THREE.Vector3(0.36, 0.86, -0.36).normalize();
   private readonly a = new THREE.Vector3();
   private readonly o = new THREE.Object3D();
+  readonly volume?: SplitVolume;
   constructor(
     private readonly parent: THREE.Group,
     warp: THREE.Scene,
     soft: THREE.Scene,
     private readonly camera: THREE.Camera,
     private readonly reduced: boolean,
+    split = true,
   ) {
     const vec = () => ({ value: new THREE.Vector3() }),
       num = (v = 0) => ({ value: v }),
@@ -321,6 +330,7 @@ export class FireSun {
     );
     add(this.flames, 8, "fire-blaze");
     soft.add(this.flames); // marched at half size
+    if (split) this.volume = new SplitVolume(soft, this.flames, fireFolds(common + field, "blaze", "1.55"));
     this.haze = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({

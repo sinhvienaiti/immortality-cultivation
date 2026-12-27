@@ -20,11 +20,11 @@ export type ImePlatform = "mac" | "other";
 /** The banner's lines for a platform (pure). */
 export function imeHint(platform: ImePlatform): { readonly title: string; readonly how: string } {
   return {
-    title: "Vietnamese input is on: keystrokes are not arriving as letters.",
+    title: "Vietnamese input is on. Switch to English.",
     how:
       platform === "mac"
-        ? "Switch input to ABC (Control + Space, or the menu bar icon), then keep typing."
-        : "Switch Unikey or EVKey to E (Ctrl + Shift, or the tray's V icon), then keep typing.",
+        ? "Choose ABC in the menu bar or press Control + Space."
+        : "Set UniKey or EVKey to E. Try Ctrl + Shift.",
   };
 }
 

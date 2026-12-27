@@ -15,6 +15,8 @@ import { clamp, ease, fade, hash, TAU } from "../light-skill-kit";
 import { SIGN } from "./heaven-bell-kit";
 import { deep, LEAN, type Side } from "./heaven-bell-forms-shape";
 
+const GLYPHS = [14, 15, 13, 11, 14, 9, 15, 13, 7, 12] as const;
+
 /** The rows from the lip upwards: height over the lip (bell metres), how many characters. */
 /* seen from the play camera a row lies over the wall some .4 m lower: the first and the last keep clear of the two bands of script cast in the bell */
 const SIX = [{ y: 1.80, n: 29 }, { y: 2.564, n: 28 }, { y: 3.328, n: 27 }, { y: 4.092, n: 27 }, { y: 4.856, n: 26 }, { y: 5.62, n: 26 }], FOUR = [{ y: 1.82, n: 21 }, { y: 3.08, n: 20 }, { y: 4.34, n: 19 }, { y: 5.60, n: 18 }];
@@ -132,7 +134,7 @@ export class Guard {
         const j = this.order[i]! / ROWS[k]!.n; if (t > o.home + .04 + .05 * (k % 4) + .46 * j) { is[i] = Is.Home; this.since[i] = t; this.from[i]!.copy(p); this.until[i] = t + .66; } }
       if (is[i] === Is.Home) { const q = (t - this.since[i]!) / (this.until[i]! - this.since[i]!); if (q >= 1) is[i] = Is.Gone; else { const y = q * q * (1.7 - .7 * q), f = this.from[i]!, dx = f.x - o.gem.x, dz = f.z - o.gem.z, w = 1.25 * y; p.set(o.gem.x + (dx * Math.cos(w) - dz * Math.sin(w)) * (1 - y), f.y + (o.gem.y - f.y) * y + 2.2 * Math.sin(Math.PI * y), o.gem.z + (dz * Math.cos(w) + dx * Math.sin(w)) * (1 - y)); light = .30 + .6 * y; gain = 1; size *= 1 - .6 * ease((q - .6) / .4); this.face(p, o.eye, 0, 0); } }
       void h2; const on = is[i] !== Is.Gone && is[i] !== Is.Waiting && gain > .01; if (on) any = true; if (first || !on || !free) was.copy(p);
-      P.setXYZW(i, p.x, p.y, p.z, size * this.size); Q.setXYZW(i, this.q.x, this.q.y, this.q.z, this.q.w); K.setXYZW(i, [14, 15, 13, 11, 14, 9, 15, 13, 7, 12][Math.floor(h * 10)]!, Math.min(1.5, light), on ? gain * o.gain : 0, h2); if (dt > 0) W.setXYZW(i, clampTo((p.x - was.x) * f1), clampTo((p.y - was.y) * f1), clampTo((p.z - was.z) * f1), front); /* while everything stands still they keep the look of their speed */
+      P.setXYZW(i, p.x, p.y, p.z, size * this.size); Q.setXYZW(i, this.q.x, this.q.y, this.q.z, this.q.w); K.setXYZW(i, GLYPHS[Math.floor(h * 10)]!, Math.min(1.5, light), on ? gain * o.gain : 0, h2); if (dt > 0) W.setXYZW(i, clampTo((p.x - was.x) * f1), clampTo((p.y - was.y) * f1), clampTo((p.z - was.z) * f1), front); /* while everything stands still they keep the look of their speed */
     }
     this.group.visible = any; if (!any) return; P.needsUpdate = Q.needsUpdate = K.needsUpdate = W.needsUpdate = true; (this.tie.uFoot!.value as THREE.Vector3).copy(o.foot); for (let k = 0; k < R; k++) { const y0 = ROWS[k]!.y; this.rowAt[k]!.set(y0 - o.press * (.08 * y0 + .75 * ease((y0 - 4.8) / 2.3)), (this.wide[k]! - (OFF - .05) * flat) * (1 + .05 * o.press), deep(y0), open ? o.gain * (1 - .9 * flat) * clamp(there[k]! / ROWS[k]!.n) : 0); } this.parts[0]!.visible = this.parts[2]!.visible = open; void b;
   }

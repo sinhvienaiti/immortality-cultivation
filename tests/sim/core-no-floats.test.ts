@@ -96,5 +96,5 @@ describe("no floats in hashed state with the real words.ts (M0A_PLAN §3.1)", ()
     floats.push(...hashedFloats(world, HASH_SKIP, "world"), ...hashedFloats(local, LOCAL_HASH_SKIP, "local"));
     expect(completed).toBeGreaterThan(10);
     expect(floats).toEqual([]);
-  }, 120_000);
+  });
 });

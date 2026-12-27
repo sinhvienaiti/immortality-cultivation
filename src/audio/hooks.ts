@@ -180,6 +180,9 @@ export function soundFor(event: SimEvent, seat: number, world?: World): string |
       return event.seat === seat ? event.type : null;
     case "card-proc":
       return event.seat === seat ? PROC_SOUNDS[event.kind] ?? null : null;
+    case "golden-progress":
+      if (event.seat !== seat || event.result === "back") return null;
+      return event.result === "right" ? "key-letter" : "key-wrong";
     case "word-progress":
       if (event.seat !== seat) return null;
       if (event.result === "lock") return "key-lock";

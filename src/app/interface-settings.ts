@@ -37,7 +37,7 @@ export function interfaceSettings(doc: Document, read: () => SettingsV1, motion:
     const s = read();
     return { skin:s.skin, master:s.master, muted:s.muted, music:s.music, effects:s.effects,
       keyboardVolume:s.keyboardVolume, voice:s.voice, ui:s.ui, wordStyle:s.wordStyle,
-      letterEffect:s.letterEffect, letterTattoo:s.letterTattoo, typingFx:s.typingFx,
+      letterEffect:s.letterEffect, livingText:s.livingText, letterTattoo:s.letterTattoo, typingFx:s.typingFx,
       textScale:String(s.textScale), keyboard:s.keySounds ? "cultivation" : "off",
       quality, reducedMotion:reduced(), learnMeaning:s.learnMeaning };
   }

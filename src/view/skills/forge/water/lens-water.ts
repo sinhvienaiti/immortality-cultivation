@@ -39,11 +39,17 @@ void main() {
   float up = dot(q, l), lit = pow(max(0., up), 5.) * smoothstep(.60, .86, d) * smoothstep(1., .91, d), back = pow(max(0., -up), 6.) * smoothstep(.66, .88, d) * smoothstep(1., .93, d), dot1 = smoothstep(.15, .04, length((q - l * .58) * vec2(1., 1.25))), side = .45 + .55 * smoothstep(-.9, .9, up), al = clamp(.035 + .16 * wall * side + .20 * line * side + .85 * lit + .42 * back + 1. * dot1, 0., 1.) * vB.z;
   vec3 sheen = .5 + .5 * cos(6.2832 * (d * 1.4 + vB.w + vec3(0., .33, .67))); gl_FragColor = vec4((mix(mix(vec3(.10, .34, .42), vec3(.30, .50, .56) * (.75 + .5 * sheen), wall), vec3(1.0, 1.14, 1.18), clamp(lit * 1.5 + dot1 + .55 * back + .22 * line, 0., 1.)) + uGlow * (lit * .5 + dot1 * .9)) * al, al);
 }`;
+const LENS_ATTRIBUTES = ["iA", "iB"] as const;
 export class LensWater {
   private readonly field: THREE.WebGLRenderTarget; private readonly foam: THREE.WebGLRenderTarget; private readonly scene = new THREE.Scene(); private readonly sudsScene = new THREE.Scene(); private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; private readonly bubbles: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly fog = new Float32Array(FOG_W * FOG_H); private readonly fogMap: THREE.DataTexture; private readonly fogBytes = new Uint8Array(FOG_W * FOG_H); private readonly u: Record<string, THREE.IUniform>; private readonly cleared = new THREE.Color(); private readonly aspect = { value: 16 / 9 };
   private drops: Drop[] = []; private bubblesOn: Suds[] = []; private flights: Flight[] = []; private events: Event[] = []; private keep: { x: number; y: number; r: number }[] = []; private clock = 0; private count = 0; private sheetAt = 99; private sheetK = 0; private fogAt = 99; private fogK = 0; private fogFor = 1; private readonly cap: number; private readonly reduced: boolean; private readonly low: boolean; /** Draw everything once, so that nothing compiles in the middle of a cast. */ warm = false; private seed = 1; private n = 0;
-  constructor(pass: PassLike, noise: { value: THREE.Texture | null }, o: { reduced?: boolean; low?: boolean } = {}) {
+  private readonly dropsOnly: boolean;
+  constructor(pass: PassLike, noise: { value: THREE.Texture | null }, o: { reduced?: boolean; low?: boolean; dropsOnly?: boolean } = {}) {
+    // Storm only calls handful(). Keep the lens itself, including its mirrored
+    // edges, but never allocate a full-size foam surface or sample empty foam.
+    this.dropsOnly = !!o.dropsOnly;
+    if (this.dropsOnly) pass.material.defines.LENS_DROPS_ONLY = 1;
     this.reduced = !!o.reduced; this.low = !!o.low || this.reduced; this.cap = this.low ? 420 : 1900;
     const target = (type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(8, 8, { type, depthBuffer: false, generateMipmaps: false }); this.field = target(THREE.HalfFloatType); this.foam = target(THREE.UnsignedByteType);
     const quad = (cap: number, frag: string, blending: Partial<THREE.ShaderMaterialParameters>, uniforms: Record<string, THREE.IUniform>) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); g.setIndex([0, 1, 2, 2, 1, 3]); for (const k of ["iA", "iB"]) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0; const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, vertexShader: FIELD_VERT, fragmentShader: frag, uniforms: { uAspect: this.aspect, uNoise: noise, ...uniforms }, ...blending })); m.frustumCulled = false; return m; };
@@ -134,14 +140,35 @@ export class LensWater {
       // It hangs until it is heavy enough; then it runs, sticks, runs on.
       const heavy = d.r - d.hold, grip = Math.sin(t * (2.1 + 2.6 * d.seed) + d.seed * 40) + .6 * Math.sin(t * (5.3 + 3 * d.seed) + d.seed * 90), want = heavy > 0 && age > .12 && !this.reduced ? (.10 + 34 * heavy) * ease((grip + .75) / 1.1) : 0; d.vy += (want - d.vy) * (want > d.vy ? .10 : .22);
       if (d.vy > .004) { const side = .42 * Math.sin(d.y * 31 + d.seed * 60) + .30 * Math.sin(d.y * 73 + d.seed * 20) + .22 * Math.sin(d.y * 11 + d.seed * 80); d.vx += (side * d.vy - d.vx) * .3; let nx = d.x + d.vx * STEP; const ny = d.y - d.vy * STEP; for (const q of this.keep) { const dx = nx - q.x, l = Math.hypot(dx, ny - q.y), R = q.r + d.r + .01; if (l < R) nx += (dx < 0 ? -1 : 1) * (R - l) * .5; } d.x = nx; d.y = ny; d.rot = Math.atan2(d.vx, d.vy) * .8; d.st = 1 + Math.min(.34, d.vy * .8);
-        for (const q of all) if (q !== d && !q.gone && q.kind !== 2 && q.r <= d.r * 1.02 && Math.hypot(q.x - d.x, q.y - d.y) < d.r + q.r * .45 && (q.kind === 0 || q.y < d.y - d.r)) { q.gone = true; if (q.kind === 0) d.r = Math.min(.027, Math.cbrt(d.r ** 3 + q.r ** 3)); }
+        for (const q of all) {
+          if (q === d || q.gone || q.kind === 2 || q.r > d.r * 1.02) continue;
+          // Reject distant beads before the exact circular test. A merge changes the next radius.
+          const reach = d.r + q.r * .45, dx = q.x - d.x;
+          if (Math.abs(dx) >= reach || Math.hypot(dx, q.y - d.y) >= reach) continue;
+          if (q.kind === 0 || q.y < d.y - d.r) {
+            q.gone = true;
+            if (q.kind === 0) d.r = Math.min(.027, Math.cbrt(d.r ** 3 + q.r ** 3));
+          }
+        }
         // The wet track behind it: it draws thin and breaks; here and there a bead stays.
         if (d.laid - d.y > d.r * .27 && all.length < this.cap) { const z = this.serial(), w = d.r * (.50 + .20 * rnd(z)); all.push({ x: d.x - d.vx * STEP * 2, y: d.y + d.r * 1.25, r: w, vx: 0, vy: 0, rot: d.rot, st: 1.5, level: .74, seed: rnd(z + 1), born: t, kind: 1, hold: .30 + .55 * rnd(z + 2), grow: rnd(z + 3) < .20 ? .0014 + .0026 * rnd(z + 4) ** 1.6 : 0, laid: 0, gone: false, from: w }); d.laid = d.y; d.r -= d.r * .0042; }
         this.wipe(d.x, d.y, d.r * 1.25); if (d.y < -.05) d.gone = true; }
       else { d.vx *= .6; if (d.r > .002) this.wipe(d.x, d.y, d.r * 1.05); }
       if (dry > 0) { d.r -= (.00004 + .00016 * dry) * (.5 + d.seed); if (d.r < .0009) d.gone = true; } }
-    this.drops = all.filter(d => !d.gone);
-    for (const b of this.bubblesOn) { b.vy += (b.pull * ease((t - b.born - .35) / .9) - b.vy) * .06; b.y -= b.vy * STEP; } this.bubblesOn = this.bubblesOn.filter(b => t < b.born + b.life && b.y > -.02); this.flights = this.flights.filter(f => t < f.to);
+    // Preserve insertion order, including beads just appended by the simulation.
+    let n = 0;
+    for (const d of all) if (!d.gone) all[n++] = d;
+    all.length = n;
+    n = 0;
+    for (const b of this.bubblesOn) {
+      b.vy += (b.pull * ease((t - b.born - .35) / .9) - b.vy) * .06;
+      b.y -= b.vy * STEP;
+      if (t < b.born + b.life && b.y > -.02) this.bubblesOn[n++] = b;
+    }
+    this.bubblesOn.length = n;
+    n = 0;
+    for (const f of this.flights) if (t < f.to) this.flights[n++] = f;
+    this.flights.length = n;
     if (t > this.fogAt && t < this.fogAt + this.fogFor + 1) for (let i = 0; i < this.fog.length; i++) this.fog[i] = this.fog[i]! * .994;
   }
   /** Second of the last thing that struck: from then on it dries. */
@@ -150,17 +177,29 @@ export class LensWater {
   dry(at: number) { this.dryFrom = at - 2.4; }
   private wipe(x: number, y: number, r: number) { const A = this.aspect.value, gx = x / A * FOG_W, gy = y * FOG_H, gr = Math.max(.75, r * FOG_H); for (let j = Math.max(0, Math.floor(gy - gr)); j <= Math.min(FOG_H - 1, gy + gr); j++) for (let i = Math.max(0, Math.floor(gx - gr)); i <= Math.min(FOG_W - 1, gx + gr); i++) { const k = 1 - Math.hypot(i + .5 - gx, j + .5 - gy) / gr; if (k > 0) { const o = j * FOG_W + i; this.fog[o] = Math.max(this.fog[o]!, Math.min(1, k * 2.2)); } } }
   /** Hand the drops to the picture. */
+  private upload(g: THREE.InstancedBufferGeometry, count: number) {
+    g.instanceCount = count;
+    for (const key of LENS_ATTRIBUTES) {
+      const q = g.getAttribute(key) as THREE.InstancedBufferAttribute;
+      q.clearUpdateRanges(); q.addUpdateRange(0, count * 4); q.needsUpdate = true;
+    }
+  }
   private lay(t: number) {
-    const put = (m: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>, n: number) => { const g = m.geometry; g.instanceCount = n; for (const k of ["iA", "iB"]) { const q = g.getAttribute(k) as THREE.InstancedBufferAttribute; q.clearUpdateRanges(); q.addUpdateRange(0, n * 4); q.needsUpdate = true; } }, at = (m: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>) => [m.geometry.getAttribute("iA") as THREE.InstancedBufferAttribute, m.geometry.getAttribute("iB") as THREE.InstancedBufferAttribute] as const;
-    let n = 0; { const [a, b] = at(this.mesh); for (const d of this.drops) { if (n >= this.cap || d.r <= 0) continue; const run = d.kind === 0 && d.vy > .03; a.setXYZW(n, d.x, d.y, d.r / RIM, run ? 1 : 0); b.setXYZW(n++, d.rot, d.st, d.level, d.seed); } } put(this.mesh, n);
-    let s = 0; { const [a, b] = at(this.bubbles); for (const q of this.bubblesOn) { if (s >= 660) break; const end = (t - q.born - q.life + .05) / .05, pop = q.film ? 0 : clamp(end), k = ease((t - q.born) / .10) * (q.film ? 1 - ease((t - q.born - q.life + .6) / .6) : 1 - pop); if (k <= 0) continue; a.setXYZW(s, q.x, q.y, q.r * (1 + .22 * pop), q.film ? 2 : 0); b.setXYZW(s++, 0, 1, k, q.seed); }
-      for (const f of this.flights) { const u = (t - f.from) / (f.to - f.from); if (u <= 0 || u > 1 || s >= 699) continue; const go = u ** 1.9, dx = f.x1 - f.x0, dy = f.y1 - f.y0; a.setXYZW(s, f.x0 + dx * go, f.y0 + dy * go, f.r * (.16 + 1.15 * u ** 1.9), 1); b.setXYZW(s++, Math.atan2(dy, dx) - Math.PI / 2, 1.8 - .6 * u, .66 * ease(u / .2), f.seed); } } put(this.bubbles, s);
+    let n = 0; { const g = this.mesh.geometry, a = g.getAttribute("iA"), b = g.getAttribute("iB"); for (const d of this.drops) { if (n >= this.cap || d.r <= 0) continue; const run = d.kind === 0 && d.vy > .03; a.setXYZW(n, d.x, d.y, d.r / RIM, run ? 1 : 0); b.setXYZW(n++, d.rot, d.st, d.level, d.seed); } } this.upload(this.mesh.geometry, n);
+    let s = 0; { const g = this.bubbles.geometry, a = g.getAttribute("iA"), b = g.getAttribute("iB"); for (const q of this.bubblesOn) { if (s >= 660) break; const end = (t - q.born - q.life + .05) / .05, pop = q.film ? 0 : clamp(end), k = ease((t - q.born) / .10) * (q.film ? 1 - ease((t - q.born - q.life + .6) / .6) : 1 - pop); if (k <= 0) continue; a.setXYZW(s, q.x, q.y, q.r * (1 + .22 * pop), q.film ? 2 : 0); b.setXYZW(s++, 0, 1, k, q.seed); }
+      for (const f of this.flights) { const u = (t - f.from) / (f.to - f.from); if (u <= 0 || u > 1 || s >= 699) continue; const go = u ** 1.9, dx = f.x1 - f.x0, dy = f.y1 - f.y0; a.setXYZW(s, f.x0 + dx * go, f.y0 + dy * go, f.r * (.16 + 1.15 * u ** 1.9), 1); b.setXYZW(s++, Math.atan2(dy, dx) - Math.PI / 2, 1.8 - .6 * u, .66 * ease(u / .2), f.seed); } } this.upload(this.bubbles.geometry, s);
     const age = (t - this.sheetAt) / STEP, sheet = age < 0 ? 0 : this.sheetK * ease((age + .8) / 1.2) * (1 - ease((age - 2.4) / 2.2)), tail = age < 0 ? 0 : this.sheetK * ease(age / 3) * (1 - ease((age - 10) / 26)), g = t - this.fogAt, fog = g < 0 ? 0 : this.fogK * ease(g / .45) * (1 - ease((g - .35 * this.fogFor) / (.65 * this.fogFor)));
     if (fog > .002) { for (let i = 0; i < this.fog.length; i++) this.fogBytes[i] = this.fog[i]! * 255; this.fogMap.needsUpdate = true; } this.count = n + s; (this.u.uLensHow!.value as THREE.Vector4).set(n + s > 0 || sheet + tail + fog > .002 ? 1 : 0, sheet, fog, tail); (this.u.uLensFrom!.value as THREE.Vector4).set(this.aspect.value * .5, .42, Math.max(0, age), clamp((g - .3 * this.fogFor) / (.7 * this.fogFor)));
   }
   private draw(renderer: THREE.WebGLRenderer, w: number, h: number) {
-    if (!this.warm && !this.count) return; const k = this.low ? .5 : 1, W = Math.max(8, Math.round(w * k)), H = Math.max(8, Math.round(h * k)); if (this.field.width !== W || this.field.height !== H) { this.field.setSize(W, H); this.foam.setSize(W, H); } if (h > 8) this.aspect.value = w / h; if (this.warm) { this.mesh.geometry.instanceCount = this.bubbles.geometry.instanceCount = 1; }
-    const target = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear; renderer.getClearColor(this.cleared); renderer.setClearColor(0, 0); renderer.autoClear = true; renderer.setRenderTarget(this.field); renderer.render(this.scene, this.camera); renderer.setRenderTarget(this.foam); if (this.bubbles.geometry.instanceCount) renderer.render(this.sudsScene, this.camera); else renderer.clear(); renderer.setRenderTarget(target); renderer.setClearColor(this.cleared, alpha); renderer.autoClear = auto;
+    if (!this.warm && !this.count) return; const k = this.low ? .5 : 1, W = Math.max(8, Math.round(w * k)), H = Math.max(8, Math.round(h * k)); if (this.field.width !== W || this.field.height !== H) { this.field.setSize(W, H); if (!this.dropsOnly) this.foam.setSize(W, H); } if (h > 8) this.aspect.value = w / h; if (this.warm) { this.mesh.geometry.instanceCount = this.bubbles.geometry.instanceCount = 1; }
+    const target = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear; renderer.getClearColor(this.cleared); renderer.setClearColor(0, 0); renderer.autoClear = true; renderer.setRenderTarget(this.field); renderer.render(this.scene, this.camera);
+    if (!this.dropsOnly) {
+      renderer.setRenderTarget(this.foam);
+      if (this.bubbles.geometry.instanceCount) renderer.render(this.sudsScene, this.camera);
+      else renderer.clear();
+    }
+    renderer.setRenderTarget(target); renderer.setClearColor(this.cleared, alpha); renderer.autoClear = auto;
   }
 }
 /** uLensHow: on, sheet, mist, what runs off after the sheet · uLensLamp: x, y (0…1), strength · uLensFrom: where the sheet struck (x, y), its age in frames, how far the mist has cleared. */
@@ -180,9 +219,11 @@ const BEND = /* glsl */ `
               // A bead is a strong small lens: behind its middle lies its own middle, toward its rim the eye is thrown far over to the other side: the picture stands on its head in it.
               float turn9 = clamp(.040 / rim9, 1.9, 3.4); bend -= lensDir * rim9 * lensRho * (turn9 + 1.1 * pow(lensRho, 4.)) * lensOn;
             }
+            #ifndef LENS_DROPS_ONLY
             float film9 = uLensHow.y; if (film9 > .002) { vec2 o9 = g9 - uLensFrom.xy, sw = lensSheet(o9, uLensFrom.z), ab = uLensSword.zw - uLensSword.xy; float k9 = clamp(dot(g9 - uLensSword.xy, ab) / max(dot(ab, ab), 1e-4), 0., 1.), clear9 = smoothstep(uLensHero.w, uLensHero.w + .16, length(g9 - uLensSword.xy - ab * k9)) * smoothstep(uLensHero.z, uLensHero.z + .14, length(g9 - uLensHero.xy)); vec2 e9 = min(vUv, 1. - vUv); float rim8 = smoothstep(.0, .11, min(e9.x * uAspect, e9.y));
               lensFilm = film9 * sw.y * clear9; bend += normalize(o9 + 1e-5) * .025 * sw.x * lensFilm * rim8 * (1. - .75 * lensOn); lensBand = sw.x * lensFilm * .55; }
             if (uLensHow.z > .002) { vec2 m9 = (vUv - .5) * vec2(1.02, 1.08); float c9 = smoothstep(.30 + .34 * uLensFrom.w, .74, length(m9) + .16 * (texture2D(uLensNoise, g9 * .55 + .2).r - .5)); lensFog = uLensHow.z * c9 * (1. - .92 * texture2D(uFog, vUv).r) * (1. - lensOn); }
+            #endif
             eyeUv = abs(vUv + bend / vec2(uAspect, 1.)); eyeUv = .999 - abs(.999 - eyeUv); // beyond its edge the picture is mirrored, never drawn out
           }`;
 /** Behind mist the picture is soft; inside a bead many of its points fall on one. */
@@ -199,8 +240,10 @@ const SHINE = /* glsl */ `
               c *= mix(1.15, 1.30 - .62 * smoothstep(-.75, .85, rho * lensDir.y), .4 + .6 * big) * (1. - .70 * smoothstep(.72, 1., rho) * (.60 - .40 * q9));
               float cres = smoothstep(.50, .84, rho) * smoothstep(1., .90, rho) * pow(clamp(q9 * .5 + .5, 0., 1.), 5.), caus = smoothstep(.10, .72, rho) * smoothstep(1., .74, rho) * pow(clamp(-q9 * .5 + .5, 0., 1.), 4.), spot = smoothstep(.25, .07, length(lensDir * rho - l9 * .55) * (1. + .5 * abs(dot(lensDir, vec2(-l9.y, l9.x)))));
               float power = .45 + .60 * uLensLamp.z; c += lensOn * ((vec3(.50, .74, .82) * cres * 1.15 + vec3(.13, .42, .50) * caus * 1.05) * power * (.60 + 1.5 * min(base, .6)) + (vec3(.95, 1.10, 1.15) + uLensGlow) * spot * (.70 + .80 * uLensLamp.z) * mix(.55, 1., big)); }
+            #ifndef LENS_DROPS_ONLY
             c = mix(c, c * .88 + vec3(.016, .075, .092), .75 * lensFilm); c *= 1. + .55 * lensBand; c += vec3(.10, .26, .30) * max(0., lensBand) * .55 + vec3(.50, .74, .80) * lensShine * .62; // where it swells it gathers the light, where it is hollow it is dark
             if (lensFog > .003) c = mix(c, c * .82 + vec3(.17, .25, .28) * (.45 + .55 * uDim + .5 * uLensLamp.z), min(.25, lensFog * .25) / .25 * .62);
             vec4 s9 = texture2D(uSuds, vUv); c = c * (1. - s9.a) + s9.rgb * (.50 + .50 * uDim + .30 * uLensLamp.z);
+            #endif
           }
           `;

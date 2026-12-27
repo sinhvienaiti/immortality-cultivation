@@ -73,7 +73,7 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
         n.cell.style.setProperty("--tier-color", TIER_COLOUR[item?.tier ?? "mortal"]);
         n.icon.hidden = !item; n.halo.hidden = !item; n.seal.hidden = !item?.sealed;
         n.action.hidden = !item; n.quantity.hidden = !item;
-        const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman place";
+        const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman slot";
         if (n.cell.getAttribute("aria-label") !== label) n.cell.setAttribute("aria-label", label);
         const phase = (now / 80 * reducedVfx("hudPouch", reduced).speed) % 16, current = Math.floor(phase), blend = phase - current;
         n.wisps.forEach((w, k) => {

@@ -55,6 +55,7 @@ import {
 } from "./vat";
 import { loadBeastModels, type BeastModel } from "./beast-models";
 import { LIFE_REDUCED, LIFE_VERTEX, addLifeMasks, fitLife, lifeUniforms, lungeAt, type LifeUniforms } from "./beast-life";
+import type { GhostBody } from "./souls/ghost";
 import { uploadLivePrefix } from "./buffer-upload";
 import { burnsFor, type BurnMark } from "./skills/forge/lab/herd";
 import { IMPOSTOR, MODE_SWITCH, bakeImpostorAtlas, createImpostorMaterial, type ImpostorAtlas, type ImpostorSubject } from "./impostor";
@@ -246,6 +247,8 @@ export interface Crowd {
   drawCalls(): number;
   /** CPU-side test probe: writes aHit (RGB and lean), without GPU readback. */
   readHit(id: number, out: Float32Array): boolean;
+  /** The body of `id` as drawn now (souls/ghost.ts); null for a stand-in or an unknown id. */
+  bodyOf(id: number): GhostBody | null;
   /** Triangles drawn now (bodies and outlines; 2 per impostor). */
   triangles(): number;
   /** Live instances of one species, or all. */
@@ -1688,6 +1691,17 @@ class CrowdImpl implements Crowd {
     rec.baseZ = instance.z;
     // Stunned, frozen or thrown down: a shallow breath; dead: none.
     rec.awake = instance.clip === CLIP.death ? 0 : instance.stride === 0 ? 0.35 : 1;
+  }
+
+  /** The body of `id` as it is drawn now, for the shade its soul leaves in (souls/ghost.ts); null for a stand-in. */
+  bodyOf(id: number): GhostBody | null {
+    const rec = this.recs.get(id), part = rec?.layer.parts[KIND.procedural], slot = rec?.slot[KIND.procedural] ?? -1;
+    if (rec === undefined || !part || slot < 0 || rec.layer.model === null) return null;
+    const pose = new Float32Array(24);
+    pose.set((part.mesh.instanceMatrix.array as Float32Array).subarray(slot * 16, slot * 16 + 16));
+    pose.set((part.anim.array as Float32Array).subarray(slot * 4, slot * 4 + 4), 16);
+    if (part.life !== null) pose.set((part.life.array as Float32Array).subarray(slot * 4, slot * 4 + 4), 20);
+    return { species: rec.layer.species, geometry: part.mesh.geometry, uniforms: { ...rec.layer.body }, pose };
   }
 
   readHit(id: number, out: Float32Array): boolean {

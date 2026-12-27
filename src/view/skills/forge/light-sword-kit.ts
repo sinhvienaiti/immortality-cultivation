@@ -1,3 +1,4 @@
+import { forMatch, releaseQuad } from "../../match-resources";
 // Source: games/.wt-ic-lab-all/src/lab/light-sword-kit.ts sha256 493ff57da262 @23/12/2026 (approved films of 23/12; only paths and URL switches changed).
 /** Frozen copy of the kit the owner praised (Hoi Kiem v17 round 1, 22/12/2026). Do not edit: subclass or parameterise. */
 /** Returning Sword Aegis v17 kit (Claude Opus 5.6, 22/12/2026): the light-sword techniques as reusable GPU parts.
@@ -41,6 +42,7 @@ vec3 ramp(float h) {
 
 /** Tileable grain: R fbm, G ridged fbm (filaments), B fine fbm, A cells. Built once at load. */
 export function buildNoise(size = 256): THREE.DataTexture {
+  if (NOISE.value instanceof THREE.DataTexture && NOISE.value.image.width === size) return forMatch(NOISE.value);
   const perm = new Uint8Array(512);
   { let s = 4711; const a = Array.from({ length: 256 }, (_, i) => i);
     for (let i = 255; i > 0; i--) { s = s * 16807 % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j]!, a[i]!]; }
@@ -75,7 +77,7 @@ export function buildNoise(size = 256): THREE.DataTexture {
   t.generateMipmaps = true;
   t.anisotropy = 4;
   t.needsUpdate = true;
-  NOISE.value = t;
+  NOISE.value = forMatch(t);
   return t;
 }
 
@@ -279,14 +281,14 @@ export class Streak {
   private static readonly geometry = strip(56);
   constructor(parent: THREE.Object3D, warpScene: THREE.Object3D | null, kind: "sheath" | "wake", order: number) {
     this.u = streakUniforms();
-    this.mesh = new THREE.Mesh(Streak.geometry, new THREE.ShaderMaterial({ ...ADD, depthTest: kind === "wake", uniforms: this.u, vertexShader: STREAK_VERT, fragmentShader: kind === "sheath" ? SHEATH_FRAG : WAKE_FRAG }));
+    this.mesh = new THREE.Mesh(forMatch(Streak.geometry), new THREE.ShaderMaterial({ ...ADD, depthTest: kind === "wake", uniforms: this.u, vertexShader: STREAK_VERT, fragmentShader: kind === "sheath" ? SHEATH_FRAG : WAKE_FRAG }));
     this.mesh.name = "aegis17-" + kind;
     this.mesh.renderOrder = order;
     this.mesh.frustumCulled = false;
     parent.add(this.mesh);
     this.warp = null;
     if (warpScene) {
-      this.warp = new THREE.Mesh(Streak.geometry, new THREE.ShaderMaterial({ ...WARP, uniforms: { ...this.u, uWidth: { value: 1 } }, vertexShader: STREAK_VERT, fragmentShader: WAKE_WARP }));
+      this.warp = new THREE.Mesh(forMatch(Streak.geometry), new THREE.ShaderMaterial({ ...WARP, uniforms: { ...this.u, uWidth: { value: 1 } }, vertexShader: STREAK_VERT, fragmentShader: WAKE_WARP }));
       this.warp.frustumCulled = false;
       warpScene.add(this.warp);
     }
@@ -532,7 +534,7 @@ export class ShockFront {
     return g;
   }
   constructor(parent: THREE.Object3D, warpScene: THREE.Object3D) {
-    const g = ShockFront.geometry ??= ShockFront.grid();
+    const g = forMatch(ShockFront.geometry ??= ShockFront.grid());
     this.u = { ...shared(), uR: { value: 1 }, uL: { value: 1 }, uBow: { value: .7 }, uSeed: { value: 0 }, uTear: { value: 0 }, uGain: { value: 1 }, uHeat: { value: 1 }, uShell: { value: 3 }, uWild: { value: 5.5 }, uFreq: { value: 1 }, uBend: { value: .02 } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...ADD, depthTest: false, uniforms: this.u, vertexShader: CONE_VERT, fragmentShader: CONE_FRAG }));
     this.warp = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...WARP, uniforms: this.u, vertexShader: CONE_VERT, fragmentShader: CONE_WARP }));
@@ -818,6 +820,7 @@ export class RefractPass extends Pass {
     this.quad = new FullScreenQuad(this.material);
     this.enabled = false;
   }
+  override dispose(): void { releaseQuad(this.quad); }
   override setSize(w: number, h: number) { this.target.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.material.uniforms.uAspect!.value = w / Math.max(1, h); }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     if (this.target.width !== read.width >> 1) this.setSize(read.width, read.height);

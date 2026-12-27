@@ -15,6 +15,7 @@ import { survivalRest } from "./survival-rest";
  */
 import { clampToArena, clampToField } from "./arena";
 import { SUMMON_TELEGRAPHS } from "../content/data/telegraphs";
+import { HABITS } from "../content/data/habits";
 import { FOES } from "../content/data/foes";
 import { PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastState, PointU, TelegraphDef, World } from "../content/types";
@@ -191,6 +192,7 @@ function startSurvivalAttack(world: World, beast: BeastState): void {
   const id = act.heartAttack;
   const hero = world.heroes?.[nearestHero(world, beast)];
   if (id === null || !hero) return;
+  if (world.habits?.active?.beast.serial === beast.serial) return;
   const ape = beast.species === "nham-vien";
   if (ape) {
     const rule = SURVIVAL.beasts.nhamVien;
@@ -264,9 +266,12 @@ function biteHeroes(world: World): void {
       times[s] = world.tick + interval;
       if (world.tick - state.lastMeleeTick[h]! < survivalMeleeGap(world, world.seats[h]!.seat)) continue;
       if (realmInvulnerable(world, world.seats[h]!.seat)) continue;
-      if (blockHeroMelee(world, world.seats[h]!.seat, beast, bellHp(world, world.seats[h]!.seat, hp))) continue;
+      const charged = (beast.chargedBiteUntil ?? 0) > world.tick;
+      const bite = charged ? hp + HABITS.rules.devour.biteBonus : hp;
+      if (charged) delete beast.chargedBiteUntil;
+      if (blockHeroMelee(world, world.seats[h]!.seat, beast, bellHp(world, world.seats[h]!.seat, bite))) continue;
       state.lastMeleeTick[h] = world.tick;
-      emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, hp),
+      emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, bite),
         source: { slot: beast.slot, serial: beast.serial }, species: beast.species, kind: "melee" });
     }
   }

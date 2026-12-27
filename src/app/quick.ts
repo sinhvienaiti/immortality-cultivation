@@ -1,6 +1,7 @@
 import { trackFocus } from "../ui/theme/art-css";
 import { QuickSettings, type QuickPanel, type QuickIcons, type QuickRow, type QuickSettingsOptions, type QuickValue } from "../kit/ui/quick-settings";
 import { LETTER_TATTOO_NAMES } from "../ui/letter-tattoo";
+import { LIVING_TEXT_OPTIONS } from "../ui/living-text";
 import { EFFECT_LABELS, QUALITY_LABELS, type Tab } from "../ui/settings/rows";
 import { mountShell, type GameOptions } from "../ui/settings/shell";
 import { LETTER_EFFECT_NAMES } from "../ui/word-fx-effect";
@@ -63,10 +64,11 @@ export function settingsRows(mount: (host: HTMLElement) => void): QuickRow[] {
 }
 export function quickPatch(id: string, value: QuickValue): Partial<SettingsV1> {
   if (id === "hud" && (value === "full" || value === "minimal")) return { hud:value };
-  if (id === "damageNumbers" && typeof value === "boolean") return { damageNumbers:value };
+  if (id === "damageNumbers" && (value === "off" || value === "simple" || value === "full")) return { damageNumbers:value };
   if (id === "skin" && isSkinChoice(value)) return { skin:value };
   if (id === "wordStyle" && isChoice(WORD_STYLE_NAMES, value)) return { wordStyle: value };
   if (id === "letterEffect" && isChoice(LETTER_EFFECT_NAMES, value)) return { letterEffect: value };
+  if (id === "livingText" && isChoice(LIVING_TEXT_OPTIONS, value)) return { livingText: value };
   if (id === "letterTattoo" && isChoice(LETTER_TATTOO_NAMES, value)) return { letterTattoo: value };
   if (id === "typingFx" && isChoice(EFFECT_LABELS, value)) return { typingFx: value };
   if (id === "textScale") {

@@ -34,9 +34,15 @@ function makeAssets(): GuardV17Assets {
     rocks: rockShapes([0, 1, 2].map(i => ({ name: "r" + i, geometry: new THREE.BoxGeometry(), material: new THREE.MeshStandardMaterial() })), null),
   };
 }
+// The first stage builds the real deterministic grain. Subsequent stages
+// own separate textures and uniforms, sharing only the read-only source.
+let grain: THREE.Texture | null = null;
 async function makeView(options: { feet?: THREE.Vector3; reduced?: boolean } = {}) {
-  const made = makeHost(options.feet, options.reduced), view = new SwordGuardV17(made.host, async () => makeAssets());
+  const made = makeHost(options.feet, options.reduced);
+  if (grain) made.stage.noise.uniform.value = grain.clone();
+  const view = new SwordGuardV17(made.host, async () => makeAssets());
   await view.ready;
+  grain ??= made.stage.noise.uniform.value;
   const casts = (view as unknown as { casts: GuardV17Cast[] }).casts;
   return { ...made, view, casts };
 }

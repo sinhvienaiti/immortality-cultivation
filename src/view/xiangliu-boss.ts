@@ -101,17 +101,17 @@ export interface XiangliuModel extends BossModel {
   target(x: number, z: number): void;
 }
 
-export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false): Promise<XiangliuModel> {
+export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false, signal?: AbortSignal): Promise<XiangliuModel> {
   const art = new BossArt(decodesBehind() ? async url => {
     const t = new THREE.Texture(await decodeBehind(url, true));
     t.flipY = false;
     return t;
   } : undefined, image => closeXiangliuImages([image]));
-  try { return await buildXiangliuModel(art, renderer, reduced); }
+  try { return await buildXiangliuModel(art, renderer, reduced, signal); }
   catch (error) { art.dispose(); throw error; }
 }
 
-async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, reduced: () => boolean): Promise<XiangliuModel> {
+async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, reduced: () => boolean, signal?: AbortSignal): Promise<XiangliuModel> {
   const group = new THREE.Group();
   group.name = "xiangliu-pit";
   group.scale.setScalar(WORLD_SCALE);
@@ -138,13 +138,13 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   const preload = { uploadMs: 0, count: 0 };
   let uploads = Promise.resolve();
   function preloadTextures(items: Iterable<THREE.Texture>): Promise<void> {
-    if (!renderer) return uploads;
+    if (!renderer || signal?.aborted) return uploads;
     const gl = renderer.stage.renderer;
     const batch = [...items].filter((t) => { if (uploaded.has(t)) return false; uploaded.add(t); return true; });
     if (batch.length === 0) return uploads;
     // Each batch starts at once: the shared slice, not this order, keeps the live game smooth.
     const start = performance.now();
-    const sent = uploadAllBehind(gl, batch).then(() => { preload.uploadMs += performance.now() - start; preload.count += batch.length; });
+    const sent = uploadAllBehind(gl, batch, backstage, signal).then(() => { preload.uploadMs += performance.now() - start; preload.count += batch.length; });
     // Whoever waits hears of a failure; a batch nobody has asked for yet must not end as an unhandled rejection.
     sent.catch(() => {});
     uploads = Promise.all([uploads, sent]).then(() => {});
@@ -1843,13 +1843,13 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   await backstage.turn();
   fx.add(skill.group); // fx children are placed in world coordinates
   fx.add(emergeFx.group);
-  if (renderer) {
+  if (renderer && !signal?.aborted) {
     // Warm boss and skill shaders during preload, before their first visible pose or spit.
     const compileStart = performance.now();
     // Include the post pass too; it lives outside the boss hierarchy during play.
     const hazeWarm = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), heatHaze.material);
     root.add(hazeWarm);
-    try { await linkBehind(renderer, root); }
+    try { await linkBehind(renderer, root, signal); }
     finally { hazeWarm.removeFromParent(); hazeWarm.geometry.dispose(); }
     const compileMs = performance.now() - compileStart;
     // Upload the flipbooks too (the strike and orb atlases are first drawn mid-fight otherwise).
@@ -1869,7 +1869,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   }
   // The haze runs only while the boss is posed (the model may be preloaded during the last wave, unseen).
   heatHaze.enabled = false;
-  if (renderer) renderer.stage.composer.insertPass(heatHaze, 1);
+  if (renderer && !signal?.aborted) renderer.stage.composer.insertPass(heatHaze, 1);
 
   // Bite shake and FOV punch only around this scene's render, so the game camera stays untouched.
   const scene = renderer?.scene;
@@ -1878,7 +1878,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   const sharedLight = renderer?.stage.impactLight;
   const savedLightPos = new THREE.Vector3(), savedLightColour = new THREE.Color();
   let savedLightIntensity = 0, savedLightDistance = 0, savedLightDecay = 0, borrowedLight = false;
-  if (scene) {
+  if (scene && !signal?.aborted) {
     detachBefore = hookScene(scene, "onBeforeRender", () => {
       if (root.visible) applyBodies();
       if (root.visible && sharedLight && blastLight.intensity > sharedLight.intensity) {
@@ -2075,9 +2075,10 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     get seed() { return emergeSeed; },
     screen() { probeV.copy(root.position).project(camera); return { x: probeV.x * .5 + .5, y: .5 - probeV.y * .5 }; },
   };
-  if (renderer) {
+  if (renderer && !signal?.aborted) {
     // The nine necks pose together, about 7 ms: at the head of a slice of its own.
     await backstage.turn(true);
+    if (signal?.aborted) return model;
     // Seed the hidden render with a real, risen pose. Keep the birth clock, anchor and solver state
     // pristine: the first live pose still starts the same rise and follows the same neck trajectory.
     const heroStart = heroWorld.clone(), rootStart = root.position.clone();

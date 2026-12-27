@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../../match-resources";
 // Source: captures/tu-tien/one-thought/r5-src/one-thought-world.ts sha256 e1f9aefc2ea3 (25/12/2026, adapted to the game stage).
 /** Nhat Niem, the world as a picture that can be cut: the pass takes the still court, drains it to silver, parts it into great thick pieces along the cuts, lets them slide, and throws them apart as heavy shards
  * that fall on the stone and break. Everything here stands in the camera's own frame. Built after the splinters of the space sword (element-space-shatter.ts, r19). */
@@ -86,7 +87,7 @@ export class WorldPass extends Pass {
   override dispose() {
     this.live.value = null;
     for (const quad of [this.quad, this.copy, this.decode, this.display]) {
-      quad.material.dispose(); quad.dispose();
+      quad.material.dispose(); releaseQuad(quad);
     }
     this.picture.dispose();
     this.buffers?.forEach(b => b.dispose());
@@ -241,7 +242,13 @@ export class Pieces {
           b.v.multiplyScalar(0.86); b.v.addScaledVector(UPWARD, -b.v.dot(UPWARD)); b.p.addScaledVector(b.v, dt); this.z.set(0, 0, 1); this.q.setFromUnitVectors(this.z, UPWARD); b.q.slerp(this.q, 0.22); }
         if (f > END - 4) size = 0;
       }
-      d.set([b.p.x, b.p.y, b.p.z, size, b.q.x, b.q.y, b.q.z, b.q.w, since, loose < 1 ? loose : 1 + clamp((f - (b.seat === null || few ? b.go + 8 : b.fall)) / 20), c.hero ? -1 : seed, 1 + step * (1 - loose) * (1.1 * hash(S.cell * 7.7 + 2) - 0.35) + 0.45 * loose], i * ROWS * 4);
+      const at = i * ROWS * 4;
+      b.p.toArray(d, at); d[at + 3] = size;
+      b.q.toArray(d, at + 4);
+      d[at + 8] = since;
+      d[at + 9] = loose < 1 ? loose : 1 + clamp((f - (b.seat === null || few ? b.go + 8 : b.fall)) / 20);
+      d[at + 10] = c.hero ? -1 : seed;
+      d[at + 11] = 1 + step * (1 - loose) * (1.1 * hash(S.cell * 7.7 + 2) - 0.35) + 0.45 * loose;
     });
     this.data.needsUpdate = true; if (this.dirty) this.send(); return fell;
   }

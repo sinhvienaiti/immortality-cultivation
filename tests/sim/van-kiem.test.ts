@@ -394,5 +394,5 @@ describe("bots read roles, not slot numbers", () => {
     expect(a.stats.ultimates).toBeGreaterThan(0);
     expect(a.stats.rejected["ultimate:skill"]).toBeUndefined();
     expect(a.damage.typedBySlot[5]).toBeGreaterThan(0);
-  }, 60_000);
+  });
 });

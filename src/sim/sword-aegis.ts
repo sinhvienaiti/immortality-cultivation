@@ -9,7 +9,7 @@
  */
 import { skillById } from "../content/data/skill-registry";
 import type { AegisDef, CardWordEffect, Cast, Grade, PointU, World } from "../content/types";
-import { areaVictims, createAreaHit, damageBeast, wHpOf } from "./combat";
+import { reserveFront, clusterHits, splitLimit, areaVictims, createAreaHit, damageBeast, wHpOf } from "./combat";
 import { emit } from "./events";
 import { U_PER_M, dist2, isqrt, mmToU, mulDiv, mulDivSym, uToM, within } from "./fixed";
 import { pushBeast } from "./survival-seek";
@@ -17,6 +17,7 @@ import { primeGradedArea } from "./targeting";
 
 type Stage = "aegis-open" | "aegis-plan" | "aegis-charge" | "aegis-aim" | "aegis-strike" | "aegis-hit" | "aegis-cancel";
 export interface AegisCast {
+  legacyDealt?: number;
   readonly slotDamagePm?: number;
   readonly slotSizePm?: number;
   readonly gradeDamagePm?: number;
@@ -119,18 +120,39 @@ function strike(world: World, state: AegisCast, def: AegisDef, k: number): void 
   const full = castHp(world, state, def.w100[k]!);
   const cap = castHp(world, state, def.capW100);
   let hits = 0;
-  for (const beast of areaVictims(world, g.x, g.z, radius)) {
+  const victims = areaVictims(world, g.x, g.z, radius);
+  const even = world.header.evenHits === 1 && world.beasts.list.filter(b => b.alive).length > 1;
+  let remaining = victims.length;
+  if (even && remaining && k + 1 < state.limit) {
+    // Future aims are estimates only. Keep the actual targets and the film untouched.
+    const preview = { ...state, targets: state.targets.slice(), lands: state.lands.slice() };
+    preview.lands[k] = g;
+    for (let j = k + 1; j < state.limit; j++) {
+      planAegis(world, preview, def, j);
+      const centre = aimAegis(world, preview, def, j);
+      preview.lands[j] = centre;
+      const reach = mulDiv(mmToU(def.ringMm[j]!), state.sizePm, 1000);
+      remaining += areaVictims(world, centre.x, centre.z, reach).length;
+    }
+  }
+  if (even) reserveFront(world, area, victims, cap - (state.legacyDealt ?? 0), state, "slot3",
+    b => mulDiv(full, 1000 - mulDiv(def.falloffPm, isqrt(dist2(b.x, b.z, g.x, g.z)), radius), 1000));
+  for (const [i, beast] of victims.entries()) {
     const r = isqrt(dist2(beast.x, beast.z, g.x, g.z));
     const powerPm = 1000 - mulDiv(def.falloffPm, r, radius);
     const at = { x: beast.x, z: beast.z };
     const left = cap - state.dealt;
     let dealt = 0;
-    if (left > 0) {
+    if (left > 0 || world.header.evenHits === 1) {
       primeGradedArea(world, area, beast, state.gradeDamagePm ?? state.slotDamagePm);
+      const legacy = world.header.evenHits === 1 ? { limit: cap - (state.legacyDealt ?? 0), dealt: 0 } : undefined;
+      const n = clusterHits(victims, i);
+      const fronts = area.floorRoom?.[beast.cluster] === undefined ? 0 : state.limit - k - 1;
       dealt = damageBeast(world, beast, mulDiv(full, powerPm, 1000), "typed", {
-        seat: state.seat, source: "slot3", skill: SKILL, grade: state.grade, area, limit: left, card: state.card,
+        seat: state.seat, source: "slot3", skill: SKILL, grade: state.grade, area, legacy, limit: even ? splitLimit(SKILL, cap, left, remaining--) : left, clusterHits: n * (1 + fronts), card: state.card,
         strikeId: world.talismans ? `aegis:${state.id}:${k}` : undefined, talisman: state.gradeDamagePm !== undefined,
       });
+      if (legacy) state.legacyDealt = (state.legacyDealt ?? 0) + legacy.dealt;
     }
     if (dealt > 0) { state.dealt += dealt; hits += 1; }
     const pushMm = world.survival && !beast.boss ? mulDiv(def.pushMm[k]!, powerPm, 1000) : 0;

@@ -91,6 +91,31 @@ export const WORD_FONT_ROOT = "/assets/immortality-cultivation/ui/word-style/fon
 export const WORD_STYLE_CSS = `
 ${Object.entries(WORD_STYLE_RECIPES).map(([id, r]) => `@font-face{font-family:"${r.family}";src:url("${WORD_FONT_ROOT}${r.file}") format("truetype");font-weight:${r.weight};font-display:swap}
 [data-word-style="${id}"] {font-family:"${r.family}",serif!important;font-weight:${r.weight}!important;letter-spacing:${r.spacing}em!important}`).join("\n")}
+.has-beat .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::before,
+.has-ember .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::after {
+  content:attr(data-letter); position:absolute; inset:0; pointer-events:none;
+  -webkit-text-fill-color:transparent; text-shadow:none;
+}
+.has-beat .ic-bq__letter::before {
+  z-index:-1; -webkit-text-stroke:.035em currentColor; transform:scale(var(--beat-scale)); opacity:var(--beat-alpha);
+}
+.has-ember .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::after {
+  z-index:1; -webkit-text-stroke:0;
+  background-image:linear-gradient(var(--hud-ivory) 65%, var(--hud-ember) 73%);
+  background-position:center var(--ember-pos);
+  background-size:100% 116%;
+  background-repeat:no-repeat;
+  background-clip:text;
+}
+/* Keep the caret letter above a passing neighbour, even before the first key. */
+.ic-bq__letter:is(.is-next,.is-lead) { z-index:3; }
+.ic-bq__letter.ic-lively {
+  -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important;
+}
+.ic-bq__letter.ic-lively > .ic-word-ink { display:none; }
+.ic-bq__letter > .ic-lively-ink {
+  position:absolute; translate:-50% -66%; pointer-events:none; max-width:none; max-height:none;
+}
 .ic-bq__letter > .ic-word-ink {position:absolute;pointer-events:none;max-width:none;}
 .ic-bq__letter.has-word-ink { -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important; }
 .ic-bq__word[data-letter-tattoo]:not([data-letter-tattoo="none"]) {font-size:calc(32px * var(--ic-text-scale, 1));}
@@ -216,17 +241,17 @@ export function drawWordInk(canvas: HTMLCanvasElement, text: string, style: Word
   canvas.style.left=-tile.pad+"px";canvas.style.top=-tile.pad+"px";
   return true;
 }
-export function createWordPreview(doc: Document, style: WordStyleSetting, tattoo: LetterTattooSetting = "none", sample = "blade"): HTMLElement {
+export function createWordPreview(doc: Document, style: WordStyleSetting, tattoo: LetterTattooSetting = "none", sample = "blade", size = 23): HTMLElement {
   const face = loadWordFace(doc, style);
   const ready = tattoo === "none" ? face : Promise.all([face, loadLetterTattoos(doc, () => wordInkCache.clear())]);
   const root = doc.documentElement;
   const previewInk = lightInkStyle(style) && root.dataset.family === "light" ? root.style.getPropertyValue("--ink") : undefined;
   const word=doc.createElement("span");word.className="ic-word-preview";word.dataset.wordStyle=style;word.setAttribute("aria-hidden","true");
   for(const [index, text] of [...sample].entries()){
-    const glyph=doc.createElement("span");glyph.className="ic-bq__letter";glyph.textContent=text;
+    const glyph=doc.createElement("span");glyph.className="ic-bq__letter";glyph.textContent=text;glyph.dataset.letter=text;
     const canvas=doc.createElement("canvas");canvas.className="ic-word-ink";
-    if(drawWordInk(canvas,text,style,23,"lit",tattoo,index,previewInk)) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
-    void ready?.then(() => { if (word.isConnected) drawWordInk(canvas,text,style,23,"lit",tattoo,index,previewInk); });
+    if(drawWordInk(canvas,text,style,size,"lit",tattoo,index,previewInk)) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
+    void ready?.then(() => { if (word.isConnected) drawWordInk(canvas,text,style,size,"lit",tattoo,index,previewInk); });
     word.append(glyph);
   }
   return word;

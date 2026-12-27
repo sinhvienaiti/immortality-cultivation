@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../../match-resources";
 // Source: captures/tu-tien/van-phong-chuong-DUYET-r6-src/gale6-ink.ts sha256 b119f5641b6b (26/12/2026, approved r6).
 // r6: gale3-ink, but the golden hands keep their own colour in the print (their mask is pure red) and stand in an ink contour.
 // const flash = new InkFlash(camera, brushMask, drawActorMask)  // one per view
@@ -129,7 +130,8 @@ export class InkFlash {
   }
   dispose() {
     this.solids.clear();
+    this.uniforms.brush.value?.dispose();
     this.mask.dispose(); this.uniforms.picture.value.dispose();
-    this.quad.dispose(); this.material.dispose();
+    releaseQuad(this.quad); this.material.dispose();
   }
 }

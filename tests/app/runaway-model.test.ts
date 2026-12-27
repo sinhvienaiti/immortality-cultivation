@@ -70,4 +70,4 @@ it("keeps each label nearest its owner throughout 200 typing matches", () => {
   console.info({ frames,peak,minGap,maxStep,typed,far:Math.sqrt(far) });
   expect(minGap).toBeGreaterThanOrEqual(8);
   expect(maxStep).toBeLessThanOrEqual(4);
-},120000);
+});

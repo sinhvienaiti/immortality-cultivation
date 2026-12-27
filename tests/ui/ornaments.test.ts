@@ -170,7 +170,7 @@ describe("panel ornaments", () => {
   it("scales by the room beside the panel", () => {
     expect(ornamentScale(ORNAMENTS.results, 1920, 1080, PANELS.results)).toBe(1);
     expect(ornamentScale(ORNAMENTS.pause, 1280, 720, edges(360, 134, 560, 452))).toBeCloseTo(.667, 2);
-    expect(ornamentScale(ORNAMENTS.pause, 1280, 720, edges(190, 60, 900, 600))).toBe(0); // Know-How page
+    expect(ornamentScale(ORNAMENTS.pause, 1280, 720, edges(190, 60, 900, 600))).toBe(0); // Controls page
     expect(ornamentScale(ORNAMENTS.shop, 1280, 720, edges(930, 66, 342, 511))).toBeCloseTo(.667, 2);
     expect(ornamentScale(ORNAMENTS.shop, 1000, 560, edges(760, 66, 232, 400))).toBe(0);
     expect(ornamentScale(ORNAMENTS.boss, 1920, 1080, PANELS.boss)).toBe(1);

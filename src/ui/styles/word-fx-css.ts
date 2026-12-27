@@ -12,7 +12,9 @@ export const WORD_FX_CSS = `
 /* Cache the painted glyphs and masks; their motion must not re-raster the viewport over WebGL. */
 .ic-bq__cell, .ic-bq__word-float, .ic-bq__letter, .ic-typing-idle, .ic-typing-fx { will-change: transform, opacity; }
 .ic-word-flight { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 46; }
-.ic-quyet.is-hushed .ic-word-flight { visibility: hidden; }
+/* Same level as the bar and earlier in the page: under every letter, over the field. */
+.ic-letter-strike { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 45; will-change: transform; }
+.ic-quyet.is-hushed :is(.ic-word-flight, .ic-letter-strike) { visibility: hidden; }
 .ic-bq__word { position: relative; font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; }
 .ic-bq__word-float { position: relative; display: inline-block; }
 .ic-bq__word-float .ic-bq__word { display: inline-block; }

@@ -1,3 +1,4 @@
+import { forMatch } from "../../match-resources";
 // Source: captures/tu-tien/coiling-dragon/APPROVED-five-r2/coiling-dragon-sea.ts sha256 85cc26cc00fc @24/12/2026
 /** The blast, the burning court, the breath and the gathering of the coiling dragon: the volumes of the fire lab (fire-sea-body.ts, copied
  * 23/12/2026) with the element's own seven colours instead of fire's. The noise and the map of the broken court serve the other layers too. */
@@ -25,7 +26,7 @@ export const CRUST = 34;
 /** 64³ tileable: R smooth fbm, G billows (1 on the bumps, 0 in the creases), B fine billows, A ridged threads. Built once. */
 let grain3: THREE.Data3DTexture | null = null;
 export function volumeNoise(): THREE.Data3DTexture {
-  if (grain3) return grain3;
+  if (grain3) return forMatch(grain3);
   const S = 64,
     px = new Uint8Array(S ** 3 * 4),
     perm = new Uint8Array(512);
@@ -119,14 +120,14 @@ export function volumeNoise(): THREE.Data3DTexture {
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.unpackAlignment = 1;
   t.needsUpdate = true;
-  return (grain3 = t);
+  return forMatch(grain3 = t);
 }
 
 /** 64 × 64 blue noise: where each ray takes its first step. Neighbours differ as much as they can, so few steps look smooth. White noise, pushed
  * away from its own blur and ranked again, a few times. Built once. */
 let blue2: THREE.DataTexture | null = null;
 export function blueNoise(): THREE.DataTexture {
-  if (blue2) return blue2;
+  if (blue2) return forMatch(blue2);
   const S = 64, n = S * S, order = Array.from({ length: n }, (_, i) => i), kernel: number[] = [];
   let a = Float32Array.from({ length: n }, (_, i) => hash(i * 1.618 + 3.1));
   for (let y = -3; y < 4; y++) for (let x = -3; x < 4; x++) kernel.push(Math.exp(-(x * x + y * y) / 3.4));
@@ -141,14 +142,14 @@ export function blueNoise(): THREE.DataTexture {
     order.sort((p, q) => b[p]! - b[q]!); a = new Float32Array(n); order.forEach((p, rank) => { a[p] = (rank + .5) / n; });
   }
   const t = new THREE.DataTexture(Uint8Array.from(a, v => v * 255.99), S, S, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
-  return (blue2 = t);
+  return forMatch(blue2 = t);
 }
 
 /** The broken court, from above. R nearness to a rift between two great plates, G to a crack in the crust, B slow noise,
  * A one shade per plate. Built once at load. */
 let crust2: THREE.DataTexture | null = null;
 export function crustMap(): THREE.DataTexture {
-  if (crust2) return crust2;
+  if (crust2) return forMatch(crust2);
   const S = 340,
     px = new Uint8Array(S * S * 4);
   const cell = (x: number, y: number, k: number) => hash(x * 12.9898 + y * 78.233 + k * 37.719);
@@ -203,7 +204,7 @@ export function crustMap(): THREE.DataTexture {
   const t = new THREE.DataTexture(px, S, S);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
-  return (crust2 = t);
+  return forMatch(crust2 = t);
 }
 
 /** The seven colours of the element over heat: its smoke, its dark body, … its white heart. */

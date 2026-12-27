@@ -93,9 +93,33 @@ export function previewStill(id: SkillId): string | undefined {
 }
 
 const descriptions: Partial<Record<SkillId, string>> = {
+  "nhat-tuyen-xuyen-van": "Send a line of swords through beasts and push them aside.",
+  "lac-kiem-tran": "Six swords slow and strike beasts inside a wide circle.",
+  "frost-lance": "Ice flowers hit the crowd. Four larger flowers freeze beasts.",
+  "van-kiem": "Flying swords hunt beasts and join into one giant blade.",
+  "ngu-kiem-giang": "Four swords strike. A fifth pushes beasts away.",
+  "thien-ha-tinh-ha": "Swords rain down. One giant blade pushes beasts back.",
+  "phan-than": "Three copies repeat your skills at half damage.",
+  "hoa-long": "A fire dragon circles, then dives and pushes beasts back.",
+  "loi-long": "A storm dragon dives and briefly stuns nearby beasts.",
+  "thuy-long": "A water dragon dives and slows nearby beasts.",
+  "doc-long": "A venom dragon dives and slows nearby beasts.",
+  "tho-long": "A stone dragon circles, then dives and throws beasts back.",
+  "phi-kinh": "A whale strikes. Two smaller whales push beasts back.",
+  "thien-thach": "Burning rocks fall in a line. The largest breaks the ground.",
+  "kiem-khong": "A sword pulls beasts in. A blast pushes them back.",
+  "chuong-ho-the": "A golden bell shields you and pushes beasts back before bursting.",
+  "kiem-tho": "A sword splits the ground. A stone dome bursts into lava.",
+  "kiem-thuy": "A whirlpool pulls beasts in. A wave sweeps them away.",
+  "hoa-hai": "A fireball hits the ground. Hot rocks rain down.",
+  "tram-huyet-nguyet": "A red moon bursts into spears that strike beasts.",
+  "hoa-tu-quyet": "Four sword marks burst into flames. Fire sweeps beasts away.",
+  "nhat-niem": "Eight cuts land together. A shock wave pushes beasts away.",
+  "mua-kiem": "Three waves of swords strike. Lightning hits the largest blade.",
+  "van-phong-van": "Golden palms rain down. Two giant hands strike twice.",
   "nguyet-nhan-lien-hoan": "Sweep the field with six crescents, ending with a giant arc.",
   "nguyet-nhan-man-nguyet": "Send out five crescents, then launch a full moon across the field.",
-  "phi-kiem-tran": "One sword splits into eighteen blades that hunt foes and strike together.",
+  "phi-kiem-tran": "One sword splits into eighteen blades. They chase beasts and strike together.",
 };
 
 export function skillDescription(entry: SkillEntry): string {

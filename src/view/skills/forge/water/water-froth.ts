@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/element-gather/water-r19-src/water-froth.ts sha256 73d347b22a63 @25/12/2026 (approved; only paths, loaders, the ground and the page changed; unused parts left out).
 /** Foam with body for the water sword, r16 (Claude, 24/12/2026). A grain of round bubbles in three sizes and of the thin walls between them, worked out once; `FROTH`: from how thick the foam lies (0…1) to its colour and cover. Where it is thick it is a
  * lumpy white mass, where it thins the bubbles open one by one, and round it the water is milky: nowhere an edge. Metres. */
@@ -6,7 +7,7 @@ import * as THREE from "three";
 let made: THREE.DataTexture | null = null;
 /** r: how high the bubbles stand; g: the walls between them. It tiles. */
 export function frothGrain(size = 512): THREE.DataTexture {
-  if (made) return made; let s = 90210; const R = () => (s = s * 16807 % 2147483647) / 2147483647, up = new Float32Array(size * size), web = new Float32Array(size * size), T = Math.PI * 2;
+  if (made) return forMatch(made); let s = 90210; const R = () => (s = s * 16807 % 2147483647) / 2147483647, up = new Float32Array(size * size), web = new Float32Array(size * size), T = Math.PI * 2;
   for (const [n, k, w] of [[13, .46, .44], [31, .32, .34], [73, .22, .22]] as const) {
     const px = new Float32Array(n * n), py = new Float32Array(n * n), big = new Float32Array(n * n); for (let i = 0; i < n * n; i++) { px[i] = .12 + .76 * R(); py[i] = .12 + .76 * R(); big[i] = .74 + .5 * R(); }
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -16,7 +17,7 @@ export function frothGrain(size = 512): THREE.DataTexture {
     }
   }
   const px = new Uint8Array(size * size * 4); for (let i = 0; i < size * size; i++) { px[i * 4] = Math.min(255, up[i]! * 255); px[i * 4 + 1] = Math.min(255, web[i]! * 255); px[i * 4 + 2] = 0; px[i * 4 + 3] = 255; }
-  const t = new THREE.DataTexture(px, size, size, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return made = t;
+  const t = new THREE.DataTexture(px, size, size, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return forMatch(made = t);
 }
 export const FROTH = /* glsl */ `
 uniform sampler2D uFroth;

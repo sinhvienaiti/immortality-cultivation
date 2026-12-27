@@ -28,7 +28,9 @@ const EXCLUDED_FILES: Readonly<Record<string, string>> = {
 };
 // Learning glosses currently come from data; any future literal exception must
 // be listed by exact content here, never by excluding its whole UI file.
-const LEARNING_LITERALS: Readonly<Record<string, readonly string[]>> = {};
+const ALLOWED_LITERALS: Readonly<Record<string, readonly string[]>> = {
+  "hud.ts": ["Thiết Bối Lang Vương"],
+};
 const uiRoot = new URL("../../src/ui/", import.meta.url);
 function uiFiles(dir: URL, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
@@ -38,12 +40,12 @@ function uiFiles(dir: URL, prefix = ""): string[] {
 
 describe("English player interface across src/ui", () => {
   for (const name of uiFiles(uiRoot).filter(name => !(name in EXCLUDED_FILES)).sort()) {
-    it(`${name} has only English interface literals or explicitly allowed learning glosses`, () => {
+    it(`${name} has only English interface literals or explicitly allowed glosses and proper names`, () => {
       const file = ts.createSourceFile(name, readFileSync(new URL(name, uiRoot), "utf8"), ts.ScriptTarget.Latest, true);
       const violations: string[] = [];
       const visit = (node: ts.Node): void => {
         if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
-          && VIETNAMESE.test(node.text) && !LEARNING_LITERALS[name]?.includes(node.text)) {
+          && VIETNAMESE.test(node.text) && !ALLOWED_LITERALS[name]?.includes(node.text)) {
           violations.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}: ${node.text}`);
         }
         ts.forEachChild(node, visit);

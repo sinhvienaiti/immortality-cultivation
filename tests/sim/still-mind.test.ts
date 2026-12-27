@@ -142,7 +142,7 @@ describe("612 Still Mind Aegis", () => {
     const rebuilt = runLog(r.header, r.log!, r.simulatedTicks);
     expect(hashWorldHex(rebuilt.world)).toBe(r.checkpoints.at(-1)!.world);
     expect(hashLocalHex(rebuilt.local)).toBe(r.localHashes![0]);
-  }, 20000);
+  });
   it("pins both 622 tables and unchanged stacking, movement, push and cap", () => {
     expect(TALISMAN_RULES.stillMind).toEqual({
       reductionPm: { balanced: [0, 100, 200, 300], challenge: [0, 250, 450, 600] },

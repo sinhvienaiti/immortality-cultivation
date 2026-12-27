@@ -130,7 +130,7 @@ export function openCardOffer(world: World): void {
   cards.pick = pick;
   world.cardOffer = { seat, pick, ids: [draw[0], draw[1], draw[2]], words, renewsThisBreak: 0 };
   for (const event of draw.events) emit(world, event);
-  for (let index = 0; index < world.seats.length; index += 1) releaseLock(world, index);
+  if (!world.souls) for (let index = 0; index < world.seats.length; index += 1) releaseLock(world, index);
   publishOffer(world);
 }
 

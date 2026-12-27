@@ -20,6 +20,7 @@
  * Not pure (wall clock, portal); the sim never reads it.
  * Owner: Lane 3.
  */
+import { GOLDEN_SENTENCES } from "../content/data/golden-sentences";
 import { GAME_ID, LINH_SA, NEW_WORDS } from "../content/rules";
 import type { ActivityType, Channel, DeckWord, NewWordChannel, SimEvent, World, WordRecord } from "../content/types";
 import { createLearningBridge } from "../kit/learning/bridge";
@@ -558,6 +559,17 @@ export function createLearning(options: LearningOptions): LearningSession {
           case "wave-start":
             wave = event.wave;
             break;
+          case "golden-done": {
+            const wordId = GOLDEN_SENTENCES[event.id - 1]?.wordId;
+            if (!world.souls || !wordId) break;
+            const bot = options.bot === true || world.seats[event.seat]?.human !== true;
+            const recall = recallEvent({ wordId, text: wordId }, event.hiddenErrors === 0, {
+              activity: "typing-skill", hintUsed: true, responseMs: event.hiddenTicks * 1000 / 60,
+              userAnswer: event.hiddenErrors === 0 ? wordId : "", occurredAt: occurredAt(),
+            }, { ...marks(), bot, dryRun: options.dryRun || bot });
+            out({ ...recall, channel: "trial", uid: event.id, itemIndex: 0, seat: event.seat });
+            break;
+          }
           case "word-first-seen": {
             take(event.wordId, event.channel);
             if (event.channel === "card") {

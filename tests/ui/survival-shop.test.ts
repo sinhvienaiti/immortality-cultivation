@@ -104,7 +104,11 @@ describe("survival shop", () => {
     const row = shopRows(world, 0).findIndex(row => row.slotKind === "strip");
     shop.point(row); shop.pick(1); shop.handleAction("enter");
     expect(commands).toHaveLength(0);
-    expect(shop.message).toContain("requires post");
+    expect(shop.message).toContain("Thunder pillar: use a post.");
+    const post = shopRows(world, 0).findIndex(row => row.slotKind === "post");
+    shop.point(post); shop.pick(0); shop.handleAction("enter");
+    expect(shop.message).toContain("Sword stakes: use a ground strip.");
+    expect(commands).toHaveLength(0);
     expect(slotAccepts("loi-phu-tru", "strip")).toBe(false);
     expect(slotAccepts("kiem-thung", "post")).toBe(false);
     for (const mech of MECHANISM_IDS as readonly MechanismId[]) expect(slotAccepts(mech, null)).toBe(true);

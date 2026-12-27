@@ -1,3 +1,4 @@
+import { disposeTree } from "../dispose-tree";
 import { gameModels } from "../game-assets";
 // claude r4 (owner 02/12: "giáo băng bay nhìn cũng rất ảo, cảm giác nhìn như 2d nữa"): solid 3D ice crystals for the
 // frost rain. Shapes come from the project's own Tripo crystal models (space-typing art-src/models/items/prop-crystal-
@@ -20,6 +21,7 @@ export function loadCrystals(): { geos: (THREE.BufferGeometry | null)[]; ready: 
       if (!g && m.isMesh) { g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); }
     });
     geos[i] = g;
+    disposeTree([gltf.scene]); // This channel uses only the transformed clone.
   }).catch(() => undefined))).then(() => undefined);
   loadJobs.push(ready);
   return { geos, ready };

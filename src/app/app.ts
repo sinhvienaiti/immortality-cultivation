@@ -1,3 +1,4 @@
+import { SOULS, isSoulAuto } from "../content/data/souls";
 import { withRunEvents } from "./run-event-header";
 import { runEventInput, runEventHintKind } from "./run-event-input";
 import { feelMask } from "../sim/feel";
@@ -88,6 +89,7 @@ import { playerPos } from "../local/index";
 import { uToM } from "../sim/fixed";
 import { hashLocal, hashWorld, hex32 } from "../sim/hash";
 import { paceFor } from "../sim/pace";
+import { swallowingGolden, visibleGolden } from "../sim/golden";
 import { isBanQuyetLive } from "../sim/words";
 import { PRACTICE, practiceLengths, rememberMistakes } from "../typing/practice";
 import { buildDeck } from "../typing/deck";
@@ -153,6 +155,7 @@ export function pathTrial(path: CultivationPath | undefined, loadout: Loadout) {
 
 /** Everything a match needs from outside the sim. */
 export interface MatchRequest {
+  readonly souls?: 1;
   readonly carry?: 1;
   readonly path?: CultivationPath;
   readonly devTools?: boolean;
@@ -183,8 +186,20 @@ export interface MatchRequest {
   readonly flashEX1000?: number;
   /** The page asks for it in every four-slot match (22/12/2026); left out of the header when absent, as for older replays. */
   readonly iceRain?: "lotus";
+  readonly habits?: 1;
+  readonly shop?: 2;
+  readonly stock?: 2;
+  readonly evenHits?: 1;
+  readonly hitArea?: 1;
   readonly foes?: 2;
+  readonly habitOnly?: ReplayHeader["habitOnly"];
   readonly foeOnly?: ReplayHeader["foeOnly"];
+}
+
+function habitOptions(request: MatchRequest): Pick<ReplayHeader, "habits" | "habitOnly"> {
+  if (request.habits !== 1 || request.mode !== "survival" || request.arena !== "open" ||
+      request.skillMode === "talisman" || request.activity || request.path) return {};
+  return { habits: 1, ...(request.habitOnly ? { habitOnly: request.habitOnly } : {}) };
 }
 
 function foeOptions(request: MatchRequest): Pick<ReplayHeader, "foes" | "foeOnly"> {
@@ -216,6 +231,9 @@ export function newWordAllowance(remaining: number, dueCount: number): number {
 export function createReplayHeader(request: MatchRequest, deck: readonly DeckWord[], allowance: number, kPm: number, rulesHash: string): ReplayHeader {
   if (request.arena && request.mode !== "survival") throw new Error("match: arena " + request.arena + " needs survival");
   if (request.skillMode === "talisman" && request.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
+  if (request.souls && (request.mode !== "survival" || request.stage.battle || request.path || request.activity || request.foes ||
+      request.foeOnly || request.skillMode === "talisman" || !request.loadout.skills || !Number.isSafeInteger(request.profile.e) ||
+      (request.loadout.auto !== undefined && !isSoulAuto(request.loadout.auto)))) throw new Error("match: incompatible souls");
   const profile = { e: request.profile.e, a: request.profile.a, cv: request.profile.cv };
   return {
     v: 1,
@@ -230,6 +248,7 @@ export function createReplayHeader(request: MatchRequest, deck: readonly DeckWor
     deck: deck.map((word) => ({ wordId: word.wordId, text: word.text, group: word.group, mastery: word.mastery, recalls: word.recalls, assumed: word.assumed })),
     newWordAllowance: allowance,
     loadout: {
+      ...(request.souls ? { auto: request.loadout.auto ?? SOULS.auto } : {}),
       guard: request.loadout.guard,
       tamPhap: request.loadout.tamPhap,
       ...(request.loadout.slot4 !== undefined ? { slot4: request.loadout.slot4 } : {}),
@@ -239,10 +258,15 @@ export function createReplayHeader(request: MatchRequest, deck: readonly DeckWor
     ...(request.skillMode === "talisman" ? { skillMode: request.skillMode } : {}),
     ...(request.arena ? { arena: request.arena } : {}),
     ...(request.arena === "open" && request.spawn ? { spawn: request.spawn } : {}),
-    ...(request.carry === 1 ? { carry: 1 } : {}),
+    ...(request.souls ? { souls: request.souls } : {}),
+    ...(request.carry === 1 && !request.souls ? { carry: 1 } : {}),
     ...(request.devTools === true ? { devTools: true } : {}),
     ...(request.path ? { path: request.path } : {}),
     ...foeOptions(request),
+    ...habitOptions(request),
+    ...(request.shop === 2 ? { shop: 2 as const, ...(request.stock === 2 ? { stock: 2 as const } : {}) } : {}),
+    ...(request.evenHits === 1 ? { evenHits: 1 as const } : {}),
+    ...(request.hitArea === 1 ? { hitArea: 1 as const } : {}),
     ...(request.iceRain !== undefined ? { iceRain: request.iceRain } : {}),
   };
 }
@@ -267,7 +291,7 @@ export function loadMatch(request: MatchRequest, deps: MatchDeps = defaultMatchD
   const allowance = request.activity ? 0 : newWordAllowance(ledger.remaining(request.nowMs), request.dueCount);
   const rng = createRng((request.seed ^ DECK_SEED_SALT) >>> 0);
   // Ordinary Survival has no short-mode activity in its replay.
-  const practice = !request.stage.battle && request.spacedPractice !== false && request.mode === "survival" && !request.activity
+  const practice = !request.souls && !request.stage.battle && request.spacedPractice !== false && request.mode === "survival" && !request.activity
     && !request.path && request.skillMode !== "talisman" && request.loadout.skills !== undefined;
   const retry = new Set(practice ? request.mistakes : undefined);
   if (practice) for (const record of request.records) if (record.retry) retry.add(record.wordId);
@@ -281,12 +305,17 @@ export function loadMatch(request: MatchRequest, deps: MatchDeps = defaultMatchD
     : undefined;
   const header = createReplayHeader(request, deck, allowance, deps.kPm(request.profile), deps.rulesHash(request.stage, {
     ...(request.path ? { path: request.path } : {}),
+    ...(request.souls ? { souls: request.souls } : {}),
     ...(spacedPractice ? { spacedPractice } : {}),
     ...(request.activity ? { activity: request.activity, spawn: request.spawn, loadout: request.loadout } : {}),
     mode: request.mode, skillMode: request.skillMode,
     ...(request.arena ? { arena: request.arena } : {}),
     ...(request.loadout.skills !== undefined ? { fourSkills: true } : {}),
     ...foeOptions(request),
+    ...habitOptions(request),
+    ...(request.shop === 2 ? { shop: 2 as const, ...(request.stock === 2 ? { stock: 2 as const } : {}) } : {}),
+    ...(request.evenHits === 1 ? { evenHits: 1 as const } : {}),
+    ...(request.hitArea === 1 ? { hitArea: 1 as const } : {}),
     ...(request.iceRain !== undefined ? { iceRain: request.iceRain } : {}),
   }));
   return { header: spacedPractice ? { ...header, spacedPractice } : header, ledger };
@@ -299,6 +328,10 @@ export function createPageSession() {
 }
 
 export interface AppOptions {
+  readonly shop?: 2;
+  readonly stock?: 2;
+  readonly souls?: 1;
+  readonly auto?: Loadout["auto"];
   readonly page?: ReturnType<typeof createPageSession>;
   readonly onRetry?: () => void;
   readonly onHome?: () => void;
@@ -308,6 +341,7 @@ export interface AppOptions {
   readonly path?: CultivationPath;
   readonly events?: true;
   readonly feel?: number;
+  readonly habits?: 1;
   readonly foes?: 2;
   readonly pauseArt?: boolean;
   readonly btnArt?: boolean;
@@ -386,7 +420,10 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
     ...(chapter ? { path: "sword" as const, battle: pick("battle", ["1","2","3","4","5","6"] as const) ? number("battle") : undefined } :
       path && !(mode && params.get("skills") === "talisman") ? { path } : {}),
     ...(dev && mode === "survival" && params.get("skills") !== "talisman" && params.get("events") === "1" ? { events: true as const } : {}),
+    ...(dev && mode === "survival" && params.get("souls") === "1" && !path && params.get("foes") !== "2" &&
+      params.get("skills") !== "talisman" ? { souls: 1 as const, auto: pick("auto", SOULS.autos) } : {}),
     ...(dev && params.get("carry") === "1" ? { carry: 1 as const } : {}),
+    ...(params.get("shop") === "2" ? { shop: 2 as const, ...(params.get("stock") === "2" ? { stock: 2 as const } : {}) } : {}),
     ...(dev && params.get("feel") === "2" ? { feel: feelMask(params.get("off")) } : {}),
     quality: pick("q", QUALITY_IDS),
     ...(params.get("macHigh") === "0" ? { macHigh: false } : {}),
@@ -395,6 +432,7 @@ export function optionsFromUrl(search: string, dev: boolean): AppOptions {
     ...(activity.id === "survival" && params.get("spacedPractice") === "0" ? { spacedPractice: false } : {}),
     ...(mode === "daily-trial" ? { threshold: params.get("threshold") === "75" ? 75 : 80 } : {}),
     ...(arena ? { arena } : {}),
+    ...(dev && activity.id === "survival" && !path && arena === "open" && params.get("skills") !== "talisman" && params.get("habits") === "1" ? { habits: 1 as const } : {}),
     ...(activity.id === "survival" && arena === "open" && params.get("foes") === "2" ? { foes: 2 as const } : {}),
     ...(arena === "open" ? { spawn: fixed || chapter ? "front" : pick("spawn", ["front", "ring"] as const) ?? activity.spawn } : {}),
     skillMode: !chapter && !fixed && activity.rules === "survival" && params.get("skills") === "talisman" ? "talisman" : undefined,
@@ -902,6 +940,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     if (!m || (!assetsReady && command.type !== "loadout")) return;
     const castBefore = command.type === "key" ? (m.runner.world.casts.lastAction[SEAT] ?? -1) : 0;
     if (!m.runner.send(command)) return;
+    if (command.type === "soul-cast") m.banQuyet.attempt?.(command.slot);
     if (command.type === "loadout" && m.runner.world.phase === "prep") {
       // Constructing a battle view can stall the book for hundreds of ms.
       // warmLoadout will prepare just the final four when the book closes.
@@ -1017,7 +1056,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // ── Panels and the key router (canon §5.1) ──
   const menu = createMenu(overlay, {
     onSound: id => uiAudio.onSound(id === "ui-panel-close" && quick.isOpen ? "ui-panel-open" : id),
-    settings: (): MenuSettings => ({ keymap: settings.keymap }),
+    settings: (): MenuSettings => ({ keymap: settings.keymap, souls: !!world()?.souls }),
     onContinue: () => startCountdownIfLive(),
     onRestart: () => {
       const m = match;
@@ -1074,6 +1113,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   const quick = createQuickSettings({
     host: overlay,
     readSettings: () => ({ ...settings, preset, quality }),
+    souls: () => !!world()?.souls,
     onKeys: keymap => changeSettings({keymap}),
     blocked: () => paceOpen || !!pathScreen || panels.busy,
     onPace: paceFromMenu,
@@ -1210,10 +1250,13 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
           const w = world();
           return w !== null && !w.cardOffer && !finished() && (w.phase === "prep" || w.phase === "break");
         },
+        souls: () => !!world()?.souls,
         banQuyetLive: () => {
           const w = world();
           return w !== null && !finished() && isBanQuyetLive(w, SEAT);
         },
+        goldenLocked: () => { const w = world(); return !!w && (visibleGolden(w, SEAT)?.typed ?? 0) > 0; },
+        goldenGrace: () => { const w = world(); return !!w && swallowingGolden(w, SEAT); },
         locked: () => (world()?.words.seats[SEAT]?.locked ?? -1) >= 0,
         origin: () => (match ? playerPos(match.runner.local) : { x: 0, z: 0 }),
         aim: () => (mouse.in ? groundAt(mouse.x, mouse.y, true) : null),
@@ -1321,11 +1364,12 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   // The arena and hero do not depend on typing speed. Keep the same presenters
   // and loading watcher when the player chooses a pace, without starting a sim.
   const openingLife = new AbortController();
-  function openScene(runner: Pick<Match["runner"], "stage">) {
+  let damageWords: import("../view/damage-numbers").WordLayout | null = null;
+  function openScene(runner: Pick<Match["runner"], "stage"> & { header: { readonly souls?: 1 } }) {
     if (!createGreyBoxView) throw new Error("Stage module has not loaded");
-    progress("Loading the arena");
+    progress("Loading arena");
     const warm = beginSceneWarmup(renderer, false, progress, openingLife.signal);
-    const scene = createGreyBoxView(renderer, { stage: runner.stage, seat: SEAT, reduced, overlay: overlay!, damageNumbers: () => settings.damageNumbers, moteTarget: () => match?.hud.linhSaAnchor() ?? null });
+    const scene = createGreyBoxView(renderer, { stage: runner.stage, souls: runner.header.souls === 1, seat: SEAT, reduced, overlay: overlay!, damageNumbers: () => settings.damageNumbers, numberScale: () => settings.textScale / 100, numberWords: () => damageWords, moteTarget: () => match?.hud.linhSaAnchor() ?? null });
     return { scene, warm };
   }
   let opening: ReturnType<typeof openScene> | null = null;
@@ -1380,11 +1424,14 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const loadout: Loadout = journey ? shortLoadout(journey.run.skills) : borrowed ? shortLoadout() : { guard: options.guard ?? "ward", tamPhap: options.tamPhap ?? "kiem-tam", ...(skills !== undefined ? { skills } : {}) };
     const loaded = journey?.previous ? { header: { ...journey.previous.header, activity: journey.activity },
       ledger: defaultMatchDeps().ledger() } : loadMatch({
-      mode: activity.rules,
+      mode: activity.rules, evenHits: 1, hitArea: 1,
+      ...(options.shop === 2 ? { shop: 2 as const, ...(options.stock === 2 ? { stock: 2 as const } : {}) } : {}),
+      ...(dev && activity.id === "survival" && options.souls ? { souls: options.souls } : {}),
       spacedPractice, mistakes: mistakes.keys(),
       skillMode: fixed || chapter ? "slots" : options.skillMode,
       activity: journey?.activity ?? leg?.activity ?? session?.activity,
       path: chapter ? "sword" : options.path,
+      ...(dev && options.habits === 1 ? { habits: 1 as const } : {}),
       ...(activity.id === "survival" && arena === "open" && options.foes === 2 ? { foes: 2 as const } : {}),
       ...(skills !== undefined ? { iceRain: "lotus" as const } : {}),
       ...(dev && options.carry === 1 ? { carry: 1 as const } : {}),
@@ -1395,7 +1442,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       stage,
       preset,
       pacing: leg?.run.pacing ?? settings.pacing,
-      loadout,
+      loadout: dev && activity.id === "survival" && options.souls && options.auto ? { ...loadout, auto: options.auto } : loadout,
       profile: choice.profile,
       records: source.records,
       level: VOCAB_LEVEL,
@@ -1429,11 +1476,19 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const highlight = (index: number): void => scene.stage.highlightSlot(index);
     const sound = createSoundHooks({ deferBoss: !!warm, seat: SEAT, voices: quality === "low" ? AUDIO.voicesLow : AUDIO.voices, keySounds: settings.keySounds, levels: settings, reduced });
     const keymap = () => settings.keymap;
-    const banQuyet = matchPanels.createBanQuyet(quyetHost!, SEAT, { keymap, gloss, initialLoadout: loadout,
+    damageWords = null;
+    const banQuyet = matchPanels.createBanQuyet(quyetHost!, SEAT, { onWordLayout: layout => { damageWords = layout; }, keymap, gloss, initialLoadout: loadout,
+      soul: runner.world.header.souls ? {
+        scene: renderer.scene, camera: renderer.camera, project: renderer.project, locate: scene.actors.locate, gl: renderer.stage.renderer, quality,
+        body: serial => scene.actors.crowd.bodyOf(serial),
+        blocked: () => !!match?.shopMode.isOpen || !!scene.fx.skillCamera?.showing || runner.finished,
+        hero: () => scene.player.position,
+      } : undefined,
       learnMeaning: () => settings.learnMeaning,
       typingFx: () => settings.typingFx,
       wordStyle: () => settings.highContrastWords ? "classic" : settings.wordStyle,
       letterEffect: () => settings.letterEffect,
+      livingText: () => settings.highContrastWords ? "still" : settings.livingText,
       letterTattoo: () => settings.highContrastWords ? "none" : settings.letterTattoo,
       onLetterDeparture: effect => sound.playLetterEffect(effect),
       hintsPaused: () => loop.paused || pausedNow(view!.performance.now()) || !!runner.world.talismans?.realm || doc.hidden ||
@@ -1477,9 +1532,9 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       return { words, book: preview ?? learning.wordBook() };
     }, speak, onProgress: showProgress, onAgain: () => leaveResults(paths?.resumable ? openPath : again),
       continuing: () => !!paths?.resumable && paths.checkpoint?.phase !== "battle",
-      journey: () => paths?.result && paths.result.route.length === 3 ? journeySummary(paths.result) : undefined,
+      journey: () => runner.header.souls ? "Trial match" : paths?.result && paths.result.route.length === 3 ? journeySummary(paths.result) : undefined,
       onMenu: () => leaveResults(goHome), reduced,
-      suggestLower: () => hunt ? (hunt.suggestPractice ? "relax" : null) : streak.suggest(stage.id, preset),
+      suggestLower: () => runner.header.souls ? null : hunt ? (hunt.suggestPractice ? "relax" : null) : streak.suggest(stage.id, preset),
       onLower: next => leaveResults(() => {
         if (hunt && leg && next === "relax") {
           practice = leg.activity.leg;
@@ -1494,7 +1549,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     const goalSource = sampleMode ? "sample" : speed !== 1 || options.debug || training ? "test" : "live";
     match = {
       matchId: now.toString(36) + "-" + randomSeed().toString(36) + "-" + randomSeed().toString(36),
-      battle: openBattle(runner.header, runner.world.stage, SEAT, now, gloss, goalSource, source.fallback),
+      battle: runner.header.souls ? undefined : openBattle(runner.header, runner.world.stage, SEAT, now, gloss, goalSource, source.fallback),
       lesson: stage.battle ? passLesson(stage.battle) : undefined,
       effort: trackEffort(SEAT, runner.world.stage.boss),
       usedSkills: new Set(),
@@ -1542,7 +1597,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
         return sound.preloadSkills?.(runner.world);
       });
     }
-    if (warm) prepareBattle(runner, () => Promise.all([fxReady, skillsAudio])
+    if (warm) prepareBattle(runner, () => Promise.all([fxReady, skillsAudio, banQuyet.soulReady])
       .catch((error: unknown) => console.warn("Battle assets preload failed", error)).then(warm));
     else if (fixed) runner.send({ type: "start" });
   }
@@ -1628,7 +1683,8 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
   function finish(m: Match, outcome: Outcome, stars = 0): void {
     if (m.outcome !== null) return;
     m.outcome = outcome;
-    streak.record(stage.id, outcome);
+    const w = m.runner.world;
+    if (!w.souls) streak.record(stage.id, outcome);
     m.scene.actors.clearFx();
     m.scene.clear(outcome === "victory");
     m.sound.clear(outcome === "victory" ? m.runner.world.tick - 1 : undefined);
@@ -1645,7 +1701,16 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     }
     if (m.review.isOpen) m.review.close();
     m.shopMode.close();
-    const w = m.runner.world;
+    const unsaved = () => m.hud.notify("Progress not saved. Free some space.", "warn");
+    const stats = { outcome, words: m.meter.words, wpm: Math.round(m.meter.wpm * 10) / 10, tick: w.tick };
+    if (w.souls) {
+      // Keep the learning ledger and book, without grading or rewarding a Classic match.
+      saveNewWords(m.ledger.snapshot());
+      if (speed === 1 && !w.header.devTools && !rememberBook(m.learning.wordBook(), m.learning.matchWords())) unsaved();
+      m.measured = false;
+      lastFinish = { ...stats, measured: false };
+      return;
+    }
     const formation = w.formation;
     const safety = outcome === "victory" && formation.heartMax > 0 ? formation.heart / formation.heartMax : 0;
     // A dev run at another world speed (`?speed=`) measures wall time against a faster world: it never updates `.skill`.
@@ -1657,7 +1722,6 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       if (measured) rememberPace({ profile: measured, unknown: false });
     }
     saveNewWords(m.ledger.snapshot());
-    const unsaved = () => m.hud.notify("Progress not saved. Free some space.", "warn");
     const ticket = m.battle?.close(outcome);
     pinned = ticket?.goals.plan;
     const a = w.header.activity;
@@ -1697,7 +1761,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
         if (!saved.progress) m.hud.notify(saveWarning, "warn");
       });
     }
-    lastFinish = { outcome, measured: done.accepted, words: m.meter.words, wpm: Math.round(m.meter.wpm * 10) / 10, tick: w.tick };
+    lastFinish = { ...stats, measured: done.accepted };
   }
 
   function retreat(): void {
@@ -1804,7 +1868,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
             m.reviewAt = now + REVIEW_DELAY_MS;
           }
           // canon §6.5, D41: the first match of an unknown profile re-measures k from wave 1, applied from wave 2.
-          if (event.wave === 1 && m.unknown && !m.paceSent) {
+          if (!w.souls && event.wave === 1 && m.unknown && !m.paceSent) {
             m.paceSent = true;
             const update = paceUpdateAfterWave1(m.wave1, SEAT, m.profile, w.stats, profile => {
               rememberPace({ profile, unknown: false });
@@ -2043,7 +2107,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     }
     if (restReminder.take(m.runner.world.phase)) {
       const minutes = Math.floor(restReminder.playedMs / restEveryMs) * 30;
-      m.hud.notify(`You have played for ${minutes} minutes. Rest your eyes and hands for a moment.`, "soft");
+      m.hud.notify(`You have played for ${minutes} minutes. Rest your eyes and hands.`, "soft");
     }
     if (quality === "ultra" && renderer.ultraLowered && ultraLoweredMs === null) {
       ultraLoweredMs = 0;
@@ -2051,7 +2115,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
     }
     if (qualityHint === "" && quality !== "low" && playMs >= DEFAULT_TIER.suggestAfterMs && overBudget(quality, intervals, cpu, ultraLoweredMs ?? 0)) {
       qualityHint = lowerTier(quality);
-      m.hud.notify(quality === "ultra" ? "Game running slowly: try High in Graphics settings" : "Game running slowly: lower Graphics quality in Settings", "soft");
+      m.hud.notify(quality === "ultra" ? "Game running slowly: try High in Graphics settings" : "Game slow? Lower the graphics quality in Settings.", "soft");
     }
   }
 
@@ -2148,7 +2212,7 @@ export function startApp(doc: Document = document, given?: AppOptions): App {
       return;
     }
     paceOpen = true;
-    opening = openScene({ stage: arena ? { ...stage, arena } : stage });
+    opening = openScene({ header: { souls: dev && activity.id === "survival" ? options.souls : undefined }, stage: arena ? { ...stage, arena } : stage });
     void showPaceCard(overlay, { skill: loadSkill(AUDIENCE, preset), lastPick: readPaceMemory().lastPick, blocked: () => quick.blocking }).then((choice) => {
       paceOpen = false;
       if (disposed) return;

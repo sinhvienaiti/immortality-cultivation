@@ -18,7 +18,7 @@ export class MotionBlend {
 
 /** View time and cadence only; never changes learning data or dispatches input. */
 export const TYPING_HINTS = {
-  idlePx: 1.5, idleMs: 3600, fadeMs: 180, resumeMs: 1200,
+  resumeMs: 1200,
   cursorMs: 1800, slideMs: 65, sweepMs: 650, sweepEveryMs: 4200,
   minimumMs: 950, maximumMs: 1600, multiplier: 4.5, warmMs: 280,
 } as const;
@@ -76,7 +76,6 @@ export class WordIdleHints {
   private enteredAt = 0;
   private waitAt = 0;
   private inputAt = -Infinity;
-  private fadeFrom = 0;
   private cursorFrom = NaN;
   private cursorTo = NaN;
   private slideAt = 0;
@@ -87,7 +86,7 @@ export class WordIdleHints {
     if (replaced) {
       this.motion.reset();
       this.identity = identity; this.enteredAt = this.waitAt = clock.now;
-      this.inputAt = clock.lastActivityAt; this.fadeFrom = 0;
+      this.inputAt = clock.lastActivityAt;
       this.cursorFrom = this.cursorTo = NaN;
     }
     this.active = active;
@@ -100,23 +99,8 @@ export class WordIdleHints {
 
   press(clock: TypingHintClock): void {
     if (!this.active || clock.paused) return;
-    this.fadeFrom = this.floatingY(clock);
     this.inputAt = this.waitAt = clock.now;
     clock.activity();
-  }
-
-  idleY(clock: TypingHintClock, reduced: boolean): number {
-    const motion = this.motion.sample(reduced, clock.now);
-    return motion === 0 ? 0 : this.floatingY(clock) * motion;
-  }
-
-  private floatingY(clock: TypingHintClock): number {
-    if (!this.active) return 0;
-    const age = clock.now - this.inputAt;
-    if (age < TYPING_HINTS.fadeMs) return this.fadeFrom * (1 - clamp(age / TYPING_HINTS.fadeMs));
-    if (age < TYPING_HINTS.resumeMs) return 0;
-    const origin = Number.isFinite(this.inputAt) ? this.inputAt + TYPING_HINTS.resumeMs : this.enteredAt;
-    return TYPING_HINTS.idlePx * Math.sin((clock.now - origin) * 2 * Math.PI / TYPING_HINTS.idleMs);
   }
 
   warm(clock: TypingHintClock): number {

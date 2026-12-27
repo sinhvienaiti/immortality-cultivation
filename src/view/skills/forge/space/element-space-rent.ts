@@ -24,8 +24,14 @@ export const girth = (c: number) => keyed(GIRTH, c);
 /** Its halves are out of line from the burst on, and grind home with every step. Metres between what used to meet. */
 export const JOLTS = [TORN, ...STEPS_IN] as const;
 const SLIP: readonly (readonly [number, number, number])[] = [[TORN, 2.10, .10], ...STEPS_IN.map((t, i): readonly [number, number, number] => [t, [1.75, 1.40, 1.02, .66, .32, 0][i]!, .10])];
+const CLOSING = [.10, .11, .11, .11, .10, .07] as const;
 /** How far from the stab it still gapes while it closes. */
-export const holds = (c: number) => c < HEALS ? 99 : 17 * (1 - .40 * clamp((c - HEALS) / (SHUTS - HEALS)) - STEPS_IN.reduce((k, t, i) => k + [.10, .11, .11, .11, .10, .07][i]! * out3((c - t) / .16), 0));
+export function holds(c: number) {
+  if (c < HEALS) return 99;
+  let closed = 0;
+  for (let i = 0; i < STEPS_IN.length; i++) closed += CLOSING[i]! * out3((c - STEPS_IN[i]!) / .16);
+  return 17 * (1 - .40 * clamp((c - HEALS) / (SHUTS - HEALS)) - closed);
+}
 /** It is broken, not ruled: a line of straight stretches, like the crack of a blow in stone; it runs through the point of the stab. */
 const KINK = (() => { const out: { u: number; y: number }[] = []; let u = -19, y = 0; for (let i = 0; u < 19; i++) { out.push({ u, y }); const run = .8 + 4.2 * hash(i * 3.71 + 2) ** 1.6; u += run; const to = 1.55 * (2 * hash(i * 5.93 + 4) - 1), aim = Math.abs(to - y) < .5 ? -.8 * Math.sign(y || 1) : to; /* never so steep that the halves, slipping along it, shut it again */ y += Math.max(-.48 * run, Math.min(.48 * run, aim - y)); } out.push({ u: 24, y: 0 }); return out; })();
 export const kink = (u: number) => { let k = 1; while (k < KINK.length - 1 && KINK[k]!.u < u) k++; const a = KINK[k - 1]!, b = KINK[k]!; return (a.y + (b.y - a.y) * clamp((u - a.u) / (b.u - a.u))) * clamp(Math.abs(u) / 2.2) * clamp((u - FAR_END - .4) / 1.8) * clamp((NEAR_END - .4 - u) / 1.8); };
@@ -44,14 +50,20 @@ export const kinkAt = (u: number, c: number) => c < HEALS ? kink(u) : kink(u) * 
 export const standing = { u: 8.4, y: 4.26 };
 /** Half the width of the gap at u on one lip: widest where the sword had stood, narrow where it leaves the court. */
 export function lipAt(u: number, side: number, c: number): number {
-  const g = girth(c); if (g <= .001) return 0; const id = slabAt(u, side), joint = (hash(id * 5.3 + (side > 0 ? 0 : 3.1)) - .5) * .75 * Math.min(1, g * 1.6), ends = clamp((u - FAR_END) / 2.2) * clamp((NEAR_END - u) / 2.6); let w = (.95 + 3.15 * Math.exp(-(((u + .6) / 6.4) ** 2)) + .55 * Math.exp(-(((u - 9) / 3.5) ** 2))) * g + joint * step3(0, .5, g);
-  for (const [ex, es, half, deep, t] of BREAKS) if (es === side && c > t) w += deep * out3((c - t) / .075) * clamp((half - Math.abs(u - ex)) / (half * .28)) * (.86 + .28 * hash(id * 1.7 + es * 3)) * Math.min(1, g);
+  return lipWidth(u, side, c, girth(c), holds(c));
+}
+function lipWidth(u: number, side: number, c: number, g: number, hold: number) {
+  if (g <= .001) return 0; const id = slabAt(u, side), joint = (hash(id * 5.3 + (side > 0 ? 0 : 3.1)) - .5) * .75 * Math.min(1, g * 1.6), ends = clamp((u - FAR_END) / 2.2) * clamp((NEAR_END - u) / 2.6); let w = (.95 + 3.15 * Math.exp(-(((u + .6) / 6.4) ** 2)) + .55 * Math.exp(-(((u - 9) / 3.5) ** 2))) * g + joint * step3(0, .5, g);
+  for (let i = 0; i < BREAKS.length; i++) {
+    const b = BREAKS[i]!;
+    if (b[1] === side && c > b[4]) w += b[3] * out3((c - b[4]) / .075) * clamp((b[2] - Math.abs(u - b[0])) / (b[2] * .28)) * (.86 + .28 * hash(id * 1.7 + side * 3)) * Math.min(1, g);
+  }
   // Broken stone, and never at rest: it trembles along its whole length.
   w += step3(.05, .4, g) * (.18 * (hash(Math.round(u * 6.8) * 1.31 + (side > 0 ? 5 : 0)) - .5) + .10 * Math.sin(c * 58 + u * 1.7 + side) + .07 * Math.sin(c * 41 - u * 2.9));
   // It never reaches the ground the hero stands on.
   { const { u: at, y } = standing, own = y < 0 ? -1 : 1, off = Math.abs(y), G = Math.exp(-(((u - at) / 3.4) ** 2)); if (side === own) w = Math.min(w, 5.2 - (5.2 - Math.max(0, off - 2.56)) * G - Math.max(0, own * kink(u)) * G);
     if (off < 2.56) w *= 1 - clamp((2.56 - off) / 1.2) * clamp(1.7 - Math.abs(u - at) / 2.2); /* on the very line: it does not open under him */ }
-  if (c > HEALS) w *= clamp((holds(c) - Math.abs(u)) / 4.5) ** 1.2; return Math.max(0, w) * ends;
+  if (c > HEALS) w *= clamp((hold - Math.abs(u)) / 4.5) ** 1.2; return Math.max(0, w) * ends;
 }
 /** The seam the sword tears on its way: half its width at u on one lip. `tip` how far the point has come, `core` how far the hole has eaten it from the middle, `wide` metres. */
 function seamAt(u: number, side: number, tip: number, core: number, wide: number, c: number, near: number): number {
@@ -162,16 +174,37 @@ export class Rent {
   }
   private put(a: Float32Array, i: number, u: number, h: number, y: number) { a[i * 3] = this.mid.x + this.d.x * u - this.d.z * y; a[i * 3 + 1] = h; a[i * 3 + 2] = this.mid.z + this.d.z * u + this.d.x * y; }
   /** The cut c seconds after the blow. */
-  shape(c: number, hero: THREE.Vector3, run: number, gain: number) { this.lay(c, hero, run, gain, (u, side) => lipAt(u, side, c), slipOf(1, c), slipOf(-1, c), girth(c)); }
+  shape(c: number, hero: THREE.Vector3, run: number, gain: number) {
+    const g = girth(c), hold = holds(c);
+    this.lay(c, hero, run, gain, (u, side) => lipWidth(u, side, c, g, hold), slipOf(1, c), slipOf(-1, c), g);
+  }
   /** The seam behind the flying point, the same line that is the wound at the end: only the depth and its broken lips; the court round it is the real one. */
   tear(age: number, tip: number, core: number, wide: number, hero: THREE.Vector3, gain: number, burn = 0, near = GATHERS_AT + .5) { (this.u.uBurn!.value as THREE.Vector3).set(burn, tip, .16); this.columns.visible = this.blocks.visible = this.halves.visible = false; this.sky.visible = this.face.visible = this.walls.visible = gain > .01; if (gain > .01) this.lay(age + 9, hero, 1.6 * age + 1, gain, (u, side) => seamAt(u, side, tip, core, wide, age, near), 0, 0, .4, true); }
   private lay(c: number, hero: THREE.Vector3, run: number, gain: number, lip: (u: number, side: number) => number, near: number, away: number, g: number, seam = false) {
     this.mid.set(this.f.centre.x + CUT.x, 0, this.f.centre.z + CUT.z); const V = N + 1, uu = this.u; (uu.uSlip!.value as THREE.Vector2).set(near, away);
     for (let i = 0; i < V; i++) { const u = i / N * 2 * LONG - LONG, w0 = lip(u, 1), w1 = lip(u, -1); const mid = seam ? kink(u) : kinkAt(u, c); this.put(this.ps, i, u + near, .01, mid + w0); this.put(this.ps, V + i, u, .01, mid + (w0 - w1) * .5); this.put(this.ps, 2 * V + i, u + away, .01, mid - w1); this.es[i] = this.es[2 * V + i] = 0; this.es[V + i] = (w0 + w1) * .5;
-      for (let s = 0; s < 2; s++) { const side = s ? -1 : 1, w = s ? w1 : w0, v = Math.min(1, w / .7), shut = v, go = u + (s ? away : near), id = SLAB[s]![i]!, k = (j: number) => hash(id * 2.13 + j * 5.7 + s * 31), foot = -(.26 + .34 * k(0) + .62 * hash(i * 1.9 + s * 7) ** 2.2), jut = Math.min(w * .6, .10 * k(1) + .20 * hash(i * 2.7 + s * 3)), high = .07 + .10 * k(2) + .05 * hash(i * 3.3 + s); const rows = [[jut * .5, foot], [jut + .10 * hash(i * 4.1 + s) * shut, foot * .45], [jut * .8, high], [-.06 * shut, high + .03], [-.26 * shut, high * .5 + .03], [-.46 * shut, .02]] as const; for (let r = 0; r < ROW; r++) this.wide[s * V * ROW + r * V + i] = w; rows.forEach(([inn, y], r) => this.put(this.pt, s * V * ROW + r * V + i, go, r < 2 ? y * v : .02 + y * v, mid + side * (w - inn)));
+      for (let s = 0; s < 2; s++) {
+        const side = s ? -1 : 1, w = s ? w1 : w0, v = Math.min(1, w / .7), go = u + (s ? away : near);
+        const id = SLAB[s]![i]!, salt = id * 2.13;
+        const foot = -(.26 + .34 * hash(salt + s * 31) + .62 * hash(i * 1.9 + s * 7) ** 2.2);
+        const jut = Math.min(w * .6, .10 * hash(salt + 5.7 + s * 31) + .20 * hash(i * 2.7 + s * 3));
+        const high = .07 + .10 * hash(salt + 2 * 5.7 + s * 31) + .05 * hash(i * 3.3 + s);
+        // Six face rows, written directly in the original vertex order.
+        const start = s * V * ROW + i;
+        for (let r = 0; r < ROW; r++) this.wide[start + r * V] = w;
+        this.put(this.pt, start, go, foot * v, mid + side * (w - jut * .5));
+        this.put(this.pt, start + V, go, foot * .45 * v, mid + side * (w - (jut + .10 * hash(i * 4.1 + s) * v)));
+        this.put(this.pt, start + 2 * V, go, .02 + high * v, mid + side * (w - jut * .8));
+        this.put(this.pt, start + 3 * V, go, .02 + (high + .03) * v, mid + side * (w + .06 * v));
+        this.put(this.pt, start + 4 * V, go, .02 + (high * .5 + .03) * v, mid + side * (w + .26 * v));
+        this.put(this.pt, start + 5 * V, go, .02 + .02 * v, mid + side * (w + .46 * v));
         const v2 = Math.min(1, w / 1.5) * (.55 + .45 * Math.min(1, w / 3)); for (let r = 0; r < WR; r++) { const size = 1.0 + .85 * ((r * 7) % 4), block = Math.floor((u + r * .73) / size), out1 = r < 1 ? 0 : (hash(block * 3.1 + r * 7.7 + s * 13) - .40) * (.55 + .13 * r) + (hash(i * 1.7 + r * 3.3 + s) - .5) * .16, inn = Math.max(-.25, Math.min(w * .78, INN[r]! + out1)) * v2; this.put(this.pw, s * V * WR + r * V + i, go + (r ? (hash(i * 2.9 + r * 5.1 + s * 3) - .5) * .16 * v2 : 0), -DEEP[r]! * v2 - (r ? (hash(block * 1.3 + r) - .5) * .35 * v2 : 0), mid + side * (w - inn)); }
         const X = i === 0 ? -70 : i === N ? 70 : go; this.put(this.pg, s * 2 * V + i, X, .04, mid * clamp((17 - Math.abs(u)) / 2) + side * w); this.put(this.pg, (s * 2 + 1) * V + i, X, .04, side * (w + 43)); } }
-    for (const g of [this.sky.geometry, this.face.geometry, this.halves.geometry, this.walls.geometry]) g.getAttribute("position").needsUpdate = true; this.sky.geometry.getAttribute("aE").needsUpdate = this.face.geometry.getAttribute("aWide").needsUpdate = true;
+    this.sky.geometry.getAttribute("position").needsUpdate = true;
+    this.face.geometry.getAttribute("position").needsUpdate = true;
+    this.halves.geometry.getAttribute("position").needsUpdate = true;
+    this.walls.geometry.getAttribute("position").needsUpdate = true;
+    this.sky.geometry.getAttribute("aE").needsUpdate = this.face.geometry.getAttribute("aWide").needsUpdate = true;
     if (!seam) BREAKS.forEach(([ex, side, half, deep, t], k) => { for (let j = 0; j < 2; j++) { const h = (n: number) => hash(k * 4.3 + j * 7.7 + n * 1.9), a = c - t - .05 * j, id = k * 2 + j; if (a < 0 || a > .85) { this.blocks.setMatrixAt(id, this.m.makeScale(0, 0, 0)); continue; }
       const u = ex + (j - .5) * half * .9 + .3 * (h(0) - .5), w = lipAt(u, side, t - .001) + deep * .45, q = a / .85, inn = 1.2 * a + 2.6 * a * a, ou = u + (side > 0 ? near : away), oy = kinkAt(u, c) + side * (w - inn); this.p.set(this.mid.x + this.d.x * ou - this.d.z * oy, .15 + .9 * a - 11 * a * a, this.mid.z + this.d.z * ou + this.d.x * oy);
       this.q.setFromAxisAngle(this.ax.copy(this.d), side * (2.2 * a + 5 * a * a)).multiply(this.q2.setFromAxisAngle(this.ax.set(0, 1, 0), (h(1) - .5) * .8 + 2 * (h(5) - .5) * a)); const size = (1 - .45 * q) * (1 - ease((q - .75) / .25)); this.blocks.setMatrixAt(id, this.m.compose(this.p, this.q, this.z.set(half * (.55 + .3 * h(6)) * size, (.60 + .35 * h(7)) * size, deep * (.50 + .3 * h(8)) * size))); } }); if (!seam) FALLS.forEach((o, k) => { const id = BREAKS.length * 2 + k, a = c - o.t; if (a < -.16 || a > 1.35) { this.blocks.setMatrixAt(id, this.m.makeScale(0, 0, 0)); return; }
@@ -179,9 +212,9 @@ export class Rent {
       this.fall.copy(this.p).sub(this.eye).normalize(); this.fall.y -= .10; this.p.addScaledVector(this.fall, near1); const size = o.size * (52 + near1) / (52 + far) * (1 - ease((a - 1.1) / .25));
       this.q.setFromAxisAngle(this.ax.copy(this.d), o.side * (.7 * tip * tip + (2 + 4 * o.spin) * b)).multiply(this.q2.setFromAxisAngle(this.ax.set(.3, 1, o.spin - .5).normalize(), (o.spin - .5) * 9 * b + o.spin * 6)); this.blocks.setMatrixAt(id, this.m.compose(this.p, this.q, this.z.set(o.size > .1 ? size * (1 + o.wide) : 0, size * o.flat * 1.2, size * 1.25))); });
     this.blocks.instanceMatrix.needsUpdate = true;
-    const j = JOLTS.map(t => out3((c - t) / .12)), now = seam ? { power: .5, u: 0 } : columnsNow(c); uu.uRun!.value = run; uu.uC!.value = c; uu.uHold!.value = seam ? 99 : holds(c); uu.uCalm!.value = seam ? 1 : 1 - step3(SHUTS - .55, SHUTS - .05, c); /* its light goes with it, before the picture does */ uu.uGain!.value = gain; uu.uLight!.value = .75 + .75 * now.power; (uu.uHeroAt!.value as THREE.Vector3).copy(hero); uu.uFlash!.value = seam ? .6 : JOLTS.reduce((k, t) => c > t ? Math.max(k, Math.exp(-(c - t) * 8)) : k, 0);
+    const now = seam ? { power: .5, u: 0 } : columnsNow(c); uu.uRun!.value = run; uu.uC!.value = c; uu.uHold!.value = seam ? 99 : holds(c); uu.uCalm!.value = seam ? 1 : 1 - step3(SHUTS - .55, SHUTS - .05, c); /* its light goes with it, before the picture does */ uu.uGain!.value = gain; uu.uLight!.value = .75 + .75 * now.power; (uu.uHeroAt!.value as THREE.Vector3).copy(hero); uu.uFlash!.value = seam ? .6 : JOLTS.reduce((k, t) => c > t ? Math.max(k, Math.exp(-(c - t) * 8)) : k, 0);
     { const well = seam ? 0 : wellAt(c), T = JOLTS.reduce((k, t) => c >= t ? t : k, TORN), s = c - T; uu.uWell!.value = well; uu.uPour!.value = seam ? 0 : pourAt(c); (uu.uSurge!.value as THREE.Vector2).set(11 - 26 * s, .55 + .45 * Math.exp(-s * 3)); if (!seam) (uu.uBurn!.value as THREE.Vector3).set(1.15 * Math.min(1, (c - TORN) / .06 + .4) * (c > SHUTS - .2 ? clamp((SHUTS + .05 - c) / .25) : 1), 0, 0); }
-    (uu.uSlide!.value as THREE.Vector3).set(1.7 * c + 3.0 * j[0]!, -2.4 * c - 3.4 * j[1]!, 0); (uu.uGap!.value as THREE.Vector3).set(2.0 + 1.5 * g, 4.4 + 2.6 * g, 50);
+    (uu.uSlide!.value as THREE.Vector3).set(1.7 * c + 3.0 * out3((c - JOLTS[0]) / .12), -2.4 * c - 3.4 * out3((c - JOLTS[1]) / .12), 0); (uu.uGap!.value as THREE.Vector3).set(2.0 + 1.5 * g, 4.4 + 2.6 * g, 50);
   }
   show(on: boolean) { this.halves.visible = this.sky.visible = this.face.visible = this.blocks.visible = this.walls.visible = on; this.columns.visible = false; }
 }

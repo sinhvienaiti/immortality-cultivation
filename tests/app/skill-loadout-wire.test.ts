@@ -1,9 +1,10 @@
+import { waitForReady } from "../limits";
 /** The four-slot picker through the real app, router and match runner; WebGL and unrelated panels are stand-ins. */
 import { queryObjects } from "node:v8";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopHooks } from "../../src/app/loop";
-import { optionsFromUrl, startApp, type AppOptions, type IcHandle } from "../../src/app/app";
+import { createPageSession, optionsFromUrl, startApp, type AppOptions, type IcHandle } from "../../src/app/app";
 import type { LoadoutV1 } from "../../src/app/skill-loadout";
 import type { SkillSet } from "../../src/content/types";
 
@@ -12,6 +13,8 @@ const FOUR: SkillSet = ["nguyet-nhan-lien-hoan", "hoi-kiem-ho-than", "frost-lanc
 const harness = vi.hoisted(() => ({
   live: true,
   ultraLowered: false,
+  flush: vi.fn(),
+  journey: () => undefined as string | undefined,
   onMenu: () => {},
   onAgain: () => {},
   MatchMarker: class {},
@@ -47,7 +50,7 @@ vi.mock("../../src/view/boss-warmup", () => ({ bossWarmup: () => ({ urgent: fals
 vi.mock("../../src/view/renderer", async (original) => ({
   ...await original<typeof import("../../src/view/renderer")>(),
   createRenderer: (_host: unknown, quality: string) => ({
-    quality, get ultraLowered() { return harness.ultraLowered; },
+    quality, stage: { renderer: {} }, get ultraLowered() { return harness.ultraLowered; },
     resetMatchResolution() { harness.ultraLowered = false; },
     info: () => ({ gpu: "test" }), setViewInsets() {}, layers: { actors: {} }, camera: harness.camera, project() {}, updateCamera: () => harness.updateCamera(), canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) }, render() {}, dispose() {} }),
 }));
@@ -61,7 +64,7 @@ vi.mock("../../src/view/stage", () => ({
 vi.mock("../../src/ui/skin", async (original) => ({ ...await original<typeof import("../../src/ui/skin")>(), applySkin() {} }));
 vi.mock("../../src/app/learning", () => ({
   loadDeckSource: vi.fn(async () => ({ records: [], gloss: new Map(), dueCount: 0, fallback: true })),
-  createLearning: () => ({ flush() {}, onEvents() {}, dispose() {}, wordBook: () => [], matchWords: () => [] }),
+  createLearning: () => ({ flush: harness.flush, onEvents() {}, dispose() {}, wordBook: () => [], matchWords: () => [] }),
 }));
 // Only a talisman match loads these two.
 vi.mock("../../src/app/trial-sources", () => ({ loadTrialSources: async () => ({ vocab: { entries: [], lookup: {}, partsOfSpeech: {} }, passages: [], versions: { vocabulary: 1, typingTexts: null } }) }));
@@ -73,7 +76,8 @@ vi.mock("../../src/ui/hud", () => ({ createHud: () => ({ ...harness.ui(), notify
 vi.mock("../../src/ui/foe-badges", () => ({ createFoeBadges: () => harness.ui() }));
 vi.mock("../../src/ui/wave-card", () => ({ createWaveCard: () => harness.ui() }));
 vi.mock("../../src/ui/review-card", () => ({ createReviewCard: () => harness.ui() }));
-vi.mock("../../src/ui/results", () => ({ starsFor: () => 3, createResults: (_host: HTMLElement, options: { onMenu(): void; onAgain(): void }) => {
+vi.mock("../../src/ui/results", () => ({ starsFor: () => 3, createResults: (_host: HTMLElement, options: { onMenu(): void; onAgain(): void; journey(): string | undefined }) => {
+  harness.journey = options.journey;
   harness.onAgain = options.onAgain;
   harness.onMenu = options.onMenu;
   return { ...harness.ui(), marker: new harness.MatchMarker(), show() {}, hide() {} };
@@ -106,7 +110,7 @@ async function boot(options: AppOptions = {}, stored?: LoadoutV1) {
   closers.push(() => { app.dispose(); window.close(); });
   const handle = window.__ic as IcHandle;
   // The first boot also transforms lazy modules on a cold worker.
-  await vi.waitFor(() => expect(handle.world()).not.toBeNull(), { timeout: 5000 });
+  await waitForReady(() => expect(handle.world()).not.toBeNull());
   const node = <T extends HTMLElement = HTMLElement>(selector: string): T => window.document.querySelector(selector) as T;
   let now = 100;
   const frame = (): void => harness.hooks!.frame({ dt: 0.016, worldDt: 0.016, alpha: 0, now: (now += 16) });
@@ -147,6 +151,45 @@ it("announces the Ultra fallback once per match and waits ten more seconds to su
   expect(harness.notices.filter(text => text === message)).toHaveLength(1);
 });
 
+it("keeps only learning and labels results for the Classic soul trial", async () => {
+  const pace = await import("../../src/app/typing-pace");
+  const saves = await import("../../src/app/save");
+  const book = await import("../../src/app/garden-book");
+  const rewards = await import("../../src/app/reward-battle");
+  const mastery = await import("../../src/app/mastery");
+  const open = vi.spyOn(rewards, "openBattle");
+  const effort = mastery.trackEffort(0);
+  const grant = vi.spyOn(effort, "finish");
+  const track = vi.spyOn(mastery, "trackEffort").mockReturnValueOnce(effort);
+  const page = createPageSession();
+  const record = vi.spyOn(page.streak, "record");
+  const finish = vi.spyOn(pace, "finishMatch");
+  const update = vi.spyOn(pace, "paceUpdateAfterWave1");
+  const save = vi.spyOn(saves, "saveFinishedMatch");
+  const words = vi.spyOn(saves, "saveNewWords");
+  const remember = vi.spyOn(book, "rememberBook");
+  try {
+    const f = await boot({ page, mode: "survival", souls: 1, auto: "kiem-hoan", debug: false, four: FOUR,
+      pace: { profile: pace.profileAt(35), unknown: true } });
+    const w = f.handle.world()!;
+    expect(w.header.souls).toBe(1);
+    expect(w.header.evenHits).toBe(1);
+    expect(w.header.loadout.auto).toBe("kiem-hoan");
+    harness.flush.mockClear();
+    w.events.push({ type: "wave-end", tick: w.tick, wave: 1 });
+    w.phase = "victory";
+    w.events.push({ type: "victory", tick: w.tick, stars: 3 });
+    f.frame();
+    expect(harness.flush).toHaveBeenCalled();
+    expect(words).toHaveBeenCalled();
+    expect(remember).toHaveBeenCalled();
+    for (const fn of [record, update, finish, save, open, grant]) expect.soft(fn).not.toHaveBeenCalled();
+    expect(harness.journey()).toBe("Trial match");
+  } finally {
+    for (const fn of [record, update, finish, save, words, remember, open, grant, track]) fn.mockRestore();
+  }
+});
+
 describe("Bluestone results in the app", () => {
   it("keeps all four choices through a retry, the next five victories and a final replay", async () => {
     // jsdom has neither Web Locks nor IndexedDB. Give this one tab the save lock.
@@ -169,7 +212,7 @@ describe("Bluestone results in the app", () => {
       expect(f.handle.world()!.stage.battle).toBe(n);
       expect(f.skills()).toEqual(FOUR);
       finish("victory");
-      await vi.waitFor(() => expect(loadKey("save").value.unlocks).toHaveLength(n));
+      await waitForReady(() => expect(loadKey("save").value.unlocks).toHaveLength(n));
     }
     expect(f.handle.world()!.stage.battle).toBe(6);
     expect(loadKey("save").value.unlocks).toEqual([1, 2, 3, 4, 5, 6].map(n => "bluestone-pass-" + n));
@@ -285,7 +328,7 @@ describe("four-slot picker in the app", () => {
     let finish: () => void = () => {};
     harness.warm = () => new Promise((resolve) => { finish = resolve; });
     const f = await boot();
-    const settle = async (): Promise<void> => { await vi.waitFor(() => { finish(); f.frame(); expect(f.handle.ready).toBe(true); }); };
+    const settle = async (): Promise<void> => { await waitForReady(() => { finish(); f.frame(); expect(f.handle.ready).toBe(true); }); };
     await settle();
     harness.order.length = 0;
     const booted = harness.warmups, loads = harness.preload.mock.calls.length;
@@ -331,7 +374,7 @@ describe("four-slot picker in the app", () => {
     let finish: () => void = () => {};
     harness.warm = () => new Promise((resolve) => { finish = resolve; });
     const f = await boot();
-    await vi.waitFor(() => { finish(); f.frame(); expect(f.handle.ready).toBe(true); });
+    await waitForReady(() => { finish(); f.frame(); expect(f.handle.ready).toBe(true); });
     harness.order.length = 0; const booted = harness.warmups;
     f.trigger().click(); f.slot(4).click(); f.skill("lac-kiem-tran").click(); f.frame();
     expect(harness.order).toEqual([]);
@@ -457,6 +500,12 @@ describe("four-slot picker in the app", () => {
 
 it("retains practice, defeat streak and rest time when a new app uses the same page", async () => {
   const { createPageSession } = await import("../../src/app/app");
+  const rewards = await import("../../src/app/reward-battle");
+  const mastery = await import("../../src/app/mastery");
+  const open = vi.spyOn(rewards, "openBattle");
+  const effort = mastery.trackEffort(0);
+  const grant = vi.spyOn(effort, "finish");
+  const track = vi.spyOn(mastery, "trackEffort").mockReturnValueOnce(effort);
   const page = createPageSession();
   page.mistakes.set("cold", 1);
   page.restReminder.add(30 * 60_000);

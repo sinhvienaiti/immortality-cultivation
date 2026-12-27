@@ -538,6 +538,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
 // ── The whole grey-box view for integration (M0A_PLAN §6.9) ─────────────────
 
 export interface GreyBoxOptions {
+  readonly souls?: boolean;
   readonly stage?: StageDef;
   /** This machine's seat (player view, own effects, motes). */
   readonly seat?: number;
@@ -546,7 +547,9 @@ export interface GreyBoxOptions {
   /** The DOM overlay for the Linh Sa motes (#ic-overlay); without it there are no motes. */
   readonly overlay?: HTMLElement;
   /** Where motes fly (the HUD's Linh Sa chip, hud.ts linhSaAnchor). */
-  readonly damageNumbers?: () => boolean;
+  readonly damageNumbers?: () => import("../app/storage").SettingsV1["damageNumbers"];
+  readonly numberScale?: () => number;
+  readonly numberWords?: () => import("./damage-numbers").WordLayout | null;
   readonly moteTarget?: () => { readonly x: number; readonly y: number } | null;
   /** Lane 1 factories (tests and previews pass stand-ins). */
   readonly fxDeps?: Partial<FxDeps>;
@@ -581,9 +584,9 @@ export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions 
   const stage = createStageView(renderer, options.stage ?? THANH_THACH_AI, { reduced });
   const actors = createActors(renderer, { reduced, openArena: () => stage.openArena });
   const locate = actors.locate.bind(actors);
-  const player = createPlayerView(renderer, { seat, reduced });
+  const player = createPlayerView(renderer, { seat, reduced, souls: options.souls });
   const telegraphs = createTelegraphView(renderer, { locate, reduced });
-  const fx = createFx(renderer, { locate, reduced, seat, ...(options.damageNumbers ? { damageNumbers: options.damageNumbers } : {}), ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
+  const fx = createFx(renderer, { locate, reduced, seat, numberWords: options.numberWords, numberScale: options.numberScale, ...(options.damageNumbers ? { damageNumbers: options.damageNumbers } : {}), ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
   const spawnPortals = createSpawnPortals(renderer.layers.fx);
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
   const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];

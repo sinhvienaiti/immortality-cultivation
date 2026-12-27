@@ -108,6 +108,23 @@ html[data-theme] body .ic-overlay .kit-qs__dialog[data-panel=settings] .kit-qs__
   & .ic-preview { padding:10px 0 12px 8%; border-left:1px solid var(--to); overflow-wrap:anywhere; color:var(--ink-2); }
   & .ic-preview h3 { margin-bottom:.75em; }
   & .ic-word-preview { color:var(--ink); display:flex; margin-top:1.5em; justify-content:center; }
+  /* The sample is drawn as in a match: ivory, outlined, with the strike under its letters. */
+  & .ic-word-stage {
+    position:relative; isolation:isolate; display:grid; place-items:center; height:calc(190px * var(--ui, 1)); min-height:170px;
+    margin-top:.8em; overflow:hidden; border-radius:12px;
+    /* The painted stroke of the reward samples: light and dark strikes both read on it. */
+    &::before {
+      content:""; position:absolute; inset:18% 0; z-index:-1; background:var(--scene-stroke); opacity:.8;
+      mask:url("/assets/immortality-cultivation/ui/scenes/brush.webp") center / 100% 100% no-repeat;
+    }
+    & > .ic-letter-strike { position:absolute; left:0; top:0; z-index:0; pointer-events:none; }
+    & > .ic-word-preview { z-index:1; margin:0; font:700 48px/1.3 "Be Vietnam Pro",sans-serif; letter-spacing:.02em; color:var(--hud-ivory); }
+    & .ic-bq__letter { position:relative; display:inline-block; }
+    & .ic-bq__letter:not(.has-word-ink,.ic-lively), & .ic-bq__letter.is-struck.is-struck {
+      -webkit-text-stroke:4px var(--hud-outline)!important; -webkit-text-fill-color:currentColor!important; paint-order:stroke fill;
+    }
+    & .is-struck > .ic-word-ink { visibility:hidden; }
+  }
   & :is(.ic-tab,.ic-setting)[data-tier] {
     display:flex; align-items:center; width:100%; min-height:var(--window-height); gap:.5em;
     text-align:left; border-radius:0; border-bottom:1px solid var(--to); padding:5px 12px;

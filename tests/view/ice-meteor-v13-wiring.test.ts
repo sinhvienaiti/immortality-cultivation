@@ -1,3 +1,4 @@
+import { SHOWN_PER_HP } from "../../src/view/damage-compile";
 /** Ice Meteor Rain v13 in the match: fx.ts, sword-fx-bridge.ts, camera and lights (the picture itself: ice-meteor-v13.test.ts). */
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -263,7 +264,7 @@ it("steps the gold Still Mind pad back for the cast at draw time only, and gives
 });
 
 describe("ice meteor rain's damage numbers", () => {
-  it("adds each blow's foes into one number, shown once its front has passed", async () => {
+  it("credits each victim immediately and adds impacts only to the cast total", async () => {
     const show = vi.fn(), { fx } = await make(false, "frost-lance", show);
     const hit = (serial: number, amount: number, k: number): SimEvent[] => [
       { type: "hit", tick: 10, seat: 0, source: "slot4", amount, grade: "perfect", tier: 2, x: 0, z: 0, beast: { slot: serial, serial } } as unknown as SimEvent,
@@ -271,12 +272,11 @@ describe("ice meteor rain's damage numbers", () => {
     const blow = (k: number): SimEvent => event({ stage: "frost-impact", k, x: 2000, z: -3000 } as Partial<FrostFx> & { stage: "frost-impact" });
     fx.onEvents([blow(0), blow(5), ...hit(1, 30, 0), ...hit(2, 12, 0), ...hit(1, 7, 5), ...hit(2, 7, 5), ...hit(3, 7, 5)], world(11));
     fx.frame(world(11), info(100));
-    expect(show).not.toHaveBeenCalled();
-    fx.frame(world(27), info(400));
-    expect(show.mock.calls.map(c => [c[1], c[2], c[4]])).toEqual([[42, 2, -3]]);
+    expect(show.mock.calls.filter(c=>c[8]!==6).map(c=>[c[0],c[1] / SHOWN_PER_HP])).toEqual([[1,30],[2,12],[1,7],[2,7],[3,7]]);
+    expect(show.mock.calls.filter(c=>c[8]===6).at(-1)?.[1]).toBe(63 * SHOWN_PER_HP);
+    const calls=show.mock.calls.length;
     fx.frame(world(60), info(900));
-    expect(show.mock.calls.map(c => c[1])).toEqual([42, 21]);
-    expect(show.mock.calls[1]![6]).toBeGreaterThan(show.mock.calls[0]![6]);
+    expect(show).toHaveBeenCalledTimes(calls);
     fx.dispose();
   });
 });

@@ -230,6 +230,8 @@ export class FireSea {
     this.soft.warm(renderer);
   }
   dispose() {
+    this.storm.volume?.dispose();
+    this.sun.volume?.dispose();
     this.soft.dispose();
   }
   clear() {

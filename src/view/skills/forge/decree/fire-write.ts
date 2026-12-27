@@ -12,12 +12,12 @@ import { volumeNoise } from "../../volume-noise";
 import { ElementAir } from "../meteor/element-air";
 import { FIRE } from "../sea/fire-sea-body";
 import { Melt, slabShape } from "../sea/fire-sea-melt";
-import { SoftFire } from "../sea/fire-sea-soft";
+import { DecreeFire } from "./fire-write-soft";
 import { BLAZE } from "./fire-sword-ramp";
 import { WriteCourt } from "./fire-write-court";
 import { Slashes, Sweep } from "./fire-write-cuts";
 import { BlackSnow } from "./fire-write-drop";
-import { WriteFire } from "./fire-write-fire";
+import type { WriteFire } from "./fire-write-fire";
 import { edgeOn, layTurned, inBlow, LONG, swordKeys, turn } from "./fire-write-sword";
 import { BLAST, BLOWS, BREAKS, BURST, burstTo, cutTo, END, FROM, LATE, LEFT, onStroke, outAt, pace, passes, SINKS, stands, STAY, STROKES, strokes, sunk, surges, WRITTEN, writtenTo } from "./fire-write-ink";
 import { Debris, type Mineral } from "../meteor/meteor-fall-stone";
@@ -80,7 +80,7 @@ export class FireWrite {
     [1, 0.3, 0.05],
     { value: buildNoise() },
   );
-  private readonly soft: SoftFire;
+  private readonly soft: DecreeFire;
   private readonly fire: WriteFire;
   private readonly court: WriteCourt;
   private readonly splashes: InkMelt;
@@ -145,8 +145,8 @@ export class FireWrite {
     g.visible = false;
     this.lights = [0, 1, 2].map(() => host.lamp(0xff7a30, 0, 40, 2));
     parent.add(g, ...this.lights);
-    this.soft = new SoftFire(g, host.eye, 8);
-    this.fire = new WriteFire(this.soft.scene);
+    this.soft = new DecreeFire(g, host.eye, 8);
+    this.fire = this.soft.fire;
     this.splashes = new InkMelt(g);
     this.melt = new InkMelt(g);
     this.slashes = new Slashes(g, this.T, 12);
@@ -201,7 +201,7 @@ export class FireWrite {
       })
       .catch((e) => { this.error = String(e); console.error("[fire-write]", e); });
   }
-  get apart() { return this.soft.scene; }
+  get apart() { return this.soft.apart; }
   prepareWater(r: THREE.WebGLRenderer) {
     this.low.value = this.host.low() ? r.toneMappingExposure : 0;
     inkForLow(this.group, this.low);

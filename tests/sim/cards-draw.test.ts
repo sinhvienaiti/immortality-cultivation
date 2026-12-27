@@ -49,10 +49,12 @@ describe("card word prefixes (585)", () => {
     expect(JSON.stringify({ cards: world.cards, words: world.words.deckUse, rng: rngState(world.rng) })).toBe(before);
   });
 
-  it("keeps HC1/HC8, two-letter separation and byte-identical draws across 10,000 offers", () => {
+  it("keeps HC1/HC8, two-letter separation and byte-identical draws across 10,000 offers", async () => {
     let samples = 0;
     const covered = new Set<string>();
+    const conflicts = [];
     for (let seed = 1; samples < 10000; seed++) {
+      if (seed % 25 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       const a = setup(seed), b = setup(seed);
       const beforeKit = rngState(a.rng);
       const beforeLearning = JSON.stringify({ use: a.words.deckUse, newUsed: a.words.newUsed, seen: a.cards!.seenWords });
@@ -65,7 +67,9 @@ describe("card word prefixes (585)", () => {
           expect(new Set(texts.map(text => text.slice(0, 2))).size).toBe(3);
           const targets = [...texts, "pass", "renew"];
           for (let i = 0; i < targets.length; i++) {
-            for (let j = 0; j < targets.length; j++) if (i !== j) expect(targets[i]!.startsWith(targets[j]!)).toBe(false);
+            for (let j = 0; j < targets.length; j++) {
+              if (i !== j && targets[i]!.startsWith(targets[j]!)) conflicts.push({ seed, pick, renewal, targets, i, j });
+            }
           }
           for (const word of offer.words) {
             expect(safe).toContain(word.text);
@@ -82,6 +86,7 @@ describe("card word prefixes (585)", () => {
         for (const world of [a, b]) applyCard(world, { type: "card", seat: 0, pick, choice: "pass" });
       }
     }
+    expect(conflicts).toEqual([]);
     expect(samples).toBe(10000); expect(covered.size).toBe(18);
   });
 });
@@ -142,6 +147,7 @@ describe("survival card catalogue and draw (551 / WAVE_CARDS)", () => {
     expect(cards.filter((card) => card.passiveDamage).map((card) => card.id)).toEqual([
       "grand-lexicon", "ember-ink", "arcing-qi", "tribulation-conduit", "storm-verse",
     ]);
+    const violations = [];
     const counts = { common: 0, rare: 0 };
     const rng = new RngStream(551 + pick);
     // Even synthetic ownership of all duo prerequisites cannot bypass the early-pick gate.
@@ -149,11 +155,13 @@ describe("survival card catalogue and draw (551 / WAVE_CARDS)", () => {
     for (let sample = 0; sample < 10_000; sample += 1) {
       const offer = drawOffer(owned, pick, false, rng);
       for (const id of offer) {
-        expect(cardDefsFor()[id]!.passiveDamage).toBe(false);
-        expect(cardDefsFor()[id]!.rarity).not.toBe("legendary");
-        counts[cardDefsFor()[id]!.rarity as "common" | "rare"] += 1;
+        const card = cardDefsFor()[id]!;
+        if (card.passiveDamage !== false) violations.push({ sample, id, field: "passiveDamage" });
+        if (card.rarity === "legendary") violations.push({ sample, id, field: "rarity" });
+        counts[card.rarity as "common" | "rare"] += 1;
       }
     }
+    expect(violations).toEqual([]);
     expect(Math.abs(counts.common / 30_000 - 600 / 920)).toBeLessThanOrEqual(0.01);
   });
 

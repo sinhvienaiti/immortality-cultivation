@@ -15,6 +15,7 @@ class VoidSword implements ForgeModule {
     this.film = new ElementGather(parent, host, files, "space", reduced); this.group = this.film.group;
   }
   get ready() { return this.film.ready; } get error() { return this.film.error; } get active() { return this.film.active; }
+  get apart() { return this.film.stage.act.apart ?? []; }
   get clock() { return this.film.active ? this.film.clock + OPENS : 0; }
   prepareWater(renderer: THREE.WebGLRenderer) { this.film.prepareWater(renderer); }
   cast(seed?: number) { this.film.cast(seed); }

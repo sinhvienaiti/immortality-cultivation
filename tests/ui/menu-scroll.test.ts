@@ -2,8 +2,9 @@ import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 import { createMenu, MENU_ITEMS } from "../../src/ui/menu";
 import { createQuickSettings, quickPatch } from "../../src/app/quick";
-import { defaultValue, WORD_STYLES, type SettingsV1 } from "../../src/app/storage";
+import { CALM, LIVELY, defaultValue, WORD_STYLES, type SettingsV1 } from "../../src/app/storage";
 import { bindingsFor } from "../../src/app/input-router";
+import { LivingWord } from "../../src/ui/living-text";
 import { REMAPPABLE } from "../../src/ui/settings/model";
 
 const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
@@ -50,7 +51,7 @@ it.each(["play","title"] as const)("owns each setting exactly once in %s",contex
     expect(t.get(".ic-help").querySelectorAll("button,input,[data-setting]")).toHaveLength(0);
     t.press("Escape","ArrowUp","Enter");
     const expected={
-      general:["preset","learnMeaning"],typing:["wordStyle","letterEffect","letterTattoo","typingFx","pace"],
+      general:["preset","learnMeaning"],typing:["wordStyle","letterEffect","livingText","letterTattoo","typingFx","pace"],
       display:["skin","quality","hud","damageNumbers"],audio:["master","muted","music","effects","keyboard","keyboardVolume","voice","ui"],
       controls:["keymap"],accessibility:["textScale","highContrastWords","keyHints","motion"],
     };
@@ -68,13 +69,13 @@ it.each(["play","title"] as const)("owns each setting exactly once in %s",contex
     }
   } finally {t.dispose();}
 });
-it("keeps Back usable without key hints and returns to Know-How by click, Enter or Esc", () => {
+it("keeps Back usable without key hints and returns to Controls by click, Enter or Esc", () => {
   const t = setup();
   try {
     document.documentElement.dataset.keyHints = "off";
     t.menu.open(2);
     const opener = document.activeElement;
-    expect(opener?.textContent).toBe("Know-How");
+    expect(opener?.textContent).toBe("Controls");
     for (const exit of ["click", "Enter", "Escape"]) {
       t.press("Enter");
       const back = t.get("button.ic-help-back");
@@ -139,7 +140,7 @@ it("defers run difficulty, closes without countdown for a new preset or pace and
       t.press("F1","Enter","ArrowRight");
       if(context==="title"){expect(t.onDifficulty).toHaveBeenCalledWith("challenge");continue;}
       t.press("Enter","Enter"); expect(t.onDifficulty).not.toHaveBeenCalled();
-      t.press("Enter","ArrowDown"); expect(t.get(".ic-preview").textContent).toContain("15 s breaks");
+      t.press("Enter","ArrowDown"); expect(t.get(".ic-preview").textContent).toContain("Rest 15 s");
       expect(t.onDifficulty).not.toHaveBeenCalled();
       t.press("Enter"); expect(t.onDifficulty).toHaveBeenCalledWith("challenge"); expect(t.quick.blocking).toBe(false);
       t.press("F1","ArrowDown","Enter","ArrowUp","Enter");
@@ -198,4 +199,29 @@ it("changes accessibility with the keyboard and leaves the remap instructions av
     t.press("F1","ArrowUp","Enter","Enter");
     expect(t.get(".ic-settings .ic-legend").dataset.mode).toBe("bind");
   } finally { t.dispose(); }
+});
+
+it("groups living text, previews the focused style and saves Ripple water separately", () => {
+  const t = setup();
+  const sample = vi.spyOn(LivingWord.prototype, "sample");
+  let tick: FrameRequestCallback | undefined;
+  window.requestAnimationFrame = cb => { tick = cb; return 1; };
+  try {
+    t.press("F1");
+    t.get("#ic-tab-typing").click();
+    t.get("[data-setting=livingText]").click();
+    const list = t.get(".ic-content");
+    expect([...list.querySelectorAll("h3")].map(h => h.textContent)).toEqual(["Living text", "Calm", "Lively"]);
+    expect([...list.querySelectorAll<HTMLElement>("[data-choice]")].map(b => b.dataset.choice)).toEqual([...CALM, ...LIVELY]);
+    for (const kind of LIVELY) {
+      t.get("[data-choice=" + kind + "]").focus();
+      tick!(performance.now());
+      expect(sample.mock.calls.at(-1)?.[0].kind).toBe(kind);
+      expect(t.get(".ic-word-preview").textContent).toBe("spirit");
+      expect(t.read().livingText).toBe("breath");
+    }
+    t.get("[data-choice=water]").click();
+    expect(t.read().livingText).toBe("water");
+    expect(t.get("[data-setting=livingText] strong").textContent).toBe("Ripple water");
+  } finally { sample.mockRestore(); t.dispose(); }
 });

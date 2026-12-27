@@ -2,9 +2,7 @@
  * Effects wiring (canon §12.1, §20.2–20.3, §21.1; PB-36): events go to Lane
  * 1's hit sparks, damage numbers, ink smoke and sword pool. This file never
  * re-implements them; it picks what, where and how many:
- * - `hit` → a spark at the beast's drawn centre and a damage number (merged
- *   per target by Lane 1; style by grade and source) when the tier's row has
- *   one;
+ * - `hit` → contact and one damage stream per (release, beast serial).
  * - `death` → ink smoke sized by the death tier; the sweep counter;
  * - the skills of the four slots draw themselves: skills/skill-views.ts holds
  *   one row per skill, this file loops over the rows of the equipped ones and
@@ -35,11 +33,12 @@ import { wantedSkills } from "../app/battle-skills";
 import type { Quality, SimEvent, SkillId, World } from "../content/types";
 import { CAST_COST } from "./dynamic-resolution";
 import { HitStop } from "../kit/feedback/hitstop";
-import { STYLE } from "../kit/feedback/numbers";
+import { DamageCompiler } from "./damage-compile";
+import { Kind } from "./damage-numbers";
+export { numberStyle } from "./damage-compile";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { tier as tierRow } from "../kit/feedback/tiers";
 import { Trauma } from "../kit/feedback/trauma";
-import { DEATH_S, DEATH_REDUCED_S } from "./actors";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
@@ -49,8 +48,6 @@ import { CameraPunch } from "./camera-punch";
 import { LabShake } from "./lab-shake";
 import { createSkillStage, type SkillStage } from "./skill-stage";
 import { hitSkill, SKILL_VIEWS, type SkillFx, type SkillViewHost } from "./skills/skill-views";
-import { FROST_LANCE } from "../content/data/frost-lance";
-import { VAN_KIEM } from "../content/data/van-kiem";
 import type { HeroFormationView } from "./skills/hero-formation-view";
 import type { CrescentBarrageW1 } from "./skills/crescent-barrage-w1";
 import { warmSkill } from "./prewarm";
@@ -64,7 +61,6 @@ import { SWORD_COMPONENTS } from "./skills/sword-components-flag";
 
 /** Lane 1's factories (view/hitfx.ts, view/swords.ts); tests and the preview pass their own. */
 export interface FxDeps {
-  readonly swordNumbers?: Pick<SwordFxBridge, "number">;
   hitFx(renderer: Renderer3D): HitFx;
   damageNumbers(renderer: Renderer3D, capacity: number): DamageNumbers;
   inkSmoke(renderer: Renderer3D): InkSmoke;
@@ -120,17 +116,6 @@ export function swordsFor(stage: Extract<SimEvent, { type: "skill-fx" }>["stage"
       return 0;
   }
 }
-
-/** The damage number's style (kit STYLE): Chớp and Hoàn hảo words, zone and mechanism ticks, T4+ blows. */
-export function numberStyle(event: Pick<Extract<SimEvent, { type: "hit" }>, "grade" | "source" | "tier">): number {
-  if (event.grade === "flash" || event.grade === "perfect") return STYLE.perfect;
-  if (event.source === "slot4" || event.source === "mechanism") return STYLE.tick;
-  if (event.tier >= 4) return STYLE.crit;
-  return STYLE.normal;
-}
-
-/** DamageNumbers.show with Lane 1b's optional style (the 1a stub took six arguments). */
-type ShowNumber = (target: number, amount: number, x: number, y: number, z: number, tier: number, style?: number) => void;
 
 /** Ground streak of Xuyên Vân: width from the school data (canon §12.1: 14 × 1.2 m), metres. */
 function streakWidth(): number {
@@ -204,7 +189,9 @@ export interface FxOptions {
   readonly deps?: Partial<FxDeps>;
   /** This machine's seat: an ally's swords take ALLY_SHARE of the pool (default 0). */
   readonly seat?: number;
-  readonly damageNumbers?: () => boolean;
+  readonly damageNumbers?: () => import("../app/storage").SettingsV1["damageNumbers"];
+  readonly numberScale?: () => number;
+  readonly numberWords?: () => import("./damage-numbers").WordLayout | null;
   readonly reduced?: () => boolean;
   /** Where a beast is drawn (actors view): sparks and numbers land on its body, flyers included. */
   readonly locate?: (slot: number, serial: number, anchor: BeastAnchor, out: Point3) => boolean;
@@ -239,7 +226,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const budget = TT_BUDGETS[quality];
   const missing: string[] = [];
   const hitFx = lane1("createHitFx", () => deps.hitFx(renderer), NULL_HIT, missing);
-  const numbers = lane1("createDamageNumbers", () => deps.damageNumbers(renderer, budget.numbers), NULL_NUMBERS, missing);
+  const numbers = lane1("createDamageNumbers", () => deps.damageNumbers(renderer, 64), NULL_NUMBERS, missing);
   const smoke = lane1("createInkSmoke", () => deps.inkSmoke(renderer), NULL_SMOKE, missing);
   const swords = lane1("createSwords", () => deps.swords(renderer, budget.swords, { hideFlat: typeof document !== "undefined" }), nullSwords(budget.swords), missing);
   const stopFull = new HitStop(profile);
@@ -258,7 +245,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     if (tier > pendingTier) pendingTier = tier;
   };
   const seat = options.seat ?? 0;
-  const show = numbers.show.bind(numbers) as ShowNumber;
+  const damage = new DamageCompiler(numbers);
+  const mode = () => options.damageNumbers?.() ?? "full";
+  const syncNumbers = () => numbers.configure?.(mode(), reduced(), options.numberScale?.() ?? 1, options.numberWords);
   /** Per seat: the last ultimate beat (0–2) and its wall time, so the 3 volleys add up to the tier's swords. */
   const ultimateBeat: number[] = [];
   const ultimateAt: number[] = [];
@@ -268,19 +257,6 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const cleanHitSerials = new Int32Array(256).fill(-1);
   /** Foes last hit by a skill that alone stops or shakes the world (the ice rain's finishing blow). */
   const ownHitSerials = new Int32Array(256).fill(-1);
-  /** One number per ice blow, not one per foe (90 foes under the finishing blow): each front's damage adds up and shows once it has passed; only the finishing blow wears the grade's word. */
-  interface IceBlow { readonly key: number; readonly at: number; readonly x: number; readonly z: number; sum: number; tier: number; style: number }
-  const iceBlows: IceBlow[] = [];
-  let iceHit: { serial: number; amount: number; tier: number; style: number } | null = null;
-  const iceKey = (castId: number, k: number): number => 1_000_000 + castId * 64 + k;
-  /**
-   * Myriad Swords' open number: the great sword's own, or a beat of the volley. Its 26 swords land every 4 ticks or
-   * so, and a number each would hide them; a beat's hits add up into one total, at the sword that hurt most.
-   */
-  interface VanBlow extends IceBlow { x: number; z: number; readonly castId: number; readonly great: boolean; part: number; best: number; partX: number; partZ: number }
-  let vanBlow: VanBlow | null = null;
-  const VAN_BEAT_TICKS = 30;
-  const vanKey = (castId: number, k: number): number => 2_000_000 + castId * 64 + k;
   let shaken = false;
   /** The camera as the renderer set it this frame, before a skill moved it. */
   const playCamera = new THREE.PerspectiveCamera(), projected = new THREE.Vector3();
@@ -365,7 +341,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const punch = new CameraPunch(), labShake = new LabShake();
   let punchReady = false;
   /** What every skill view may use (skill-views.ts): the lab's calls on the game's feedback. */
-  const skillHost: SkillViewHost = {
+  const skillHost = (signal: AbortSignal): SkillViewHost => ({
     seat, skillCamera, layer: group, camera: renderer.camera, scene: renderer.scene, renderer: renderer.stage?.renderer, stage, reduced,
     // The rigged body stands beside "player" (player-view.ts), which holds the rings and the capsule.
     hero: (s) => s === seat ? renderer.layers.actors?.getObjectByName("hero-a3") : undefined,
@@ -403,12 +379,12 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     // Decode, upload and link in prep, so the first cast does not stall.
     warm: async (object, textures = [], pass) => {
       const gl = renderer.stage.renderer;
-      if (!gl?.compileAsync) return;
-      if (textures.length) await warmTextures(gl, textures);
-      await warmSkill(renderer, object, pass ? [pass] : []);
+      if (signal.aborted || !gl?.compileAsync) return;
+      if (textures.length) await warmTextures(gl, textures, undefined, signal);
+      if (!signal.aborted) await warmSkill(renderer, object, pass ? [pass] : [], signal);
     },
-  };
-  const views = new Map<SkillId, { readonly fx: SkillFx; readonly ready: Promise<void> }>();
+  });
+  const views = new Map<SkillId, { readonly fx: SkillFx; readonly controller: AbortController; readonly ready: Promise<void> }>();
   /** Views whose files did not load: how often, and when the next try is due (ms). */
   const failed = new Map<SkillId, { tries: number; at: number }>();
   /** Starts the views that are missing. onEvents asks every frame, so a failed one waits 1, 2, 4 … s; the fifth failure is the last until a `preload`. */
@@ -420,14 +396,16 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       if (wait !== undefined && (wait.tries >= VIEW_TRIES || performance.now() < wait.at)) continue;
       if (views.has(id) || row === undefined || (!row.anyHost && typeof renderer.stage.renderer?.getContext !== "function")) continue;
       if (!punchReady && renderer.scene && renderer.camera) { punchReady = true; punch.attach(renderer.scene, renderer.camera); }
-      const fx = row.create(skillHost);
-      const ready = fx.ready.then(() => { failed.delete(id); }, (error: unknown) => {
+      const controller = new AbortController();
+      const fx = row.create(skillHost(controller.signal));
+      const ready = fx.ready.then(() => { if (!controller.signal.aborted) failed.delete(id); }, (error: unknown) => {
+        if (controller.signal.aborted) return;
         const tries = (failed.get(id)?.tries ?? 0) + 1;
         failed.set(id, { tries, at: performance.now() + 1000 * 2 ** (tries - 1) });
-        fx.dispose(); if (views.get(id)?.fx === fx) views.delete(id); throw error;
+        controller.abort(); fx.dispose(); if (views.get(id)?.fx === fx) views.delete(id); throw error;
       });
       ready.catch((error: unknown) => console.warn(id + " preload failed", error));
-      views.set(id, { fx, ready });
+      views.set(id, { fx, controller, ready });
     }
     return Promise.all([...views.values()].map(view => view.ready));
   };
@@ -443,7 +421,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     swordBridge?.clear(keep);
     if (!keep) { stage.dim.clear(); stage.lamps.clear(); punch.clear(); labShake.clear(); }
     stage.refract.frame();
-    pendingStop = -1; cleanHitSerials.fill(-1); ownHitSerials.fill(-1); iceBlows.length = 0; iceHit = vanBlow = null;
+    pendingStop = -1; cleanHitSerials.fill(-1); ownHitSerials.fill(-1); damage.reset(); numbers.clear?.();
   };
   const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number, fxKind = 0): void => {
     if (count <= 0) return;
@@ -587,10 +565,10 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     releaseUnused(world): boolean {
       const wanted = wantedSkills(world);
       let left = false;
-      for (const [id, { fx }] of views) {
+      for (const [id, { fx, controller }] of views) {
         if (wanted.has(id)) continue;
         if (fx.live) { left = true; continue; }
-        fx.clear(false); fx.dispose(); views.delete(id);
+        controller.abort(); fx.clear(false); fx.dispose(); views.delete(id);
       }
       return !left;
     },
@@ -626,49 +604,26 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       void prepareSkills(world).catch(() => { /* said once by prepareSkills */ });
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
       swordBridge?.onEvents(events, world);
+      syncNumbers();
       for (const event of events) {
         switch (event.type) {
+          case "cast": damage.event(event); break;
           case "hit": {
             const p = at(event.beast.slot, event.beast.serial, event.x, event.z);
             const skill = hitSkill(event, world.seats?.[event.seat]?.loadout) as SkillId | undefined;
             const row = skill === undefined ? undefined : SKILL_VIEWS[skill];
             // Its view draws the contact and asks for its own stop.
-            const own = row?.ownFx === true || event.cleave !== undefined, ice = skill === "frost-lance", merged = ice || skill === "van-kiem";
+            const own = row?.ownFx === true || event.cleave !== undefined;
             if (own) views.get(event.cleave ? "nhat-tuyen-xuyen-van" : skill!)?.fx.onHit?.(event, p.y);
             if (event.source === "slot1" && lineFx !== null && event.seat === seat && !SWORD_COMPONENTS) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
             else if (!own && !swordBridge?.ownsHit(event)) hitFx.spark(p.x, p.y, p.z, event.tier);
-            iceHit = ice ? { serial: event.beast.serial, amount: event.amount, tier: event.tier, style: numberStyle(event) } : null;
-            if (skill === "van-kiem" && vanBlow) { vanBlow.sum += event.amount; vanBlow.part += event.amount; vanBlow.tier = Math.max(vanBlow.tier, event.tier); if (vanBlow.great) vanBlow.style = Math.max(vanBlow.style, numberStyle(event));
-              if (vanBlow.part > vanBlow.best) { vanBlow.best = vanBlow.part; vanBlow.x = vanBlow.partX; vanBlow.z = vanBlow.partZ; } }
-            if (!merged && options.damageNumbers?.() !== false && event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null && !(deps.swordNumbers ?? swordBridge)?.number(event, p)) {
-              const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + 0.6, nz = p.z, tier = event.tier, style = numberStyle(event);
-              const shown = (total = amount): void => { show(serial, total, nx, ny, nz, tier, style); };
-              shown();
-            }
+            if (mode() !== "off" && event.amount > 0) damage.hit(event, world, p.x, p.y, p.z);
             cleanHitSerials[event.beast.slot] = row?.kills === "clean" ? event.beast.serial : -1;
             ownHitSerials[event.beast.slot] = row?.kills === "own" ? event.beast.serial : -1;
             if (!own) blow(event.tier);
             break;
           }
           case "death": {
-            // Rebase onto the drawn alpha ramp, preserving alpha without extending a number's life.
-            // The spare 10% expires it before the body, including the reduced-motion dissolve.
-            const field = numbers.field;
-            if (field != null) {
-              const fadeS = (reduced() ? DEATH_REDUCED_S : DEATH_S) * 0.9;
-              for (let i = 0; i < field.alive.length; i += 1) {
-                if (field.alive[i] === 0 || field.key[i] !== event.beast.serial) continue;
-                const life = field.life[i]!;
-                if (life <= 0 || field.age[i]! >= life) continue;
-                const alpha = Math.min(1, (1 - field.age[i]! / life) * 3.5);
-                field.life[i] = Math.min(life, fadeS * 3.5);
-                // Read back Float32 life before age: rounding must never brighten the number.
-                field.age[i] = field.life[i]! * (1 - alpha / 3.5);
-                if (Math.min(1, (1 - field.age[i]! / field.life[i]!) * 3.5) > alpha) {
-                  field.age[i] = field.age[i]! + field.life[i]! * 1e-7;
-                }
-              }
-            }
             // Ô 1 kills leave pale motes, not ink smoke (owner 23/11: no debris on the spam skill).
             if (event.by === "slot1" && lineFx !== null) lineFx.kill(event.x, 0.8, event.z);
             else if (cleanHitSerials[event.beast.slot] !== event.beast.serial) smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
@@ -679,20 +634,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             break;
           }
           case "skill-fx": {
+            damage.event(event);
             if (event.stage === "splash") { if (!(SWORD_COMPONENTS && event.seat === seat)) lineFx?.area(event.toX, event.toZ, event.radiusM!); break; }
             if (event.stage === "ultimate" && event.radiusM !== undefined) lineFx?.area(event.toX, event.toZ, event.radiusM);
-            if (event.skill === "frost-lance") {
-              // One number per ice blow; frost-hit is the foes' (actors.ts).
-              const meteor = event.frost;
-              if (meteor?.stage === "frost-impact") {
-                const wave = meteor.k === 5 ? FROST_LANCE.effect.finishRingMm : FROST_LANCE.effect.rainRingMm;
-                iceBlows.push({ key: iceKey(meteor.castId, meteor.k), at: event.tick + wave.length, x: meteor.x / 1000, z: meteor.z / 1000, sum: 0, tier: 0, style: STYLE.normal });
-              } else if (meteor?.stage === "frost-hit" && iceHit?.serial === meteor.beast.serial) {
-                const key = iceKey(meteor.castId, meteor.k), sum = iceBlows.find(b => b.key === key);
-                if (sum) { sum.sum += iceHit.amount; sum.tier = Math.max(sum.tier, iceHit.tier); if (meteor.k === 5) sum.style = Math.max(sum.style, iceHit.style); }
-                iceHit = null;
-              }
-            }
             if (event.seat === seat && (event.van?.stage === "van-charge" ||
                 (event.skill === "thien-ha-tinh-ha" && event.forge?.stage === "forge-cast" && event.forge.echo === undefined))) {
               if (event.van) skipVan = skillCamera.busy || (legacy !== null && legacy !== "van-kiem");
@@ -701,14 +645,6 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
                 legacy = event.van ? "van-kiem" : "thien-ha-tinh-ha";
                 skillCamera.legacy = true;
               }
-            }
-            if (event.van?.stage === "van-impact") {
-              // The hits a sword deals follow its landing in the same step (sim/van-kiem.ts).
-              const { castId, k } = event.van, x = event.van.x / 1000, z = event.van.z / 1000, great = k === VAN_KIEM.effect.swords.length;
-              if (great || vanBlow === null || vanBlow.great || vanBlow.castId !== castId || event.tick > vanBlow.at) {
-                vanBlow = { key: vanKey(castId, k), at: great ? event.tick : event.tick + VAN_BEAT_TICKS, x, z, sum: 0, tier: 0, style: STYLE.normal, castId, great, part: 0, best: 0, partX: x, partZ: z };
-                iceBlows.push(vanBlow);
-              } else { vanBlow.part = 0; vanBlow.partX = x; vanBlow.partZ = z; }
             }
             if (SKILL_VIEWS[event.skill as SkillId]?.ownFx) { views.get(event.skill as SkillId)?.fx.onEvent(event, world); break; }
             let beat = 0;
@@ -775,6 +711,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             if (event.stage === "trigger") hitFx.spark(event.x, 0.6, event.z, 1);
             break;
           case "player-hit":
+            if (event.seat === seat && mode() !== "off") numbers.show(event.blocked ? -2 : -1, event.amount, event.x, 1, event.z,
+              0, 0, 0, event.blocked ? Kind.Block : Kind.Hurt, event.blocked ? 0xaee7ff : 0xffa3b4);
             if (!event.blocked) trauma.add(0.1);
             else for (const { fx } of views.values()) fx.onBlock?.(event.seat, world);
             break;
@@ -836,12 +774,9 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         item.mesh.visible = item.life > 0;
       }
       hitFx.update(info.worldDt);
-      for (let i = 0; i < iceBlows.length; i += 1) {
-        const b = iceBlows[i]!;
-        if (world.tick <= b.at) continue;
-        iceBlows.splice(i--, 1);
-        if (b.sum > 0 && options.damageNumbers?.() !== false) show(b.key, b.sum, b.x, 3.2, b.z, b.tier, b.style);
-      }
+      syncNumbers();
+      if (info.local) numbers.player?.(info.local);
+      numbers.guard?.(world);
       numbers.update(info.dt);
       smoke.update(info.worldDt);
       swords.update(info.worldDt);
@@ -863,7 +798,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       smoke.dispose();
       swords.dispose();
       lineFx?.dispose();
-      for (const { fx } of views.values()) fx.dispose();
+      for (const { fx, controller } of views.values()) { controller.abort(); fx.dispose(); }
       swordBridge?.dispose();
       punch.dispose(); stage.dispose();
       heroFormations?.dispose();

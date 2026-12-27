@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIRE_LAB } from "../../src/view/skills/element-fire";
@@ -110,7 +111,7 @@ describe("Fire key 7 finisher strip", () => {
     slash.setStrip(null, 0.5);
     slash.setStrip(texture, 0.5);
     slash.set(0, 0, -5, 1, 0, -5, 75, 0.5, 1, 0, null, 0);
-    await vi.waitFor(() => expect(json).toHaveResolvedWith(meta));
+    await waitForReady(() => expect(json).toHaveResolvedWith(meta));
   };
 
   it.each([

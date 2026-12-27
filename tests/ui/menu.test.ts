@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { describe, expect, it, vi } from "vitest";
 import { rows, cycle } from "../../src/ui/settings/rows";
 import { bindingsFor } from "../../src/app/input-router";
@@ -8,10 +9,10 @@ import { keyCap, resolveReducedMotion, textScaleFactor, uiNumber } from "../../s
 
 /** canon §4.1, §5.1, §24, M0A_PLAN §6.6 items 6–7: the pause menu, key remapping and reduced motion. */
 
-it("wraps through only navigation, resumes and returns from Know-How",()=>{
+it("wraps through only navigation, resumes and returns from Controls",()=>{
   const onContinue=vi.fn();
   const model=new MenuModel({onContinue});
-  expect(MENU_ITEMS.map(row=>row.label)).toEqual(["Resume","Settings","Know-How","Restart","Quit to Home"]);
+  expect(MENU_ITEMS.map(row=>row.label)).toEqual(["Resume","Settings","Controls","Restart","Quit run"]);
   model.open(); model.handleAction("arrow-up",0); expect(model.cursor).toBe(4);
   model.handleAction("arrow-down",0); model.handleAction("enter",0);
   model.open(2); model.handleAction("enter",0); expect(model.page).toBe("knowhow");
@@ -35,7 +36,7 @@ it.each([3,4])("confirms destructive navigation %i only inside the window",i=>{
   const onRestart=vi.fn(),onRetreat=vi.fn();
   const model=new MenuModel({onRestart,onRetreat});
   model.open(i); model.handleAction("enter",0);
-  expect(model.hint).toContain("Enter again");
+  expect(model.hint).toContain("Confirm");
   model.handleAction("enter",SHOP_MODE.confirmMs+1);
   expect(model.isOpen).toBe(true);
   model.handleAction("enter",SHOP_MODE.confirmMs+2);
@@ -222,7 +223,7 @@ it("applies saved levels before audio exists and mutes music without changing ef
     const levels = { ...DEFAULT_SOUND_LEVELS, music: 80, effects: 60 };
     audio.setLevels(levels);
     audio.preload();
-    await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalled());
+    await waitForReady(() => expect(context.decodeAudioData).toHaveBeenCalled());
     const card = soundCard("key-letter")!;
     expect(audio.play({ ...card, bus: "music" })).toBeDefined();
     const music = nodes.at(-1)!;

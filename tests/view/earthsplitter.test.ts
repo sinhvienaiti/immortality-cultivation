@@ -46,7 +46,7 @@ describe("Earthsplitter on the game's field", () => {
     const whole = () => { expect(disc.visible).toBe(true); expect([foeMesh.renderOrder, other.renderOrder]).toEqual([0, 1]); expect(lamps.lights.every(l => l.intensity === 0)).toBe(true); expect(dims.at(-1)).toBe(1); expect(scene.getObjectByName("earth-sword")!.visible).toBe(false); scene.getObjectByName("open-scatter")!.children.forEach((o, i) => expect((o as THREE.InstancedMesh).instanceMatrix.array).toEqual(plants[i])); };
     for (const age of [20, 150, 230, tickOf(BURST) + 2, 330, tickOf(CLOSE) + 20]) { start(); to(age); view.clear(false); whole(); }
     start(); to(tickOf(BURST) + 6); expect(lamps.lights.some(l => l.intensity > 0)).toBe(true); to(tickOf(END) + 2); whole();
-  }, 60_000);
+  });
 
   it("only bends the picture of a foe: he is drawn home when it is over, and the rules' place is never touched", async () => {
     const { start, to } = await field(), foe = { slot: 4, serial: 9 } as unknown as BeastState, drawn = (): CrowdInstance => ({ x: 4, y: 0, z: -30, heading: 0, clip: 0, clipTime: 0, flash: 0, squash: 1, dissolve: 0, tint: 0, size: 1.25, lift: 0, lean: 0, knockX: 0, knockZ: 0 }); let low = 0; start();

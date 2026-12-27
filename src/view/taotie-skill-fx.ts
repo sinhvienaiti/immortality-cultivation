@@ -68,13 +68,13 @@ export interface TaotieSkillFx {
   dispose(): void;
 }
 
-export async function createTaotieSkillFx(renderer: Renderer3D): Promise<TaotieSkillFx> {
+export async function createTaotieSkillFx(renderer: Renderer3D, signal?: AbortSignal): Promise<TaotieSkillFx> {
   const art = new BossArt();
-  try { return await buildTaotieSkillFx(art, renderer); }
+  try { return await buildTaotieSkillFx(art, renderer, signal); }
   catch (error) { art.dispose(); throw error; }
 }
 
-async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<TaotieSkillFx> {
+async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D, signal?: AbortSignal): Promise<TaotieSkillFx> {
   const kit = await createXiangliuSkillFx(KIT, url => art.acquire(url), renderer.camera);
   await backstage.turn();
   kit.group.name = "taotie-skill-kit";
@@ -132,11 +132,17 @@ async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<T
   kit.setLook(LOOKS.pull);
   // Hidden until his first pose or attack: a kit nobody plays yet must not be linked and uploaded by the live frame.
   kit.group.visible = false;
-  renderer.scene.add(kit.group);
+  const detach = () => { signal?.removeEventListener("abort", detach); kit.group.removeFromParent(); };
+  if (!signal?.aborted) {
+    renderer.scene.add(kit.group);
+    signal?.addEventListener("abort", detach, { once: true });
+  }
   // Upload the kit's art and link its programs inside the preload gate, never at the first cast.
   const gl = renderer.stage.renderer;
-  await uploadAllBehind(gl, kit.textures());
-  await linkBehind(renderer, kit.group);
+  try {
+    await uploadAllBehind(gl, kit.textures(), backstage, signal);
+    await linkBehind(renderer, kit.group, signal);
+  } catch (error) { detach(); kit.dispose(); throw error; }
   let current: TaotieSkillKind = "pull";
   return {
     kit,
@@ -176,6 +182,6 @@ async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<T
         (m.material as THREE.ShaderMaterial).uniforms.uI!.value *= k;
       }
     },
-    dispose(): void { kit.clear(); kit.group.removeFromParent(); kit.dispose(); art.dispose(); },
+    dispose(): void { kit.clear(); detach(); kit.dispose(); art.dispose(); },
   };
 }

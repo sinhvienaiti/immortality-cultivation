@@ -1,5 +1,5 @@
 // Source: captures/tu-tien/fire-write-r5/r5-src/fire-write-fire.ts sha256 9d44e23fddfe @25/12/2026 (adapted for the game field and clock).
-/** The fire of Hoa Tu Quyet (round 2, 25/12/2026): one body marched at half size over the map of the strokes. Out of what the sword has cut a wall
+/** The fire of Hoa Tu Quyet (round 2, 25/12/2026): one volume marched over the map of the strokes. Out of what the sword has cut a wall
  * bursts and settles to thick fire, each stroke with its own flame; it sinks; then each stroke breaks open as a torn curtain along its whole length,
  * and the last blast runs outwards as one low front. */
 import * as THREE from "three";
@@ -8,7 +8,7 @@ import { BLAZE } from "./fire-sword-ramp";
 import { BLAST, BLOWS, BREAKS, BURST, burstTo, INK, inkUniforms, LEFT, MAP, outAt, stands, strokes, sunk, surges, WRITTEN, writtenTo } from "./fire-write-ink";
 import { clamp, ease, fade, hash } from "../light-skill-kit";
 
-const flame = /* glsl */ `
+export const field = /* glsl */ `
   precision highp sampler3D;
   uniform mat4 projectionMatrix;
   uniform sampler3D grain;
@@ -43,8 +43,57 @@ const flame = /* glsl */ `
     float sun=sat(.42+hard*(bg-noise3(bq+vec3(-.035,.050,-.022)).g)), roll=smoothstep(.28,.74,n.y), near1=min(1.,under*1.4);
     return mix(vec3(.0044,.0038,.0040),mix(vec3(.070,.050,.046),vec3(.082,.040,.028),near1)*(.15+1.25*roll),sun*(.2+.8*sun))+vec3(.46,.052,.004)*under*(1.-.9*sun)*(.05+.95*roll*roll);
   }
+  // Cull only after the last sword and surge. The original ray endpoints,
+  // jitter and march are untouched. Check eight intervals against the same
+  // distance map as body(), allowing the full lean of ANY initial stroke.
+  bool written;
+  float lastPossible(vec3 a,vec3 b) {
+    if(!written || bladeA.w>.01) return 1.;
+    vec4 height=max(1.67*tall,1.46*blow);
+    // A stroke can lower lim to zero only below 1.3 H + 1.6, d <= w + 1.6.
+    vec4 top=1.3*height+1.6, reach=max(vec4(3.45),2.75+.06*height);
+    vec4 strokeReach=reach, strokeTop=top;
+    float inner=-1.;
+    if(front.z>.01){
+      // dF <= 1.4 requires xf <= .7*(1 + 1.4/(.58*min(.7,hf)))
+      // on the outer side. Include all of the interior and the noise warp.
+      float outer=front.x+2.25*min(1.,front.x*.2)+.7*(1.+1.4/(.58*min(.7,.3*front.y)));
+      inner=front.x-2.25-2.6*(1.+1.4/(.58*min(2.6,.3*front.y)));
+      reach=max(reach,vec4(outer));
+      top=max(top,vec4(1.8*front.y*(1.+1.4/(.58*.7))));
+    }
+    // Edge is distance to a polyline minus a varying half-width (0..2 m).
+    // Two bilinear footprints (37/368 m texels) plus half-float rounding
+    // fit in another .4 m. Clamping the midpoint only brings it closer
+    // to the lines inside the map; inkAt adds back the outside distance.
+    vec3 span=(b-a)*.125;
+    float radius=.5*length(span.xz), dy=.5*abs(span.y);
+    for(int k=7;k>=0;k--){
+      vec3 p=a+(float(k)+.5)*span;
+      vec2 uv=inkUv(p.xz);
+      float outside=length((uv-clamp(uv,0.,1.))*${MAP.side.toFixed(1)});
+      vec4 distanceAtMid=textureLod(edge,uv,0.)+outside;
+      // Projection onto the map and the residual are both nonexpansive.
+      // Together their lengths vary by at most sqrt(2) times the movement.
+      float pad=2.4+1.415*(radius+.461*(p.y+dy));
+      vec4 low=distanceAtMid-pad;
+      bool stroke=any(lessThanEqual(max(low-strokeReach,vec4(p.y-dy-.01)-strokeTop),vec4(0.)));
+      bool frontHit=front.z>.01 && all(greaterThanEqual(distanceAtMid+pad,vec4(inner))) &&
+        any(lessThanEqual(max(low-reach,vec4(p.y-dy-.01)-top),vec4(0.)));
+      if(stroke || frontHit) return float(k+1)*.125;
+    }
+    return 0.;
+  }
   float body(vec3 p,out vec3 rgb) {
-    vec4 U, D=inkAt(p.xz,U); int i=nearest(D); float lim=1e3, man=length(p.xz-hero);
+    vec4 U, D; float lim=1e3, man=length(p.xz-hero);
+    // Once every stroke is complete, U-run is below every edge and the
+    // first lookup needs no arc coordinates. Retain the outside offset for ties.
+    if(written){
+      vec2 uv=inkUv(p.xz);
+      D=textureLod(edge,uv,0.)+length((uv-clamp(uv,0.,1.))*${MAP.side.toFixed(1)});
+      U=vec4(0.);
+    } else D=inkAt(p.xz,U);
+    int i=nearest(D);
     vec4 K=KIND[i]; vec2 T=WAY[i];
     // It leans the way the stroke went; hardest right behind the sword.
     float back0=run[i]-U[i], fresh=wall[i]*smoothstep(-.2,pace[i],back0), lean=LEAN[i]+.075*fresh;
@@ -111,15 +160,22 @@ const flame = /* glsl */ `
     rgb=mix(smoke,burn,a/all);
     return -all;
   }
+`;
+
+const flame = /* glsl */ `${field}
   void main() {
     vec3 eye=cameraPosition-mid, dir=normalize(local-eye);
     vec3 nearT=(-halfBox-eye)/dir, farT=(halfBox-eye)/dir, lo=min(nearT,farT), hi=max(nearT,farT);
     float t=max(max(max(lo.x,lo.y),lo.z),0.), end=min(min(hi.x,hi.y),hi.z);
+    written=all(equal(wall,vec4(0.))) && all(greaterThan(run,LONG+4.));
+    float last=lastPossible(eye+t*dir+mid,eye+end*dir+mid);
+    if(last==0.) discard;
+    float stopAt=last==1. ? end : min(end,t+(end-t)*last+.01);
     float grit=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(age*60.+.5,64.)),vec2(.06711056,.00583715))));
     t+=stepSize*grit; fall=max(.2,-dir.y);
     vec4 sum=vec4(0.); float first=end; bool lit=false;
     for(int i=0;i<110;i++){
-      if(t>=end || sum.a>.97) break;
+      if(t>=stopAt || sum.a>.97) break;
       vec3 p=eye+t*dir+mid, rgb; float s=body(p,rgb);
       grit=fract(grit+.618034);
       if(s>0.){ t+=s*(.80+.20*grit); continue; }
@@ -129,9 +185,14 @@ const flame = /* glsl */ `
       t+=ds;
     }
     if(sum.a<.003) discard;
+    #ifdef SPLIT_DISTANCE
+    // Local metres for the edge pass. Even the farthest camera fits inside 1024 m.
+    gl_FragDepth=first/1024.;
+    #else
     vec3 q=eye+(first-.8)*dir+mid;
     vec4 clip=projectionMatrix*viewMatrix*vec4(q,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
+    #endif
     gl_FragColor=sum;
   }
 `;
@@ -141,7 +202,7 @@ export const BURNS = [1.55, 2.0, 2.9, 2.3] as const;
 export class WriteFire {
   readonly ink = inkUniforms();
   private readonly u;
-  private readonly mesh;
+  readonly mesh;
   constructor(soft: THREE.Scene) {
     const four = () => ({ value: new THREE.Vector4() });
     this.u = {

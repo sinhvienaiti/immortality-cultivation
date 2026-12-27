@@ -149,8 +149,18 @@ export function openFloorMaterial(textures: Record<keyof typeof OPEN_GROUND_URLS
       if (openNearest < 0.0) discard;
       diffuseColor.rgb *= mix(${OPEN_EDGE_BRIGHTNESS.toFixed(2)}, 1.0, smoothstep(0.0, openCentreDistance, openNearest));
     `);
+    // r170 attenuates a finite point light to exactly zero at its radius.
+    // Skip both attenuation and the physical BRDF outside the light, keeping
+    // the original loop (including dark-light and shadow checks) intact.
+    const lights = THREE.ShaderChunk.lights_fragment_begin.replace(
+      /getPointLightInfo\( pointLight,[\s\S]*?RE_Direct\( directLight,[^;]+;/,
+      `if (pointLight.distance <= 0.0 || distance(pointLight.position, geometryPosition) <= pointLight.distance) {
+        $&
+      }`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", lights);
   };
-  material.customProgramCacheKey = () => "open-floor-627b-play";
+  material.customProgramCacheKey = () => "open-floor-627b-range";
   return material;
 }
 export function openFormationPulse(seconds: number): number { return 0.9 - 0.1 * Math.cos(seconds * Math.PI * 2 / 3); }

@@ -156,5 +156,5 @@ describe("Bluestone Pass", () => {
     expect(world.waves.endedThrough).toBe(BATTLES[n - 1]!.waves);
     expect(world.stage.boss).toBe(n === 6 ? "thiet-boi-lang-vuong" : null);
     expect(run.checkpoints.at(-1)).toEqual({ tick: run.endTick, world: hex32(hashWorld(world)), local: hex32(hashLocal(local)) });
-  }, 30000);
+  });
 });

@@ -19,7 +19,7 @@ describe("four-slot golden", () => {
     const now = fourEntry(options, 3600), want = fixture.cases[index]!.run;
     expect(now.header).toEqual(want.header); expect(now.checkpoints).toHaveLength(6);
     expect(now.checkpoints).toEqual(want.checkpoints.filter((p) => p.tick <= 3600));
-  }, 60_000);
+  });
 
   it("records a match whose skills changed in prep, all four cast, and replays it to the same hashes", () => {
     const picked: SkillSet = ["van-kiem", "frost-lance", "hoi-kiem-ho-than", "nhat-tuyen-xuyen-van"];
@@ -51,5 +51,5 @@ describe("four-slot golden", () => {
     expect(runner.header.loadout.skills).toEqual(DEFAULT_SKILLS); expect(runner.world.seats[0]!.loadout.skills).toEqual(picked);
     expect([...cast].sort()).toEqual([...picked].sort());
     expect(replayCheck(runner)).toMatchObject({ same: true, official: { same: true } });
-  }, 60_000);
+  });
 });

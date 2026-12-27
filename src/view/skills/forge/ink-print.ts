@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../match-resources";
 /** One print of ink at the great contact of a skill, shared by the skills that have one: the finished picture becomes two tones for four frames and tears open from the middle.
  * Drawn on the canvas after the post chain, before the numbers. Never on Low, never with reduced motion. Everything it draws with is linked and allocated by `warm`, before the match. */
 import * as THREE from "three";
@@ -81,5 +82,5 @@ export class InkPrint {
     try { eye.layers.set(FIGURE); scene.background = null; r.shadowMap.autoUpdate = false; r.autoClear = true; r.setClearColor(0, 0); r.setRenderTarget(this.mask); r.render(scene, eye); }
     finally { eye.layers.mask = layers; scene.background = back; r.shadowMap.autoUpdate = shadows; r.setClearColor(this.clear, alpha); for (const o of marked) o.layers.disable(FIGURE); marked.length = 0; }
   }
-  dispose() { this.off(); this.mask.dispose(); this.uniforms.picture.value.dispose(); this.quad.dispose(); this.material.dispose(); }
+  dispose() { this.off(); this.mask.dispose(); this.uniforms.picture.value.dispose(); releaseQuad(this.quad); this.material.dispose(); }
 }

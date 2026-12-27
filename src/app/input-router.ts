@@ -72,6 +72,9 @@ export interface RouterOptions {
   canShop?(): boolean;
   /** The Bàn Quyết takes letters now (wave warning → wave end, boss phase; not while down). */
   banQuyetLive?(): boolean;
+  souls?(): boolean;
+  goldenLocked?(): boolean;
+  goldenGrace?(): boolean;
   /** A word is locked: Esc releases it before anything else (D19). */
   locked?(): boolean;
   /** The player's position (u) for `origin`; quantised here to 100 mm. */
@@ -124,6 +127,17 @@ const ARROWS: Readonly<Partial<Record<KeyAction, number>>> = {
 const ITEMS: Readonly<Partial<Record<KeyAction, number>>> = { "item-1": 0, "item-2": 1, "item-3": 2 };
 /** Actions that may repeat while held (panel navigation, Backspace). */
 const REPEATING: ReadonlySet<KeyAction> = new Set(["backspace", "arrow-up", "arrow-down", "arrow-left", "arrow-right"]);
+/** Separate settings namespace so panel and legacy bindings never move. */
+export const SOUL_KEYS = {
+  "soul-1": "Digit1", "soul-2": "Digit2", "soul-3": "Digit3", "soul-4": "Digit4",
+  "soul-item-1": "Digit6", "soul-item-2": "Digit7", "soul-item-3": "Digit8",
+} as const;
+export type SoulKey = keyof typeof SOUL_KEYS;
+export const isSoulKey = (name: string): name is SoulKey => Object.hasOwn(SOUL_KEYS, name);
+const SOUL_ACTIONS = {
+  "soul-1": 2, "soul-2": 3, "soul-3": 4, "soul-4": 5,
+  "soul-item-1": "item-1", "soul-item-2": "item-2", "soul-item-3": "item-3",
+} as const;
 const ACTIONS: ReadonlySet<string> = new Set(KEYS.map((binding) => binding.action));
 
 export function bindable(code: string): boolean {
@@ -136,7 +150,15 @@ export function bindable(code: string): boolean {
 export function sanitizeKeymap(raw: Readonly<Record<string, unknown>>): Record<string, string> {
   const result: Record<string, string> = {};
   const claimed = new Set<string>();
+  const soulClaims = new Set<string>();
   for (const [action, code] of Object.entries(raw)) {
+    if (isSoulKey(action)) {
+      if (typeof code === "string" && bindable(code) && !soulClaims.has(code)) {
+        result[action] = code;
+        soulClaims.add(code);
+      }
+      continue;
+    }
     if (!ACTIONS.has(action) || action === "escape" || typeof code !== "string" || !bindable(code) || claimed.has(code)) continue;
     result[action] = code;
     claimed.add(code);
@@ -154,6 +176,7 @@ export function primaryCode(bindings: ReadonlyMap<string, KeyAction>, action: Ke
 export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): ReadonlyMap<string, KeyAction> {
   const map = new Map<string, KeyAction>(KEYS.map(({ code, action }) => [code, action]));
   for (const [name, code] of Object.entries(sanitizeKeymap(keymap))) {
+    if (isSoulKey(name)) continue;
     const action = name as KeyAction;
     const other = map.get(code);
     const oldCode = primaryCode(map, action);
@@ -165,10 +188,36 @@ export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): Read
   return map;
 }
 
+/** Resolve one-sided edits as swaps, without taking navigation keys. */
+export function soulBindings(keymap: Readonly<Record<string, string>> = {}): Record<SoulKey, string> {
+  const map: Record<SoulKey, string> = { ...SOUL_KEYS };
+  const common = bindingsFor(keymap);
+  const available = (code: string) => {
+    if (code === "Space") return false;
+    const owner = common.get(code);
+    return !owner || ITEMS[owner] !== undefined || owner === "ultimate";
+  };
+  // A pre-existing navigation remap may occupy one of the default digits.
+  const spare = [...common.keys(), "Digit9", "Digit0", ...Array.from({ length: 10 }, (_, i) => "Numpad" + i)];
+  for (const name of Object.keys(map) as SoulKey[]) {
+    if (!available(map[name])) map[name] = spare.find(code => available(code) && !Object.values(map).includes(code))!;
+  }
+  for (const [name, code] of Object.entries(sanitizeKeymap(keymap))) {
+    if (!isSoulKey(name)) continue;
+    if (!available(code)) continue;
+    const other = (Object.keys(map) as SoulKey[]).find(key => map[key] === code);
+    if (other) map[other] = map[name];
+    map[name] = code;
+  }
+  return map;
+}
+
 export function createInputRouter(target: Window, sinks: { readonly command: CommandSink; readonly local: LocalSink }, options: RouterOptions): InputRouter {
   const handlers: ActionHandler[] = [];
   const stats: RouterStats = { letters: 0, droppedLetters: 0, actions: 0, swallowed: 0, lastLetterAt: 0 };
   const bindings = bindingsFor(options.keymap);
+  const soulKeys = options.souls && new Map(Object.entries(soulBindings(options.keymap))
+    .map(([name, code]) => [code, SOUL_ACTIONS[name as SoulKey]]));
   const now = options.now ?? (() => target.performance.now());
   const seat = options.seat;
   let arrows = 0;
@@ -311,7 +360,7 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       return true;
     }
     if (action === "escape") {
-      const locked = options.locked?.() ?? false;
+      const locked = options.locked?.() || (options.banQuyetLive?.() && options.goldenLocked?.()) || false;
       if (locked || (options.banQuyetLive?.() && (observed.state?.rest || observed.state?.held.length))) {
         sinks.command({ type: "release", seat });
         panelTail = undefined;
@@ -359,7 +408,17 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
     // physical binding (Dvorak/AZERTY), wake a veil or reach a raw trial.
     if (event.repeat && /^[a-z]$/i.test(event.key)) return;
     const letter = typedLetter(event);
-    const bound = letter === null && !event.altKey ? (bindings.get(event.code) ?? null) : null;
+    const inSouls = letter === null && options.souls?.() && !openPanel();
+    const legacy = bindings.get(event.code);
+    const legacyCombat = legacy !== undefined && (ITEMS[legacy] !== undefined || legacy === "ultimate");
+    if (inSouls && (soulKeys?.has(event.code) || legacyCombat) && !options.banQuyetLive?.()) {
+      event.preventDefault();
+      stats.swallowed++;
+      return;
+    }
+    const soul = inSouls && !event.altKey && !event.shiftKey ? soulKeys?.get(event.code) : undefined;
+    let bound = letter === null && !event.altKey && !(inSouls && legacyCombat) ? legacy ?? null : null;
+    if (typeof soul === "string") bound = soul;
     // Đan, phù keys take no modifier (canon §5.1).
     const action = bound !== null && ITEMS[bound] !== undefined && event.shiftKey ? null : bound;
     if (letter === null && action === null && vietnameseInputSign(event)) {
@@ -381,9 +440,30 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       stats.swallowed += 1;
       return;
     }
+    if (inSouls && event.code === "Space" && !event.altKey && options.goldenGrace?.()) {
+      event.preventDefault();
+      stats.swallowed++;
+      return;
+    }
     if (options.intercept?.(event, action, letter)) {
       stats.swallowed += 1;
       event.preventDefault();
+      return;
+    }
+    if (inSouls && event.code === "Space" && !event.altKey && options.goldenLocked?.()) {
+      event.preventDefault();
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "golden-space", seat, ms: now() });
+      }
+      return;
+    }
+    if (typeof soul === "number") {
+      event.preventDefault();
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "soul-cast", seat, slot: soul, origin: quantizeOrigin(options.origin()), aim: options.aim?.() ?? null });
+      }
       return;
     }
     const realm = options.realm?.();

@@ -4,7 +4,7 @@ import type { KeyPanel } from "../app/input-router";
 import { SHOP_MODE, type KeyAction } from "../content/rules";
 import { el, keyCap } from "./skin";
 import type { Preset } from "../content/types";
-import { ACTION_LABELS, REMAPPABLE, keyFor, type Keymap } from "./settings/model";
+import { ACTION_LABELS, REMAPPABLE, SOUL_CONTROLS, keyFor, type Keymap } from "./settings/model";
 import { sceneRoot } from "./theme/paintings";
 import { keyLegend } from "./key-legend";
 
@@ -14,7 +14,7 @@ export const PRESET_LABELS: Record<Preset, string> = {
   relax: "Relax", balanced: "Balanced", challenge: "Challenge", learn: "Learn",
 };
 
-export interface MenuSettings { readonly keymap: Keymap }
+export interface MenuSettings { readonly keymap: Keymap; readonly souls?: boolean }
 export interface MenuCallbacks {
   settings?(): MenuSettings;
   onQuick?(panel: "settings"): void;
@@ -25,9 +25,9 @@ export interface MenuCallbacks {
 export const MENU_ITEMS = [
   { id: "continue", label: "Resume", icon: "resume", tier: "primary" },
   { id: "settings", label: "Settings", icon: "settings", tier: "quiet" },
-  { id: "knowhow", label: "Know-How", icon: "know-how", tier: "quiet" },
+  { id: "knowhow", label: "Controls", icon: "know-how", tier: "quiet" },
   { id: "restart", label: "Restart", icon: "restart", tier: "quiet" },
-  { id: "retreat", label: "Quit to Home", icon: "quit-home", tier: "quiet" },
+  { id: "retreat", label: "Quit run", icon: "quit-home", tier: "quiet" },
 ] as const;
 
 export class MenuModel {
@@ -69,7 +69,7 @@ export class MenuModel {
       else if ((id === "restart" || id === "retreat") && (this.pending !== id || now > this.until)) {
         this.pending = id;
         this.until = now + SHOP_MODE.confirmMs;
-        this.hint = id === "restart" ? "Enter again to restart this run" : "Enter again to quit (keep 50% Beast Cores; learning is saved)";
+        this.hint = id === "restart" ? "Confirm to restart this run." : "Confirm to quit. Keep half your Beast Cores and all study progress.";
       } else {
         this.close();
         if (id === "continue") this.callbacks.onContinue?.();
@@ -142,9 +142,10 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
   function draw() {
     veil.hidden = !model.isOpen;
     if (veil.hidden) return;
-    const map = options.settings?.().keymap ?? {};
+    const settings = options.settings?.();
+    const map = settings?.keymap ?? {};
     const help = model.page === "knowhow";
-    title.textContent = help ? "Know-How" : "Paused";
+    title.textContent = help ? "Controls" : "Paused";
     panel.setAttribute("aria-label", title.textContent);
     hint.textContent = model.hint;
     list.classList.toggle("ic-help", help);
@@ -155,7 +156,7 @@ export function createMenu(host: HTMLElement, options: MenuOptions = {}): PauseM
     }
     if (help) {
       list.replaceChildren();
-      for (const action of REMAPPABLE) {
+      for (const action of settings?.souls ? SOUL_CONTROLS : REMAPPABLE) {
         const line = el(doc, "div");
         line.append(el(doc,"span","",ACTION_LABELS[action]), el(doc,"kbd","",keyCap(keyFor(action,map))));
         list.append(line);

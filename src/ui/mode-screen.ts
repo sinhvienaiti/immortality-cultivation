@@ -10,6 +10,13 @@ import "./mode-screen.css";
 const art = sceneRoot + "modes/";
 const image = (file: string) => 'url("' + art + file + '.webp")';
 
+export function soulTrialUrl(href:string) {
+  const url=new URL(href);
+  if(url.searchParams.get("souls")==="1") url.searchParams.delete("souls");
+  else url.searchParams.set("souls","1");
+  return url;
+}
+
 export function showModes(host: HTMLElement, save: SaveV2, initial: ModeId, play: (id: ModeId) => void,
   back: (id: ModeId) => void) {
   const doc = host.ownerDocument;
@@ -126,12 +133,26 @@ export function showModes(host: HTMLElement, save: SaveV2, initial: ModeId, play
   keys.append(action("Enter", "Play", () => play(current)), action("V", "View", view),
     action("G", "Goals", () => progress("goals")), action("R", "Realm", () => progress("realm")),
     action("Esc", "Back", () => back(current)));
+  const trial = import.meta.env.DEV ? action("T", "Soul words · trial", toggleTrial) : null;
+  function toggleTrial() {
+    if (!trial || current !== "survival") return;
+    const url = soulTrialUrl(win.location.href);
+    win.history.replaceState(win.history.state, "", url);
+    trial.setAttribute("aria-checked", String(url.searchParams.get("souls") === "1"));
+  }
+  if (trial) {
+    trial.classList.add("mode-souls");
+    trial.setAttribute("role", "switch");
+    trial.setAttribute("aria-checked", String(new URLSearchParams(win.location?.search).get("souls") === "1"));
+    controls.append(trial);
+  }
   const close = action("Esc", "Back", hide);
   const caption = el(doc, "h2");
   preview.append(caption, el(doc, "p"), close);
 
   function select(id: keyof typeof destinations) {
     current = id;
+    if (trial) trial.hidden = id !== "survival";
     if (id !== "heart") last = id;
     const { name, goal: rule, peak } = destinations[id];
     for (const [key, b] of marks) {
@@ -192,6 +213,8 @@ export function showModes(host: HTMLElement, save: SaveV2, initial: ModeId, play
     else if (k.toLowerCase() === "v") { if (!e.repeat) view(); }
     else if (/^[gr]$/i.test(k)) { if (!e.repeat) progress(k.toLowerCase() === "g" ? "goals" : "realm"); }
     else if (/^[1-6]$/.test(k)) select(route[Number(k) - 1]!);
+    else if (trial && !trial.hidden && k.toLowerCase() === "t") { if (!e.repeat) toggleTrial(); }
+    else if (trial && doc.activeElement === trial && k === "Enter") { if (!e.repeat) toggleTrial(); }
     else if (k === "Enter" && (e.repeat || !doc.activeElement?.closest(".mode-keys, .mode-tabs, .kit-qs"))) {
       if (!e.repeat) play(current);
     } else return;

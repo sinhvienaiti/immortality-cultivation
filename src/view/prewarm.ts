@@ -61,17 +61,19 @@ function submit(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null,
   finally { object.children = children; gl.setRenderTarget(previous); }
 }
 /** submit() for a list behind the live game, a few new programs a frame. */
-function* submitSteps<T>(gl: THREE.WebGLRenderer, items: Iterable<T>, job: (item: T) => void): Generator<"frame" | void, void, undefined> {
+function* submitSteps<T>(gl: THREE.WebGLRenderer, items: Iterable<T>, job: (item: T) => void, signal?: AbortSignal): Generator<"frame" | void, void, undefined> {
   const count = (): number => gl.info?.programs?.length ?? 0;
   for (const item of items) {
-    while (!backstage.canSend) yield "frame";
+    while (!backstage.canSend && !signal?.aborted) yield "frame";
+    if (signal?.aborted) return;
     const before = count();
     job(item); backstage.charge(Math.max(0, count() - before));
     yield;
   }
 }
 /** Reads every program's uniforms once its link is over. Asked earlier, or on first use, the page waits for the GPU process. */
-async function settlePrograms(gl: THREE.WebGLRenderer, materials: Iterable<THREE.Material>): Promise<void> {
+async function settlePrograms(gl: THREE.WebGLRenderer, materials: Iterable<THREE.Material>, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   const programs = new Set<Linked>();
   for (const material of materials) {
     const { programs: linked, currentProgram } = gl.properties.get(material) as MaterialState;
@@ -80,22 +82,23 @@ async function settlePrograms(gl: THREE.WebGLRenderer, materials: Iterable<THREE
   // A match left meanwhile frees its programs; three then clears `program`, and the link never reports an end.
   const gone = (program: Linked): boolean => program.isReady !== undefined && program.program === undefined;
   const frame = (): Promise<void> => new Promise(resolve => requestAnimationFrame(() => resolve()));
-  for (const program of programs) while (!gone(program) && program.isReady && !program.isReady()) await frame();
+  for (const program of programs) while (!signal?.aborted && !gone(program) && program.isReady && !program.isReady()) await frame();
   // The first question waits for everything sent before it (13 to 27 ms after a burst of uploads and links):
   // let the GPU finish that, then ask at the head of a slice, several programs together.
-  await fence(gl.getContext() as WebGL2RenderingContext, frame);
-  await backstage.steps((function* () { for (const program of programs) { if (!gone(program)) program.getUniforms(); yield; } })(), true);
+  if (signal?.aborted) return;
+  await fence(gl.getContext() as WebGL2RenderingContext, frame, signal);
+  await backstage.steps((function* () { for (const program of programs) { if (!signal?.aborted && !gone(program)) program.getUniforms(); yield; } })(), true);
 }
 /** Links a hidden group's programs behind the live game, as the game will draw it. Nothing is shown meanwhile. */
-export async function linkBehind(view: Renderer3D, group: THREE.Object3D): Promise<void> {
+export async function linkBehind(view: Renderer3D, group: THREE.Object3D, signal?: AbortSignal): Promise<void> {
   const { renderer: gl, composer, bloom } = view.stage;
   // Node presenter tests and non-WebGL hosts have no programs to link.
-  if (!(gl instanceof THREE.WebGLRenderer)) return;
+  if (signal?.aborted || !(gl instanceof THREE.WebGLRenderer)) return;
   const first = new Map<THREE.Material, THREE.Object3D>();
   group.traverse(object => { for (const material of materialsOf(object)) if (!first.has(material)) first.set(material, object); });
   const target = composer && bloom?.enabled !== false ? composer.readBuffer : null;
-  await backstage.steps(submitSteps(gl, new Set(first.values()), object => submit(gl, target, object, view.camera, view.scene)));
-  await settlePrograms(gl, first.keys());
+  await backstage.steps(submitSteps(gl, new Set(first.values()), object => submit(gl, target, object, view.camera, view.scene), signal));
+  await settlePrograms(gl, first.keys(), signal);
 }
 function watchLoads(progress?: Loads["progress"]): { loads: Loads; stop(): void } {
   const loads: Loads = { active: new Map(), revision: 0, completed: 0, progress };
@@ -138,7 +141,8 @@ function compileAt(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | nu
 }
 
 /** Also used for a late rig, which can miss the match's scene snapshot. Three shares equal program keys across materials. */
-export async function warmSkill(view: Renderer3D, group: THREE.Object3D, passes: readonly Pass[] = []): Promise<void> {
+export async function warmSkill(view: Renderer3D, group: THREE.Object3D, passes: readonly Pass[] = [], signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   const { renderer: gl, composer, bloom } = view.stage;
   // A presenter host without a post chain has no render targets to switch.
   if (!composer) { await gl.compileAsync(group, view.camera, view.scene); return; }
@@ -146,7 +150,7 @@ export async function warmSkill(view: Renderer3D, group: THREE.Object3D, passes:
   const jobs: Promise<unknown>[] = [compileAt(gl, post ? composer.readBuffer : null, group, view.camera, view.scene)];
   if (post) for (const pass of new Set(passes)) {
     if (!composer.passes.includes(pass) || !isRefraction(pass)) continue;
-    jobs.push(warmRefraction(gl, pass));
+    jobs.push(warmRefraction(gl, pass, signal));
     // Like FullScreenQuad, this mesh has no lights and writes to the buffer before bloom.
     jobs.push(compileAt(gl, composer.writeBuffer, new THREE.Mesh(undefined, pass.material), new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)));
   }
@@ -154,25 +158,26 @@ export async function warmSkill(view: Renderer3D, group: THREE.Object3D, passes:
 }
 
 /** warmSkill for a boss's attack group, in the shared slice. */
-export async function warmSkillBehind(view: Renderer3D, group: THREE.Object3D, passes: readonly Pass[] = []): Promise<void> {
+export async function warmSkillBehind(view: Renderer3D, group: THREE.Object3D, passes: readonly Pass[] = [], signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   const { renderer: gl, composer, bloom } = view.stage;
-  await linkBehind(view, group);
-  if (!composer || !bloom.enabled) return;
+  await linkBehind(view, group, signal);
+  if (signal?.aborted || !composer || !bloom.enabled) return;
   for (const pass of new Set(passes)) {
     if (!composer.passes.includes(pass) || !isRefraction(pass)) continue;
     const warps: THREE.Object3D[] = [], quad = new THREE.Mesh(undefined, pass.material);
     pass.scene.traverse(object => { if (materialsOf(object).length) warps.push(object); });
-    await backstage.steps(submitSteps(gl, warps, object => submit(gl, pass.target, object, pass.camera, pass.scene)));
-    await backstage.run(() => submit(gl, composer.writeBuffer, quad, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), new THREE.Scene()));
-    await settlePrograms(gl, [...warps.flatMap(materialsOf), pass.material]);
-    await backstage.run(() => drawWarps(gl, pass));
+    await backstage.steps(submitSteps(gl, warps, object => submit(gl, pass.target, object, pass.camera, pass.scene), signal));
+    await backstage.run(() => !signal?.aborted && submit(gl, composer.writeBuffer, quad, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), new THREE.Scene()));
+    await settlePrograms(gl, [...warps.flatMap(materialsOf), pass.material], signal);
+    await backstage.run(() => !signal?.aborted && drawWarps(gl, pass));
   }
 }
 
 /** Links and draws the refraction pass's warp meshes, hidden and empty ones too, into its own target. */
-async function warmRefraction(gl: THREE.WebGLRenderer, pass: Refraction): Promise<void> {
+async function warmRefraction(gl: THREE.WebGLRenderer, pass: Refraction, signal?: AbortSignal): Promise<void> {
   if (typeof gl.compileAsync === "function") await compileAt(gl, pass.target, pass.scene, pass.camera);
-  if (!gl.getContext?.()?.isContextLost?.()) drawWarps(gl, pass);
+  if (!signal?.aborted && !gl.getContext?.()?.isContextLost?.()) drawWarps(gl, pass);
 }
 function drawWarps(gl: THREE.WebGLRenderer, pass: Refraction): void {
   const previous = gl.getRenderTarget();
@@ -191,11 +196,12 @@ function isBoss(object: THREE.Object3D): boolean {
   return false;
 }
 /** finish() without the wait: the page looks again each frame until the GPU has done all it was given. */
-async function fence(gl: WebGL2RenderingContext, frame: () => Promise<void>): Promise<void> {
+async function fence(gl: WebGL2RenderingContext, frame: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   const sync = typeof gl.fenceSync === "function" ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
   if (!sync) { gl.finish?.(); return; }
   gl.flush();
-  try { do await frame(); while (!gl.isContextLost() && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED); }
+  try { do await frame(); while (!signal?.aborted && !gl.isContextLost() && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED); }
   finally { gl.deleteSync(sync); }
 }
 
@@ -288,9 +294,9 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
       // on the same turn and join both before the first real offscreen draw.
       const parallel = typeof gl.compileAsync === "function" && gl.extensions.has("KHR_parallel_shader_compile");
       let uploads: Promise<void> | undefined;
-      if (parallel && !bossOnly) uploads = warmTextures(gl, textures, resume);
-      else if (bossOnly) await uploadAllBehind(gl, textures);
-      else await warmTextures(gl, textures);
+      if (parallel && !bossOnly) uploads = warmTextures(gl, textures, resume, signal);
+      else if (bossOnly) await uploadAllBehind(gl, textures, backstage, signal);
+      else await warmTextures(gl, textures, undefined, signal);
 
       if (signal?.aborted) return;
       // A detached clone shares the actual geometry/materials while revealing hidden FX only offscreen.
@@ -448,7 +454,7 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
               finally { list.forEach((m, i) => { m.visible = shown[i]!; }); object.children = children; gl.setRenderTarget(previous); }
             }, resume);
           }
-          if (bossOnly) await settlePrograms(gl, materials);
+          if (bossOnly) await settlePrograms(gl, materials, signal);
           else await uploadSpread(materials, material => {
             signal?.throwIfAborted();
             const state = gl.properties.get(material) as MaterialState;
@@ -536,7 +542,7 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
         if (bossOnly) await spread(parts(bossDraws, 32), drawTogether, () => 12);
         else if (bossDraws.length) drawTogether(bossDraws);
         // The pass programs below are asked for their uniforms: not while the GPU still has all of this to draw.
-        if (bossOnly) await fence(gl.getContext() as WebGL2RenderingContext, frame);
+        if (bossOnly) await fence(gl.getContext() as WebGL2RenderingContext, frame, signal);
         for (const [object, mask] of masks) object.layers.mask = mask;
         // Disabled ShaderPasses (boss haze, impact optics) do not belong to the main scene.
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -552,7 +558,7 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
               for (const output of [target, null]) {
                 try { gl.setRenderTarget(output); gl.compile(quad, camera); } finally { gl.setRenderTarget(previous); }
               }
-              await settlePrograms(gl, [material]);
+              await settlePrograms(gl, [material], signal);
               await turn();
             } else if (!forge) {
               gl.setRenderTarget(target);
@@ -602,7 +608,7 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
         } finally { geometry.dispose(); write.dispose(); }
         for (const pass of refractions) {
           if (signal?.aborted) return;
-          await warmRefraction(gl, pass);
+          await warmRefraction(gl, pass, signal);
         }
       } finally {
         if (!signal?.aborted) gl.setRenderTarget(previous);
@@ -618,7 +624,7 @@ export function beginSceneWarmup(view: Renderer3D, bossOnly = false, progress?: 
       if (signal?.aborted) return;
       // Finish the initial draws while the loading gate is still up. Metal may defer pipeline creation
       // beyond shader linking; this fence is never used by the live frame loop.
-      if (bossOnly) await fence(gl.getContext() as WebGL2RenderingContext, frame);
+      if (bossOnly) await fence(gl.getContext() as WebGL2RenderingContext, frame, signal);
       else gl.getContext().finish();
     } finally {
       if (bossOnly) warmingBosses--;

@@ -185,7 +185,11 @@ function startRoar(world: World, beast: BeastState, def: BossDef, phase: number)
   cancelSourceTelegraphs(world, beast);
   state.summonTelegraph = -1;
   state.chargeTelegraph = -1;
-  if (beast.seal >= 0) {
+  if (world.souls) {
+    for (const entry of world.words.live) {
+      if (entry.kind === "seal" && entry.beast?.serial === beast.serial) releaseWord(world, entry.index, "phase");
+    }
+  } else if (beast.seal >= 0) {
     releaseWord(world, beast.seal, "phase");
     beast.seal = -1;
   }

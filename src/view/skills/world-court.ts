@@ -1,3 +1,4 @@
+import { ownedElsewhere } from "../match-resources";
 /**
  * One court for every skill in which the world takes part (24/12/2026, docs/games/tu-tien/skills/WORLD_COURT.md). The ground is the game's own:
  * uneven slabs cut from it, wearing its maps in their right places, so a lifted slab leaves the very hole it came from. Plants and foes move in
@@ -26,7 +27,7 @@ import { volumeNoise } from "./volume-noise";
 export interface CourtHost {
   readonly layer: THREE.Object3D;
   readonly scene: THREE.Scene;
-  readonly stage: Pick<SkillStage, "lamps">;
+  readonly stage: Pick<SkillStage, "lamps" | "keepGeometry">;
   reduced(): boolean;
   /** The Low picture: plain edges, no shadows of plants. */
   low?(): boolean;
@@ -211,7 +212,14 @@ export class WorldCourt implements Toucher {
   /** The slabs wear the field's own maps, tone and seed. A stage without that field has no slabs; all the rest works. */
   private cut(low: boolean): void {
     const floor = this.host.scene.getObjectByName("ground-field") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined, { map, normalMap, roughnessMap } = floor?.material ?? {}; if (!map || !normalMap || !roughnessMap) return;
-    let own = cuts.get(this.host.stage); if (!own) cuts.set(this.host.stage, own = { shape: cutSlabs(!low), users: 0 }); own.users++;
+    ownedElsewhere(map); ownedElsewhere(normalMap); ownedElsewhere(roughnessMap);
+    let own = cuts.get(this.host.stage);
+    if (!own) {
+      own = { shape: ownedElsewhere(cutSlabs(!low)), users: 0 };
+      cuts.set(this.host.stage, own);
+      this.host.stage.keepGeometry?.(own.shape);
+    }
+    own.users++;
     const mat = openFloorMaterial({ floor: map, normal: normalMap, roughness: roughnessMap, disc: map, emissive: map }, 0), base = mat.onBeforeCompile, { u } = this; mat.side = THREE.DoubleSide;
     mat.onBeforeCompile = (shader, renderer) => {
       base.call(mat, shader, renderer); Object.assign(shader.uniforms, u);
@@ -321,6 +329,14 @@ export class WorldCourt implements Toucher {
   }
   dispose(): void {
     if (this.gone) return; this.gone = true; this.clear(); this.group.removeFromParent(); this.bed.geometry.dispose(); this.bed.material.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose();
-    if (this.slabs) { this.slabs.material.dispose(); const own = cuts.get(this.host.stage); if (own && --own.users === 0) { own.shape.dispose(); cuts.delete(this.host.stage); } }
+    if (this.slabs) {
+      this.slabs.material.dispose();
+      const own = cuts.get(this.host.stage);
+      // Standalone lab hosts without a stage still release on last use.
+      if (own && --own.users === 0 && !this.host.stage.keepGeometry) {
+        own.shape.dispose();
+        cuts.delete(this.host.stage);
+      }
+    }
   }
 }

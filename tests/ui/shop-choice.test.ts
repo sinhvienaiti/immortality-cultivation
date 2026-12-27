@@ -59,7 +59,7 @@ describe("fault 1: the brush stays on what Buy buys", () => {
   it.each(inputs)("%s: hovering changes the description only", input => {
     const s = open(input);
     s.hover("hoi-xuan-dan");
-    expect(s.detail()).toContain("Restores 25% Health");
+    expect(s.detail()).toContain("Restores 25% health over 2 s.");
     expect(s.brushed()).toEqual(["kiem-thung"]);
     s.buy().click(); s.frame();
     expect(s.commands).toEqual([]);
@@ -76,7 +76,7 @@ describe("fault 1: the brush stays on what Buy buys", () => {
       expect(s.active().item).toBe(id);
       expect(s.brushed()).toEqual(["kiem-thung"]);
     }
-    expect(s.detail()).toContain("Blasts foes");
+    expect(s.detail()).toContain("Blast radius: 3 m. Range: 14 m.");
   });
 
   it("keyboard: Tab focus moves the brush and Buy together, even while placing", () => {

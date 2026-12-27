@@ -96,7 +96,7 @@ describe("when the card shows and what it says", () => {
     expect(footerText(w("break", 60, "relax"), map).enter).toBe("/: continue");
     expect(footerText(w("prep", 20), {}).enter).toBe("Enter: start now");
     expect(footerText(w("break", 60, "relax"), {}).enter).toBe("Enter: continue");
-    expect(footerText(w("warning", 5)).when).toBe("Enemies in 5 s");
+    expect(footerText(w("warning", 5)).when).toBe("Beasts in 5 s");
     expect(footerText(w("break", 12)).when).toBe("Next wave in 12 s");
     expect(PRESETS.relax.breakMs).toBe("enter");
     expect(footerText(w("break", FLOW.breakAutoMs / 1000, "relax"))).toEqual({ when: "Auto-continue in 60 s", enter: "Enter: continue" });

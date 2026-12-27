@@ -101,6 +101,7 @@ export function createFormation(opts: FormationOptions) {
   const urls: string[] = [], materials: THREE.ShaderMaterial[] = [], jobs: Promise<unknown>[] = [];
   let radius = opts.radiusM;
   let reduced = false;
+  const controller = new AbortController();
   let disposed = false, clock = 0, start = Infinity, end = Infinity, pulseAt = -Infinity;
   let openSeconds = 0.5, closeSeconds = 0.9, closeFrom = 1;
   let audioOpen = false, audioClosed = false, audioPulse = -Infinity;
@@ -303,10 +304,11 @@ export function createFormation(opts: FormationOptions) {
     setRadius(value: number): void { if (Number.isFinite(value) && value > 0) radius = value; },
     setHole(x: number, z: number, radius: number): void { for (const mat of materials) mat.uniforms.uHole!.value.set(x, z, radius); },
     warm(renderer: THREE.WebGLRenderer): Promise<void> {
-      return warmTextures(renderer, urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }));
+      if (disposed) return Promise.resolve();
+      return warmTextures(renderer, urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }), undefined, controller.signal);
     },
     dispose(): void {
-      if (disposed) return; disposed = true; group.removeFromParent(); group.clear();
+      if (disposed) return; disposed = true; controller.abort(); group.removeFromParent(); group.clear();
       for (const mat of materials) mat.dispose(); moteGeo.dispose(); for (const url of urls) releaseImage(url);
       if (--planeUsers === 0) { plane?.dispose(); plane = undefined; }
     },

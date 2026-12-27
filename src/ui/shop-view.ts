@@ -41,17 +41,17 @@ export const shortfall = (price: number, wallet: number) => Math.max(0, price - 
 export function itemDescription(id: ShopItemId, e = isMechanism(id) ? MECHANISM_DEFS[id].effect : CONSUMABLE_DEFS[id].effect) {
   switch (e.kind) {
     case "strip":
-      return `Slows foes on a ${e.lengthMm / 1000} × ${e.widthMm / 1000} m strip by ${e.slowPct}% and wounds them each second.`;
+      return `Strip: ${e.lengthMm / 1000} × ${e.widthMm / 1000} m. Slows ground beasts by ${e.slowPct}% and hits each second.`;
     case "chain":
-      return `Every ${e.everyMs / 1000} s, lightning arcs to up to ${e.targets} foes within ${e.rangeMm / 1000} m.`;
+      return `Every ${e.everyMs / 1000} s, hits up to ${e.targets} beasts within ${e.rangeMm / 1000} m.`;
     case "snare":
-      return `Every ${e.everyMs / 1000} s, binds a foe within ${e.rangeMm / 1000} m for ${e.holdMs / 1000} s and wears down its Posture.`;
+      return `Every ${e.everyMs / 1000} s, traps a beast within ${e.rangeMm / 1000} m. Holds it for up to ${e.holdMs / 1000} s and lowers posture.`;
     case "heal":
-      return `Restores ${e.pct}% Health over ${e.durationMs / 1000} s.`;
+      return `Restores ${e.pct}% health over ${e.durationMs / 1000} s.`;
     case "shield":
-      return `Shields ${e.pct}% of your max Health for ${e.durationMs / 1000} s.`;
+      return `Shield: ${e.pct}% of max health for ${e.durationMs / 1000} s.`;
     case "bomb":
-      return `Blasts foes within ${e.radiusMm / 1000} m of a point up to ${e.rangeMm / 1000} m away.`;
+      return `Blast radius: ${e.radiusMm / 1000} m. Range: ${e.rangeMm / 1000} m.`;
   }
 }
 export function itemUse(id: ShopItemId, map: Keymap = {}, survival = false, slots: number = CONSUMABLES.slots) {
@@ -91,6 +91,7 @@ interface State {
   rows: ShopRow[];
   wallet: number;
   prices: number[];
+  offers?: {id:ShopItemId; rank:string; effect:string}[];
   map: Keymap;
   message: string;
   confirming: boolean;
@@ -182,7 +183,7 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
   let previous: State | undefined;
   let frame = 0;
   let displayed = 0;
-  let denied: ShopItemId | "upgrade" | undefined;
+  let denied: number | "upgrade" | undefined;
   const reduced = () => motionReduced(doc.documentElement);
   function attempt(command: SimCommand) {
     if (!previous) return;
@@ -190,7 +191,8 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
       if ((previous.rows[command.slot]?.upgradeCost ?? 0) > previous.wallet) denied = "upgrade";
     } else if (command.type === "buy" || command.type === "place") {
       const id = command.type === "buy" ? command.item : command.mech;
-      if (previous.prices[shopItems().indexOf(id)]! > previous.wallet) denied = id;
+      const index = command.offer ?? shopItems().indexOf(id);
+      if (previous.prices[index]! > previous.wallet) denied = index;
     }
   }
   function reset() {
@@ -234,9 +236,9 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
         motion.onfinish = motion.oncancel = () => fly.remove();
       });
     }
-    if (denied && animate) {
+    if (denied !== undefined && animate) {
       const price = root.querySelector<HTMLElement>(denied === "upgrade" ? '[data-action="upgrade"]'
-        : '[data-item="' + denied + '"] .ic-shop__price');
+        : '[data-offer="' + denied + '"] .ic-shop__price');
       price?.animate?.([{translate:"0"}, {translate:"-4px"}, {translate:"4px"}, {translate:"0"}], 180);
     }
     denied = undefined;
@@ -244,7 +246,7 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
 
   function render(s: State) {
     state = s;
-    const ids = shopItems(), current = ids[s.item]!, armed = ids[s.held];
+    const ids = s.offers?.map(o => o.id) ?? shopItems(), current = ids[s.item]!, armed = ids[s.held];
     const survival = !!s.rows[0]?.escort;
     const built = s.rows[s.selected]?.mech ? s.rows[s.selected] : undefined;
     const pouch = s.rows.filter(r => r.kind === "item");
@@ -257,7 +259,7 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
     message.classList.toggle("is-refused", s.refused);
     buy.disabled = !!built || !!s.blocked;
     tabs.replaceChildren(...SHOP_CATEGORIES.map(c => {
-      const tab = button("tab", () => events.tab(ids.indexOf(c.ids[0]!)));
+      const tab = button("tab", () => events.tab(ids.findIndex(id => c.ids.includes(id))));
       tab.dataset.category = c.key;
       tab.textContent = c.label;
       tab.setAttribute("role", "tab");
@@ -267,14 +269,15 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
 
     // The brush marks what Buy acts on. Hover and focus only describe an item.
     const chosen = built?.mech ?? armed ?? current;
-    function preview(id = current) {
+    function preview(index = s.item) {
       if (built) return;
-      const shown = armed ?? id;
-      const need = shortfall(s.prices[ids.indexOf(shown)]!, s.wallet);
+      const k = armed ? s.held : index;
+      const shown = ids[k]!;
+      const need = shortfall(s.prices[k]!, s.wallet);
       const use = itemUse(shown, s.map, survival, pouch.length);
       detail.replaceChildren(...(shown === chosen ? [] : [span("about", itemName(shown))]),
         span("sr", (shown === chosen ? itemName(shown) : "") + (need ? " · Need " + need + " more Gold" : "")),
-        span("description", itemDescription(shown)), span("use" + (isMechanism(shown) ? "" : " ic-key-hint"), use));
+        span("description", s.offers?.[k]?.effect ?? itemDescription(shown)), span("use" + (isMechanism(shown) ? "" : " ic-key-hint"), use));
     }
     if (built?.mech) {
       detail.replaceChildren(span("built", itemName(built.mech) + " · Level " + built.level));
@@ -296,16 +299,19 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
     }
     goods.replaceChildren(...ids.map((id, k) => {
       const cost = s.prices[k]!, need = shortfall(cost, s.wallet);
-      const [, category, rarity, verb, effect] = GOODS[id];
+      const [, category, baseRank, verb, effect] = GOODS[id];
+      const offer = s.offers?.[k];
+      const rarity = offer?.rank ?? baseRank;
       const b = button("item", () => events.item(k));
       b.dataset.item = id;
-      b.classList.toggle("is-chosen", id === chosen);
+      b.dataset.offer = String(k);
+      b.classList.toggle("is-chosen", id === chosen && (!s.offers || k === (armed ? s.held : s.item)));
       if (keyboard && s.selected < 0 && k === s.item) cursor(b);
       if (isMechanism(id)) b.setAttribute("aria-pressed", String(k === s.held));
       const meta = span("meta"), type = span("type", category), rank = span("rank");
       type.dataset.type = category;
       rank.dataset.rarity = rarity;
-      rank.append(span("pips", rarity === "Rare" ? "◆◆◇" : "◆◇◇"), rarity);
+      rank.append(span("pips", rarity === "Epic" ? "◆◆◆" : rarity === "Rare" ? "◆◆◇" : "◆◇◇"), rarity);
       meta.append(type, rank);
       const owned = s.rows.filter(r => r.mech === id || (r.item === id && r.count > 0));
       const full = !isMechanism(id) && (owned.length ? owned.every(r => r.count >= CONSUMABLES.stack)
@@ -314,7 +320,8 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
       // The word sits on the wide part of the brush. Beside "Need N more" only its tick fits.
       if (status && need && !full) meta.append(span("owned", "✓"));
       const copy = span("effect");
-      copy.append(el(doc, "strong", "", verb), " " + effect);
+      if (offer) copy.textContent = offer.effect;
+      else copy.append(el(doc, "strong", "", verb), " " + effect);
       const price = span("price"), line = span("cost");
       price.append(coin(), uiNumber(cost));
       line.append(price);
@@ -326,12 +333,12 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
       const info = span("info");
       info.append(el(doc, "b", "ic-shop__name", itemName(id)), meta, copy, line);
       b.append(picture(id, "icon"), info);
-      b.setAttribute("aria-label", [itemName(id), category, rarity, itemDescription(id), itemUse(id, s.map, survival, pouch.length),
+      b.setAttribute("aria-label", [itemName(id), category, rarity, offer?.effect ?? itemDescription(id), itemUse(id, s.map, survival, pouch.length),
         cost + " Gold", need ? "Need " + need + " more Gold" : "", status].filter(Boolean).join(", "));
       if (keyboard) b.onmousedown = e => e.preventDefault();
-      b.onfocus = () => { events.focusItem?.(k); preview(id); };
-      b.onmouseenter = () => preview(id);
-      b.onmouseleave = () => preview((doc.activeElement as HTMLElement)?.dataset?.item as ShopItemId | undefined);
+      b.onfocus = () => { events.focusItem?.(k); preview(k); };
+      b.onmouseenter = () => preview(k);
+      b.onmouseleave = () => preview(Number((doc.activeElement as HTMLElement)?.dataset?.offer ?? s.item));
       return b;
     }));
     slots.replaceChildren(...s.rows.map((row, i) => {
@@ -361,5 +368,5 @@ export function createShopView(root: HTMLElement, head: HTMLElement, events: Eve
     preview();
     feedback(s);
   }
-  return { render, legend, clock, attempt, reset, dispose: reset, get pending() { return !!denied; } };
+  return { render, legend, clock, attempt, reset, dispose: reset, get pending() { return denied !== undefined; } };
 }

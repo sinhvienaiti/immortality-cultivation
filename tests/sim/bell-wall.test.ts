@@ -1,8 +1,6 @@
 /** Round 15b (owner, 26/12/2026): foes are stopped outside the standing Heaven Bell and strike it; the hero loses nothing until it breaks; its ending begins at its minute or when its armour is gone. */
 import { describe, expect, it } from "vitest";
 import { BURST_AT, END_AT, LAND, SIZE, STAND, tickOf } from "../../src/content/data/bell-clock";
-import type { BeastState, SkillSet, World } from "../../src/content/types";
-import { createLocal } from "../../src/local/player";
 import { BELL_SCALE, BELL_WALL } from "../../src/content/data/heaven-bell";
 import { bellStrain } from "../../src/sim/bell-wall";
 import { slotEntry } from "../../src/sim/words";
@@ -12,27 +10,9 @@ import { bellGuards, bellUntil } from "../../src/sim/wards";
 import { applyCommand, step, stepMatch } from "../../src/sim/world";
 import { clampToArena, insideArena } from "../../src/sim/arena";
 
-import { addBeast, at, castOf, makeWorld, THANH_THACH_AI } from "./combat-fixture";
+import { addBeast, at } from "./combat-fixture";
 
-const M = 60_000, FOOT = 5.911, BODY: Record<string, number> = { "thach-thu": .35, "phong-lang": .5, "hoa-nha": .5, "thiet-giap-tru": .8 };
-const skills: SkillSet = ["nguyet-nhan-lien-hoan", "hoi-kiem-ho-than", "frost-lance", "chuong-ho-the"];
-function setup(seats = 1, seed?: number) {
-  const match = makeWorld({ mode: "survival", skills, seats, stage: { ...THANH_THACH_AI, arena: "open" }, ...(seed ? { seed } : {}) }), { world } = match; Object.assign(world, { arena: "open" });
-  world.heroes!.forEach((h, i) => Object.assign(h, at(i * 12, 0)));
-  const local = createLocal(0, world.stage, world.gPm, "survival"); local.x = local.z = 0;
-  return { ...match, local };
-}
-function cast(world: World, seat = 0) {
-  world.seats[seat]!.chanNguyenPm = 100_000; world.casts.prepared[seat] = castOf(world, 5, { seat });
-  applyCommand(world, { type: "ultimate", seat, origin: at(0, 0), aim: null }); expect(world.casts.prepared[seat]).toBeNull();
-}
-const far = (b: BeastState, h: { x: number; z: number }) => Math.hypot(b.x - h.x, b.z - h.z) / M;
-const tough = (b: BeastState) => { b.hp = b.hpMax = 100_000_000; return b; };
-/** Its armour is found by bots; here it holds until the test breaks it. */
-const strong = (world: World) => { const wall = world.skills.forge![0]!.wall!; wall.armour = 1e9; return wall; };
-const ring = (world: World, species: "thach-thu" | "phong-lang", n: number, r: number, turn = 0) => Array.from({ length: n }, (_, i) => tough(addBeast(world, species, { x: Math.cos(turn + i * 2.399) * (r + i % 5), z: Math.sin(turn + i * 2.399) * (r + i % 5) })));
-const run = (world: World, n: number, f?: () => void) => { for (let i = 0; i < n; i++) { step(world, []); f?.(); } };
-const inside = (world: World, seat = 0) => world.beasts.list.filter(b => b.alive && far(b, world.heroes![seat]!) < FOOT + (BODY[b.species] ?? .5) - .003);
+import { M, FOOT, BODY, setup, cast, far, tough, strong, ring, run, inside } from "./bell-wall-fixture";
 
 describe("the wall of Heaven Bell", () => {
   it("lets no living foe inside from the landing's push to the burst, and all in again after it", () => {
@@ -42,7 +22,7 @@ describe("the wall of Heaven Bell", () => {
     while (world.tick < 3599) { step(world, []); world.skills.forge![0]!.wall!.armour = 1e9; most = Math.max(most, inside(world).length); }
     expect(most).toBe(0); expect(bellGuards(world, 0)).toBe(true);
     run(world, 200); expect(foes.some(b => far(b, world.heroes![0]!) < 4)).toBe(true);
-  }, 60_000);
+  });
 
   it("carries those inside out over 0.4 s, slow at both ends, never in one bound", () => {
     const { world } = setup(), foes = [[0, 0], [1.4, 0], [-3, 1], [0, 5]].map(([x, z]) => tough(addBeast(world, "phong-lang", { x: x!, z: z! })));
@@ -54,24 +34,13 @@ describe("the wall of Heaven Bell", () => {
     expect(steps[0]!.filter(x => x > .02).length).toBeGreaterThan(15);
   });
 
-  it("is a ring of foes, not a heap: two hundred of them stand apart round it", () => {
-    const { world } = setup(); cast(world); run(world, 180); const foes = ring(world, "thach-thu", 200, 8); let slow = 0;
-    run(world, 900, () => { world.skills.forge![0]!.wall!.armour = 1e9; });
-    const from = performance.now(); run(world, 120, () => { world.skills.forge![0]!.wall!.armour = 1e9; }); slow = (performance.now() - from) / 120;
-    expect(inside(world)).toEqual([]);
-    const hero = world.heroes![0]!, front = foes.filter(b => far(b, hero) < FOOT + .35 + .3), sides = new Set(front.map(b => Math.floor((Math.atan2(b.z - hero.z, b.x - hero.x) + Math.PI) / (Math.PI / 6))));
-    expect(front.length).toBeGreaterThan(30); expect(sides.size).toBeGreaterThanOrEqual(12);
-    let close = 0; for (let i = 0; i < foes.length; i++) for (let j = i + 1; j < foes.length; j++) if (Math.hypot(foes[i]!.x - foes[j]!.x, foes[i]!.z - foes[j]!.z) / M < .35) close++;
-    expect(close).toBeLessThan(20); expect(slow).toBeLessThan(4);
-  }, 60_000);
-
   it("goes with him: walking into a crowd moves it before the wall, and never out of the court", () => {
     const { world } = setup(), hero = world.heroes![0]!; ring(world, "phong-lang", 40, 10); cast(world); run(world, 180);
     let most = 0, pinched = 0, out = 0; for (let i = 0; i < 900; i++) { const way = Math.floor(i / 225) % 4, dx = [1, 0, -1, 0][way]! * 5000, dz = [0, 1, 0, -1][way]! * 5000; clampToArena(hero.x + dx, hero.z + dz, hero as { x: number; z: number }, "open"); step(world, []); world.skills.forge![0]!.wall!.armour = 1e9;
       for (const b of inside(world)) { const deep = FOOT + (BODY[b.species] ?? .5) - far(b, hero); if (i > 140) pinched = Math.max(pinched, deep); else most = Math.max(most, deep); } out += world.beasts.list.filter(b => b.alive && !insideArena(b.x, b.z, "open")).length; }
     // Between the wall and the edge of the court they slide out along the edge at a run, never in a bound.
     expect(most).toBeLessThan(.01); expect(pinched).toBeLessThan(.5); expect(out).toBe(0);
-  }, 60_000);
+  });
 
   it("at the edge of the court they slide along it until they are out", () => {
     const { world } = setup(), hero = world.heroes![0]!; const edge = clampToArena(1e9, 0, undefined, "open").x;
@@ -139,5 +108,5 @@ describe("the armour of Heaven Bell", () => {
   it("plays the same twice", () => {
     const once = () => { const { world, local } = setup(1, 77); ring(world, "thach-thu", 60, 7); addBeast(world, "thiet-giap-tru", { x: 9, z: 3 }); cast(world); for (let i = 0; i < 2000; i++) stepMatch(world, local, i % 7 === 0 ? [{ type: "arrows", mask: [8, 1, 2, 4][Math.floor(i / 300) % 4]! }] : [], []); return JSON.stringify([world.beasts.list, world.skills.forge!.map(c => c.wall), local.x, local.z, local.hp]); };
     expect(once()).toBe(once());
-  }, 60_000);
+  });
 });

@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { afterEach, expect, it, vi } from "vitest";
 import { startTinhTu } from "../../src/tinh-tu/ui/page";
 import { TestDocument, TestNode } from "../ui/word-fx-dom";
@@ -38,7 +39,7 @@ it("boots the production Tĩnh Tu page to its home without survival arena state"
   doc.body.append(host);
   startTinhTu(doc as unknown as Document);
   const view = doc.defaultView as unknown as { __tt: { state(): { screen: string; session: unknown } }; __ic?: unknown };
-  await vi.waitFor(() => expect(view.__tt.state().screen).toBe("home"));
+  await waitForReady(() => expect(view.__tt.state().screen).toBe("home"));
   expect((host.querySelector(".tt-view") as PageNode).innerHTML).toContain('data-screen="home"');
   expect(view.__tt.state().session).toBeNull();
   expect(view.__ic).toBeUndefined();

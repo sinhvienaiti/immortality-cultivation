@@ -52,10 +52,12 @@ export function* taotieCauldronSteps(source: THREE.Object3D): Generator<void, TH
 /** The films' copy: centred, one unit across its mouth (what TaotieRig.over computes in one go). */
 export function* unitCauldronSteps(cauldron: THREE.BufferGeometry): Generator<void, THREE.BufferGeometry, undefined> {
   const unit = cauldron.clone();
-  yield;
-  const box = yield* boundsSteps(unit), size = box.getSize(new THREE.Vector3()), k = 1 / Math.max(size.x, size.z), centre = box.getCenter(new THREE.Vector3());
-  yield* moveSteps(unit, new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
-  yield* moveSteps(unit, new THREE.Matrix4().makeScale(k, k, k));
-  yield* boundsSteps(unit);
-  return unit;
+  try {
+    yield;
+    const box = yield* boundsSteps(unit), size = box.getSize(new THREE.Vector3()), k = 1 / Math.max(size.x, size.z), centre = box.getCenter(new THREE.Vector3());
+    yield* moveSteps(unit, new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
+    yield* moveSteps(unit, new THREE.Matrix4().makeScale(k, k, k));
+    yield* boundsSteps(unit);
+    return unit;
+  } catch (error) { unit.dispose(); throw error; }
 }

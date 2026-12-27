@@ -68,8 +68,8 @@ describe("Realm of Insight (596)", () => {
     expect(find("slips").textContent).toBe("");
   });
   it.each([
-    ["scripture", ["ACCURACY", "TIME", "SLIPS"]], ["mend", ["TIME", "BLANKS", "ACCURACY", "SLIPS"]],
-    ["question", ["TIME", "QUESTION", "CORRECT", "SLIPS"]], ["truth", ["TIME", "WORD", "ACCURACY", "SLIPS"]],
+    ["scripture", ["Accuracy", "Time", "Slips"]], ["mend", ["Time", "Blanks", "Accuracy", "Slips"]],
+    ["question", ["Time", "Question", "Correct", "Slips"]], ["truth", ["Time", "Word", "Accuracy", "Slips"]],
   ] as const)("places %s metrics in the specified order", (kind, labels) => {
     const { host, doc } = setup(kind);
     expect(host.all(n => n.dataset.role === "metric-label").map(n => n.textContent)).toEqual(labels);
@@ -191,13 +191,13 @@ describe("skill cut-ins (596)", () => {
 it("611 repeats Backspace silently and restores live slips", () => {
   const s = setup("scripture");
   for (const c of "Oxx") s.key(c);
-  expect(s.find("slips").getAttribute("aria-label")).toContain("1 slips");
+  expect(s.find("slips").getAttribute("aria-label")).toContain("Slips: 1 of 2");
   const errors = s.sound.playTrialError.mock.calls.length;
   s.ui.handleKey({key: "Backspace", repeat: true} as KeyboardEvent);
   s.ui.handleKey({key: "Backspace", repeat: true} as KeyboardEvent);
   expect(s.sound.playTrialError).toHaveBeenCalledTimes(errors);
-  expect(s.find("slips").getAttribute("aria-label")).toContain("0 slips");
-  expect(s.find("fixed").textContent).toBe("fixed 2");
+  expect(s.find("slips").getAttribute("aria-label")).toContain("Slips: 0 of 2");
+  expect(s.find("fixed").textContent).toBe("Fixed: 2");
   s.ui.handleKey({key: "x", repeat: true} as KeyboardEvent);
   expect(s.sound.playTrialError).toHaveBeenCalledTimes(errors);
 });

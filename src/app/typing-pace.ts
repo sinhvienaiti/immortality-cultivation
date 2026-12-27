@@ -71,9 +71,9 @@ export interface PaceChoice {
 /** Card presets (WPM, hint); 35 is the reference player (canon §18.3 Chuẩn). */
 export const PACE_PRESETS: readonly { readonly wpm: number; readonly hint: string }[] = [
   { wpm: 15, hint: "Beginner" },
-  { wpm: 20, hint: "Looking at keys" },
+  { wpm: 20, hint: "Very slow" },
   { wpm: 25, hint: "Slow" },
-  { wpm: 35, hint: "Steady, standard pace" },
+  { wpm: 35, hint: "Steady" },
   { wpm: 45, hint: "Fairly fast" },
   { wpm: 60, hint: "Fast" },
   { wpm: 90, hint: "Very fast" },
@@ -84,9 +84,9 @@ export function paceChoices(skill?: SkillProfile | null, lastPick?: number | nul
   const choices: PaceChoice[] = [];
   const measured = profileOfSkill(skill);
   if (measured !== null) {
-    choices.push({ label: "Measured: " + measured.e + " WPM", hint: "Accuracy: " + Math.round(measured.a / 10) + "% across " + skill!.trend.stages + " matches", profile: measured, unknown: false, measured: true });
+    choices.push({ label: "Measured: " + measured.e + " WPM", hint: "Accuracy: " + Math.round(measured.a / 10) + "% · Runs: " + skill!.trend.stages, profile: measured, unknown: false, measured: true });
   }
-  choices.push({ label: "Not sure", hint: "Start at " + PACE.unknownWpm + " WPM; measured after wave 1", profile: profileAt(PACE.unknownWpm), unknown: true, measured: false });
+  choices.push({ label: "Not sure", hint: "Start at " + PACE.unknownWpm + " WPM. Measured after wave 1.", profile: profileAt(PACE.unknownWpm), unknown: true, measured: false });
   for (const preset of PACE_PRESETS) choices.push({ label: preset.wpm + " WPM", hint: preset.hint, profile: profileAt(preset.wpm), unknown: false, measured: false });
   let selected = 0;
   if (measured === null && lastPick != null) {

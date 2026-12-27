@@ -636,8 +636,8 @@ export function backingMat(path: string, color: THREE.Color, gain = 1.2, cell: [
 }
 
 /** Upload shared atlas and still textures during prep, including non-material masks. */
-export function warmRainTextures(gl: THREE.WebGLRenderer): Promise<void> {
-  return warmTextures(gl, texCache.values());
+export function warmRainTextures(gl: THREE.WebGLRenderer, signal?: AbortSignal): Promise<void> {
+  return warmTextures(gl, texCache.values(), undefined, signal);
 }
 
 let users = 0;

@@ -21,7 +21,7 @@ describe("survival golden (full matches live in the script)", () => {
         expect(actual.outcome).toBe(expected.outcome);
         expect(actual.endTick).toBe(expected.endTick);
       }
-    }, 60_000);
+    });
   }
   it("all hands receive the same deck for a seed", () => {
     const base = GOLDEN_CASES[0]!;

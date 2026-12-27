@@ -250,7 +250,7 @@ export class IceMeteorV13Skill {
     for (const s of this.slots) s.view.dispose();
     this.slots.length = 0;
     for (const g of this.stones) g.dispose();
-    for (const t of this.textures) t.dispose();
+    this.stones = [];
   }
   dispose(): void {
     if (this.disposed) return;
@@ -258,5 +258,6 @@ export class IceMeteorV13Skill {
     for (const s of this.slots) this.drop(s);
     this.hold();
     this.release();
+    for (const t of this.textures) t.dispose();
   }
 }

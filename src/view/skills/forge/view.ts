@@ -1,3 +1,4 @@
+import { disposePrivate } from "../../match-resources";
 /**
  * Runs a lab module of this folder as a skill of the game: places it (frame.ts), sets its clock to the sim's, and answers what it asks of
  * its page. The module sees the crowd (its swords fly at it) but hurts nobody: the blows, the shoves and the flashes are the sim's (sim/forge.ts).
@@ -105,11 +106,11 @@ class Crowd implements TargetField {
   }
   hit(): boolean { return false; }
 }
-/** A kit's refraction pass keeps its own scene of warp meshes, a full-screen target and a cover. The kits have no dispose of their own. */
+/** A kit's refraction pass keeps its own scene of warp meshes, a full-screen target and a cover. The pass releases its full-screen quad separately. */
 export function freePass(pass?: Pass, compiled?: Compiled): void {
   const own = pass as Partial<{ scene: THREE.Scene; material: THREE.Material; target: THREE.WebGLRenderTarget }> | undefined;
   if (own?.scene instanceof THREE.Scene) disposeTree([own.scene], own.material ? [own.material] : [], compiled);
-  own?.target?.dispose?.();
+  if (own?.target) disposePrivate(own.target);
 }
 /** A cast further behind the sim than this was lost (a view attached mid-cast). */
 const LOST_S = .5;
@@ -159,14 +160,20 @@ export class ForgeView implements SkillFx {
       slam: (ms = 0, px = 2, seconds = .1) => { if (echo || this.seat !== host.seat) return; if (ms) host.stop(ms); host.jolt(px, seconds, px >= 8 ? .3 : 0); },
       jolt: tier => { if (echo || tier === 0 || this.seat !== host.seat) return; const [ms, px, seconds, roll] = look.jolt[tier - 1]!; if (ms) host.stop(ms); host.jolt(px, seconds, roll); },
       light: (at, gain) => { if (!echo) host.light(frame.toWorld(this.at.copy(at)), gain, look.light); },
-      upload: t => { this.textures.add(t); },
+      upload: t => { if (this.released) disposePrivate(t); else this.textures.add(t); },
       dim: k => { if (echo) return; if (k > .995) host.stage.dim.drop(skill); else host.stage.dim.ask(skill, { light: k, props: k, sky: k, ward: k, grade: Math.min(1, (1 - k) * 2.2) }); },
       daylight: () => host.stage.dim.levels?.light ?? 1,
       withDaylight: draw => host.stage.dim.withDaylight(draw, host.stage.lamps.others(this)),
       mountPass: pass => { this.pass = pass; if (!echo) host.stage.mount(pass); },
     };
-    this.ready = this.load();
+    this.ready = this.load().finally(() => {
+      this.loading = false;
+      if (this.disposed) this.release();
+    });
   }
+  private loading = true;
+  private released = false;
+  private detached = false;
   private async load(): Promise<void> {
     if (this.look.court && !this.echo) {
       const { LocalCourt, courtHost } = await import("./local-court");
@@ -175,13 +182,14 @@ export class ForgeView implements SkillFx {
     }
     const module = this.module = this.look.make(this.frameOf.root, this.page, FORGE + "vfx/", this.host.reduced());
     await module.loaded;
-    while (!module.ready && !module.error && !this.disposed) await new Promise(done => setTimeout(done, 40));
+    while (!this.disposed && !module.ready && !module.error) await new Promise(done => setTimeout(done, 40));
     if (module.error) throw new Error(module.error);
     if (this.disposed) return;
     if (this.echo) this.jade(module.group);
     if (!this.look.world) { this.frameOf.adopt(this.look.marched, undefined, this.look.exact); for (const tree of module.apart ? [module.apart].flat() as THREE.Object3D[] : []) this.frameOf.adopt(this.look.marched, tree, this.look.exact); }
     this.frameOf.root.traverse(o => { if (o instanceof PageLamp && !this.lamps.includes(o)) this.lamps.push(o); });
     await this.court?.world.ready;
+    if (this.disposed) return;
     if (module.prepareWater && this.host.renderer) { this.frameOf.look(this.host.camera); module.prepareWater(this.host.renderer); }
     // These films sum HDR light before the output pass on High. On the direct
     // canvas, compress just their emissive layers, never the captured court.
@@ -272,14 +280,26 @@ export class ForgeView implements SkillFx {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true; this.clear(false);
-    this.module?.dispose?.();
+    this.frameOf.dispose();
     this.court?.world.dispose();
     if (this.pass) { if (this.echo) this.pass.dispose(); else this.host.stage.unmount(this.pass); }
+    // Builders can still attach meshes and samplers after an await. Detach
+    // immediately, sweep the complete detached tree once the builder settles.
+    if (this.module?.ready) this.detach();
+    if (!this.loading) this.release();
+  }
+  private detach(): void {
+    if (this.detached) return;
+    this.detached = true;
+    this.module?.dispose?.();
+  }
+  private release(): void {
+    this.released = true;
+    this.detach();
     freePass(this.pass, this.host.stage.compiled);
     // What the module marches in pictures of its own hangs in scenes outside the root.
-    disposeTree([this.frameOf.root, ...(this.module?.apart ? [this.module.apart].flat() as THREE.Object3D[] : [])], [], this.host.stage.compiled);
-    for (const t of this.textures) t.dispose();
-    this.frameOf.dispose();
+    disposeTree([this.frameOf.root, ...(this.module?.apart ? [this.module.apart].flat() as THREE.Object3D[] : [])], [], this.host.stage.compiled, this.textures);
+    this.textures.clear();
   }
 }
 

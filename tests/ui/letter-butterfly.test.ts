@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { DISSOLVE, dissolveRun, dissolvePose } from "../../src/ui/word-fx-butterfly";
+import { DISSOLVE, dissolveRun, dissolvePose, pieceOpacity } from "../../src/ui/word-fx-butterfly";
 import { WORD_FX } from "../../src/ui/word-fx";
 import { describe, expect, it, vi } from "vitest";
 import { LETTER_EFFECT_MODULES, LETTER_EFFECT_NAMES } from "../../src/ui/word-fx-effect";
@@ -17,11 +17,12 @@ function fixture(effect: LetterEffectSetting) {
     save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
     scale: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), fillRect: vi.fn() };
   doc.createElement = tag => { const node = create(tag); if (tag === "canvas") node.getContext = () => ctx as unknown as null; return node; };
-  const flight = createWordFlight(doc.createElement("main") as unknown as HTMLElement, () => "full", () => effect);
+  const host = doc.createElement("main");
+  const flight = createWordFlight(host as unknown as HTMLElement, () => "full", () => effect);
   for (const record of letterImages(doc as unknown as Document).values()) Object.assign(record, { ready: true, width: 128, height: 128 });
   const word = doc.createElement("span"), glyph = doc.createElement("span"); glyph.textContent = "a";
   const capture = (id = 0, reduced = false) => flight.capture(release(id), word as unknown as HTMLElement, [glyph as unknown as HTMLElement], 0, reduced);
-  return { doc, ctx, flight, capture };
+  return { doc, ctx, flight, capture, host, word: word as unknown as HTMLElement, glyph: glyph as unknown as HTMLElement };
 }
 
 describe("xa67 approved in-place letter dissolve", () => {
@@ -83,4 +84,41 @@ describe("xa67 approved in-place letter dissolve", () => {
     expect(midway.ctx.drawImage).not.toHaveBeenCalled(); expect(midway.ctx.translate).toHaveBeenCalledWith(88, 616);
     expect(midway.flight.has("letter-0", 369, true)).toBe(true); expect(midway.flight.has("letter-0", 370, true)).toBe(false);
   });
+});
+
+it.each(["fly-up","fade","ember-burn","star-burst","petals","butterflies"] as const)("orders %s against the live letters and respects contrast", effect => {
+  const f = fixture(effect);
+  const layer = () => f.host.find(n => n.className === "ic-word-flight")!.style.getPropertyValue("z-index");
+  f.flight.paint(0, false, () => []);
+  expect(layer()).toBe(effect === "petals" || effect === "butterflies" ? "44" : "46");
+  f.doc.documentElement.dataset.wordContrast = "high";
+  f.flight.paint(1, false, () => []);
+  expect(layer()).toBe("46");
+});
+
+it.each(["petals","butterflies"] as const)("protects each new letter once and fades all %s from just the completed word in 600 ms", effect => {
+  const {flight, word, glyph} = fixture(effect);
+  const send = (i: number, now: number, complete = false) =>
+    flight.capture({...release(), actionId: i, letterIndex: i, complete}, word, [glyph], now);
+  send(0, 0);
+  const reads = vi.spyOn(glyph, "getBoundingClientRect");
+  for (let i = 0; i < 5; i++) {
+    flight.protect("letter-0", 1, "abc", 1, glyph);
+    flight.paint(i * 16, false, () => []);
+  }
+  expect(reads).toHaveBeenCalledTimes(1);
+  const rect = reads.mock.results[0]!.value;
+  expect(pieceOpacity(rect, 88, 610)).toBe(.2);
+  expect(pieceOpacity(rect, 77, 610)).toBe(1);
+  send(1, 100);
+  send(2, 200, true);
+  flight.capture({...release(3), key:"letter-0", generation:2}, word, [glyph], 300);
+  reads.mockClear();
+  flight.protect("letter-0", 2, "abc", 1, glyph);
+  flight.protect("letter-0", 2, "abc", 2, glyph);
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(flight.has("letter-0", 799)).toBe(true);
+  expect(flight.has("letter-0", 800)).toBe(true);
+  flight.cancel("letter-0", 2, 0);
+  expect(flight.has("letter-0", 800)).toBe(false);
 });

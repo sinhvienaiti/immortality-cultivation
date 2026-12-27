@@ -28,6 +28,8 @@
  */
 import { clampToArena, insideArena } from "./arena";
 import { cardProc, onCardResolve, stepCardEffects, talismanSlotCard } from "./card-word";
+import { spreadPct } from "../content/even-hits";
+import { soulSwordPm } from "../content/data/souls";
 import { MIRROR } from "../content/data/forge";
 import { SCHOOL_KIEM, TAM_PHAP } from "../content/data/school-kiem";
 import { skillById, skillCooldownMs } from "../content/data/skill-registry";
@@ -37,7 +39,7 @@ import { GRADES, TALISMANS } from "../content/data/talismans";
 import { spendChanNguyen } from "./chan-nguyen";
 import { skillOfCast } from "./cast-skill";
 import { energySlots, energyWordOpen } from "./energy";
-import { addSlow, areaVictims, beastByRef, createAreaHit, damageBeast, queueStrike, scaleHit, splitWord, wHpOf, wordDamage } from "./combat";
+import { addSlow, reserveFront, clusterHits, evenShare, areaVictims, beastByRef, createAreaHit, damageBeast, queueStrike, scaleHit, splitWord, wHpOf, wordDamage } from "./combat";
 import { cardParam, cardValue } from "./card-effects";
 import { emit } from "./events";
 import { isqrt, mmToU, msToTicks, mulDiv, mulDivSym, uToM, within } from "./fixed";
@@ -202,11 +204,12 @@ function resolveVolley(world: World, cast: Cast, seat: SeatState, skills: SeatSk
   const effect = def.effect;
   if (effect.kind !== "line-volley") return false;
   // ≤ 2 bands unfinished: the next word waits (held) until one is done.
-  if (skills.bands >= effect.maxBands) return false;
+  if (!world.souls && skills.bands >= effect.maxBands) return false;
   const widthU = volleyWidth(world, cast.seat, mmToU(effect.widthMm));
-  const target = skillTarget(world, cast.seat, cast.origin, mmToU(effect.rangeMm));
+  const target = world.souls ? nearestToHero(world, cast.seat, cast.origin)
+    : skillTarget(world, cast.seat, cast.origin, mmToU(effect.rangeMm));
   let point: PointU | null = target;
-  if (world.survival) {
+  if (world.survival && !world.souls) {
     const soft = seat.softTarget === null ? null : beastByRef(world, seat.softTarget);
     const inRange = soft !== null && within(soft.x, soft.z, cast.origin.x, cast.origin.z, mmToU(effect.rangeMm));
     point = cast.aim !== null && onField(world, cast.aim) ? cast.aim
@@ -214,18 +217,19 @@ function resolveVolley(world: World, cast: Cast, seat: SeatState, skills: SeatSk
   }
   if (point === null) return false;
   const total = mulDiv(wordDamage(world, cast.seat, cast.quality, target === null ? undefined : speciesDef(target.species).element), effect.wordPct, 100);
-  const shares = splitWord(total, effect.swords);
+  const shares = world.souls ? [mulDiv(total, soulSwordPm(world.header.seats[cast.seat]!.profile.e), 1000)] : splitWord(total, effect.swords);
   let dx = point.x - cast.origin.x;
   let dz = point.z - cast.origin.z;
   if (dx === 0 && dz === 0) dz = -1;
   const d = isqrt(dx * dx + dz * dz) || 1;
   const lengthU = mmToU(effect.lengthMm) + cardParam(world, "wide-sky-volley", "lengthBonusU", cast.seat);
-  const to = { x: cast.origin.x + mulDivSym(dx, lengthU, d), z: cast.origin.z + mulDivSym(dz, lengthU, d) };
-  const base = skills.bandEnd > world.tick ? skills.bandEnd : world.tick;
-  const end = base + effect.firstHitTick + (effect.swords - 1) * effect.staggerTicks;
+  const to = world.souls ? { x: point.x, z: point.z }
+    : { x: cast.origin.x + mulDivSym(dx, lengthU, d), z: cast.origin.z + mulDivSym(dz, lengthU, d) };
+  const base = !world.souls && skills.bandEnd > world.tick ? skills.bandEnd : world.tick;
+  const end = base + effect.firstHitTick + (shares.length - 1) * effect.staggerTicks;
   let extra = 0;
   const tamPhap = TAM_PHAP[seat.loadout.tamPhap];
-  if (seat.loadout.tamPhap === "kiem-tam" && cast.quality === "flash" && world.tick >= skills.kiemTamReadyAt) {
+  if (!world.souls && seat.loadout.tamPhap === "kiem-tam" && cast.quality === "flash" && world.tick >= skills.kiemTamReadyAt) {
     extra = mulDiv(total, 1, tamPhap.extraShareDiv ?? 3);
     skills.kiemTamReadyAt = world.tick + msToTicks(tamPhap.extraEveryMs ?? 0);
   }
@@ -341,9 +345,10 @@ export function resolveCast(world: World, cast: Cast): boolean {
   const def = skillOfCast(world, cast)!;
   const entry = skillById(def.id)!;
   // An energy skill needs the full bar whatever slot holds it; a talisman opens its own for free.
-  const paid = !graded(cast) && entry.role === "energy";
+  if (world.souls && entry.role === "attack" && !world.beasts.list.some(b => b.alive)) return false;
+  const paid = !world.souls && !graded(cast) && entry.role === "energy";
   if (paid && seat.chanNguyenPm < CHAN_NGUYEN.full * 1000) return false;
-  if (!graded(cast) && (def.effect.kind === "crescent-barrage" || def.effect.kind === "frost-lance") && world.tick < (skills.cooldownUntil[slot] ?? 0)) return false;
+  if (!world.souls && !graded(cast) && (def.effect.kind === "crescent-barrage" || def.effect.kind === "frost-lance") && world.tick < (skills.cooldownUntil[slot] ?? 0)) return false;
   let done = false;
   switch (def.effect.kind) {
     case "line-volley":
@@ -402,13 +407,13 @@ export function resolveCast(world: World, cast: Cast): boolean {
       const reduction = cardParam(world, "tide-crescent", "cooldownReductionMs", cast.seat);
       if (reduction > 0) cooldownMs = Math.max(cardValue(world, "tide-crescent", "cooldownFloorMs", cast.seat), cooldownMs - reduction);
     }
-    if (!graded(cast)) {
+    if (!world.souls && !graded(cast)) {
       cooldownMs = cast.slotDamagePm !== undefined ? mulDiv(cooldownMs, upgrade.cooldownPm, 1000) : cooldownMs;
       if (world.talismans && (slot === 2 || slot === 3 || slot === 4)) cooldownMs = mulDiv(cooldownMs, TALISMAN_RULES.slotCooldownPm[slot], 1000);
       skills.cooldownUntil[slot] = world.tick + msToTicks(cooldownMs);
     }
     if (cast.card) {
-      onCardResolve(world, cast);
+      onCardResolve(world, world.souls && slot === 1 ? { ...cast, slot: 2 } : cast);
       if ((world.talismans ? cast.talisman === "cloudpiercer" || (!graded(cast) && entry.source === "slot2") : entry.source === "slot2") && cardValue(world, "echo-thread", "echoDamagePm", cast.seat)) {
         resolveLine(world, cast, LINE, msToTicks(cardValue(world, "echo-thread", "delayMs", cast.seat)), cardValue(world, "echo-thread", "echoDamagePm", cast.seat));
         cardProc(world, cast.seat, "echo-thread", cast.origin);
@@ -477,7 +482,7 @@ function landLineSword(world: World, strike: PendingStrike): void {
     const factor = 1000 - effect.falloffPct * 10 * i;
     const factorPm = factor > effect.floorPct * 10 ? factor : effect.floorPct * 10;
     const beast = victims[i]!;
-    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: "slot1", skill: "ngu-kiem-quyet", grade: strike.grade, scaled: true, factorPm, area, strikeId: world.talismans ? `slot1:${strike.seat}:${strike.actionId}` : undefined });
+    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: "slot1", skill: "ngu-kiem-quyet", grade: strike.grade, scaled: true, factorPm, area, clusterHits: clusterHits(victims, i), strikeId: world.talismans ? `slot1:${strike.seat}:${strike.actionId}` : undefined });
     const hero = world.heroes?.[strike.seat];
     if (pushes && hero && beast.alive && (beast.tier === "small" || beast.tier === "swarm") && !pushes.some((pair) => pair[0] === beast.serial)) {
       pushBeast(world, beast, hero, mmToU(SURVIVAL.pushes.slot1.pushMm));
@@ -498,7 +503,7 @@ function landLine(world: World, strike: PendingStrike): void {
     const factor = 1000 - effect.falloffPct * 10 * i;
     const factorPm = factor > effect.floorPct * 10 ? factor : effect.floorPct * 10;
     primeGradedArea(world, area, beast, strike.gradeDamagePm ?? strike.slotDamagePm);
-    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: strike.source, skill: "nhat-tuyen-xuyen-van", grade: strike.grade, cleave: { launchTick: strike.launchTick, powerPm: factorPm }, factorPm: mulDiv(factorPm, strike.echoFactorPm ?? 1000, 1000), area, card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
+    damageBeast(world, beast, strike.amount, "typed", { seat: strike.seat, source: strike.source, skill: "nhat-tuyen-xuyen-van", grade: strike.grade, cleave: { launchTick: strike.launchTick, powerPm: factorPm }, factorPm: mulDiv(factorPm, strike.echoFactorPm ?? 1000, 1000), area, clusterHits: clusterHits(victims, i), card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
     if (strike.posture > 0) postureHit(world, beast, strike.posture, strike.source);
     if (world.survival) {
       const dx = strike.to.x - strike.at.x, dz = strike.to.z - strike.at.z;
@@ -556,15 +561,15 @@ function landVolley(world: World, strike: PendingStrike): void {
   const each = victims.length > 0 ? mulDiv(strike.amount, 1, victims.length) : 0;
   const p = each < cap ? each : cap;
   const area = createAreaHit();
-  for (const beast of victims) {
+  for (const [i, beast] of victims.entries()) {
     primeGradedArea(world, area, beast, strike.gradeDamagePm ?? strike.slotDamagePm);
     if (world.survival) {
       const element = speciesDef(beast.species).element;
       const amount = scaleHit(world, strike.seat, each, strike.grade, "slot5", element, strike.card, beast);
       // Slot 1 has the same canon bucket but no card part: cards cannot raise this P cap.
       const ceiling = scaleHit(world, strike.seat, cap, strike.grade, "slot1", element);
-      damageBeast(world, beast, Math.min(amount, ceiling), "typed", { seat: strike.seat, source: strike.source, skill: "thien-ha-kiem-vu", grade: strike.grade, scaled: true, area, card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
-    } else damageBeast(world, beast, p, "typed", { seat: strike.seat, source: strike.source, skill: "thien-ha-kiem-vu", grade: strike.grade, area, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
+      damageBeast(world, beast, Math.min(amount, ceiling), "typed", { seat: strike.seat, source: strike.source, skill: "thien-ha-kiem-vu", grade: strike.grade, scaled: true, area, clusterHits: clusterHits(victims, i), card: strike.card, strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
+    } else damageBeast(world, beast, p, "typed", { seat: strike.seat, source: strike.source, skill: "thien-ha-kiem-vu", grade: strike.grade, area, clusterHits: clusterHits(victims, i), strikeId: world.talismans ? `skill:${strike.id}` : undefined, talisman: graded(strike) });
     if (strike.posture > 0) postureHit(world, beast, strike.posture, strike.source);
   }
   // Clear the hero's surroundings after the final damage, even with an empty aimed zone.
@@ -580,13 +585,44 @@ function landVolley(world: World, strike: PendingStrike): void {
 
 function arrayHit(world: World, zone: SkillZone, kind: "stake" | "pulse" | "fall", at: PointU, radius: number, hp: number, pushMm: number): void {
   const area = createAreaHit();
-  for (const beast of areaVictims(world, at.x, at.z, radius)) {
+  const victims = areaVictims(world, at.x, at.z, radius);
+  const even = world.header.evenHits === 1 && world.beasts.list.filter(b => b.alive).length > 1;
+  let remaining = victims.length;
+  const effect = ZONE.effect;
+  if (even && remaining && kind !== "fall" && effect.kind === "zone") {
+    const age = world.tick - zone.castTick;
+    const beats = Math.max(0, Math.ceil((Math.min(effect.fallTick, effect.firstBeatTick + msToTicks(effect.durationMs)) -
+      (zone.nextBeat - zone.castTick)) / effect.beatTicks));
+    for (const b of world.beasts.list) if (b.alive) {
+      for (const [i, stake] of zone.stakes.entries())
+        if (effect.stakeTick + i * effect.staggerTicks > age && within(b.x,b.z,stake.x,stake.z,zone.stakeRadiusU)) remaining++;
+      if (within(b.x,b.z,zone.at.x,zone.at.z,zone.radiusU)) remaining += beats;
+      if (within(b.x,b.z,zone.at.x,zone.at.z,zone.fallRadiusU)) remaining++;
+    }
+  }
+  if (even) reserveFront(world, area, victims, zone.cap - (zone.legacyDealt ?? 0), zone, "slot4", () => hp);
+  for (const [i, beast] of victims.entries()) {
     const left = zone.cap - zone.dealt;
-    if (left <= 0) break;
+    if (left <= 0 && world.header.evenHits !== 1) break;
     primeGradedArea(world, area, beast, zone.gradeDamagePm ?? zone.slotDamagePm);
-    const dealt = damageBeast(world, beast, hp, "typed", { seat: zone.seat, source: "slot4", skill: "lac-kiem-tran", grade: zone.grade, area, limit: left,
+    const legacy = world.header.evenHits === 1 ? { limit: zone.cap - (zone.legacyDealt ?? 0), dealt: 0 } : undefined;
+    // Scale the priority hit as well as its pool. Spending full single hits
+    // would burn the whole pool before a second pulse can finish anyone.
+    let limit = left, first = 0;
+    if (even) {
+      const pct = spreadPct("lac-kiem-tran");
+      const reserve = Math.floor(zone.cap * pct / 100);
+      const focus = Math.max(0, zone.cap - reserve - (zone.focusPaid ?? 0));
+      const single = scaleHit(world, zone.seat, hp, zone.grade, "slot4", speciesDef(beast.species).element, zone.card, beast);
+      first = Math.min(focus, Math.ceil(single * (100 - pct) / 100));
+      limit = Math.min(left, first + evenShare(left - focus, remaining--));
+    }
+    const dealt = damageBeast(world, beast, hp, "typed", { legacy, seat: zone.seat, source: "slot4", skill: "lac-kiem-tran", grade: zone.grade, area, limit, clusterHits: clusterHits(victims, i),
+      // Every pulse opens its own area budget: later pulses must not reserve from this one, or a hurt swarm lives on.
       card: zone.card, strikeId: world.talismans ? `zone:${zone.id}:${world.tick}` : undefined, talisman: zone.gradeDamagePm !== undefined });
+    if (legacy) zone.legacyDealt = (zone.legacyDealt ?? 0) + legacy.dealt;
     if (!dealt) continue;
+    if (legacy) zone.focusPaid = (zone.focusPaid ?? 0) + (even ? Math.min(first, dealt) : dealt);
     zone.dealt += dealt;
     emit(world, { type: "skill-fx", seat: zone.seat, skill: zone.skill, stage: "zone-hit", count: 1,
       array: { castId: zone.id, castTick: zone.castTick, kind, beast: { slot: beast.slot, serial: beast.serial }, pushMm: world.survival ? pushMm : 0 },
@@ -680,5 +716,5 @@ export function stepSkills(world: World): void {
   stepTwinPearl(world);
   stepCardEffects(world);
   // A full bar asks every energy slot for its word the same tick (canon §6.6; words.ts would on the next).
-  if (!world.talismans) for (const seat of world.seats) if (energyWordOpen(world, seat.seat)) for (const slot of energySlots(world, seat.seat)) if (energyWordOpen(world, seat.seat, slot)) dealSlotWord(world, seat.seat, slot);
+  if (!world.souls && !world.talismans) for (const seat of world.seats) if (energyWordOpen(world, seat.seat)) for (const slot of energySlots(world, seat.seat)) if (energyWordOpen(world, seat.seat, slot)) dealSlotWord(world, seat.seat, slot);
 }

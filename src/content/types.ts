@@ -1027,7 +1027,10 @@ export interface SeatHeader {
   readonly flashEX1000?: number;
 }
 
+export type SoulAuto = "phi-kiem" | "kiem-hoan" | "kiem-toa";
 export interface Loadout {
+  /** Pre-match targeting pattern. All three use the school auto strike. */
+  readonly auto?: SoulAuto;
   readonly slot4?: Slot4Choice;
   readonly guard: GuardChoice;
   readonly tamPhap: TamPhapId;
@@ -1059,10 +1062,33 @@ export interface FoeTell {
   due: number;
   resolved: boolean;
 }
+export type Habit = import("./data/habits").Habit;
+export interface HabitTell {
+  rule: Habit;
+  beast: BeastRef;
+  partner?: BeastRef;
+  due: number;
+  anchor: PointU;
+  axis: PointU;
+  slot: SlotId | null;
+}
+export interface HabitState {
+  active?: HabitTell;
+  next: number;
+  cursor: number;
+  last: SlotId | null;
+  sprint?: { beast: BeastRef; until: number };
+}
 export interface ReplayHeader {
+  readonly habits?: 1;
+  /** Isolated rule for paired measurements only. */
+  readonly habitOnly?: Habit;
+  readonly souls?: 1;
   readonly runEvents?: import("./data/run-events").EventPlan;
   readonly path?: CultivationPath;
   readonly activity?: import("./data/short-modes").ShortActivity | import("./data/hunt").HuntActivity | import("./data/paths").PathActivity;
+  readonly shop?: 2;
+  readonly stock?: 2;
   readonly feel?: number;
   readonly foes?: 2;
   /** Headless ablation only, never set by URL. */
@@ -1090,6 +1116,8 @@ export interface ReplayHeader {
   readonly skillMode?: SkillMode;
   /** Frost Lance falls on the slower lotus rain's ticks (data/frost-lance.ts LOTUS_RAIN). Absent in older replays: v13's ticks. */
   readonly iceRain?: "lotus";
+  readonly evenHits?: 1;
+  readonly hitArea?: 1;
   /** Four-slot Survival with letter balancing. Empty = no retries, absent = legacy rules. */
   readonly spacedPractice?: readonly number[];
 }
@@ -1103,6 +1131,7 @@ export interface BeastRef {
 }
 
 export type SimCommand =
+  | { readonly type: "soul-cast"; readonly seat: number; readonly slot: PrioritySlot; readonly origin?: PointU; readonly aim?: PointU | null }
   | import("../sim/run-events").RunEventCommand
   | { readonly type: "camp"; readonly seat: number; readonly reward: "qi" | "gold" }
   | { readonly type: "learn-meaning"; readonly seat: number; readonly enabled: boolean }
@@ -1120,6 +1149,7 @@ export type SimCommand =
   | { readonly type: "key"; readonly seat: number; readonly letter: number; readonly ms: number; readonly origin: PointU; readonly aim: PointU | null }
   /** Space releases a completed ultimate; origin and aim are sampled at release. */
   | { readonly type: "ultimate"; readonly seat: number; readonly origin: PointU; readonly aim: PointU | null }
+  | { readonly type: "golden-space"; readonly seat: number; readonly ms: number }
   | { readonly type: "backspace"; readonly seat: number; readonly ms?: number }
   /** Esc releases a lock (D19: errors stay) or clears pending carry. */
   | { readonly type: "release"; readonly seat: number }
@@ -1135,13 +1165,14 @@ export type SimCommand =
   | { readonly type: "bell-hit"; readonly seat: number; readonly hp: number }
   /** Key 1/2/3 → slot 0/1/2. */
   | { readonly type: "consumable"; readonly seat: number; readonly slot: number; readonly origin: PointU; readonly aim: PointU | null }
-  | { readonly type: "buy"; readonly seat: number; readonly item: ConsumableId }
+  | import("./data/shop-ranks").StockCommand
+  | { readonly type: "buy"; readonly offer?: number; readonly seat: number; readonly item: ConsumableId }
   /** Build a mechanism on map slot 0–5. */
-  | { readonly type: "place"; readonly seat: number; readonly slot: number; readonly mech: MechanismId }
+  | { readonly type: "place"; readonly offer?: number; readonly seat: number; readonly slot: number; readonly mech: MechanismId }
   | { readonly type: "upgrade"; readonly seat: number; readonly slot: number }
   | { readonly type: "sell"; readonly seat: number; readonly slot: number }
   /** Prep only: ô 3 and the tâm pháp. */
-  | { readonly type: "loadout"; readonly slot4?: Slot4Choice; readonly seat: number; readonly guard: GuardChoice; readonly tamPhap: TamPhapId; readonly skills?: SkillSet }
+  | { readonly type: "loadout"; readonly auto?: "phi-kiem"; readonly slot4?: Slot4Choice; readonly seat: number; readonly guard: GuardChoice; readonly tamPhap: TamPhapId; readonly skills?: SkillSet }
   /** Enter in prep: wave 1's warning starts. */
   | { readonly type: "start" }
   /** Enter in a break that waits for it (Thư giãn, Học). */
@@ -1219,10 +1250,21 @@ export type WordSlotKind = "slot" | "seal" | "cleanse" | "talisman";
 export type WordKeyResult = "lock" | "advance" | "done" | "wrong" | "stray" | "back" | "asleep";
 export type WordReleaseReason = "done" | "target-gone" | "released" | "down" | "phase" | "replaced" | "fizzled";
 
-export type LinhSaReason = "run-event" | "camp" | "goal" | "start" | "kill" | "wave-end" | "learn-ahead" | "review-card" | "build" | "upgrade" | "sell" | "buy" | "consume" | "card";
+export type LinhSaReason = "shop-roll" | "run-event" | "camp" | "goal" | "start" | "kill" | "wave-end" | "learn-ahead" | "review-card" | "build" | "upgrade" | "sell" | "buy" | "consume" | "card";
 
 /** Every event carries its tick. Positions are metres for readers; the sim never reads events back. */
 export type SimEvent = { readonly tick: number } & (
+  | { readonly type: "shop-held"; readonly seat: number; readonly item: import("./data/shop-ranks").StockId; readonly rank: import("./data/shop-ranks").Rank }
+  | { readonly type: "shop-rolled"; readonly seat: number; readonly fee: number }
+  | { readonly type: "shop-free"; readonly seat: number; readonly item: ConsumableId; readonly rank: import("./data/shop-ranks").Rank }
+  | { readonly type: "golden-open"; readonly seat: number; readonly id: number; readonly text: string; readonly hidden: readonly number[]; readonly until: number; readonly total: number }
+  | { readonly type: "golden-progress"; readonly seat: number; readonly id: number; readonly typed: number; readonly result: "right" | "wrong" | "reveal" | "back" }
+  | { readonly type: "golden-done"; readonly seat: number; readonly id: number; readonly tier: "Swift" | "Clear"; readonly gain: number; readonly x: number; readonly z: number; readonly radiusU: number; readonly hiddenErrors: number; readonly hiddenTicks: number; readonly elapsedTicks: number }
+  | { readonly type: "golden-gone"; readonly seat: number; readonly id: number }
+  | { readonly type: "soul-word"; readonly seat: number; readonly id: number; readonly wordId: string; readonly gain: number }
+  | { readonly type: "soul-gain"; readonly seat: number; readonly amount: number; readonly balance: number }
+  | { readonly type: "soul-spend"; readonly seat: number; readonly slot: PrioritySlot; readonly amount: number; readonly balance: number }
+  | { readonly type: "soul-short"; readonly seat: number; readonly slot: PrioritySlot; readonly missing: number }
   | { readonly type: "run-event-mark"; readonly stage: "warn" | "cancel"; readonly reason: "strays" | "spirit" | "duel"; readonly beast: BeastRef }
   | import("../sim/run-events").RunEventNotice
   | { readonly type: "path-summary"; readonly seat: number; readonly summary: PathSummary }
@@ -1234,6 +1276,7 @@ export type SimEvent = { readonly tick: number } & (
   | { readonly type: "camp-pick"; readonly reward: "qi" | "gold" }
   | { readonly type: "sword-ready" }
   | { readonly type: "counter"; readonly slot: number; readonly saved: number }
+  | ({ readonly type: "habit-tell"; readonly stage: "warn" | "counter" | "strike" | "cancel" } & HabitTell)
   | { readonly type: "foe-tell"; readonly stage: "warn" | "counter" | "strike" | "cancel"; readonly beast: BeastRef; readonly rule: FoeRule; readonly due: number }
   | { readonly type: "realm-open"; readonly ownerSeat: number; readonly uid: number; readonly talisman: TalismanId; readonly quick: boolean; readonly seats: readonly number[]; readonly trialLimitMs: number }
   | { readonly type: "realm-close"; readonly grade: GradeId; readonly accBps: number; readonly speedBps: number; readonly ownerSeat: number; readonly uid: number }
@@ -1318,6 +1361,8 @@ export type SimEvent = { readonly tick: number } & (
       readonly x: number;
       readonly z: number;
       readonly hpLeft: number;
+      readonly crit?: true;
+      readonly dot?: true;
     }
   | {
       readonly type: "cast";
@@ -1439,7 +1484,7 @@ export type SimEvent = { readonly tick: number } & (
       readonly x: number;
       readonly z: number;
     }
-  | { readonly type: "consumable"; readonly seat: number; readonly kind: ConsumableId; readonly x: number; readonly z: number }
+  | { readonly type: "consumable"; readonly rank?: import("./data/shop-ranks").Rank; readonly seat: number; readonly kind: ConsumableId; readonly x: number; readonly z: number }
   | { readonly type: "ward"; readonly stage: "start" | "block" | "end"; readonly wardId: number; readonly seat: number; readonly origin: PointU; readonly charges: number }
   | { readonly type: "linh-sa"; readonly seat: number; readonly delta: number; readonly total: number; readonly reason: LinhSaReason }
   | {
@@ -1590,8 +1635,12 @@ export interface SlowEntry {
 
 /** One beast. Owner: Lane 2 (alloc, spawn, movement on the field), Lane 5 (behaviour, posture, attacks), Lane 4 (hp via damageBeast). */
 export interface BeastState {
+  habitUsed?: true;
+  chargedBiteUntil?: number;
   foeTells?: FoeTell[];
   foeShield?: number;
+  /** Remaining shell under the original hit order. Part of hashWorld. */
+  legacyShield?: number;
   longDive?: boolean;
   readonly slot: number;
   serial: number;
@@ -1935,6 +1984,8 @@ export interface SwordStake extends PointU {
 
 /** A Lạc Kiếm Trận zone (ô 4). */
 export interface SkillZone {
+  legacyDealt?: number;
+  focusPaid?: number;
   readonly card?: CardWordEffect;
   readonly id: number;
   readonly seat: number;
@@ -2020,6 +2071,8 @@ export interface FormationState {
 }
 
 export interface MechSlotState {
+  rank?: import("./data/shop-ranks").Rank;
+  owner?: number;
   readonly index: number;
   mech: MechanismId | null;
   level: number;
@@ -2053,12 +2106,13 @@ export interface EconomyState {
 }
 
 export interface ShopState {
+  stalls?: import("./data/shop-ranks").Stall[];
   /** Increments at every break start (prep is 0). */
   breakId: number;
 }
 
 export interface SeatConsumables {
-  readonly slots: { item: ConsumableId | null; count: number }[];
+  readonly slots: { item: ConsumableId | null; count: number; ranks?: import("./data/shop-ranks").Rank[] }[];
   cooldownUntil: number;
 }
 
@@ -2327,10 +2381,60 @@ export interface StillMindSeat {
   strikeTick: number; strikeLayers: number; previousTick: number; previousLayers: number;
 }
 
+export interface SoulBubble {
+  readonly id: number;
+  readonly word: number;
+  readonly text: string;
+  readonly born: number;
+  until: number;
+  readonly from: "sky" | "ground" | "seal";
+  readonly at?: PointU;
+  readonly beast?: BeastRef;
+  typed: number;
+}
+
+export interface GoldenBubble {
+  readonly id: number;
+  readonly text: string;
+  readonly hidden: readonly number[];
+  readonly total: number;
+  /** Soul clock deadline. -1 waits for a pre-existing word lock. */
+  until: number;
+  /** Cursor in the original sentence, including automatic punctuation. */
+  typed: number;
+  readonly misses: number[];
+  hiddenErrors: number;
+  /** Soul clock bounds of the first attempt, independent of the sentence timer. */
+  hiddenStart: number;
+  hiddenTicks: number;
+  lastKeyAt: number;
+}
+
+export interface SoulSeat {
+  readonly cap: number;
+  readonly bubbles: SoulBubble[];
+  readonly drops: { at: PointU; serial: number; until: number }[];
+  lastKillWave: number;
+  clock: number;
+  refillAt: number;
+  nextId: number;
+  balance: number;
+  readyAt: number;
+  lastWordId: string;
+  streak: number;
+  golden: GoldenBubble | null;
+  readonly usedSentences: number[];
+  nextGoldenAt: number;
+  swallowUntil: number;
+  bossTicks: number;
+}
+
 export interface World {
+  readonly souls?: SoulSeat[];
   readonly cultivation?: PathProgress[];
   readonly runEvents?: ReturnType<typeof import("../sim/run-events").createRunEvents>;
   readonly feel?: ReturnType<typeof import("../sim/feel").createFeel>;
+  habits?: HabitState;
   foeWaves?: Partial<Record<FoeRule, number>>;
   readonly arena?: "fan" | "open";
   // Static inputs: never hashed (sim/world.ts HASH_SKIP).
@@ -2427,6 +2531,8 @@ export interface LocalState {
   barrier: BarrierBuff;
   /** Next đánh nền command tick. */
   autoNext: number;
+  /** Active only for the trial's area sweep. Serials survive slot reuse. */
+  soulSweep?: { centre: PointU; until: number; struck: number[] };
   /** Highest telegraph id whose strike this layer already handled. */
   lastStrikeSeen: number;
   /** Allocated only after Taotie strikes hit; leaves legacy hashes unchanged. */

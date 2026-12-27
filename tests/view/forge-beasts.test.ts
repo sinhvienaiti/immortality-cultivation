@@ -37,7 +37,7 @@ describe("approved films of 24 December", () => {
         expect(audio.advance(b.tick).some(c => c.id === "forge-beasts:break")).toBe(true);
       }
     }
-  }, 30000);
+  });
 
   it.each(["hoa-long","loi-long","thuy-long","doc-long","tho-long","phi-kinh"] as const)("%s resolves all sound cards and the great blow", id => {
     const audio = new ForgeCues(id);

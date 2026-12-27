@@ -23,7 +23,10 @@ export function createWhale(root: T.Group, reduced: boolean, flight: Flight, noi
   mesh.name = "sky-whale"; mesh.frustumCulled = false; mesh.renderOrder = 6; root.add(mesh);
   const centre = Array.from({ length: STATIONS }, () => new V()), side = centre.map(() => new V()), up = centre.map(() => new V()), ahead = centre.map(() => new V());
   const tip = new T.Vector2(), shoulder = new T.Vector2(), fluke = new T.Vector2(), tips = [new T.Vector2(), new T.Vector2()], jewel = new T.Vector2();
-  const a = new V(), b = new V(), S = new V(), U = new V(), F = new V();
+  const a = new V(), b = new V(), S = new V(), U = new V(), F = new V(), wing = new V();
+  function put(o: number, q: T.Vector3) {
+    data[o] = q.x; data[o + 1] = q.y; data[o + 2] = q.z;
+  }
   const times: number[] = [], limits: number[][] = [[], []], clearance: T.CubicInterpolant[] = [];
   function update(t: number, socketsOnly = false) {
     const great = coat === 0; root.visible = t > RELEASE && (great ? t < PLUNGE + .20 : t < HIT + .49); if (!root.visible && !socketsOnly) return;
@@ -47,14 +50,14 @@ export function createWhale(root: T.Group, reduced: boolean, flight: Flight, noi
     for (let k = 0; k < 2; k++) {
       const sg = k ? -1 : 1, l0 = TIP[0] * cos(fold) - TIP[1] * sin(fold), back = TIP[1] * cos(fold) + TIP[0] * sin(fold), l = Math.max(l0, TIP[0] * .12); let x = 0, y = 0;
       for (let m = 0; m < 6; m++) { const q = (m + .5) / 6, phi = lift + roll * sg + amp * sin(beat - 1.75 * q) * (.32 + .68 * q) - .10 * q; x += cos(phi) * l / 6; y += sin(phi) * l / 6; }
-      const base = b.copy(centre[r]!).addScaledVector(side[r]!, sg * 1.5 * size), way = S.clone().multiplyScalar(sg * x).addScaledVector(U, y).addScaledVector(F, -back).multiplyScalar(reach);
+      const base = b.copy(centre[r]!).addScaledVector(side[r]!, sg * 1.5 * size), way = wing.copy(S).multiplyScalar(sg * x).addScaledVector(U, y).addScaledVector(F, -back).multiplyScalar(reach);
       if (!clearance.length) { if (great && t > STRAIGHT - .3) limits[k]!.push(1); else { const px = way.x + 21.2 * way.z / 51 * Math.sign(way.x), py = way.y + 11.6 * way.z / 51 * Math.sign(way.y); let cap = 1; for (const [d, o, edge] of [[px, base.x, 21.4], [py, base.y, 11.7]] as const) if (Math.abs(d) > .1) cap = Math.min(cap, Math.max(.55, (edge * (1 - base.z / 51) - Math.sign(d) * o) / Math.abs(d))); limits[k]!.push(cap); } }
       const f = clearance[k]?.evaluate(t)[0] ?? 1; fit = Math.min(fit, f); tips[k]!.copy(project(base.addScaledVector(way, f), tips[k]!));
     }
     if (!clearance.length) times.push(t);
     project(centre[SHOULDER]!, shoulder); project(centre[0]!, tip); project(centre[STEPS]!, fluke); jewel.copy(project(b.copy(centre[12]!).addScaledVector(up[12]!, .75 * size), jewel));
     if (socketsOnly) return;
-    for (let i = 0; i < STATIONS; i++) { const p = i * 4, w = STATIONS * 4, put = (o: number, q: T.Vector3) => { data[o] = q.x; data[o + 1] = q.y; data[o + 2] = q.z; }; put(p, centre[i]!); put(p + w, side[i]!); put(p + w * 2, up[i]!); put(p + w * 3, ahead[i]!); }
+    for (let i = 0; i < STATIONS; i++) { const p = i * 4, w = STATIONS * 4; put(p, centre[i]!); put(p + w, side[i]!); put(p + w * 2, up[i]!); put(p + w * 3, ahead[i]!); }
     spineMap.needsUpdate = true;
     const next = motion(t + .20), dy = Math.atan2(sin(next[3]! - yaw0), cos(next[3]! - yaw0)), dp = next[4]!;
     u.uTime.value = t + coat * 1.7; u.uScale.value = size; u.uReach.value = reach * fit; u.uFold.value = fold; (u.uFlap.value as T.Vector4).set(beat, amp, lift, roll); (u.uFlick.value as T.Vector2).set(sin(pace * clock - 6.0 + flight.phase) * still * (1 - .5 * tuck), sin(pace * clock - 7.1 + flight.phase) * still);

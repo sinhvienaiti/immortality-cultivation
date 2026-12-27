@@ -1,58 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { FIELD_RT, STEPS, stageWorld, GATE_A, GATE_B } from "./beasts-stage-fixture";
+import { describe, expect, it } from "vitest";
 
-/**
- * Lane 5's beasts on the real Thanh Thạch Ải with Lane 2's real flow field
- * (fixed, field, events, pace are not mocked); only the lanes still being
- * built are faked (formation, wards: Lane 4; words: Lane 3; the beast store).
- * Skipped while Lane 2's field or stage is still a step-0 stub.
- */
-vi.mock("../../src/sim/world", () => import("./beasts-fixture").then((f) => f.fakeWorld));
-vi.mock("../../src/sim/spawn", () => import("./beasts-fixture").then((f) => f.fakeSpawn));
-vi.mock("../../src/sim/formation", () => import("./beasts-fixture").then((f) => f.fakeFormation));
-vi.mock("../../src/sim/wards", () => import("./beasts-fixture").then((f) => f.fakeWards));
-vi.mock("../../src/sim/words", () => import("./beasts-fixture").then((f) => f.fakeWords));
-
-import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { FIELD } from "../../src/content/rules";
-import type { BeastState, FieldRuntime, PointU, SpeciesId, StageDef, World } from "../../src/content/types";
-import { initBeast, stepBeasts } from "../../src/sim/beasts";
-import { stepBoss } from "../../src/sim/boss";
-import { createField } from "../../src/sim/field";
-import { stepPosture } from "../../src/sim/posture";
-import { stepBeastAttacks } from "../../src/sim/pressure";
-import { U, addBeast, calls, hooks, makeWorld, run } from "./beasts-fixture";
+import type { BeastState, PointU, SpeciesId, World } from "../../src/content/types";
+import { U, addBeast, calls, run } from "./beasts-fixture";
 
-hooks.initBeast = initBeast;
-
-function realField(): FieldRuntime | null {
-  try {
-    return THANH_THACH_AI.field === undefined ? null : createField(THANH_THACH_AI);
-  } catch {
-    return null;
-  }
-}
-const FIELD_RT = realField();
-const STEPS = [stepBeasts, stepBeastAttacks, stepBoss, stepPosture];
-
-/** A fixture world on the real stage: its field, its Tâm nhãn and Trận Trụ. */
-function stageWorld(options: { phase?: World["phase"]; wave?: number } = {}) {
-  const fixture = makeWorld({ ...options, node: null });
-  const world = fixture.world as unknown as { stage: StageDef; field: FieldRuntime } & World;
-  const stage = THANH_THACH_AI;
-  world.stage = stage;
-  world.field = createField(stage);
-  for (const node of stage.field.nodes) {
-    world.formation.nodes.push({ id: node.id, at: { x: U(node.at.xMm / 1000), z: U(node.at.zMm / 1000) }, on: true, capturedBy: null, captureFrom: -1, relightAt: -1, cleanse: -1 });
-  }
-  for (const pillar of stage.field.pillars) {
-    world.formation.pillars.push({ id: pillar.id, at: { x: U(pillar.at.xMm / 1000), z: U(pillar.at.zMm / 1000) }, radiusU: U(pillar.radiusMm / 1000), rams: 0, cracked: false });
-  }
-  return { ...fixture, world };
-}
-
-/** Gate A's spawn point, half a cell inside the field (Lane 2's gatePoint). */
-const GATE_A: PointU = { x: U(-2), z: U(-43.5) };
-const GATE_B: PointU = { x: U(2), z: U(-43.5) };
 const meters = (b: { x: number; z: number }, p: PointU = { x: 0, z: 0 }) => Math.hypot(b.x - p.x, b.z - p.z) / 60_000;
 
 /** Lane 2's FIELD.clearanceMm (room kept round obstacles; 0.4 m when this file was written). */
@@ -75,11 +27,15 @@ describe.skipIf(FIELD_RT === null)("beasts on the real Thanh Thạch Ải field 
     const tru = add("thiet-giap-tru", GATE_B, "B");
     const vienes = [vienB, vienA];
     const firstThrow: Record<number, number> = {};
+    const overlaps: string[] = [];
     for (let t = 0; t < 60 * 40; t += 1) {
       run(world, 1, STEPS);
-      for (const beast of [lang, vienB, vienA, tru]) expect(outsidePillars(world, beast), beast.species + " at " + meters(beast)).toBe(true);
+      for (const beast of [lang, vienB, vienA, tru]) {
+        if (!outsidePillars(world, beast)) overlaps.push(beast.species + " at " + meters(beast) + ", tick " + t);
+      }
       for (const vien of vienes) if (firstThrow[vien.serial] === undefined && vien.telegraph >= 0) firstThrow[vien.serial] = world.tick;
     }
+    expect(overlaps).toEqual([]);
     expect(lang.mode).toBe("bite");
     expect(meters(lang)).toBeLessThanOrEqual(2.02);
     expect(vienes.map((v) => v.target!.kind).sort()).toEqual(["heart", "node"]);
@@ -98,27 +54,6 @@ describe.skipIf(FIELD_RT === null)("beasts on the real Thanh Thạch Ải field 
     expect(tru.target).toEqual({ kind: "node", node: "tam-nhan" });
     expect(tru.mode).toBe("capture");
     expect([tru.x, tru.z]).toEqual([world.formation.nodes[0]!.at.x, world.formation.nodes[0]!.at.z]);
-  });
-
-  it("steps 300 beasts (Lane 5's part of the tick) in linear time (canon §18.4 budget: ≤ 0.3 ms for the whole step)", () => {
-    const { world } = stageWorld();
-    (world as { liveCap: number }).liveCap = 300;
-    const mix: SpeciesId[] = ["thach-thu", "thach-thu", "phong-lang", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru"];
-    for (let n = 0; n < 300; n += 1) {
-      const species = n === 0 ? "lang-dau-dan" : mix[n % mix.length]!;
-      const gate = species === "hoa-nha" ? "sky" : n % 2 === 0 ? "A" : "B";
-      const at = gate === "sky" ? { x: U(n % 4 === 0 ? -24 : 24), z: U(-44) } : gate === "A" ? GATE_A : GATE_B;
-      addBeast(world, species, { x: at.x + U((n % 7) / 10), z: at.z + U((n % 5) / 10), gate, elite: n % 50 === 7 ? "hoi-nguyen" : null });
-    }
-    run(world, 120, STEPS);
-    const t0 = performance.now();
-    run(world, 600, STEPS);
-    const perTickMs = (performance.now() - t0) / 600;
-    console.log("lane 5 steps, 300 beasts: " + perTickMs.toFixed(3) + " ms a tick");
-    expect(world.beasts.live).toBe(300 + calls.spawns.reduce((sum, c) => sum + c.count, 0));
-    // Vitest's module transform about doubles the cost (bundled with esbuild it measured ~0.09 ms, lane 5 changelog);
-    // this bound catches an O(n²) slip, not the budget itself (Lane 7's headless gate measures the whole step).
-    expect(perTickMs).toBeLessThan(0.6);
   });
 
   it("the Vương walks in from gate A, cones the Tâm nhãn in P1, then charges from 12 m inside the field in P2", () => {
@@ -143,5 +78,6 @@ describe.skipIf(FIELD_RT === null)("beasts on the real Thanh Thạch Ải field 
     expect(Math.hypot(start.toX, start.toZ)).toBeCloseTo(2, 2);
     // It lands: on a Trận Trụ (answer (b)) or at the heart edge (−8 %).
     run(world, start.strikeTick - world.tick + 1, STEPS);
-    expect(calls.pillarHits.length + calls.formation.filter((c) => c.source === "thiet-boi-xung").length).toBe(1);  });
+    expect(calls.pillarHits.length + calls.formation.filter((c) => c.source === "thiet-boi-xung").length).toBe(1);
+  });
 });

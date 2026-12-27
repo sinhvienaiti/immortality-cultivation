@@ -35,13 +35,13 @@ export interface TaotieModel extends BossModel {
   debugPoolCounts(): { live: number; capacity: number; kind: "visible" };
   clearFx(): void;
  observe(world: World): void }
-export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boolean = () => false): Promise<TaotieModel> {
+export async function loadTaotieModel(renderer: Renderer3D, reduced: () => boolean = () => false, signal?: AbortSignal): Promise<TaotieModel> {
   const art = new BossArt();
-  try { return await buildTaotieModel(art, renderer, reduced); }
+  try { return await buildTaotieModel(art, renderer, reduced, signal); }
   catch (error) { art.dispose(); throw error; }
 }
 
-async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () => boolean): Promise<TaotieModel> {
+async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () => boolean, signal?: AbortSignal): Promise<TaotieModel> {
   let observed: World | null = null;
   const body = await loadBossModel("taotie", TAOTIE.heightMm, loadBossGltf, reduced);
   body.root.name = "boss-taotie-approved-31-bones";
@@ -94,7 +94,7 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
   // Every entry is loaded by the fixed list above.
   if (!hex || !crack || !glint || !dust || !band || !blast || !groundCrack || !columnBook || !flowBook || !pitArt || !debris || !orbArt || !impactArt || !ashBook || !waveBook || !releaseBook || !fireBook || !sprayBook || !crackLines || !smokeRing || !groundMark || !shard) throw new Error("Incomplete Taotie art");
   await backstage.turn();
-  const devour = createTaotieDevourFx(renderer, body.root, { hex, crack, band, glint, veins: groundCrack, ashBook, releaseBook, orbArt, columnBook, flowBook }, sockets, reduced);
+  const devour = createTaotieDevourFx(renderer, body.root, { hex, crack, band, glint, veins: groundCrack, ashBook, releaseBook, orbArt, columnBook, flowBook }, sockets, reduced, signal);
   band.wrapS = THREE.RepeatWrapping;
   for (const t of [debris, orbArt, impactArt, columnBook, flowBook, ashBook, waveBook, releaseBook, fireBook, sprayBook, smokeRing, groundMark]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   const group = new THREE.Group(); group.name = "taotie-painted-vfx"; body.root.add(group);
@@ -130,24 +130,30 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
     ] });
     f.group.position.y = .045; group.add(f.group); return f;
   });
-  await Promise.all(formations.map(f => f.ready));
+  function discardBody(): void {
+    devour.dispose(); group.removeFromParent(); formations.forEach(f => f.dispose());
+    geo.dispose(); materials.forEach(m => m.dispose()); body.dispose();
+  }
+  await Promise.all(formations.map(f => f.ready)).catch(error => { discardBody(); throw error; });
   await backstage.turn();
   for (const f of formations) f.setLook("earth", "#c99c35");
   const cauldron = new THREE.Vector3(), jaw = new THREE.Vector3();
   const anchor = (socket: THREE.Object3D, out: THREE.Vector3): void => { socket.getWorldPosition(out); body.root.worldToLocal(out); };
   // v7 (Claude, owner 01/12): the approved Xiangliu kit carries charge, release, travel, impact and bite (taotie-skill-fx.ts);
   // this file keeps Taotie's own pieces: earth formations, lit ornament, the suction vortex, cauldron shells; taotie-strike-fx.ts the per-hit waves, columns and aftermath.
-  const skill = await createTaotieSkillFx(renderer).catch(error => { formations.forEach(f => f.dispose()); body.dispose(); throw error; });
+  const skill = await createTaotieSkillFx(renderer, signal).catch(error => { discardBody(); throw error; });
   const kit = skill.kit;
   // v8 (Claude, round 8 judges on v7): Taotie's own per-attack columns, waves, aftermath, beam, charges and hit shoves.
   await backstage.turn();
-  const strike = createTaotieStrikeFx(renderer.scene, renderer.camera, { flow: flowBook, column: columnBook, band, glint, dust, ringBurst: waveBook, crackGlow: groundCrack, crackLines, hex, crack, spray: sprayBook, release: releaseBook, smokeRing, debrisRing: debris, groundMark, shard }, kit, reduced);
-  {
+  const strike = createTaotieStrikeFx(renderer.scene, renderer.camera, { flow: flowBook, column: columnBook, band, glint, dust, ringBurst: waveBook, crackGlow: groundCrack, crackLines, hex, crack, spray: sprayBook, release: releaseBook, smokeRing, debrisRing: debris, groundMark, shard }, kit, reduced, signal);
+  try {
     // Hidden until his first pose, like the kit.
     strike.group.visible = false;
-    await uploadAllBehind(renderer.stage.renderer, [sprayBook, crackLines, flowBook, columnBook, band, groundCrack, releaseBook, smokeRing, groundMark, shard, debris]);
-    await linkBehind(renderer, strike.group);
+    await uploadAllBehind(renderer.stage.renderer, [sprayBook, crackLines, flowBook, columnBook, band, groundCrack, releaseBook, smokeRing, groundMark, shard, debris], backstage, signal);
+    await linkBehind(renderer, strike.group, signal);
     await backstage.turn();
+  } catch (error) {
+    strike.dispose(); skill.dispose(); discardBody(); throw error;
   }
   const furnace = card(hex, BRONZE.clone().multiplyScalar(2.3), true);
   // Suction vortex at the hero area: two counter-turning glyph discs, a collapsing earth ring (the ring burst played
@@ -186,7 +192,7 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
     model.renderOrder = 20; model.visible = false; group.add(model); return model;
   });
   let filmShake = 0;
-  const films = createTaotieFilms(renderer, body.root, sockets, Array.isArray(bronzeMaterial) ? bronzeMaterial[0]! : bronzeMaterial, cauldronGeometry, { reduced, shake: px => { filmShake = Math.max(filmShake, px * .022); }, cue: phase => cue(phase, phase === "impact") });
+  const films = createTaotieFilms(renderer, body.root, sockets, Array.isArray(bronzeMaterial) ? bronzeMaterial[0]! : bronzeMaterial, cauldronGeometry, { reduced, signal, shake: px => { filmShake = Math.max(filmShake, px * .022); }, cue: phase => cue(phase, phase === "impact") });
   const launchTimes = [-Infinity, -Infinity, -Infinity], origins = Array.from({ length: 3 }, () => new THREE.Vector3());
   const sparks = new SpritePool(2200, glint, "add", "camera", 10, { pull: 0, fadeIn: .025 });
   const dusts = new SpritePool(450, dust, "ink", "camera", 8, { pull: 0, fadeIn: .05 });
@@ -222,7 +228,7 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
   // Borrow the game's camera only during render, restoring it for projection/input and all other presenters.
   const scene = renderer.scene;
   const savedPos = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(); let savedFov = 28, shaken = false;
-  const detachBefore = hookScene(scene, "onBeforeRender", () => {
+  const detachBefore = signal?.aborted ? () => {} : hookScene(scene, "onBeforeRender", () => {
     if (body.root.visible) strike.applyBodies();
     if (!body.root.visible || shake <= 0) return;
     const camera = renderer.camera; savedPos.copy(camera.position); savedFov = camera.fov; shaken = true;
@@ -230,13 +236,13 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
     camera.position.addScaledVector(right, Math.sin(clock * 58) * shake).addScaledVector(up, Math.sin(clock * 47) * shake * .65);
     bossLens(camera, camera.fov - flash * 1.2); camera.updateMatrixWorld(true);
   });
-  const detachAfter = hookScene(scene, "onAfterRender", () => {
+  const detachAfter = signal?.aborted ? () => {} : hookScene(scene, "onAfterRender", () => {
     strike.restoreBodies();
     if (!shaken) return;
     renderer.camera.position.copy(savedPos); bossLens(renderer.camera, savedFov, true); renderer.camera.updateMatrixWorld(true); shaken = false;
   });
   const restores: (()=>void)[] = [];
-  renderer.scene.traverse(o => {
+  if (!signal?.aborted) renderer.scene.traverse(o => {
     if (!/^(open-formation-disc|presence-kit-(sigil|wisp|backing)|still-mind-(lotus-pad|halo))$/.test(o.name)) return;
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -257,6 +263,13 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
     const ownedBefore = mesh.onBeforeRender, ownedAfter = mesh.onAfterRender;
     restores.push(()=>{if(mesh.onBeforeRender===ownedBefore)mesh.onBeforeRender=before;if(mesh.onAfterRender===ownedAfter)mesh.onAfterRender=afterRender;});
   });
+  // A film card can still be pending when the next match reuses this scene.
+  const detachHooks = () => {
+    signal?.removeEventListener("abort", detachHooks);
+    detachBefore(); detachAfter();
+    for (const restore of restores.splice(0)) restore();
+  };
+  if (!signal?.aborted) signal?.addEventListener("abort", detachHooks, { once: true });
   const sinkW = new THREE.Vector3(), heroW = new THREE.Vector3(), dirW = new THREE.Vector3(), sideW = new THREE.Vector3();
   const originsW = Array.from({ length: 3 }, () => new THREE.Vector3()), destsW = Array.from({ length: 3 }, () => new THREE.Vector3());
   const frontW = new THREE.Vector3(), mouthW = new THREE.Vector3(), localPoint = new THREE.Vector3(), lightColour = new THREE.Color();
@@ -564,11 +577,11 @@ async function buildTaotieModel(art: BossArt, renderer: Renderer3D, reduced: () 
       sparks.clear(); dusts.clear();
     },
     dispose(): void {
-      active = false; shake = flash = dim = 0; body.root.visible = false; films.dispose(); devour.dispose(); strike.restoreBodies(); strike.dispose(); skill.dispose();
-      detachBefore(); detachAfter();
-      restores.forEach(restore => restore()); observed = null; group.removeFromParent(); formations.forEach(f => f.dispose()); streams.forEach(s => s.strip.dispose());
+      active = false; shake = flash = dim = 0; body.root.visible = false; films.dispose();
+      detachHooks(); strike.restoreBodies(); strike.dispose(); skill.dispose();
+      observed = null; streams.forEach(s => s.strip.dispose());
       sparks.clear(); dusts.clear(); sparks.mesh.geometry.dispose(); (sparks.mesh.material as THREE.Material).dispose(); dusts.mesh.geometry.dispose(); (dusts.mesh.material as THREE.Material).dispose();
-      geo.dispose(); cauldronGeometry.dispose(); materials.forEach(m => m.dispose()); art.dispose(); body.dispose();
+      cauldronGeometry.dispose(); discardBody(); art.dispose();
     },
   };
 }

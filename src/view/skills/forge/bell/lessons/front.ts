@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../../../match-resources";
 /** What stands IN FRONT of the light (lessons 2, 3 and 10 of HOC-TU-VIDEO-2026-12-26.md): black stones and long strokes of ink that fly out from the point of contact, and one print of ink at the contact itself. Drawn over the finished picture, so no glow can wash them out; the numbers and the words stay above them. */
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
@@ -72,7 +73,7 @@ export class InkFront {
     } finally { r.autoClear = auto; r.setClearColor(was, alpha); r.setRenderTarget(old); }
   }
   private readonly clearWas = new THREE.Color();
-  dispose() { this.off(); this.sheet.dispose(); this.quad.dispose(); this.over.dispose(); this.strokes.geometry.dispose(); this.strokes.material.dispose(); for (const m of this.rocks) { m.geometry.dispose(); m.dispose(); } (this.rocks[0]?.material as THREE.Material | undefined)?.dispose(); }
+  dispose() { this.off(); this.sheet.dispose(); releaseQuad(this.quad); this.over.dispose(); this.strokes.geometry.dispose(); this.strokes.material.dispose(); for (const m of this.rocks) { m.geometry.dispose(); m.dispose(); } (this.rocks[0]?.material as THREE.Material | undefined)?.dispose(); }
 }
 
 const ROCK_V = /* glsl */ `

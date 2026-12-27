@@ -1,10 +1,11 @@
+import { forMatch } from "../match-resources";
 /** 64³ tileable noise shared by the marched skills and the open court: R smooth fbm, G billows (1 on the bumps, 0 in the creases), B fine billows, A ridged threads. Built once.
  * Moved out of the Sea of Fire (lab fire-sea-body.ts, 24/12/2026), number for number. */
 import * as THREE from "three";
 import { hash } from "./forge/light-skill-kit";
 let grain3: THREE.Data3DTexture | null = null;
 export function volumeNoise(): THREE.Data3DTexture {
-  if (grain3) return grain3;
+  if (grain3) return forMatch(grain3);
   const S = 64,
     px = new Uint8Array(S ** 3 * 4),
     perm = new Uint8Array(512);
@@ -98,5 +99,5 @@ export function volumeNoise(): THREE.Data3DTexture {
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.unpackAlignment = 1;
   t.needsUpdate = true;
-  return (grain3 = t);
+  return forMatch(grain3 = t);
 }

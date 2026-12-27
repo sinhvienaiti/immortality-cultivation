@@ -61,10 +61,10 @@ export function renderWordBook(host: HTMLElement, entries: readonly WordBookEntr
   const doc = host.ownerDocument;
   installStyle(doc, STYLE_ID, CSS);
   const root = node(doc, "section", "ic-book");
-  root.setAttribute("aria-label", "Word Book");
+  root.setAttribute("aria-label", "Word book");
   const sections = wordBookSections(entries);
   if (sections.length === 0) {
-    const empty = node(doc, "p", "ic-book__empty", "No words to record this match.");
+    const empty = node(doc, "p", "ic-book__empty", "No words this run.");
     empty.dataset.row = "";
     root.append(empty);
   }

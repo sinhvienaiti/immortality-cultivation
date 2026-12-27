@@ -34,8 +34,16 @@ export type TextScale = typeof TEXT_SCALES[number];
 export type TypingFxSetting = "full" | "soft" | "off";
 export const WORD_STYLES = ["classic", "carved-jade", "imperial-gold", "molten-gold", "lightning-runes", "purple-qi", "dragon-pearl", "blood-moon", "sakura-dawn", "frost-crystal"] as const;
 export type WordStyleSetting = typeof WORD_STYLES[number];
-export const LETTER_EFFECTS = ["fly-up", "fade", "ember-burn", "star-burst", "butterflies", "petals"] as const;
+export const LETTER_EFFECTS = ["fly-up", "fade", "ember-burn", "star-burst", "butterflies", "petals", "ink-strike", "golden-strike", "sword-flash", "jade-ripple"] as const;
 export type LetterEffectSetting = typeof LETTER_EFFECTS[number];
+export const LIVELY = ["hop", "jelly", "dragon", "swing", "spin", "blaze", "water", "shock", "cleave"] as const;
+export type LivelyKind = typeof LIVELY[number];
+export const LEGACY_LIVING_TEXTS = ["still", "drift", "breath", "wind", "heartbeat", "ripple", "ember", "spirit"] as const;
+export const LIVING_TEXTS = [...LEGACY_LIVING_TEXTS, ...LIVELY] as const;
+export type LivingTextSetting = typeof LIVING_TEXTS[number];
+/** What the player may pick (owner, 27/12/2026). Drift and Ripple were too weak; Heartbeat is kept for the low-health ward. */
+export const CALM = ["still", "breath", "wind", "ember", "spirit"] as const;
+export const LIVING_TEXT_CHOICES = [...CALM, ...LIVELY] as const satisfies readonly LivingTextSetting[];
 export const LETTER_TATTOOS = ["none", "peach-blossom", "lotus", "cloud", "flame", "frost", "butterfly"] as const;
 export type LetterTattooSetting = typeof LETTER_TATTOOS[number];
 
@@ -50,11 +58,12 @@ export interface SettingsV1 {
   readonly highContrastWords: boolean;
   readonly keyHints: boolean;
   readonly hud: "full" | "minimal";
-  readonly damageNumbers: boolean;
+  readonly damageNumbers: "off" | "simple" | "full";
   readonly textScale: TextScale;
   readonly typingFx: TypingFxSetting;
   readonly wordStyle: WordStyleSetting;
   readonly letterEffect: LetterEffectSetting;
+  readonly livingText: LivingTextSetting;
   readonly letterTattoo: LetterTattooSetting;
   readonly keySounds: boolean;
   readonly learnMeaning: boolean;
@@ -93,7 +102,7 @@ export function defaultValue<K extends SaveKey>(name: K): SaveKeys[K] {
     save: freshProgress(),
     skill: parseSkill(null),
     newwords: { v: 1, entries: [] },
-    settings: { v: 1, hud: "full", damageNumbers: true, skin: "path", preset: null, motion: "system", highContrastWords: false, keyHints: true, textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, learnMeaning: false, master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100, keymap: {}, pacing: true, quality: null },
+    settings: { v: 1, hud: "full", damageNumbers: "full", skin: "path", preset: null, motion: "system", highContrastWords: false, keyHints: true, textScale: 100, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", livingText: "breath", letterTattoo: "none", keySounds: true, learnMeaning: false, master: 100, muted: false, music: 100, effects: 100, keyboardVolume: 100, voice: 100, ui: 100, keymap: {}, pacing: true, quality: null },
     loadout: defaultLoadout(),
   };
   return values[name];
@@ -130,6 +139,7 @@ function migrateSettings(raw: unknown): SettingsV1 | null {
   const typingFx = (["full", "soft", "off"] as const).find((value) => value === raw.typingFx) ?? base.typingFx;
   const wordStyle = WORD_STYLES.find(value => value === raw.wordStyle) ?? base.wordStyle;
   const letterEffect = LETTER_EFFECTS.find(value => value === raw.letterEffect) ?? base.letterEffect;
+  const livingText = LIVING_TEXT_CHOICES.find(value => value === raw.livingText) ?? base.livingText;
   const letterTattoo = LETTER_TATTOOS.find(value => value === raw.letterTattoo) ?? base.letterTattoo;
   const keySounds = typeof raw.keySounds === "boolean" ? raw.keySounds : base.keySounds;
   const quality = raw.quality === null ? null : (QUALITY_IDS.find((value) => value === raw.quality) ?? base.quality);
@@ -139,8 +149,8 @@ function migrateSettings(raw: unknown): SettingsV1 | null {
   return { master: volume("master"), music: volume("music"), effects: volume("effects"), keyboardVolume: volume("keyboardVolume"), voice: volume("voice"), ui: volume("ui"),
     muted: typeof raw.muted === "boolean" ? raw.muted : false, learnMeaning: typeof raw.learnMeaning === "boolean" ? raw.learnMeaning : false,
     highContrastWords: raw.highContrastWords === true, keyHints: raw.keyHints !== false,
-    v: 1, hud: raw.hud === "minimal" ? "minimal" : "full", damageNumbers: typeof raw.damageNumbers === "boolean" ? raw.damageNumbers : true,
-    skin: isSkinChoice(raw.skin) ? raw.skin : base.skin, preset, motion, textScale, typingFx, wordStyle, letterEffect, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
+    v: 1, hud: raw.hud === "minimal" ? "minimal" : "full", damageNumbers: raw.damageNumbers === false || raw.damageNumbers === "off" ? "off" : raw.damageNumbers === "simple" ? "simple" : "full",
+    skin: isSkinChoice(raw.skin) ? raw.skin : base.skin, preset, motion, textScale, typingFx, wordStyle, letterEffect, livingText, letterTattoo, keySounds, keymap, pacing: typeof raw.pacing === "boolean" ? raw.pacing : base.pacing, quality };
 }
 
 /**

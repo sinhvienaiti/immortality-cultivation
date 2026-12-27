@@ -132,7 +132,7 @@ describe("survival hero strikes (S5)", () => {
     expect(hits[0]!.hp).toBe(19); // round(round(14 × 1.12) × 1.2).
     expect(match.local.shield).toBe(0);
     expect(match.local.hp).toBe(match.local.hpMax - (hits[0]!.hp - 5));
-    expect(drainLocalEvents(match.local)).toContainEqual(expect.objectContaining({ type: "player-hit", amount: hits[0]!.hp, blocked: false }));
+    expect(drainLocalEvents(match.local)).toContainEqual(expect.objectContaining({ type: "player-hit", amount: match.local.hpMax - match.local.hp, blocked: false }));
   });
 
   it.each(["held", "broken"] as const)("does not bite while %s", (control) => {

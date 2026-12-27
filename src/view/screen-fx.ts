@@ -1,3 +1,4 @@
+import { releaseQuad } from "./match-resources";
 /**
  * Screen effects by tier (canon D58 (3); docs/games/tu-tien/skills/POWER_RESEARCH.md
  * table "Bậc"): basic blow, skill, ultimate. One module the skills lab uses
@@ -245,6 +246,11 @@ void main() {
 class ScreenPass extends ShaderPass {
   constructor() {
     super(SCREEN_SHADER);
+  }
+
+  override dispose(): void {
+    this.material.dispose();
+    releaseQuad(this.fsQuad);
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
@@ -574,6 +580,7 @@ class ImpactPass extends Pass {
   override dispose(): void {
     this.material.dispose();
     this.mask.dispose();
+    releaseQuad(this.quad);
   }
 }
 

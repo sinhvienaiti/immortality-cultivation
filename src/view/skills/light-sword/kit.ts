@@ -6,6 +6,7 @@
  * then every layer takes it as its first argument. `kit.time.value` is the
  * cast's own time (captures step it). `kit.dispose()` frees all it made.
  */
+import { disposePrivate } from "../../match-resources";
 import * as THREE from "three";
 import { uploadRing } from "../../buffer-upload";
 import type { SharedNoise } from "./noise";
@@ -46,7 +47,7 @@ export function createLightKit(tone: Tone, noise: SharedNoise): LightKit {
     },
     dispose() {
       for (const mesh of meshes) mesh.removeFromParent();
-      for (const thing of owned) thing.dispose();
+      for (const thing of owned) disposePrivate(thing);
       meshes.clear(); owned.clear(); shapes.clear();
     },
   };
@@ -609,20 +610,25 @@ export class Bolts {
   begin() { this.n = 0; }
   private static h(i: number) { const n = Math.sin(i * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); }
   private static jag(seed: number, u: number, f: number) { const x = u * f, i = Math.floor(x), k = x - i; return (Bolts.h(seed + i) * (1 - k) + Bolts.h(seed + i + 1) * k) * 2 - 1; }
+  private deadPair(p: THREE.Vector3, heat: number) {
+    for (let k = -1; k <= 1; k += 2) {
+      this.p.setXYZ(this.n, p.x, p.y, p.z);
+      this.d.setXYZ(this.n++, k, 0, heat);
+    }
+  }
   private ribbon(pts: readonly THREE.Vector3[], count: number, width: number, gain: number, heat: number, tip: number) {
     if (this.n + count * 2 + 4 > BOLT_VERTS) return;
     const { t, s, e } = this;
     // A dead pair at each end keeps neighbouring strips apart.
-    const dead = (p: THREE.Vector3) => { for (const k of [-1, 1]) { this.p.setXYZ(this.n, p.x, p.y, p.z); this.d.setXYZ(this.n++, k, 0, heat); } };
-    dead(pts[0]!);
+    this.deadPair(pts[0]!, heat);
     for (let j = 0; j < count; j++) {
       const p = pts[j]!, u = j / (count - 1);
       t.subVectors(pts[Math.min(count - 1, j + 1)]!, pts[Math.max(0, j - 1)]!);
       s.crossVectors(t, e.subVectors(this.camera.position, p)).normalize();
       const w = width * (tip * (1 - u) + (1 - tip) * Math.sin(Math.PI * Math.min(1, u + .08)) + .12), g = gain * Math.min(1, (1 - u) * 8) * Math.min(1, u * 14 + .25);
-      for (const k of [-1, 1]) { this.p.setXYZ(this.n, p.x + s.x * w * k, p.y + s.y * w * k, p.z + s.z * w * k); this.d.setXYZ(this.n++, k, g, heat); }
+      for (let k = -1; k <= 1; k += 2) { this.p.setXYZ(this.n, p.x + s.x * w * k, p.y + s.y * w * k, p.z + s.z * w * k); this.d.setXYZ(this.n++, k, g, heat); }
     }
-    dead(pts[count - 1]!);
+    this.deadPair(pts[count - 1]!, heat);
   }
   /** One arc from a to b that bows out by `bow` along `out`, with `forks` branches. frame: whole frames (re-seeds in twos). */
   arc(a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3, bow: number, rough: number, width: number, gain: number, heat: number, seed: number, frame: number, forks: number) {

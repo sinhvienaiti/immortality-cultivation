@@ -1,13 +1,14 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/van-phong-chuong-DUYET-r6-src/gale2-clouds.ts sha256 cbfda833fb29 (26/12/2026, approved r6).
 // Source: Như Lai r7, Banks & billows. Orbit the eye in two layers.
 import * as THREE from "three";
 const QUAD = "varying vec2 at; void main() { at = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }", U = <T,>(value: T) => ({ value });
 /** Billows: rounded heaps at three sizes (R 4, G 9, B 19 to a tile), 1 in the heart of a heap; made once. */
 let heaps: THREE.Data3DTexture | null = null;
-export function billows() { if (heaps) return heaps; const S = 72, d = new Uint8Array(S ** 3 * 4), rnd = (x: number, y: number, z: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + k * 53.3) * 43758.5453; return v - Math.floor(v); };
+export function billows() { if (heaps) return forMatch(heaps); const S = 72, d = new Uint8Array(S ** 3 * 4), rnd = (x: number, y: number, z: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + k * 53.3) * 43758.5453; return v - Math.floor(v); };
   [4, 9, 19].forEach((n, c) => { const pt = new Float32Array(n ** 3 * 3); for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let k = 0; k < 3; k++) pt[(z * n * n + y * n + x) * 3 + k] = rnd(x, y, z, k + c * 7);
     for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const px = (x + .5) / S * n, py = (y + .5) / S * n, pz = (z + .5) / S * n, ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz); let m = 9; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let e = -1; e < 2; e++) { const q = (((iz + a + n) % n) * n * n + ((iy + b + n) % n) * n + ((ix + e + n) % n)) * 3, dx = ix + e + pt[q]! - px, dy = iy + b + pt[q + 1]! - py, dz = iz + a + pt[q + 2]! - pz, r = dx * dx + dy * dy + dz * dz; if (r < m) m = r; } d[(z * S * S + y * S + x) * 4 + c] = 255 * Math.max(0, 1 - Math.sqrt(m)); } });
-  const t = new THREE.Data3DTexture(d, S, S, S); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return (heaps = t); }
+  const t = new THREE.Data3DTexture(d, S, S, S); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return forMatch(heaps = t); }
 const inst = (n: number, base: THREE.BufferGeometry, a: Float32Array, b: Float32Array) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", base.getAttribute("position")); g.setIndex(base.index); g.setAttribute("i0", new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute("i1", new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = n; return g; };
 const ADD = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const h1 = (k: number) => { const x = Math.sin(k * 127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };

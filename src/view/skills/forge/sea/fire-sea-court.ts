@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/fire-sea-r10/r10-src/fire-sea-court.ts sha256 50c4805be64f @24/12/2026 (approved; only paths and loaders changed unless a comment says otherwise).
 /** The court takes part in the gathering of Phan Thien Hoa Hai (round 6, 24/12/2026; owner: "kết hợp nhiều thứ như mặt đất, các thứ xung quanh"):
  * slabs cut out of the court's own paving crack outward with every beat, hop, tilt over the melt and are sucked up; the middle sinks into a
@@ -44,7 +45,7 @@ export const CRACKS = 34;
  * so it burns in the cracks that are there. Built once at load. */
 let map: THREE.DataTexture | null = null;
 export function crackMap(): THREE.DataTexture {
-  if (map) return map;
+  if (map) return forMatch(map);
   const S = 384,
     px = new Uint8Array(S * S * 4),
     at = sites(),
@@ -89,7 +90,7 @@ export function crackMap(): THREE.DataTexture {
   map = new THREE.DataTexture(px, S, S);
   map.minFilter = map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;
-  return map;
+  return forMatch(map);
 }
 /** The joint nearest to (x, z). */
 export function nearCrack(x: number, z: number, out: THREE.Vector2) {

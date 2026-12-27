@@ -424,13 +424,31 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
   let releaseLoader: (() => void) | undefined;
   const bossPreloads = new Map<string, Promise<BossModel> | BossModel>();
   const bossKey = (id: BossId): string => `${id}:${bossOverride ?? BOSS_MODEL_FOR[id]}`;
+  const pendingBoss = new Map<Promise<BossModel>, AbortController>();
+  const loadingFor = new Map<number, AbortController>();
+  const cancelBossLoads = () => {
+    for (const load of pendingBoss.values()) load.abort();
+    // Results can freeze the scene well before disposal. A preload that
+    // never reached an actor has no pose to preserve during that interval.
+    for (const [key, pending] of bossPreloads) {
+      if ("root" in pending) continue;
+      bossPreloads.delete(key);
+      void pending.then(model => model.dispose(), () => {});
+    }
+  };
   const loadBoss = (id: BossId): Promise<BossModel> => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const presentation = bossOverride ?? BOSS_MODEL_FOR[id];
     // The background job awaits the module and its model/GPU warmup.
-    return id === "taotie" ? import("./taotie-boss").then(m => m.loadTaotieModel(renderer, reduced))
-      : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer, reduced))
+    const job = id === "taotie" ? import("./taotie-boss").then(m => m.loadTaotieModel(renderer, reduced, signal))
+      : presentation === "xiangliu" ? import("./xiangliu-boss").then(m => m.loadXiangliuModel(renderer, reduced, signal))
       : options.loadBoss ? options.loadBoss(presentation, BOSSES[id].placeholder.heightMm)
       : import("./boss-model").then(m => m.loadBossModel(presentation, BOSSES[id].placeholder.heightMm));
+    pendingBoss.set(job, controller);
+    const done = () => { pendingBoss.delete(job); };
+    void job.then(done, done);
+    return job;
   };
   /** The same records as an array (indexed loops: no iterator per frame). */
   const live: BeastRec[] = [];
@@ -627,6 +645,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       // A review summon can name a different boss. Retire the unused rig as on match exit.
       for (const [other, pending] of bossPreloads) if (other !== key) {
         bossPreloads.delete(other);
+        if (!("root" in pending)) pendingBoss.get(pending)?.abort();
         void Promise.resolve(pending).then(model => model.dispose(), () => {});
       }
       const loading = bossPreloads.get(key) ?? loadBoss(id);
@@ -907,6 +926,14 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
           const key = bossKey(bossId);
           const loading = bossPreloads.get(key) ?? loadBoss(bossId);
           bossPreloads.delete(key);
+          if (!("root" in loading)) {
+            const controller = pendingBoss.get(loading);
+            if (controller) {
+              loadingFor.set(serial, controller);
+              const done = () => { loadingFor.delete(serial); };
+              void loading.then(done, done);
+            }
+          }
           if ("root" in loading) record.bossModel = loading;
           else void loading.then((model) => {
             if (disposed || recs.get(serial) !== record || record.serial !== serial || record.dying >= 0) { model.dispose(); return; }
@@ -1072,6 +1099,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
         const rec = live[k]!;
         if (rec.seen === stamp && rec.dying < 0) continue;
         if (rec.dying < 0) { rec.dying = 0; rec.charred = false; }
+        if (rec.bossLoading && !rec.bossModel) loadingFor.get(rec.serial)?.abort();
         if (rec.burn && (!rec.burn.owner.active || rec.burn.serial !== rec.serial)) rec.burn = undefined;
         const mark = rec.burn;
         const airborne = flight(renderer.scene, rec.serial);
@@ -1151,6 +1179,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
       for (const rec of live) (rec.bossModel as (BossModel & { clearFx?: () => void }) | null)?.clearFx?.();
     },
     clear(): void {
+      cancelBossLoads();
       disposed = true; // Pending model loads must not reattach effects after results.
       healthBars.clear();
       attacks.clear(); iceCentres.clear(); iceRains.length = 0; crowd.setRim(rimmed = false); vanCentres.clear();
@@ -1179,6 +1208,7 @@ export function createActors(renderer: Renderer3D, options: ActorsOptions = {}):
     },
     dispose(): void {
       disposed = true;
+      cancelBossLoads();
       for (const loading of bossPreloads.values()) void Promise.resolve(loading).then(model => model.dispose(), () => {});
       bossPreloads.clear();
       releaseLoader?.();

@@ -45,8 +45,10 @@ describe("the number of lights", () => {
     const sets: SkillId[][] = [];
     const n = ids.length; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let d = c + 1; d < n; d++) sets.push([ids[a]!, ids[b]!, ids[c]!, ids[d]!]);
     expect(sets).toHaveLength(27_405);
-    const seen = new Set<number>();
-    for (const skills of sets) {
+    const seen = new Set<number>(), leaks: number[] = [];
+    // Give worker RPCs a turn without changing any of the 27,405 scenes.
+    for (const [index, skills] of sets.entries()) {
+      if (index % 500 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       const scene = new THREE.Scene(), fxLayer = new THREE.Group(); scene.add(fxLayer);
       const renderer = { quality: "high", camera: new THREE.PerspectiveCamera(), scene, stage: { renderer: {}, size: { width: 16, height: 9 }, scene },
         layers: { ground: new THREE.Group(), actors: new THREE.Group(), fx: fxLayer } } as unknown as Renderer3D;
@@ -56,8 +58,10 @@ describe("the number of lights", () => {
       const lights = () => { seen.add(count(scene)); };
       lights();
       fx.onEvents([], world(1)); fx.frame(world(1), { dt: 1 / 60, worldDt: 1 / 60, alpha: 0, now: 16, local: {} } as unknown as FrameInfo); lights();
-      fx.clear(); lights(); fx.dispose(); expect(count(scene)).toBe(0);
+      fx.clear(); lights(); fx.dispose();
+      if (count(scene) !== 0) leaks.push(index);
     }
+    expect(leaks).toEqual([]);
     expect([...seen]).toEqual([SKILL_LAMPS]);
   });
 

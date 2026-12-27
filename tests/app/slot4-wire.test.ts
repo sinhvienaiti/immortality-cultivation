@@ -12,11 +12,11 @@ import { slotEntry } from "../../src/sim/words";
 import { coldDeck } from "../typing/world-fixture";
 
 const CRESCENT = "nguyet-nhan-lien-hoan";
-const REQUEST: MatchRequest = {
+const REQUEST = {
   seed: 7, stage: THANH_THACH_AI, preset: "balanced", pacing: true,
   loadout: { guard: "ward", tamPhap: "kiem-tam" },
   profile: { e: 35, a: 950, cv: 250 }, records: [], level: 1, dueCount: 0, nowMs: 10_000_000,
-};
+} satisfies MatchRequest;
 const header = (loadout: Loadout = REQUEST.loadout) => createReplayHeader({ ...REQUEST, loadout }, coldDeck(), 8, 1000, matchRulesHash(THANH_THACH_AI));
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 

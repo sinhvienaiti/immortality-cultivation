@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import * as THREE from "three";
 import { expect, it, vi } from "vitest";
 import type { Renderer3D } from "../../src/view/renderer";
@@ -23,7 +24,7 @@ it("keeps battle readiness pending until the rain's asynchronous assets and GPU 
   await Promise.resolve();
   expect(ready).toBe(false); expect(gate.warm).not.toHaveBeenCalled();
   gate.finish();
-  await vi.waitFor(() => expect(gate.warm).toHaveBeenCalledOnce());
+  await waitForReady(() => expect(gate.warm).toHaveBeenCalledOnce());
   expect(ready).toBe(false);
   gate.finishWarm(); await loading;
   expect(ready).toBe(true); expect(gate.warm).toHaveBeenCalledOnce();

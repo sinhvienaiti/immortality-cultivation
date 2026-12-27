@@ -23,11 +23,15 @@ import { prepareSurvivalSeek } from "../../src/sim/survival-seek";
 import { survivalDamageTaken, survivalMeleeGap } from "../../src/sim/survival-strike";
 import { createWard } from "../../src/sim/wards";
 import { runLog, stepMatch } from "../../src/sim/world";
-import { advance, castOf, makeWorld } from "./combat-fixture";
+import { advance, castOf, makeWorld, THANH_THACH_AI } from "./combat-fixture";
 import { testHeader } from "../local/fakes";
 
+// Field geometry is cached by stage identity. Only share the static definition,
+// never a world, deck, event sink or local state.
+const realmOne = { ...THANH_THACH_AI, realm: 1 };
+
 function setup(ids: readonly CardId[] = [], options: Parameters<typeof makeWorld>[0] = {}) {
-  const match = makeWorld({ mode: "survival", phase: "prep", ...options });
+  const match = makeWorld({ mode: "survival", phase: "prep", stage: options.realm === 1 ? realmOne : THANH_THACH_AI, ...options });
   const { world } = match;
   world.cards?.owned.push(...ids);
   const local = createLocal(0, world.stage, world.gPm, matchMode(world.header));

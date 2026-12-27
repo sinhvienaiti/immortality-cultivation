@@ -1,3 +1,4 @@
+import { disposeTree } from "./dispose-tree";
 import { readTexture } from "./shared-files";
 import type { Mesh, MeshStandardMaterial } from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -79,6 +80,7 @@ export async function loadBlade(url: string, original: (url: string) => Promise<
         }
       });
       if (complete && textured) return model;
+      disposeTree([model.scene]);
     }
   } catch {
     // The original GLB has embedded maps and needs no transcoder.
@@ -99,14 +101,15 @@ export function loadArtHandle(url: string, ready?: () => void, failed?: () => vo
   target.addEventListener("dispose", () => { disposed = true; });
   DefaultLoadingManager.itemStart(url);
   void loadArt(url, path => new TextureLoader().loadAsync(path), true).then(src => {
-    if (!disposed) {
+    if (disposed) { src.dispose(); failed?.(); return; }
+    try {
       target.source = src.source;
       target.mipmaps = src.mipmaps;
       target.format = src.format;
       target.type = src.type;
       target.generateMipmaps &&= src.generateMipmaps;
       target.needsUpdate = true;
-    }
+    } finally { src.dispose(); }
     ready?.();
   }, () => { DefaultLoadingManager.itemError(url); failed?.(); })
     .finally(() => DefaultLoadingManager.itemEnd(url));

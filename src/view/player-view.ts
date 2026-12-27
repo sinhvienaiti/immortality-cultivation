@@ -17,6 +17,7 @@ import { VAN_KIEM } from "../content/data/van-kiem";
 import { SCHOOL_ELEMENT } from "../content/data/school-kiem";
 import { gestures, onThoughtRim } from "./skills/forge/thought/actors";
 import { prepareRim } from "./skills/forge/decree/rim";
+import { prepareHeroAnswer } from "./souls/hero-answer";
 import { BLOWS, strokes } from "../content/data/flame-decree-clock";
 import { FLAME_DECREE_SCALE } from "../content/data/flame-decree";
 import { skillById, skillIn } from "../content/data/skill-registry";
@@ -55,6 +56,7 @@ export interface PlayerView extends Presenter {
 }
 
 export interface PlayerViewOptions {
+  readonly souls?: boolean;
   readonly seat?: number;
   readonly reduced?: () => boolean;
   /** Keep the original ground ring when presence is disabled. */
@@ -221,6 +223,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
     }
     hero = loaded;
     prepareRim(renderer.scene, loaded.root);
+    if (options.souls) prepareHeroAnswer(renderer.scene, loaded.root);
     // The body lives in the world (the Animator writes its root's position and yaw); the rings stay on `root`.
     renderer.layers.actors.add(loaded.root);
     faceX = Math.sin(yaw);

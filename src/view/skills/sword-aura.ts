@@ -1,3 +1,4 @@
+import { forMatch } from "../match-resources";
 /**
  * The flying swords' aura (docs/games/tu-tien/skills/SWORD_AURA.md; the owner's pick of 03/11/2026: direction A, the
  * Wind-Silk Mantle, plus C's tip star): the weapon owns the aura's SHAPE, the element its MATTER (canon D59).
@@ -101,7 +102,7 @@ export function profileTexture(anchors: AuraAnchors): THREE.DataTexture {
     t.needsUpdate = true;
     profiles.set(anchors, t);
   }
-  return t;
+  return forMatch(t);
 }
 
 // ── The switch ───────────────────────────────────────────────────────────────

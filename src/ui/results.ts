@@ -85,9 +85,9 @@ export function harvestView(world: World, seat: number, outcome: Outcome, stars:
   const hpMax = local?.hpMax ?? 0;
   const rpg: HarvestLine[] = [
     { label: survival ? "Health remaining" : "Core remaining", value: survival ? uiNumber(hp) + " / " + uiNumber(hpMax) : pct + "%" },
-    { label: "Waves held", value: wavesHeld(world) + " / " + world.stage.waves.length },
-    { label: "Beasts slain", value: uiNumber(kills) },
-    { key: "cores", label: outcome === "victory" ? "Beast Cores" : "Beast Cores (keep " + THU_HACH.defeatKeepPct + "%)", value: uiNumber(kept) },
+    { label: "Waves won", value: wavesHeld(world) + " / " + world.stage.waves.length },
+    { label: "Beasts killed", value: uiNumber(kills) },
+    { key: "cores", label: outcome === "victory" ? "Beast Cores" : "Beast Cores (" + THU_HACH.defeatKeepPct + "%)", value: uiNumber(kept) },
     { key: "gold", label: CURRENCY_NAME + " left", value: uiNumber(sand) },
   ];
   if (world.feel?.best) {
@@ -102,7 +102,7 @@ export function harvestView(world: World, seat: number, outcome: Outcome, stars:
     lines.push({ label: "New words seen", value: uiNumber(learning.words.filter((word) => word.isNew).length) });
     lines.push({ label: "Mistyped words", value: uiNumber(learning.words.filter((word) => word.errors > 0 || word.sloppy).length) });
   }
-  const title = outcome === "victory" ? survival ? "Results · Survived" : "Results · Pass defended" : outcome === "defeat" ? survival ? "Results · You fell" : "Results · Pass fallen" : "Results · Retreated";
+  const title = outcome === "victory" ? survival ? "Results · Survived" : "Results · Pass defended" : outcome === "defeat" ? survival ? "Results · You fell" : "Results · Pass lost" : "Results · Retreated";
   return { outcome, title, stars: outcome === "victory" ? survival ? starsFor(hp, hpMax) : stars : 0, rpg, learning: lines };
 }
 
@@ -447,7 +447,7 @@ export function createResults(host: HTMLElement, options: ResultsOptions = {}): 
     lower = outcome === "defeat" ? options.suggestLower?.() ?? null : null;
     if (lower !== null) {
       const label = PRESET_LABELS[lower];
-      setText(hint, "Two defeats in a row. Try " + label + "? (Difficulty in the pause menu)");
+      setText(hint, "Lost twice? Try " + label + " for an easier run.");
       setText(lowerButton, prefix("item-2") + "Try " + label);
       if (art) body.append(hint);
       else setShown(hint, true);

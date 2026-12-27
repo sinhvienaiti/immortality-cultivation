@@ -3,6 +3,7 @@
  * at their ends, dark gold smoke lit from inside, all inside the picture. Two marched volumes in a half-size picture of their own, brought up through a soft kernel: that way of drawing (`soften`, `HalfFire`) is
  * learnt from meteor-fall-fire.ts and meteor-fall-half.ts of `.wt-ic-lab-meteor` (round 5, 24/12/2026); the shapes and colours here are the bell's own. */
 import { hookScene } from "../../../scene-hooks";
+import { splitSmoke } from "../split-volume";
 import * as THREE from "three";
 import { armVertex, type Kit, Volume } from "../meteor/element-gather-kit";
 import { ease, fade } from "../light-skill-kit";
@@ -62,10 +63,12 @@ void main() {
 }`;
 
 export class BellBlast {
+  private readonly volume;
   private readonly flame: Volume; private readonly smoke: Volume; readonly scene = new THREE.Scene(); private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; private readonly target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, depthBuffer: false });
   private due = false; private hooked: THREE.Scene | null = null; private readonly size = new THREE.Vector2(); private readonly was = new THREE.Color();
-  constructor(parent: THREE.Object3D, kit: Kit, private readonly camera: THREE.Camera) {
+  constructor(parent: THREE.Object3D, kit: Kit, private readonly camera: THREE.Camera, split = true) {
     const hold = new THREE.Group(); this.smoke = thin(soften(new Volume(hold, kit, SMOKE, SMOKE_SHADE, 0, 54))); this.flame = soften(new Volume(hold, kit, FLAME, FLAME_SHADE, 1, 62, FLAME_ARMS)); this.scene.add(this.smoke.mesh, this.flame.mesh);
+    this.volume = splitSmoke(this.scene, this.smoke.mesh, "uStep", split);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { tFire: { value: this.target.texture }, uPx: { value: new THREE.Vector2(1, 1) } }, vertexShader: VERT, fragmentShader: FRAG })); this.quad.renderOrder = 6; this.quad.frustumCulled = false; this.quad.visible = false; this.quad.name = "bell-blast"; parent.add(this.quad);
   }
   /** After the tone has been bound to the scene: fire and smoke keep their own colours. */
@@ -88,7 +91,7 @@ export class BellBlast {
   private unhook?: () => void;
   /** Links both volumes and draws them once. */
   warm(r: THREE.WebGLRenderer) { this.ready(true); this.draw(r, this.camera); this.ready(false); this.hide(); }
-  dispose() { this.due = false; this.unhook?.(); this.unhook = undefined; this.hooked = null; this.target.dispose(); }
+  dispose() { this.volume?.dispose(); this.due = false; this.unhook?.(); this.unhook = undefined; this.hooked = null; this.target.dispose(); }
   /** For the warm-up: everything on for one frame. */
   ready(on: boolean) { this.flame.mesh.visible = this.smoke.mesh.visible = this.quad.visible = this.due = on; }
   private draw(r: THREE.WebGLRenderer, camera: THREE.Camera) {

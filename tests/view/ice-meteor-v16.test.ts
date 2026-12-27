@@ -61,16 +61,29 @@ it("lands its 41 blows on the sim's ticks and ends with it: 127 … 489, 564, go
   skill.dispose(); expect(layer.children).toHaveLength(0);
 });
 
-it("snows from the start, thicker to the burst, and small lotuses fall instead of meteors", async () => {
+// Reuse the identical full-motion run for the reduced-motion comparison.
+let fullCounts: ReturnType<typeof sampleFull> | undefined;
+async function sampleFull() {
   const { skill, to, count } = await make(), n: number[] = [], lotus: number[] = [];
   skill.charge(film());
-  for (let tick = 0; tick < 741; tick += 1) { to(tick); n[tick] = count("/snowfall"); lotus[tick] = count("/small-lotus"); }
+  let sparkle = 0;
+  for (let tick = 0; tick < 741; tick += 1) {
+    to(tick);
+    n[tick] = count("/snowfall");
+    lotus[tick] = count("/small-lotus");
+    if (tick === 420) sparkle = count("sparkle");
+  }
+  skill.dispose();
+  return { n, lotus, sparkle };
+}
+
+it("snows from the start, thicker to the burst, and small lotuses fall instead of meteors", async () => {
+  const { n, lotus } = await (fullCounts ??= sampleFull());
   expect(n[6]).toBeGreaterThan(20); expect(n[30]).toBeGreaterThan(200); expect(n[470]).toBeGreaterThan(n[60]! * 1.4);
   expect(Math.max(...n.slice(564, 610))).toBeGreaterThan(n[470]!); expect(Math.max(...n)).toBeLessThan(1900); expect(n[735]).toBeLessThan(n[640]! * .4);
   expect(Math.max(...lotus.slice(0, 60))).toBe(0); expect(Math.min(...lotus.slice(90, 480))).toBeGreaterThan(0);
   const c = { gather: 490 / 60, hit: 564 / 60, end: 741 / 60 };
   expect(density(0, c)).toBe(0); expect(density(.5, c)).toBeCloseTo(.30, 2);
-  skill.dispose();
 });
 
 it("keeps the snow in the frame when the camera follows the hero, without passing a kick on to it", async () => {
@@ -107,16 +120,16 @@ it("shakes with the weight of each blow, darkens for the longer rain, and lifts 
 
 describe("reduced motion", () => {
   it("keeps every contact, thins the snow and the stars, never darkens and stops the world once", async () => {
-    const full = await make(), calm = await make(true);
-    for (const s of [full, calm]) s.skill.charge(film());
+    const full = await (fullCounts ??= sampleFull()), calm = await make(true);
+    calm.skill.charge(film());
     expect(calm.calls).toEqual([]);
-    for (let tick = 0; tick <= 420; tick += 1) { full.to(tick); calm.to(tick); }
+    for (let tick = 0; tick <= 420; tick += 1) calm.to(tick);
     expect(calm.count("/snowfall")).toBeGreaterThan(50);
-    expect(calm.count("/snowfall")).toBeLessThan(full.count("/snowfall") * .6); expect(calm.count("sparkle")).toBeLessThan(full.count("sparkle"));
+    expect(calm.count("/snowfall")).toBeLessThan(full.n[420]! * .6); expect(calm.count("sparkle")).toBeLessThan(full.sparkle);
     for (const s of film().strikes) calm.skill.impact({ k: s.k, castId: 0 });
     expect(calm.calls.filter(c => c[0] !== "hold")).toEqual([["slam", 70, 0]]);
     for (let tick = 421; tick <= 741; tick += 1) calm.to(tick);
-    expect(calm.skill.live).toBe(0); full.skill.dispose(); calm.skill.dispose();
+    expect(calm.skill.live).toBe(0); calm.skill.dispose();
   });
 });
 

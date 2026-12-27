@@ -1,3 +1,4 @@
+import { forMatch, hasMatch } from "../match-resources";
 /**
  * The skill swords (linh kiếm) of the Kiếm skills: instanced copies of the EQUIPPED weapon (D55, owner
  * 02/11/2026), so 3 or 300 swords cost one draw call per mesh. Owner 03/11/2026: the copies are the real
@@ -344,6 +345,12 @@ export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
     })();
     models.set(url, p);
   }
+  if (hasMatch()) void p.then(model => model?.scene.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const value of Object.values(m)) if (value instanceof THREE.Texture) forMatch(value);
+    }
+  }));
   return p;
 }
 
@@ -477,6 +484,7 @@ export function overlayModel(model: SwordModel): SwordModel {
     o = { ...model, material };
     overlays.set(model, o);
   }
+  if (hasMatch()) forMatch(o.material);
   return o;
 }
 
@@ -546,6 +554,14 @@ export function loadSwordModels(def: SwordSource): Promise<{ full: SwordModel; l
     })();
     swordModels.set(key, p);
   }
+  // Cache hits bypass loadWeaponModel. Register both samplers and materials
+  // for this match even when the same sword was used in the preceding one.
+  if (hasMatch()) void p.then(({ full, lod }) => {
+    for (const { material } of [full, lod]) {
+      forMatch(material);
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) forMatch(value);
+    }
+  }, () => {});
   return p;
 }
 

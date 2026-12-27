@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 import { createSoundHooks } from "../../src/audio/hooks";
@@ -122,7 +123,7 @@ it.each([
   const app = startApp(doc as unknown as Document);
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     const header = handle.replay()!.header;
     expect(header.arena).toBe(arena);
     expect(header.spawn).toBe(spawn);
@@ -147,7 +148,7 @@ it.each(["survival", "heart"] as const)("reuses camera options across consecutiv
   const app = startApp(doc as unknown as Document, { mode, seed: 7, quality: "low", debug: true });
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     harness.updateCamera.mockClear();
     const frame = (now: number) => harness.hooks!.frame({ dt: .016, worldDt: .016, alpha: .5, now });
     frame(100);
@@ -176,7 +177,7 @@ it("defaults programmatic survival startup to open/front too", async () => {
   const app = startApp(doc as unknown as Document, options);
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     expect(handle.replay()!.header).toMatchObject({ mode: "survival", arena: "open", spawn: "front" });
   } finally {
     app.dispose();
@@ -190,7 +191,7 @@ it("mounts slot4 in prep of a match without four skills, logs its click through 
   const app = startApp(doc as unknown as Document, { seed: 7, quality: "low", debug: true });
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     const overlay = doc.getElementById("ic-overlay")!;
     const panels = () => overlay.all(node => node.className.split(" ").includes("ic-slot4-choice"));
     const frame = () => harness.hooks!.frame({ dt: 0, worldDt: 0, alpha: 0, now: 100 });
@@ -233,7 +234,7 @@ it("settles Quick Settings quit once and waits for Results Menu before showing p
   const app = startApp(window.document);
   const handle = window.__ic as IcHandle;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     expect(handle.send({ type: "start" })).toBe(true);
     harness.hooks!.step();
     const frame = () => harness.hooks!.frame({ dt: 0, worldDt: 0, alpha: 0, now: 100 });
@@ -288,15 +289,18 @@ it("routes UI once across Start, 20 retries and Return, retaining only the 650 m
   });
   let pick!: (value: unknown) => void;
   harness.pace.mockImplementationOnce(() => new Promise(resolve => { pick = resolve; }));
+  // Drive the 60 ms click guard and 650 ms cleanup with the same virtual clock.
+  vi.useFakeTimers();
+  vi.spyOn(window.performance, "now").mockImplementation(() => performance.now());
   const app = startApp(window.document);
   const handle = window.__ic as IcHandle;
   const click = () => window.document.querySelector("button").dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
   const frame = () => harness.hooks!.frame({ dt: 0, worldDt: 0, alpha: 0, now: performance.now() });
   try {
-    await vi.waitFor(() => expect(handle.state().paceCard).toBe(true));
+    await waitForReady(() => expect(handle.state().paceCard).toBe(true));
     expect(active.size).toBe(0);
     click();
-    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    await waitForReady(() => expect(starts).toHaveLength(1));
     const menu = starts[0]!.context;
     expect(starts[0]!.file).toContain("ui-confirm");
     harness.quick!.onChange("muted", true);
@@ -307,12 +311,12 @@ it("routes UI once across Start, 20 retries and Return, retaining only the 650 m
     harness.quick!.onPreview("ui");
     expect(starts).toHaveLength(1);
     harness.quick!.onChange("ui", 50);
-    await new Promise(resolve => setTimeout(resolve, 70));
+    await vi.advanceTimersByTimeAsync(70);
     const button = window.document.querySelector("button");
     button.className = "ic-pace__row";
     button.onclick = () => pick(pace.paceChoices().choices[0]);
     click();
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     expect(starts).toHaveLength(2);
     expect(starts[1]!.context).toBe(menu);
     frame();
@@ -322,7 +326,7 @@ it("routes UI once across Start, 20 retries and Return, retaining only the 650 m
       expect(active.size).toBe(2);
       expect(active.has(menu)).toBe(true);
     }
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await vi.advanceTimersByTimeAsync(0);
     const count = starts.length;
     harness.quick!.onPreview("effects");
     expect(starts).toHaveLength(count + 1);
@@ -336,13 +340,17 @@ it("routes UI once across Start, 20 retries and Return, retaining only the 650 m
     harness.quick!.onPreview("voice");
     expect(starts.at(-1)!.context).toBe(menu);
     expect(starts.at(-1)!.file).toContain("scribe-voice");
-    await vi.waitFor(() => expect(active.size).toBe(1));
+    await vi.advanceTimersByTimeAsync(649);
+    expect(active.size).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active.size).toBe(1);
     expect(active.has(menu)).toBe(true);
     app.dispose();
     expect(active.size).toBe(0);
   } finally {
     app.dispose();
     window.close();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.mocked(createSoundHooks).mockReset();
   }

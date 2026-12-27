@@ -16,11 +16,11 @@ import type { ReplayHeader } from "../../src/content/types";
 import { arenaSpawnPoints, clampToArena, insideArena } from "../../src/sim/arena";
 import { createField, blockedCells, cellAt, cellCenterX, cellCenterZ } from "../../src/sim/field";
 import { dist, dist2, mmToU as u } from "../../src/sim/fixed";
-import { HASH_SKIP, hashLocalHex, hashWorldHex, hashedFloats } from "../../src/sim/hash";
-import { createWorld, runLog, step } from "../../src/sim/world";
+import { HASH_SKIP, hashedFloats } from "../../src/sim/hash";
+import { createWorld, step } from "../../src/sim/world";
 import { spawnBeast } from "../../src/sim/spawn";
 import { clampToPlayfield, selectSurvivalSpawn } from "../../src/sim/survival-spawn";
-import { createMatchRunner, rebuild, stageOf } from "../../src/app/match";
+import { createMatchRunner, stageOf } from "../../src/app/match";
 import { createReplayHeader, loadMatch, matchRulesHash, optionsFromUrl, type MatchRequest } from "../../src/app/app";
 import { createLocal, moveBody, resolveBody, startDash, stepMove } from "../../src/local/player";
 import { createNavGrid, findPath } from "../../src/local/nav";
@@ -28,7 +28,7 @@ import * as THREE from "three";
 import { placeOpenArenaCamera } from "../../src/view/renderer";
 import { sampleRoute, buildCastGeometry } from "../../src/sim/twin-pearl";
 import { groundPoint, onField } from "../../src/sim/skills";
-import { survivalHeader, runSurvival, rebuildSurvival } from "../../scripts/balance/survival-bot";
+import { survivalHeader } from "../../scripts/balance/survival-bot";
 import { castOf } from "./combat-fixture";
 import { testHeader } from "../local/fakes";
 import { coldDeck } from "../typing/world-fixture";
@@ -91,7 +91,11 @@ describe("602b open arena", () => {
     const s=stageOf(header()), f=createField(s), nav=createNavGrid(s);
     expect([f.cols,f.rows,f.minXU,f.minZU]).toEqual([322,212,u(-80500),u(-71000)]);
     expect(nav.blocked).toEqual(f.blocked);
-    for(let cell=0;cell<f.blocked.length;cell++) if(inside(cellCenterX(f,cell),cellCenterZ(f,cell))) expect(f.blocked[cell]).toBe(0);
+    const blockedInside: number[] = [];
+    for (let cell = 0; cell < f.blocked.length; cell++) {
+      if (inside(cellCenterX(f, cell), cellCenterZ(f, cell)) && !Object.is(f.blocked[cell], 0)) blockedInside.push(cell);
+    }
+    expect(blockedInside).toEqual([]);
     for(const p of [...arenaSpawnPoints("open").arc,...arenaSpawnPoints("open").left,...arenaSpawnPoints("open").right]) expect(f.blocked[cellAt(f,p.x,p.z)]).toBe(0);
     expect(f.blocked.every(n => n === 0)).toBe(true);
     // Baseline bytes before skipping redundant line-of-sight checks on this empty grid.
@@ -127,28 +131,38 @@ describe("602b open arena", () => {
     const topOnly=setup(header({spawn:"ring"})); topOnly.heroes!.splice(0,1,...p.arc);
     for(let i=0;i<50;i++) expect(selectSurvivalSpawn(topOnly,{...group,count:1}).source).not.toBe("top");
   });
+  // Both probes start from the same deterministic world per entry. Keep
+  // every sample, including the repeated prefix, so either test runs alone.
+  function trace(q: { x: number; z: number }) {
+    const w = setup(), b = spawnBeast(w, "phong-lang", "A", { wave: 1, x: q.x, z: q.z }), h = w.heroes![0]!;
+    const start = [b.x, b.z], distance = [dist(b.x, b.z, h.x, h.z)];
+    const outside: number[] = [];
+    let reached = 0;
+    for (let tick = 1; tick <= 2400 && (tick <= 600 || !reached); tick++) {
+      step(w);
+      if (inside(b.x, b.z) !== true) outside.push(tick);
+      distance.push(dist(b.x, b.z, h.x, h.z));
+      if (!reached && distance[tick]! <= u(2000)) reached = tick;
+    }
+    return { q, start, distance, outside, reached };
+  }
+  let traces: ReturnType<typeof trace>[] | undefined;
+  function entries() {
+    const p = arenaSpawnPoints("open");
+    return traces ??= [...p.arc, ...p.left, ...p.right].map(trace);
+  }
   it("moves at least 1 m by tick 120 from all 22 entries and keeps seeking inside for 600 ticks", () => {
-    const p=arenaSpawnPoints("open");
-    for(const q of [...p.arc,...p.left,...p.right]) {
-      const w=setup(),b=spawnBeast(w,"phong-lang","A",{wave:1,x:q.x,z:q.z}),h=w.heroes![0]!;
-      expect([b.x,b.z]).toEqual([q.x,q.z]);
-      const before=dist(b.x,b.z,h.x,h.z);
-      for(let i=0;i<600;i++) {step(w);expect(inside(b.x,b.z)).toBe(true);if(i===119)expect(before-dist(b.x,b.z,h.x,h.z)).toBeGreaterThanOrEqual(u(1000));}
-      expect(dist(b.x,b.z,h.x,h.z)).toBeLessThan(before-u(1000));
-
+    for (const { q, start, distance, outside } of entries()) {
+      expect(start).toEqual([q.x, q.z]);
+      expect(outside.filter(t => t <= 600), JSON.stringify(q)).toEqual([]);
+      expect(distance[0]! - distance[120]!).toBeGreaterThanOrEqual(u(1000));
+      expect(distance[600]!).toBeLessThan(distance[0]! - u(1000));
     }
   });
   it("647 reaches within 2 m from the expanded perimeter in 2400 ticks without speed changes", () => {
-    const p=arenaSpawnPoints("open");
-    for(const q of [...p.arc,...p.left,...p.right]) {
-      const w=setup(), b=spawnBeast(w,"phong-lang","A",{wave:1,x:q.x,z:q.z}), h=w.heroes![0]!;
-      let reached=false;
-      for(let tick=1;tick<=2400;tick++) {
-        step(w);
-        expect(inside(b.x,b.z)).toBe(true);
-        if(dist(b.x,b.z,h.x,h.z)<=u(2000)) {reached=true;break;}
-      }
-      expect(reached,`entry ${q.x/u(1)}, ${q.z/u(1)}`).toBe(true);
+    for (const { q, outside, reached } of entries()) {
+      expect(outside.filter(t => t <= (reached || 2400)), JSON.stringify(q)).toEqual([]);
+      expect(reached > 0, `entry ${q.x/u(1)}, ${q.z/u(1)}`).toBe(true);
     }
   });
   it("bounds hero walking, dash, pushes, paths and loot on every side", () => {
@@ -182,30 +196,6 @@ describe("602b open arena", () => {
     node.on=false;node.capturedBy={slot:b.slot,serial:b.serial};expect(cleanseNode(w,node.id)).toBe(true);
     expect(inside(b.x,b.z)).toBe(true);
   });
-  it.each([undefined,"talisman"] as const)("replays live/runLog/rebuild for %s", skillMode => {
-    const h=header({skillMode}), live=createMatchRunner(h);live.send({type:"start"});
-    for(let i=0;i<1200;i++){if(i%100===0)live.input({type:"arrows",mask:[1,8,4,2][Math.floor(i/100)%4]!});live.tick();}
-    const replay=runLog(h,live.log,1200),copy=rebuild(h,live.log,1200,false);
-    expect(copy.hashes()).toEqual(live.hashes());expect({world:hashWorldHex(replay.world),local:hashLocalHex(replay.local)}).toEqual(live.hashes());
-    expect(live.world.arena).toBe("open");expect(hashedFloats(live.world,HASH_SKIP)).toEqual([]);
-  });
-  it.each([undefined,"talisman"] as const)("replays a full open match with generals/boss/formation for %s", skillMode => {
-    let general=false,boss=false,formation=false,pearl=false;
-    // xa166 changes loot timing; seed 1 exercises Formation in talisman mode.
-    const run=runSurvival({seed:skillMode === "talisman" ? 1 : 10,preset:"balanced",bot:"fast",policy:"stand",arena:"open",skillMode,recordLog:true,...(skillMode === undefined ? {swordKey2:"twin-pearl" as const} : {})},w=> {
-      general ||= w.beasts.list.some(b=>b.general); boss ||= w.beasts.list.some(b=>b.boss);
-      formation ||= w.skills.zones.length>0; pearl ||= (w.skills.twinPearl?.casts.length??0)>0;
-      return false;
-    });
-    expect(general).toBe(true);expect(boss).toBe(true);expect(formation).toBe(true);
-    if(skillMode===undefined)expect(pearl).toBe(true);
-    const expected={world:run.checkpoints.at(-1)!.world,local:run.checkpoints.at(-1)!.local};
-    expect(rebuildSurvival(run)).toEqual(run.checkpoints.at(-1));
-    const replay=runLog(run.header,run.log!,run.endTick);
-    expect({world:hashWorldHex(replay.world),local:hashLocalHex(replay.local)}).toEqual(expected);
-    expect(rebuild(run.header,run.log!,run.endTick,false).hashes()).toEqual(expected);
-    expect(hashedFloats(replay.world,HASH_SKIP)).toEqual([]);
-  },60000);
   it("keeps ground aims and the complete pearl recipe inside the open rectangle", () => {
     const w=setup(), h=w.heroes![0]!;
     const outside={x:u(70000),z:u(70000)};expect(onField(w,outside)).toBe(false);

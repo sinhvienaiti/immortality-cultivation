@@ -17,6 +17,7 @@ import { FEEL, autoRange, enabled, feelKill } from "./feel";
  */
 import { HIT_TIER, SCHOOL_ELEMENT } from "../content/data/school-kiem";
 import { skillById } from "../content/data/skill-registry";
+import { spreadPct } from "../content/even-hits";
 import { DAMAGE, ELEMENT, FORMATION, GRADE, STRENGTH, matchMode } from "../content/rules";
 import type { BaseSkillId, BeastRef, BeastState, CardWordEffect, DamageType, Element, FeedbackTier, Grade, HitSource, PendingStrike, PointU, SimCommand, SkillId, World } from "../content/types";
 import { emit } from "./events";
@@ -26,10 +27,26 @@ import { dist2, mmToU, msToTicks, mulDiv, uToM, within } from "./fixed";
 import { damageImmune, isBroken, postureFromTypedHp } from "./posture";
 import { onTalismanBossDamage } from "./talismans";
 import { bucketAdd } from "./shares";
-import { speciesDef } from "./targeting";
+import { primeGradedArea, speciesDef } from "./targeting";
+
+const CRIT_MARK = { crit: true } as const;
+const DOT_MARK = { dot: true } as const;
+
+/** Per-contact result for the original cast budget, before redistribution. */
+interface LegacyHit {
+  /** Old ceiling (HP), or a separately scaled Van Kiem share before vulnerability. */
+  limit?: number;
+  amount?: number;
+  dealt: number;
+}
 
 /** Who dealt a hit (share bucket and reports follow `source`). */
 export interface HitBy {
+  /** Output for the cast's original budget. Never deducted from actual HP. */
+  readonly legacy?: LegacyHit;
+  /** Presentation only. Pre-scaled forge shares must not trigger card callbacks. */
+  readonly preScaledCrit?: boolean;
+  readonly dot?: true;
   readonly cleave?: { readonly launchTick: number; readonly powerPm: number };
   /** NĐ6 identity shared by the victims of one blade/line/beat. */
   readonly strikeId?: string;
@@ -49,12 +66,21 @@ export interface HitBy {
   readonly area?: AreaHit | null;
   /** At most this much HP from this hit (Lạc Kiếm Trận's 4 W a cast), applied with the cluster cap. */
   readonly limit?: number;
+  /** Contacts still sharing this area's cluster cap, including this one. */
+  readonly clusterHits?: number;
+  /** One HP apiece for later blows sharing the same area budget. */
+  readonly clusterReserve?: number;
+  /** Forecast within clusterReserve for this particular target. */
+  readonly later?: number;
 }
 
 /** The 60 % swarm-cluster budget of one area hit (canon §7.2, BALANCE §9.1). */
 export interface AreaHit {
   readonly clusters: number[];
   readonly left: number[];
+  reserve?: Record<number, number>;
+  legacyLeft?: Record<number, number>;
+  floorRoom?: Record<number, number>;
 }
 
 export const createAreaHit = (): AreaHit => ({ clusters: [], left: [] });
@@ -157,6 +183,59 @@ export function beastByRef(world: World, ref: BeastRef): BeastState | null {
   return beast !== undefined && beast.alive && beast.serial === ref.serial ? beast : null;
 }
 
+/** Forecasts live only for the current batch. No state shared by casts or seats. */
+export function evenShare(left: number, contacts: number): number {
+  return Math.ceil(Math.max(0, left) / Math.max(1, contacts));
+}
+
+/**
+ * First-come pools spend the focused part first. The last floor(cap*pct/100)
+ * HP are reserved for the forecast. Only actual damage reduces left, so
+ * overkill, shield absorption and the single-blow ceiling refund that reserve.
+ */
+export function splitLimit(skill: NonNullable<HitBy["skill"]>, cap: number, left: number, contacts: number): number {
+  const room = Math.max(0, left);
+  const reserve = Math.min(room, Math.floor(cap * spreadPct(skill) / 100));
+  return room - reserve + evenShare(reserve, contacts);
+}
+
+export function clusterHits(victims: readonly BeastState[], index: number): number {
+  const cluster = victims[index]!.cluster;
+  let n = 1;
+  if (cluster >= 0) for (let j = index + 1; j < victims.length; j++)
+    if (victims[j]!.alive && victims[j]!.cluster === cluster) n++;
+  return n;
+}
+
+/** A front can run out between two members of the same swarm. Forecast
+ * the old payment in victim order before the first one spends it. This
+ * is only a floor reserve; the real legacy ledger owns procs and shields. */
+export function reserveFront(world: World, area: AreaHit, victims: readonly BeastState[], budget: number,
+  cast: {seat: number; grade: Grade; card?: CardWordEffect; gradeDamagePm?: number; slotDamagePm?: number},
+  source: "slot3" | "slot4", base: (b: BeastState) => number): void {
+  if (budget <= 0 || !victims.some(b => b.cluster >= 0)) return;
+  const projected = createAreaHit();
+  const paid = new Map<number, number>();
+  for (const b of victims) {
+    if (damageImmune(world, b)) continue;
+    const id = b.cluster;
+    primeGradedArea(world, projected, b, cast.gradeDamagePm ?? cast.slotDamagePm);
+    const single = scaleHit(world, cast.seat, base(b), cast.grade, source, speciesDef(b.species).element, cast.card, b);
+    const cap = id < 0 ? budget : clusterLeft(world, projected, id);
+    const hp = Math.min(b.hp, Math.max(0, Math.min(single, cap, budget) - (b.legacyShield ?? b.foeShield ?? 0)));
+    budget -= hp;
+    if (id >= 0) {
+      clusterTake(projected, id, hp);
+      paid.set(id, (paid.get(id) ?? 0) + hp);
+    }
+    if (budget === 0) {
+      const room = area.floorRoom ??= {};
+      for (const [cluster, amount] of paid) room[cluster] = Math.floor(amount * 6 / 5);
+      break;
+    }
+  }
+}
+
 /** HP this area hit may still take from `cluster`: 60 % of the cluster's HP when the hit first meets it (floor, as Rồng). */
 function clusterLeft(world: World, area: AreaHit, cluster: number): number {
   const at = area.clusters.indexOf(cluster);
@@ -209,12 +288,65 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     const reduction = reductionPm(DAMAGE.armourG[tier] ?? 0);
     if (reduction > 0) d = mulDiv(d, 1000 - reduction, 1000);
   }
+  const contact = world.header.evenHits === 1 && type === "typed" && by.skill !== undefined && !by.cardSecondary;
+  const uncapped = d;
+  // Walk the old caps in victim order, independently of the HP shared by the
+  // new rule. Each cast owns its pools, each area owns its cluster allowance.
+  const legacy = contact ? by.legacy : undefined;
+  let proc = legacy?.amount === undefined ? d : mulDiv(legacy.amount, 1000 + vulnerable, 1000);
+  const oldLimit = legacy ? legacy.limit : by.limit;
+  if (oldLimit !== undefined) proc = Math.min(proc, oldLimit);
   const area = by.area ?? null;
+  let floorFunded = false;
   if (area !== null && beast.cluster >= 0) {
     const left = clusterLeft(world, area, beast.cluster);
-    if (d > left) d = left;
+    if (contact) {
+      const expected = (by.clusterHits ?? 1) + (by.clusterReserve ?? 0);
+      const reserve = (area.reserve ??= {})[beast.cluster] ??= Math.floor(left * spreadPct(by.skill!) / 100);
+      // Tiny pools cannot promise more than one HP apiece. Book the
+      // guaranteed point first, then draw any extra in original order.
+      floorFunded = reserve > 0 && reserve <= expected;
+      const shared = Math.min(left, reserve);
+      d = Math.min(d, left - shared + evenShare(shared, expected));
+      const budget = area.legacyLeft ??= {};
+      proc = Math.min(proc, budget[beast.cluster] ??= left);
+      // Fund future floors from today's shares before spending the 20%
+      // margin. Never turn an actual contact into a zero if forecasts miss.
+      if (by.clusterReserve !== undefined || area.floorRoom?.[beast.cluster] !== undefined) {
+        const room = area.floorRoom ??= {};
+        const max = room[beast.cluster] ??= Math.floor(left * 120 / 100);
+        // Once the floors alone consume the allowance, no later contact
+        // may take a second HP even if subsequent predictions shrink.
+        if (max <= expected) room[beast.cluster] = 0;
+        const later = by.later ?? 0;
+        // Keep future floors on the same target where possible. When the
+        // cluster has less than three HP per contact, shave one point off
+        // small ticks (at most a quarter of max HP) for later waves.
+        if (d < beast.hp && later) {
+          d = Math.min(d, beast.hp - later - 1);
+          if (expected * 3 > left && reserve > 0 && d * 4 <= beast.hpMax) d = Math.max(1, d - 1);
+        }
+        // A lethal blow cancels this victim's remaining contacts.
+        const needed = d >= beast.hp && max - beast.hp >= expected - later - 1 ? expected - later : expected;
+        d = Math.min(d, room[beast.cluster]! - needed + 1);
+      }
+    } else d = Math.min(d, left);
   }
+  // A swarm whose old allowance has run dry must still show each contact,
+  // but cannot collect another beast's share of the remaining cast.
+  if (beast.cluster >= 0 && (legacy?.limit ?? 1) <= 0) d = Math.min(d, 1);
   if (by.limit !== undefined && d > by.limit) d = by.limit;
+  // Before the shield: a fully absorbed strike must still do zero. Never revive a dead target.
+  if (contact && d <= 0) d = beast.boss ? Math.max(1, Math.floor(uncapped / 20)) : 1;
+  if (world.header.evenHits === 1 && (beast.legacyShield !== undefined || beast.foeShield)) {
+    const shield = beast.legacyShield ?? beast.foeShield!;
+    // Non-skill hits wear both shells, even after one shell has gone.
+    beast.legacyShield = Math.max(0, shield - Math.max(0, contact ? proc : d));
+    if (contact) proc -= shield;
+  }
+  proc = contact ? Math.max(0, Math.min(beast.hp, proc)) : d;
+  if (legacy) legacy.dealt = proc;
+  if (contact && area && beast.cluster >= 0) area.legacyLeft![beast.cluster]! -= proc;
   // A one-use shell is separate from armour, including for typed hits.
   if (beast.foeShield && d > 0) {
     const blocked = Math.min(d, beast.foeShield);
@@ -222,8 +354,19 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     d -= blocked;
   }
   if (d > beast.hp) d = beast.hp;
-  if (d <= 0) return 0;
-  if (world.talismans) {
+  if (d <= 0) {
+    // The earlier rules may already have broken this shell. Preserve the
+    // paid callback without inventing a real hit or showing a damage number.
+    if (contact && proc > 0) {
+      if ((by.source === "slot2" || by.source === "slot4" || by.source === "slot5") && (!world.talismans || by.card?.talisman))
+        onCardHit(world, beast, by.seat, proc, by.card, by.cardSecondary);
+      postureFromTypedHp(world, beast, proc, by.source);
+    }
+    return 0;
+  }
+  const trigger = !contact || proc > 0;
+  const triggerHp = contact ? proc : d;
+  if (trigger && world.talismans) {
     const state = world.talismans;
     const id = by.strikeId ?? nextStrikeId(world)!;
     // A parent hit may already have reduced HP to zero before a card callback.
@@ -242,9 +385,16 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     if (punish) world.feel.breaches++;
   }
   beast.hp -= d;
-  onTalismanBossDamage(world, beast);
+  if (trigger) onTalismanBossDamage(world, beast);
   beast.lastHitTick = world.tick;
-  if (area !== null && beast.cluster >= 0) clusterTake(area, beast.cluster, d);
+  if (area !== null && beast.cluster >= 0) {
+    clusterTake(area, beast.cluster, contact ? Math.min(d, clusterLeft(world, area, beast.cluster)) : d);
+    if (contact) {
+      const remaining = area.reserve!;
+      remaining[beast.cluster] = Math.min(clusterLeft(world, area, beast.cluster), remaining[beast.cluster]! - Number(floorFunded));
+    }
+    if (area.floorRoom?.[beast.cluster] !== undefined) area.floorRoom[beast.cluster] = Math.max(0, area.floorRoom[beast.cluster]! - d);
+  }
   bucketAdd(world, by.source, d);
   emit(world, {
     type: "hit",
@@ -261,11 +411,13 @@ export function damageBeast(world: World, beast: BeastState, amount: number, typ
     x: uToM(beast.x),
     z: uToM(beast.z),
     hpLeft: beast.hp,
+    ...(world.header.evenHits === 1 && (by.preScaledCrit || (by.source !== "slot1" && (by.card?.critPm ?? 1000) > 1000)) ? CRIT_MARK : undefined),
+    ...(world.header.evenHits === 1 && by.dot ? DOT_MARK : undefined),
   });
-  if (type === "typed" && (by.source === "slot2" || by.source === "slot4" || by.source === "slot5") && (!world.talismans || by.card?.talisman)) onCardHit(world, beast, by.seat, d, by.card, by.cardSecondary);
+  if (trigger && type === "typed" && (by.source === "slot2" || by.source === "slot4" || by.source === "slot5") && (!world.talismans || by.card?.talisman)) onCardHit(world, beast, by.seat, triggerHp, by.card, by.cardSecondary);
   if (beast.hp > 0) {
     // Each whole W of typed damage takes 1 Thế (canon §10.7).
-    if (type === "typed") postureFromTypedHp(world, beast, d, by.source);
+    if (trigger && type === "typed") postureFromTypedHp(world, beast, triggerHp, by.source);
     return d;
   }
   beast.alive = false;

@@ -74,7 +74,7 @@ export function showPaceCard(host: HTMLElement, options: PaceCardOptions = {}): 
       doc,
       "div",
       "ic-pace__lead",
-      "Beast pace and word length match your speed. Choose \"Not sure\" to measure after wave 1. Your speed is recorded after each match.",
+      "Your speed sets the pace and word length. Pick \"Not sure\" to check your speed after wave 1.",
     ),
     list,
     node(doc, "div", "ic-pace__keys", options.beforeModes ? "↑ ↓ Select · Enter Choose mode" : "↑ ↓ Select · Enter Start"),

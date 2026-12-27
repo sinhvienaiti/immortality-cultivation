@@ -1,3 +1,4 @@
+import { releaseQuad } from "../../../match-resources";
 // Source: captures/tu-tien/sword-storm/r6-src/storm-held.ts sha256 fde09ebeb2ce (25/12/2026).
 /** The held breath of Sword Rain (Claude, 25/12/2026): the storm stands still and every drop is a sword. Its own picture, drawn over the graded court before the other passes: far a fine veil of
  * drops, in the middle blades half out of their water, close to the eye a few huge drops, each a lens with the court upside down in it and a blade inside. One cold light from behind and above. */
@@ -76,7 +77,7 @@ export class Held extends Pass {
   override setSize(w: number, h: number) { this.whole.setSize(w, h); this.base.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
   override dispose() {
     this.base.dispose(); this.whole.dispose();
-    for (const quad of [this.grade,this.lay]) { quad.material.dispose(); quad.dispose(); }
+    for (const quad of [this.grade,this.lay]) { quad.material.dispose(); releaseQuad(quad); }
   }
   override render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     if (this.whole.width !== read.width || this.whole.height !== read.height) this.setSize(read.width, read.height); const auto = r.autoClear, a = r.getClearAlpha(); r.getClearColor(this.was); this.u.tDiffuse!.value = read.texture; this.u.tDepth!.value = read.depthTexture; (this.u.uClip!.value as THREE.Vector2).set(this.camera.near / SCALE, this.camera.far / SCALE); r.autoClear = false;

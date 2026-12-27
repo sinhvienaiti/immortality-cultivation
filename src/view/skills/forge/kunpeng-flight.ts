@@ -215,17 +215,27 @@ function bakeSteady(lane: number, sizeFactor: number, frequency: number, phaseOf
   for (let i = 0; i <= n * each; i++) { const j = Math.min(n - 1, Math.floor(i / each)), k = ease(i / each - j, 0, 1), a = marks[j]!, b = marks[j + 1]!; beads.push({ p: curve.getPoint(i / (n * each)), size: lerp(a[3] ?? 0, b[3] ?? 0, k), span: lerp(a[4] ?? 0, b[4] ?? 0, k) }); }
   const first = each, last = stop * each;
   // Round the line itself, then measure it.
-  for (let pass = 0; pass < 60; pass++) { let before = beads[0]!.p.clone(); for (let i = 1; i < beads.length - 1; i++) { const p = beads[i]!.p, here = p.clone(); p.multiplyScalar(2).add(before).add(beads[i + 1]!.p).multiplyScalar(0.25); before = here; } }
+  const before = new T.Vector3(), here = new T.Vector3();
+  for (let pass = 0; pass < 60; pass++) {
+    before.copy(beads[0]!.p);
+    for (let i = 1; i < beads.length - 1; i++) {
+      const p = beads[i]!.p;
+      here.copy(p);
+      p.multiplyScalar(2).add(before).add(beads[i + 1]!.p).multiplyScalar(0.25);
+      before.copy(here);
+    }
+  }
   const far = [0]; for (let i = 1; i < beads.length; i++) far.push(far[i - 1]! + beads[i]!.p.distanceTo(beads[i - 1]!.p));
   const length = far[last]! - far[first]!, w = 2 * Math.PI / BREATHS, swell = (t: number) => t - begin + (BREATH / w) * (sin(w * (t - begin) + lane) - sin(lane)), speed = length / swell(end);
-  let at = 0; const bead = (s: number, out: T.Vector3) => { s = T.MathUtils.clamp(s, 0, far[far.length - 1]!); while (at > 0 && far[at]! > s) at--; while (at < far.length - 2 && far[at + 1]! < s) at++; const k = (s - far[at]!) / Math.max(1e-6, far[at + 1]! - far[at]!), a = beads[at]!, b = beads[at + 1]!; out.lerpVectors(a.p, b.p, k); return [lerp(a.size, b.size, k), lerp(a.span, b.span, k)] as const; };
+  let at = 0; const body = new T.Vector2();
+  const bead = (s: number, out: T.Vector3, dimensions?: T.Vector2) => { s = T.MathUtils.clamp(s, 0, far[far.length - 1]!); while (at > 0 && far[at]! > s) at--; while (at < far.length - 2 && far[at + 1]! < s) at++; const k = (s - far[at]!) / Math.max(1e-6, far[at + 1]! - far[at]!), a = beads[at]!, b = beads[at + 1]!; out.lerpVectors(a.p, b.p, k); dimensions?.set(lerp(a.size, b.size, k), lerp(a.span, b.span, k)); };
   const times = Array.from({ length: hz * 8 + 1 }, (_, i) => i / hz), p = new T.Vector3(), a = new T.Vector3(), b = new T.Vector3();
   const yaw = spring(15), pitch = spring(15), bank = spring(11), wrist = spring(11), wingRoll = spring(10), fluke = spring(14); let course = Number.NaN;
   const samples = times.flatMap((t) => {
-    const s = far[first]! + speed * swell(t), [bodySize, bodySpan] = bead(s, p); bead(s + 1.1, a); bead(s + 2.5, b); b.sub(a); // looks a little way along the bend
+    const s = far[first]! + speed * swell(t); bead(s, p, body); bead(s + 1.1, a); bead(s + 2.5, b); b.sub(a); // looks a little way along the bend
     const tangent = Math.atan2(b.y, b.x); if (Number.isNaN(course)) course = tangent; const change = Math.atan2(sin(tangent - course), cos(tangent - course)); course += change;
     const o = own(t), phase = frequency * (t - 1.25) + phaseOffset, stroke = sin(phase - 0.36 * sin(phase)), roll = bank(maxBank * Math.tanh(change * hz * 0.31) - 0.47 * (1 - ease(o, 1.46, 1.97)));
-    let size: number = bodySize, reach: number = bodySpan;
+    let size = body.x, reach = body.y;
     if (!main) { const k = track.evaluate(o); size = sizeFactor * (0.53 + 0.47 * k[3]!) * lerp(0.46, 1, ease(o, 1, 1.82)); reach = sizeFactor * (5.64 + 0.29 * k[4]!) * (1 - 0.63 * ease(o, 4.52, HIT)); }
     const incline = 0.62 * Math.tanh(b.z / Math.max(0.001, Math.hypot(b.x, b.y))) + 0.14 * (1 - ease(o, 1.54, 1.94));
     return [p.x, p.y, p.z, yaw(course), pitch(incline), roll, stroke, wrist(stroke), wingRoll(roll), fluke(sin(5.4 * t - 6)), size, reach];

@@ -46,7 +46,7 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
     blurb: "One sword line pierces every beast ahead and throws them aside.", icon: "crystal/nhat-tuyen-xuyen-van.webp", addedOn: "2026-10-24" },
   { id: "lac-kiem-tran", def: school("lac-kiem-tran"), role: "attack", source: "slot4", words: ATTACK_WORDS, shortName: "Swordfall",
     blurb: "Six swords pin a wide array that slows, strikes and collapses.", icon: "crystal/lac-kiem-tran.webp", addedOn: "2026-10-24" },
-  { id: "thien-ha-kiem-vu", def: school("thien-ha-kiem-vu"), role: "energy", source: "slot5", words: ENERGY_WORDS, shortName: "Sword Rain",
+  { id: "thien-ha-kiem-vu", def: school("thien-ha-kiem-vu"), role: "energy", source: "slot5", words: ENERGY_WORDS, shortName: "Celestial Sword Rain",
     blurb: "Three waves of swords fall on the largest crowd.", icon: "crystal/thien-ha-kiem-vu.webp", addedOn: "2026-10-24" },
   // Owner 23/11/2026 took the dash out of the game; its code stays for old replays.
   { id: "luu-quang-bo", def: school("luu-quang-bo"), role: "guard", source: "slot3", words: GUARD_WORDS, shortName: "Radiant Step",

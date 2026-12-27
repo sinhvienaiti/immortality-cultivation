@@ -3108,6 +3108,7 @@ export class SwordSkillFx {
 
   /** Release instance-owned resources; the cached approved weapon geometry/material/maps stay shared. */
   disposeWorld(): void {
+    this.weaponSeq++; // Ignore an outstanding setWeapon before it builds private materials.
     this.reset();
     this.ribbons.dispose();
     for (const object of [...this.pools.map(p => p.mesh), this.beams.mesh, ...this.sigils.map(s => s.mesh)]) {

@@ -40,8 +40,8 @@ export interface PickerView {
   readonly warnings: readonly string[];
 }
 
-export const PICKER_HINT = "Pick a slot, then pick a skill.";
-export const NO_GUARD = "No guard skill. You will have no shield.";
+export const PICKER_HINT = "Pick a slot, then a skill.";
+export const NO_GUARD = "You have no guard skill.";
 export const SHARED_ENERGY = "These skills share one energy bar.";
 
 /** One line for each skill that entered a slot by itself since the player last looked. */
@@ -114,7 +114,7 @@ export function pickerStep(at: number, action: KeyAction, groups: readonly numbe
 function resultText(slot: PrioritySlot, previous: SkillEntry, choice: PickerSkill): string {
   const name = choice.entry.def.name;
   if (choice.slot === slot) return name + " is already in slot " + slot + ".";
-  if (choice.slot !== null) return "Swapped. " + name + " is in slot " + slot + " and " + previous.def.name + " is in slot " + choice.slot + ".";
+  if (choice.slot !== null) return "Swapped. " + name + " is in slot " + slot + ". " + previous.def.name + " is in slot " + choice.slot + ".";
   return name + " replaced " + previous.def.name + " in slot " + slot + ". " + previous.def.name + " stays in the list.";
 }
 
@@ -199,7 +199,7 @@ export function createSkillLoadout(host: HTMLElement, options: SkillLoadoutOptio
   const summary = el(doc, "div", "ic-loadout__summary");
   const caption = el(doc, "div");
   const meta = el(doc, "div", "ic-loadout__line");
-  const fresh = el(doc, "span", "ic-loadout__new", "NEW");
+  const fresh = el(doc, "span", "ic-loadout__new", "New");
   const role = el(doc, "span", "ic-loadout__role");
   const name = el(doc, "h3");
   const blurb = el(doc, "p");
@@ -437,7 +437,7 @@ export function createSkillLoadout(host: HTMLElement, options: SkillLoadoutOptio
     }
     const slot = selected;
     const before = view.slots[slot - 2]!.entry;
-    note = options.onPick(slot, choice.entry.id) ? resultText(slot, before, choice) : "The skill did not change. Pick it again.";
+    note = options.onPick(slot, choice.entry.id) ? resultText(slot, before, choice) : "Skill did not change. Try again.";
     draw();
     if (byKey) focus(slotCards.find((item) => item.slot === slot)?.button);
   }

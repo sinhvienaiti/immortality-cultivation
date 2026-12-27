@@ -1,4 +1,5 @@
-/** Frees what a finished picture holds on the GPU: geometry, materials and every texture its materials or uniforms still point at. */
+import { disposePrivate } from "./match-resources";
+/** Release private GPU resources, including samplers reachable only through shader uniforms. */
 import * as THREE from "three";
 
 const addTextures = (value: unknown, into: Set<THREE.Texture>): void => {
@@ -18,8 +19,8 @@ function texturesOf(material: THREE.Material, into: Set<THREE.Texture>, compiled
 }
 
 /** The given objects alone, not their children. Release each owner’s wrapper once. Three retains the shared Source until the last sampler user leaves. */
-export function disposeParts(roots: Iterable<THREE.Object3D>, materials: Iterable<THREE.Material> = [], compiled?: Compiled): void {
-  const geometries = new Set<THREE.BufferGeometry>(), owned = new Set<THREE.Material>(materials), textures = new Set<THREE.Texture>();
+export function disposeParts(roots: Iterable<THREE.Object3D>, materials: Iterable<THREE.Material> = [], compiled?: Compiled, extra: Iterable<THREE.Texture> = []): void {
+  const geometries = new Set<THREE.BufferGeometry>(), owned = new Set<THREE.Material>(materials), textures = new Set<THREE.Texture>(extra);
   for (const object of roots) {
     const { geometry, material } = object as THREE.Mesh;
     if (geometry) geometries.add(geometry);
@@ -27,13 +28,13 @@ export function disposeParts(roots: Iterable<THREE.Object3D>, materials: Iterabl
     if (object instanceof THREE.InstancedMesh) object.dispose();
     if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
   }
-  for (const material of owned) { texturesOf(material, textures, compiled); material.dispose(); }
-  for (const geometry of geometries) geometry.dispose();
-  for (const texture of textures) texture.dispose();
+  for (const material of owned) { texturesOf(material, textures, compiled); disposePrivate(material); }
+  for (const geometry of geometries) disposePrivate(geometry);
+  for (const texture of textures) disposePrivate(texture);
 }
 
-export function disposeTree(roots: Iterable<THREE.Object3D>, materials?: Iterable<THREE.Material>, compiled?: Compiled): void {
+export function disposeTree(roots: Iterable<THREE.Object3D>, materials?: Iterable<THREE.Material>, compiled?: Compiled, extra?: Iterable<THREE.Texture>): void {
   const all: THREE.Object3D[] = [];
   for (const root of roots) root.traverse(object => all.push(object));
-  disposeParts(all, materials, compiled);
+  disposeParts(all, materials, compiled, extra);
 }

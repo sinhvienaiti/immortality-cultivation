@@ -53,7 +53,7 @@ describe('M0a measurement tools', () => {
     const run = runM0a({
       seed: 223036, preset: 'balanced', bot: 'standard', pacing: true, iceRain: 'lotus',
       skills: ['thien-thach', 'doc-long', 'frost-lance', 'kiem-tho'],
-    }, 72000);
+    });
     expect(run.endState.phase).toBe('victory');
     expect(run.endState.beastsLive).toBe(0);
   });
@@ -61,7 +61,7 @@ describe('M0a measurement tools', () => {
     const run = runM0a({
       seed: 223372, preset: 'balanced', bot: 'standard', pacing: true, iceRain: 'lotus',
       skills: ['thien-thach', 'doc-long', 'lac-kiem-tran', 'nguyet-nhan-man-nguyet'],
-    }, 72000);
+    });
     expect(run.endState.phase).toBe('victory');
     expect(run.endState.beastsLive).toBe(0);
   });

@@ -1,114 +1,138 @@
-import { describe, expect, it } from "vitest";
-import { DamageCompiler } from "../../src/view/damage-compile";
-import { compactNumber, type SkillNumbers } from "../../src/view/hitfx";
+import { expect, it } from "vitest";
+import { DamageCompiler, SHOWN_PER_HP } from "../../src/view/damage-compile";
+import { DamageNumbers, DamageRow, Kind } from "../../src/view/damage-numbers";
+import type { Renderer3D } from "../../src/view/renderer";
+import { createWorld } from "../../src/sim/world";
+import { damageBeast } from "../../src/sim/combat";
+import { stepCardEffects } from "../../src/sim/card-word";
+import { spawnBeast } from "../../src/sim/spawn";
+import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
+import { DEFAULT_SKILLS } from "../../src/content/data/skill-registry";
+import { survivalHeader } from "../../scripts/balance/survival-bot";
 
-/** A SkillNumbers that records what it was asked to show. */
-function recorder(): SkillNumbers & { rows: { key: number; value: number; hits: number; crit: boolean; tier: number; owner: number }[]; heads: { value: number; hits: number; pop: boolean; lane: number }[]; fades: number[] } {
-  const rows: { key: number; value: number; hits: number; crit: boolean; tier: number; owner: number }[] = [];
-  const heads: { value: number; hits: number; pop: boolean; lane: number }[] = [];
-  const fades: number[] = [];
-  return {
-    rows,
-    heads,
-    fades,
-    show(key, value, hits, _x, _y, _z, crit, _rgb, tier, _dirX, owner = -1) {
-      rows.push({ key, value, hits, crit, tier, owner });
-    },
-    headline(value, hits, _rgb, pop, _fadeS, lane = 0) {
-      heads.push({ value, hits, pop, lane });
-    },
-    fadeVictims(owner = -1) {
-      fades.push(owner);
-    },
-    setWordTags() {},
-    field: null as never,
-    live: 0,
-    update() {},
-    clear() {},
-    dispose() {},
-  };
-}
-
-describe("compact damage labels (power pass)", () => {
-  it("shortens thousands and millions", () => {
-    expect(compactNumber(860)).toBe("860");
-    expect(compactNumber(1234)).toBe("1.2K");
-    expect(compactNumber(12_800)).toBe("12.8K");
-    expect(compactNumber(128_400)).toBe("128K");
-    expect(compactNumber(1_300_000)).toBe("1.3M");
-    expect(compactNumber(2000)).toBe("2K");
+it("uses compact glyphs without rounding the raw value", () => {
+  const r = new DamageRow();
+  for (const [n, s] of [
+    [9999, "9999"],
+    [10000, "10K"],
+    [12826, "12.8K"],
+    [2377777, "2.4M"],
+  ] as const) {
+    r.value = n;
+    r.label(n, false);
+    expect(Array.from(r.codes.slice(0, r.length), (c) => "0123456789.KM"[c]).join("")).toBe(s);
+    expect(r.value).toBe(n);
+  }
+});
+it("matches actual HP loss including armour, crit, micro hits, burn and lethal overkill", () => {
+  const w = createWorld(
+    stage,
+    1,
+    survivalHeader({
+      seed: 1,
+      bot: "standard",
+      preset: "balanced",
+      policy: "stand",
+      arena: "open",
+      skills: DEFAULT_SKILLS,
+      iceRain: "lotus",
+      evenHits: 1,
+    }),
+  );
+  w.phase = "wave";
+  const a = spawnBeast(w, "phong-lang", "A", { wave: 0 }),
+    b = spawnBeast(w, "phong-lang", "A", { wave: 0 });
+  a.hp = 12347;
+  a.armour = 2;
+  b.hp = 3;
+  const card = { actionId: 1, letters: 5, bonusPm: 0, areaPm: 1000, critPm: 1400, clean: true, perfect: true, stormUsed: false };
+  const by = { seat: 0, source: "slot5", grade: "perfect", skill: "van-kiem", card } as const;
+  damageBeast(w, a, 460, "physical", by);
+  damageBeast(w, b, 200, "physical", by);
+  damageBeast(w, a, 90000, "physical", by);
+  const numbers = new DamageNumbers({ addOverlay: () => () => {} } as unknown as Renderer3D);
+  const compiler = new DamageCompiler(numbers);
+  for (const e of w.events.drain())
+    if (e.type === "hit") {
+      expect(e.crit).toBe(true);
+      compiler.hit(e, w, e.x, 1, e.z);
+    }
+  const live = numbers.rows.filter((r) => r.live);
+  expect(live.find((r) => r.kind === Kind.Total)).toMatchObject({ value: 12350 * SHOWN_PER_HP, count: 2 });
+  expect(live.find((r) => r.kind === Kind.Skill && r.target === a.serial)).toMatchObject({
+    value: (12347 - a.hp) * SHOWN_PER_HP,
+    count: 2,
+    killed: true,
   });
+  expect(live.find((r) => r.kind === Kind.Skill && r.target === b.serial)?.value).toBe((3 - b.hp) * SHOWN_PER_HP);
+  const c = spawnBeast(w, "phong-lang", "A", { wave: 0 });
+  c.hp = 1000;
+  w.cards!.burns = [{ target: c, seat: 0, word: card, next: w.tick - 60, until: w.tick, amount: 10 }];
+  stepCardEffects(w);
+  for (const e of w.events.drain())
+    if (e.type === "hit") {
+      expect(e.dot).toBe(true);
+      compiler.hit(e, w, e.x, 1, e.z);
+    }
+  const burn = numbers.rows.filter((r) => r.live && r.kind === Kind.Burn);
+  expect(burn).toHaveLength(2);
+  expect(burn.reduce((s, r) => s + r.value, 0)).toBe((1000 - c.hp) * SHOWN_PER_HP);
 });
 
-describe("damage compilation (POWER_RESEARCH §5, round 3a budgets)", () => {
-  it("adds one target's blows of a batch into one packet, decided 125 ms after the batch's first blow", () => {
-    const out = recorder();
-    const c = new DamageCompiler(out);
-    for (let i = 0; i < 6; i += 1) {
-      c.add(1, 7, 100, i === 3, 0, 0, 0, 0xffffff, 1, 0.15, false);
-      c.update(0.02);
+it("separates simultaneous casts and seats, including anonymous hits within the same family", () => {
+  const n = new DamageNumbers({ addOverlay: () => () => {} } as unknown as Renderer3D);
+  const compiler = new DamageCompiler(n);
+  const w = { beasts: { list: [] } } as unknown as import("../../src/content/types").World;
+  for (const [seat, id] of [
+    [0, 1],
+    [1, 1],
+    [0, 2],
+  ] as const) {
+    compiler.event({
+      type: "cast",
+      state: "resolved",
+      skill: "nhat-tuyen-xuyen-van",
+      seat,
+      slot: 2,
+      actionId: id,
+      tick: 1,
+      origin: { x: 0, z: 0 },
+      wordId: "test",
+    });
+    for (let i = 0; i < 20; i++) {
+      compiler.hit(
+        {
+          type: "hit",
+          tick: i,
+          beast: { slot: 0, serial: 3 },
+          seat,
+          amount: 50,
+          damageType: "typed",
+          source: "slot2",
+          grade: "perfect",
+          tier: 2,
+          hpLeft: 100,
+          x: 0,
+          z: 0,
+          bucket: "typed",
+        },
+        w,
+        0,
+        1,
+        0,
+      );
     }
-    expect(out.rows).toEqual([]);
-    c.update(0.01);
-    // One crit in six blows: no crit (a third must be); a small beast's compiled packet is a victim (T2).
-    expect(out.rows).toEqual([{ key: 7, value: 600, hits: 6, crit: false, tier: 2, owner: 1 }]);
-    expect(out.fades).toEqual([1]);
-  });
+  }
+  const rows = n.rows.filter((r) => r.live);
+  expect(rows).toHaveLength(3);
+  for (const r of rows) expect(r).toMatchObject({ crit: false, count: 20, value: 1000 * SHOWN_PER_HP });
+});
 
-  it("reads a packet as a crit when a third or more of its blows were, and elites in the crit budget", () => {
-    const out = recorder();
-    const c = new DamageCompiler(out);
-    for (let i = 0; i < 6; i += 1) c.add(1, 7, 100, i % 3 === 0, 0, 0, 0, 0xffffff, 1, 0.15, false);
-    c.add(1, 9, 50, false, 0, 0, 0, 0xffffff, 2, 0.15, false);
-    c.update(0.2);
-    expect(out.rows).toContainEqual({ key: 7, value: 600, hits: 6, crit: true, tier: 4, owner: 1 });
-    expect(out.rows).toContainEqual({ key: 9, value: 50, hits: 1, crit: false, tier: 4, owner: 1 });
-  });
-
-  it("shows at most 2 crits or elites and 4 victims a batch, the largest first; the rest only in the headline", () => {
-    const out = recorder();
-    const c = new DamageCompiler(out);
-    c.headline(4);
-    let sum = 0;
-    for (let t = 0; t < 30; t += 1) {
-      const v = 100 + t * 10;
-      sum += v;
-      c.add(4, t, v, t % 7 === 0 && t < 21, t * 0.3, 0, 1, 0xffffff, t >= 27 ? 2 : 0, 0.15, false, true);
-    }
-    c.update(0.2);
-    const crits = out.rows.filter((r) => r.tier === 4);
-    const victims = out.rows.filter((r) => r.tier < 4);
-    expect(crits.length).toBe(2);
-    expect(victims.length).toBe(4);
-    // The four largest non-crit, non-elite packets.
-    expect(victims.map((r) => r.key).sort((a, b) => a - b)).toEqual([23, 24, 25, 26]);
-    expect(c.totalOnly).toBe(24);
-    expect(out.heads.at(-1)?.value).toBe(sum);
-  });
-
-  it("keeps a micro packet (under 15 % of the attack's largest) in the total only", () => {
-    const out = recorder();
-    const c = new DamageCompiler(out);
-    c.headline(5);
-    c.add(5, 1, 1000, false, 0, 0, 0, 0xffffff, 0, 0.15, false);
-    c.add(5, 2, 100, false, 0, 0, 0, 0xffffff, 0, 0.15, false);
-    c.update(0.2);
-    expect(out.rows.map((r) => r.key)).toEqual([1]);
-    expect(out.heads.at(-1)?.value).toBe(1100);
-  });
-
-  it("gives a second headline running at once its own lane, and pops the total on the finisher", () => {
-    const out = recorder();
-    const c = new DamageCompiler(out);
-    c.headline(7);
-    c.add(7, 1, 300, false, 0, 0, 0, 0xffffff, 0, 0.15, false);
-    c.update(0.05);
-    c.headline(8);
-    c.add(8, 2, 200, false, 0, 0, 0, 0xffffff, 0, 0.15, false);
-    c.finisher(7);
-    c.add(7, 3, 50, false, 0, 0, 0, 0xffffff, 0, 0.15, false);
-    c.update(0.05);
-    expect(out.heads.some((h) => h.lane === 1 && h.value === 200)).toBe(true);
-    expect(out.heads.some((h) => h.lane === 0 && h.value === 350 && h.pop)).toBe(true);
-  });
+it("keeps the match rules identical to the frozen xu60 input", async () => {
+  const { matchRulesHash } = await import("../../src/content/match-rules");
+  // Recorded directly from .base-xu60. The test can travel without the clone.
+  expect(matchRulesHash(stage)).toBe("6b6e80f0");
+  expect(matchRulesHash(stage, { mode: "survival" })).toBe("60619d38");
+  expect(matchRulesHash(stage, { mode: "survival", arena: "open", fourSkills: true })).toBe("c25f543e");
+  expect(matchRulesHash(stage, { mode: "survival", arena: "open", skillMode: "talisman", fourSkills: true })).toBe("499807ff");
 });

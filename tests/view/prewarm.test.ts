@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Renderer3D } from "../../src/view/renderer";
 import { beginSceneWarmup } from "../../src/view/prewarm";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function fixture() {
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
@@ -27,13 +27,17 @@ function fixture() {
 it("waits for chained image requests and warms hidden geometry without changing the live scene", async () => {
   const { view, gl, mesh, texture, target } = fixture();
   const manager = THREE.DefaultLoadingManager, start = manager.itemStart, end = manager.itemEnd;
+  vi.useFakeTimers();
   const warm = beginSceneWarmup(view)!;
   manager.itemStart("xa29-model");
   const ready = warm();
-  await new Promise(resolve => setTimeout(resolve, 8));
+  // Advance the animation frames explicitly while the first request is pending.
+  await vi.advanceTimersByTimeAsync(8);
   expect(gl.compileAsync).not.toHaveBeenCalled();
   manager.itemStart("xa29-image"); manager.itemEnd("xa29-model"); manager.itemEnd("xa29-image");
+  await vi.runAllTimersAsync();
   await ready;
+  vi.useRealTimers();
   expect(gl.initTexture).toHaveBeenCalledExactlyOnceWith(texture);
   const snapshot = vi.mocked(gl.compileAsync).mock.calls[0]![0];
   const hidden = snapshot.children[0] as THREE.InstancedMesh;

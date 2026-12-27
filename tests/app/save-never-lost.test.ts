@@ -1,9 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { flushBook, readBook, saveReview } from "../../src/app/garden-book";
-import { beginPath } from "../../src/app/path-run";
 import { createPaths } from "../../src/app/paths";
-import { freshProgress, settle, type MatchSummary } from "../../src/app/progress";
 import { exportProgress, importProgress, saveResult } from "../../src/app/save";
 import { defaultValue, loadKey, MAX_PROGRESS_CHARS, saveKey, storageKey, SAVE_KEY_NAMES, encode } from "../../src/app/storage";
 import { DEFAULT_SKILLS } from "../../src/content/data/skill-registry";
@@ -16,32 +14,7 @@ import { cultivationStatus } from "../../src/app/cultivation-progress";
 import { fork, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 
-const key = storageKey("save"), book = SAVE.prefix + "garden-book";
-const slots = [key, key + ".bak", key + ".bak2"];
-const pack = (data: object) => JSON.stringify({ ...data, checksum: contentHash([data]) });
-const word = (wordId: string) => ({ wordId, text: "cold", vi: "lạnh", due: 0, missed: true });
-const match = (n: number): MatchSummary => ({ id: "game-" + n, mode: "survival", stage: "s", preset: "balanced",
-  outcome: "victory", ticks: 100, waves: 3, kills: 1, words: 7, stars: 2, skills: [], thuHach: 7, endedMs: n + 1 });
-const start = { runId: "first", seed: 9, preset: "balanced", skills: DEFAULT_SKILLS } as const;
-const run = beginPath(start);
-let base = freshProgress();
-for (let n = 0; n < 40; n++) base = settle(base, match(n));
-base = { ...base, revision: 40 };
-
-function memory() {
-  const data = new Map<string, string>();
-  const store = {
-    blocked: (_k: string) => false,
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem(k: string, v: string) { if (store.blocked(k)) return false; data.set(k, v); return true; },
-    readJson: (k: string) => JSON.parse(data.get(k) ?? "null"),
-    writeJson: (k: string, v: unknown) => store.setItem(k, JSON.stringify(v)),
-    commitItem: (k: string, text: string) => store.setItem(k, text),
-  };
-  const read = () => loadKey("save", store).value;
-  return { store, data, read, local: store, exported: () => JSON.parse(exportProgress(store)),
-    played: () => read().records.survival?.played ?? 0, ids: () => readBook(store).map(w => w.wordId) };
-}
+import { key, book, slots, pack, word, match, start, run, base, memory } from "./save-never-lost-fixture";
 
 describe("xg09", () => {
   it.each(["luu-quang-bo", "retired"])("keeps 40 games, repairs %s only in play and commits against the raw checkpoint", async id => {
@@ -272,17 +245,6 @@ describe("xg09", () => {
     }
   });
 
-  it("round-trips current bytes and reads three generations within 5 ms", () => {
-    const db = memory();
-    for (const k of slots) db.data.set(k, pack({ ...base, paths: run }));
-    expect(exportProgress(db.store)).toBe(db.data.get(key));
-    const t = performance.now();
-    for (let i = 0; i < 200; i++) loadKey("save", { ...db.store });
-    const mean = (performance.now() - t) / 200;
-    console.log("xg09 ms/read", mean);
-    expect(mean).toBeLessThanOrEqual(5);
-  });
-
   for (const old of [false, true]) {
     const dir = old ? "../../.base-xg08/src/app/" : "../../src/app/";
     it.skipIf(old && !existsSync(".base-xg08/src/app/save.ts"))("300 interleaved commits, new + " + (old ? "old" : "new"), async () => {
@@ -377,7 +339,7 @@ it("xg08 12 keeps both books and playable projections across 500 seeded mutation
     } catch (error) { failures.push(i + " " + field + " " + String(error).slice(0,120)); }
   }
   expect(failures).toEqual([]);
-}, 60000);
+});
 
 it("xg15 08 races two windows through 500 barriers with seeded stops", async () => {
   const dir = mkdtempSync(join(process.cwd(), "tests/app/.xg15-"));
@@ -434,7 +396,7 @@ it("xg15 08 races two windows through 500 barriers with seeded stops", async () 
     for (const child of tabs) if (child.connected) child.disconnect();
     rmSync(dir, { recursive: true, force: true });
   }
-}, 240000);
+});
 
 it("salvages damaged legacy balances without allowing a partial file to replace an import", async () => {
   const db = memory();

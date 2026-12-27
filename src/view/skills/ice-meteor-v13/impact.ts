@@ -131,7 +131,7 @@ export class RainImpact {
   private readonly lens=new T.Matrix4(); private readonly toLens=new T.Matrix4();
   private readonly at=new T.Vector3(); private readonly at2=new T.Vector3(); private readonly unit=new T.Vector3();
   private readonly turn=new T.Quaternion(); private readonly turn2=new T.Quaternion();
-  private disposed=false;
+  private readonly controller = new AbortController();
   constructor(private readonly art:WinterArt,private readonly camera:T.Camera,
     renderer:T.WebGLRenderer|null,public reduced:boolean,shared?:ImpactMaps,
     /** v16: the falling look draws the front and the print itself; wider, paler puffs, no ice chips, snow from the cast on. */
@@ -148,7 +148,7 @@ export class RainImpact {
       {puff:maps.puff});
     this.flakes=this.layer("snowfall",bare?1900:768,18,new T.PlaneGeometry(),vertex,snowfall,
       {flakes,soft:maps.soft});
-    this.ready=own?own.ready.then(()=>this.disposed||!renderer?undefined:warmTextures(renderer,this.owned)):Promise.resolve();
+    this.ready=own?own.ready.then(()=>this.controller.signal.aborted||!renderer?undefined:warmTextures(renderer,this.owned,undefined,this.controller.signal)):Promise.resolve();
   }
 
   private layer(name:string,n:number,order:number,geom:T.BufferGeometry,vs:string,fs:string,
@@ -266,5 +266,5 @@ export class RainImpact {
     }
   }
   reset(){this.anchored=false; this.seen=0;}
-  dispose(){this.disposed=true; for(const t of this.owned)t.dispose();}
+  dispose(){this.controller.abort(); for(const t of this.owned)t.dispose();}
 }

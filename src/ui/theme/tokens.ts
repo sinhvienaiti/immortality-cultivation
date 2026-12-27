@@ -193,7 +193,7 @@ export type ThemeTokens = Readonly<ReturnType<typeof bridge>>;
 export const THEMES = Object.fromEntries(SKINS.map(id => [id,bridge(id)])) as Record<SkinId,ThemeTokens>;
 
 export const FIXED_TOKENS = {
-  "--hud-ivory": "#FDF6E3", "--hud-outline": "#0B1322", "--hud-danger": "#FFA3B4",
+  "--hud-ivory": "#FDF6E3", "--hud-ember": "#FF852E", "--hud-outline": "#0B1322", "--hud-danger": "#FFA3B4",
   "--hud-gold": "#FFD98A", "--hud-ready": "#FFE3A0", "--hud-cooling": "#C9D3E0", "--hud-jade": "#7FF0D2",
   "--hud-health": "linear-gradient(#E2FFF3, #8FE3C6 45%, #3F9F8C)",
   "--hud-energy": "linear-gradient(#D9F5FF, #84CBFF 45%, #438BD5)",

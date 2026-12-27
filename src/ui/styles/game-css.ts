@@ -228,6 +228,7 @@ html[data-word-contrast=high] .ic-bq {
   & .ic-bq__letter:is(.is-next,.is-lead) { text-decoration:underline; text-underline-offset:.1em; }
   & .ic-bq__letter.is-error { color:var(--th-negative) !important; text-decoration:underline double; }
   & .ic-bq__cell.is-preview .ic-bq__letter { color:var(--th-text-muted) !important; }
+  & .ic-bq__word.keeps-letters .is-done { color:var(--hud-ready) !important; }
   & .ic-bq__word-float :is(.ic-typing-idle,.ic-typing-fx) { visibility:hidden; }
 }
 html[data-key-hints=off] .ic-slot4-choice button { justify-content:flex-start; }

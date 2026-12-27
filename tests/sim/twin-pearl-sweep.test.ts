@@ -1,9 +1,8 @@
 // Independent §9 audit for ticket 271b; numerical oracles use the approved design.
-import { performance } from "node:perf_hooks";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TWIN_PEARL, TWIN_PEARL_END_TICK } from "../../src/content/data/twin-pearl";
 import type { BeastState, Cast, Grade, PointU, SpeciesId, StageDef, World } from "../../src/content/types";
-import { HASH_SKIP, hashedFloats, hashWorldHex } from "../../src/sim/hash";
+import { HASH_SKIP, STATIC_KEYS, hashedFloats, hashWorldHex } from "../../src/sim/hash";
 import { createSkillsState, resolveCast, stepSkills } from "../../src/sim/skills";
 import { speciesDef } from "../../src/sim/targeting";
 import { spawnBeast } from "../../src/sim/spawn";
@@ -53,41 +52,59 @@ const H: Point = { x: 0, z: 0 };
 const C = at(0, 3);
 const lastPassed = (passes: number[], t: number): number => passes.reduce((last, pass, i) => pass <= Math.min(t, 240) ? i : last, -1);
 
-function segmentDistance(p: Point, a: Point, b: Point): number {
+function nearSegment(p: Point, a: Point, b: Point, radius: number): boolean {
+  // The clamped, integer-rounded projection stays between the endpoints
+  // on each axis. Only a point inside the expanded box needs projection work.
+  if (p.x < Math.min(a.x, b.x) - radius || p.x > Math.max(a.x, b.x) + radius ||
+      p.z < Math.min(a.z, b.z) - radius || p.z > Math.max(a.z, b.z) + radius) return false;
   const dx = b.x - a.x, dz = b.z - a.z, len = root(squared(a, b));
-  if (len === 0) return squared(p, a);
+  if (len === 0) return near(p, a, radius);
   const along = Math.max(0, Math.min(len, Math.floor(((p.x - a.x) * dx + (p.z - a.z) * dz) / len)));
-  return squared(p, { x: a.x + symmetric(dx * along, len), z: a.z + symmetric(dz * along, len) });
+  return near(p, { x: a.x + symmetric(dx * along, len), z: a.z + symmetric(dz * along, len) }, radius);
 }
 
-function referenceVolumes(cast: TwinPearlCast, p: Point & { y: number }, t: number, hurtbox = 0): number {
+// Walk both complete pass lists once per tick for the independent oracle.
+// A list of indices also handles non-monotone input and repeated endpoints.
+function trailsAt(cast: TwinPearlCast, t: number) {
+  return cast.dragons.map(d => {
+    const live: number[] = [];
+    for (let i = 0; i < d.pass.length; i++) {
+      const pass = d.pass[i]!;
+      if (t < 240 && pass <= t && t <= pass + 36) live.push(i);
+    }
+    return { d, live, head: t >= 222 && t <= 239 ? lastPassed(d.pass, t) : -1 };
+  });
+}
+
+function referenceVolumes(cast: TwinPearlCast, p: Point & { y: number }, t: number, hurtbox = 0, trails = trailsAt(cast, t)): number {
   let bits = 0;
   const heart = { x: cast.hx, z: cast.hz }, pearl = { x: cast.px, z: cast.pz };
   if (ground(p.y) && t === 0 && near(p, heart, 4.5 * M)) bits |= 1;
   if (t >= 1 && t <= 2 && cast.disc.some((d) => d.on === 1 && (d.sky === 1 ? sky(p.y) : ground(p.y)) && near(p, d, 2.2 * M))) bits |= 2;
+  // Ground and sky are disjoint. Distances in the other band cannot set
+  // a bit. Keep the independent inclusive pass test and rounded projection.
+  const bodyBand = ground(p.y) && t < 240;
+  const airBand = sky(p.y) && t >= 222 && t <= 239;
+  const radius = airBand ? 3 * M : .85 * M + hurtbox;
   let body = false, air = false;
   let petal = false;
-  for (const d of cast.dragons) {
-    for (let i = 0; i < d.pass.length; i += 1) {
+  for (const { d, live, head } of trails) {
+    if (bodyBand || airBand) for (const i of live) {
       const q = { x: d.sx[i]!, z: d.sz[i]! };
-      if (t < 240 && d.pass[i]! <= t && t <= d.pass[i]! + 36) {
-        if (near(p, q, .85 * M + hurtbox)) body = true;
-        if (i + 1 < d.pass.length && d.pass[i + 1]! <= t) {
-          const next = { x: d.sx[i + 1]!, z: d.sz[i + 1]! };
-          if (segmentDistance(p, q, next) <= (.85 * M + hurtbox) ** 2) body = true;
-          if (segmentDistance(p, q, next) <= (3 * M) ** 2) air = true;
-        }
-        if (near(p, q, 3 * M)) air = true;
+      if (near(p, q, radius) || (i + 1 < d.pass.length && d.pass[i + 1]! <= t &&
+        nearSegment(p, q, { x: d.sx[i + 1]!, z: d.sz[i + 1]! }, radius))) {
+        if (airBand) air = true;
+        else body = true;
+        break;
       }
     }
-    if (t >= 222 && t <= 239) {
-      const head = lastPassed(d.pass, t);
+    if (airBand) {
       if (head >= 0) for (let i = 0; i < d.sky.length; i += 2) {
-        if (segmentDistance(p, { x: d.sx[head]!, z: d.sz[head]! }, { x: d.sky[i]!, z: d.sky[i + 1]! }) <= (3 * M) ** 2) air = true;
+        if (nearSegment(p, { x: d.sx[head]!, z: d.sz[head]! }, { x: d.sky[i]!, z: d.sky[i + 1]! }, 3 * M)) air = true;
       }
     }
     if (t === 240) for (let i = Math.max(0, d.petalFrom - 1); i + 1 < d.sx.length; i += 1) {
-      if (segmentDistance(p, { x: d.sx[i]!, z: d.sz[i]! }, { x: d.sx[i + 1]!, z: d.sz[i + 1]! }) <= (2.2 * M) ** 2) petal = true;
+      if (nearSegment(p, { x: d.sx[i]!, z: d.sz[i]! }, { x: d.sx[i + 1]!, z: d.sz[i + 1]! }, 2.2 * M)) petal = true;
     }
   }
   if (ground(p.y) && body) bits |= 4;
@@ -134,6 +151,8 @@ class Audit {
     this.issues.set(group, list);
   }
   equal(group: Invariant, actual: unknown, expected: unknown, seed: number, tick: number, detail: string): void {
+    if (actual === expected) return;
+    if (Array.isArray(actual) && Array.isArray(expected) && actual.length === 0 && expected.length === 0) return;
     this.check(group, JSON.stringify(actual) === JSON.stringify(expected), seed, tick, detail, actual, expected);
   }
 }
@@ -206,10 +225,32 @@ function auditGeometry(audit: Audit, seed: number, cast: TwinPearlCast, beasts: 
 
 type HitRow = [serial: number, tick: number, kind: number, amount: number];
 type Run = { cast: TwinPearlCast; hits: HitRow[]; hashes: string[]; ticks: number; positive: number; count: number };
+// Reuse only the immutable field definitions. Each layout still gets its own world.
+const arenas = Array.from({ length: 4 }, (_, realm) => ({ ...ARENA, realm }));
+const replaySeeds = [1, 37, 80, 149, 200];
 const GRADES: Grade[] = ["good", "ok", "flash", "perfect", "sloppy"];
 
+// Fast success path for hashedFloats: don't allocate millions of paths
+// just to discard them. Keep the original walker for diagnostics and
+// non-plain containers. All numbers, including typed arrays, are checked.
+function integral(v: unknown, skip?: ReadonlySet<string>): boolean {
+  if (typeof v === "number") return Number.isSafeInteger(v);
+  if (v === null || typeof v !== "object") return true;
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) if (!integral(v[i])) return false;
+    return true;
+  }
+  if (ArrayBuffer.isView(v) || v instanceof Map || v instanceof Set ||
+      typeof (v as { hashState?: unknown }).hashState === "function") return !hashedFloats(v).length;
+  for (const key of Object.keys(v)) {
+    if (skip?.has(key) || STATIC_KEYS.has(key)) continue;
+    if (!integral((v as Record<string, unknown>)[key])) return false;
+  }
+  return true;
+}
+
 function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Point) => Point = (p) => p, origin: PointU = C, swapGates = false): Run {
-  const made = twinWorld({ stage: ARENA, seed, realm: seed % 4 });
+  const made = twinWorld({ stage: arenas[seed % 4]!, seed });
   const { world, sink } = made;
   world.tick = 37 + seed;
   setTamNhan(world, seed % 2 === 0);
@@ -229,6 +270,8 @@ function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Po
   for (const [id, hp] of clusterCaps) clusterCaps.set(id, Math.floor(hp * 60 / 100));
   let bossDamage = 0, cursor = sink.all.length;
   const hits: HitRow[] = [], hashes: string[] = [];
+  // Only these seeds have a second run comparing full-world hashes at every tick.
+  const compareHashes = replaySeeds.includes(seed);
   if (audit) {
     const mq: Record<Grade, number> = { good: 1000, ok: 900, flash: 1250, perfect: 1100, sloppy: 600 };
     const scale = (w: number): number => {
@@ -240,11 +283,14 @@ function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Po
     audit.equal("budgets", poolStart, [...one, ...one], seed, -1, "2.0 W ground 15/45/40 plus 0.8 W sky, grade and bucket");
     audit.equal("caps", cast.bossCap, rounded(150 * 90 * world.gPm, 100_000), seed, -1, "1.5 W boss cap");
   }
+  let ticks = 0;
   for (let t = 0; t <= 284; t += 1) {
+    ticks++;
     const before = beasts.map((b) => ({ x: b.x, z: b.z, y: b.y, hp: b.hp, alive: b.alive, immune: b.mode === "roar" && b.modeUntil > world.tick }));
     advance(world, 1, [stepSkills]);
     const emitted = sink.all.slice(cursor).filter((e) => e.type === "hit" && e.source === "slot2");
     cursor = sink.all.length;
+    const trails = audit ? trailsAt(cast, t) : undefined;
     const tickOrder: number[][] = [];
     for (const event of emitted) {
       if (event.type !== "hit") continue;
@@ -260,7 +306,7 @@ function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Po
       if (b.cluster >= 0) byCluster.set(b.cluster, (byCluster.get(b.cluster) ?? 0) + event.amount);
       if (b.boss) bossDamage += event.amount;
       if (audit) {
-        const bits = referenceVolumes(cast, p, t, Math.round(speciesDef(b.species).placeholder.widthMm / 2) * 60);
+        const bits = referenceVolumes(cast, p, t, Math.round(speciesDef(b.species).placeholder.widthMm / 2) * 60, trails);
         const eligible = kind === 1 ? (bits & 3) !== 0 && ground(p.y) : kind === 2 ? ground(p.y) ? (bits & 4) !== 0 : sky(p.y) && (bits & 10) !== 0 : kind === 4 && (bits & 48) !== 0;
         audit.check("volumes", eligible, seed, t, `positive hit must occupy its independent volume, serial ${b.serial}`, { kind, bits, p }, "matching volume and band");
         audit.check("frames", kind === 1 ? t >= 0 && t <= 2 : kind === 4 ? t === 240 : kind === 2 && (ground(p.y) ? t >= 60 && t < 240 : (t >= 1 && t <= 2) || (t >= 222 && t <= 239)), seed, t, `hit window, serial ${b.serial}`, { kind, y: p.y }, "touch F0–2; ground corridor F60–239; sky F1–2/F222–239; lotus F240");
@@ -271,9 +317,18 @@ function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Po
       audit.equal("order", tickOrder, tickOrder.slice().sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!), seed, t, "one global (kind, straight-line dist2, serial) order");
       audit.equal("frozen", geometryStamp(cast), immutable, seed, t, "F0 geometry and snapshot stay fixed");
       audit.equal("frozen", cast.poolStart, poolStart, seed, t, "initial budget stays fixed");
-      audit.equal("integers", hashedFloats(cast), [], seed, t, "every cast number is a safe integer");
-      audit.equal("integers", hashedFloats(world, HASH_SKIP), [], seed, t, "every hashed world number is a safe integer");
-      for (const array of [cast.sideSlot, cast.sideSerial, cast.bookAt]) audit.check("integers", Array.from({ length: array.length }, (_, i) => i in array).every(Boolean), seed, t, "dense reference arrays", array, "no holes");
+      // The live cast is a subtree of the hashed world. Check it separately
+      // after expiry, or for detailed attribution when the shared walk fails.
+      const floats = integral(world, HASH_SKIP) ? [] : hashedFloats(world, HASH_SKIP);
+      const attached = world.skills.twinPearl!.casts[0] === cast;
+      const castFloats = attached && !floats.length ? floats : hashedFloats(cast);
+      audit.equal("integers", castFloats, [], seed, t, "every cast number is a safe integer");
+      audit.equal("integers", floats, [], seed, t, "every hashed world number is a safe integer");
+      for (const array of [cast.sideSlot, cast.sideSerial, cast.bookAt]) {
+        let dense = true;
+        for (let i = 0; i < array.length; i++) if (!(i in array)) dense = false;
+        audit.check("integers", dense, seed, t, "dense reference arrays", array, "no holes");
+      }
       for (let i = 0; i < 8; i += 1) {
         audit.check("budgets", cast.pool[i]! >= 0 && cast.pool[i]! <= poolStart[i]!, seed, t, `side ${Math.floor(i / 4)}, part ${i % 4}`, cast.pool[i], `[0,${poolStart[i]}]`);
         audit.equal("budgets", poolStart[i]! - cast.pool[i]!, spent[i], seed, t, `effective HP debited only to side ${Math.floor(i / 4)}, part ${i % 4}`);
@@ -304,53 +359,51 @@ function runLayout(seed: number, specs: Spec[], audit?: Audit, transform: (p: Po
         const lost = before[b.slot]!.hp - b.hp;
         audit.equal("budgets", lost, emitted.reduce((sum, e) => sum + (e.type === "hit" && e.beast.serial === b.serial ? e.amount : 0), 0), seed, t, `HP conservation, serial ${b.serial}`);
         const bits = volumesAt(cast, b.x, b.y, b.z, t);
-        audit.equal("volumes", bits, referenceVolumes(cast, b, t), seed, t, `independent geometry at current position, serial ${b.serial}`);
+        audit.equal("volumes", bits, referenceVolumes(cast, b, t, 0, trails), seed, t, `independent geometry at current position, serial ${b.serial}`);
       }
     }
     for (const entry of cast.book) {
       masks.set(entry.serial, entry.kinds);
       previousBook.set(entry.serial, { hits: entry.hits, last: entry.last });
     }
-    hashes.push(hashWorldHex(world));
+    if (compareHashes) hashes.push(hashWorldHex(world));
   }
   if (audit) audit.check("firstHit", hits.length > 0 && hits[0]![1] <= 1, seed, hits[0]?.[1] ?? -1, "first positive hit on a nonempty damageable layout", hits[0], "F0 or F1");
-  return { cast, hits, hashes, ticks: 285, positive: hits.length, count: beasts.length };
+  return { cast, hits, hashes, ticks, positive: hits.length, count: beasts.length };
 }
 
 describe("271b: independent numerical sweep (§9.2–9.6, §9.12 D)", () => {
   const audit = new Audit(), runs = new Map<number, Run>();
-  let elapsedMs = 0;
   beforeAll(async () => {
-    const start = performance.now();
     for (let seed = 1; seed <= 200; seed += 1) {
       runs.set(seed, runLayout(seed, specsFor(seed), audit));
       // The longer cast audit must let Vitest service worker RPCs between batches.
       if (seed % 10 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     }
-    elapsedMs = performance.now() - start;
-    console.info(`271b sweep: 200 seeds; ${[...runs.values()].reduce((n, r) => n + r.count, 0)} beasts; 55400 ticks F0–F276 + 1600 expiry ticks; ${elapsedMs.toFixed(1)} ms; violations ${JSON.stringify(Object.fromEntries(audit.counts))}`);
-  }, 120_000);
+    console.info(`271b sweep: 200 seeds; ${[...runs.values()].reduce((n, r) => n + r.count, 0)} beasts; 55400 ticks F0–F276 + 1600 expiry ticks; violations ${JSON.stringify(Object.fromEntries(audit.counts))}`);
+  });
 
   it("executes all 200 layouts through F276 and beyond, with non-vacuous hits of all three kinds", () => {
     expect(runs.size).toBe(200);
     expect([...runs.values()].every((r) => r.ticks === 285 && r.count >= 10 && r.count <= 60)).toBe(true);
     expect(new Set([...runs.values()].flatMap((r) => r.hits.map((h) => h[2])))).toEqual(new Set([1, 2, 4]));
-    expect(elapsedMs).toBeGreaterThan(0);
+    expect([...runs.values()].reduce((n, run) => n + run.ticks, 0)).toBe(57_000);
   });
   for (const invariant of INVARIANTS) it(`every tick: ${invariant}`, () => {
     expect(audit.issues.get(invariant) ?? [], `${audit.counts.get(invariant) ?? 0} violations (first eight shown)`).toEqual([]);
   });
 
   it("replays five spread-out random seeds with identical full-world hashes at every tick", () => {
-    for (const seed of [1, 37, 80, 149, 200]) {
+    for (const seed of replaySeeds) {
       const repeat = runLayout(seed, specsFor(seed));
+      expect(repeat.hashes).toHaveLength(285);
       expect(repeat.hashes, `seed ${seed}`).toEqual(runs.get(seed)!.hashes);
       expect(repeat.hits, `seed ${seed}`).toEqual(runs.get(seed)!.hits);
     }
   });
 
   it("mirrors 20 random even snapshots with unique lateral coordinates at exact integer tolerance", () => {
-    const seeds = [...runs.keys()].filter((seed) => specsFor(seed).length % 2 === 0).slice(0, 20);
+    const seeds = [...runs.keys()].filter((seed) => runs.get(seed)!.count % 2 === 0).slice(0, 20);
     expect(seeds).toHaveLength(20);
     for (const seed of seeds) {
       const a = runs.get(seed)!, b = runLayout(seed, specsFor(seed), undefined, (p) => ({ x: -p.x + 0, z: p.z }));
@@ -382,7 +435,7 @@ describe("271b: independent numerical sweep (§9.2–9.6, §9.12 D)", () => {
   });
 
   it("ignores ground gate labels in five random layouts", () => {
-    for (const seed of [1, 37, 80, 149, 200]) {
+    for (const seed of replaySeeds) {
       const changed = runLayout(seed, specsFor(seed), undefined, undefined, C, true), original = runs.get(seed)!;
       expect(changed.hits).toEqual(original.hits);
       expect(changed.cast.dragons).toEqual(original.cast.dragons);
@@ -416,8 +469,13 @@ describe("271b: exact phase and boundary probes", () => {
     advance(world, 2, [stepSkills]);
     const probes = [H, { x: cast.px, z: cast.pz }, ...cast.disc.filter((d) => d.on), ...cast.dragons.flatMap((d) => d.sx.map((x, i) => ({ x, z: d.sz[i]! })))];
     const heights = [0, 1.5 * M, 1.5 * M + 1, 2 * M, 2.5 * M - 1, 2.5 * M, 6 * M, 6 * M + 1];
+    const mismatches = [];
     for (const t of [-1, 0, 1, 2, 59, 60, 221, 222, 239, 240, 241, 275, 276, 277, 300]) {
-      for (const p of probes) for (const y of heights) expect(volumesAt(cast, p.x, y, p.z, t), `F${t}, (${p.x},${y},${p.z})`).toBe(referenceVolumes(cast, { ...p, y }, t));
+      for (const p of probes) for (const y of heights) {
+        const actual = volumesAt(cast, p.x, y, p.z, t);
+        const expected = referenceVolumes(cast, { ...p, y }, t);
+        if (!Object.is(actual, expected)) mismatches.push({ t, x: p.x, y, z: p.z, actual, expected });
+      }
       for (const d of cast.dragons) {
         const live = d.pass.flatMap((pass, i) => t < 240 && pass <= t && t <= pass + 36 ? [i] : []);
         const span = { first: 0, last: -1 }; liveSamples(d, t, span);
@@ -425,6 +483,7 @@ describe("271b: exact phase and boundary probes", () => {
         expect(headIndex(d, t)).toBe(lastPassed(d.pass, t));
       }
     }
+    expect(mismatches).toEqual([]);
   });
 
   it("sorts lateral ties by longitudinal coordinate then serial, including odd populations", () => {

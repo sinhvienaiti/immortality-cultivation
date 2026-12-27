@@ -21,7 +21,7 @@ export function menuIcon(doc: Document, name: string) {
 const legends = {
   review: ["enter Submit", "backspace Delete", "escape Close"],
   reviewPick: ["item-1 item-2 item-3 Choose", "escape Close"],
-  shop: ["left right Item", "up down Slot", "enter Buy/Place", "upgrade Upgrade", "sell Sell", "escape Close"],
+  shop: ["left right Item", "up down Slot", "enter Buy/place", "upgrade Upgrade", "sell Sell", "escape Close"],
   drawer: ["shop Keyboard shop"],
   pause: ["up down Select", "enter Open", "escape Resume"],
   confirm: ["enter Confirm", "escape Cancel"],

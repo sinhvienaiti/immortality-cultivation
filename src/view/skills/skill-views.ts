@@ -136,12 +136,12 @@ interface Inner { readonly ready: Promise<void>; clear(won?: boolean): void; dis
  * A view whose module, then files, arrive later; what comes before that is not
  * drawn. `use` gives the view's own calls; its `dispose` runs after the view's.
  */
-function loaded<M, T extends Inner>(load: () => Promise<M>, make: (module: M) => T, use: (inner: () => T | null) => Pick<SkillFx, "onEvent" | "frame"> & Partial<SkillFx>): SkillFx {
+function loaded<M, T extends Inner>(load: () => Promise<M>, make: (module: M) => T, use: (inner: () => T | null) => Pick<SkillFx, "onEvent" | "frame"> & Partial<SkillFx>, discard?: (module: M) => void): SkillFx {
   let inner: T | null = null, disposed = false;
   const own = use(() => inner);
   const base: SkillFx = {
     ready: load().then(async module => {
-      if (disposed) return;
+      if (disposed) { discard?.(module); return; }
       inner = make(module);
       await inner.ready;
     }),
@@ -236,7 +236,7 @@ function iceFx(host: SkillViewHost): SkillFx {
 }
 
 /** A lab module run as it is; its code and files arrive with the match. */
-function forgeFx(host: SkillViewHost, id: SkillId, look: () => Promise<import("./forge/view").ForgeLook>): SkillFx {
+function forgeFx(host: SkillViewHost, id: SkillId, look: () => Promise<import("./forge/view").ForgeLook & { discard?(): void }>): SkillFx {
   return loaded(() => Promise.all([import("./forge/view"), look()]).then(([view, look]) => ({ view, look })), m => new m.view.EchoedView(host, id, m.look), inner => ({
     get landed() { return inner()?.landed ?? false; },
     onEvent(event, world) { if (event.forge && !over(world)) inner()?.onEvent(event, world); },
@@ -245,7 +245,7 @@ function forgeFx(host: SkillViewHost, id: SkillId, look: () => Promise<import(".
     clear(won) { inner()?.clear(won); },
     playOut(world, info) { inner()?.playOut(world, info); },
     frameCamera(camera, world) { if (!over(world)) inner()?.frameCamera(camera); },
-  }));
+  }), m => m.look.discard?.());
 }
 
 /** Mirror Selves (forge/mirror-selves.ts): the selves stand beside the hero on the world's own axes; their casts are drawn by each skill's view. */
@@ -416,7 +416,7 @@ export const SKILL_VIEWS: Readonly<Record<SkillId, SkillView>> = {
     heroMove: "k5", heroClips: ["ult"], backdropTicks: 560, ownFx: true, kills: "own", hitTint: [.5, .6, .85],
     create: host => forgeFx(host, "thien-ha-tinh-ha", async () => {
       const { SwordGalaxyV6 } = await import("./forge/sword-galaxy-v6"), { FORGE } = await import("./forge/light-skill-kit"), ribbonTex = await new THREE.TextureLoader().loadAsync(FORGE + "tex/smoke_01.png");
-      return { light: "#dbeaff", jolt: [[0, 3, .12, 0], [0, 6, .14, 0]], make: (parent, page, base, reduced) => new SwordGalaxyV6(parent, {
+      return { discard: () => ribbonTex.dispose(), light: "#dbeaff", jolt: [[0, 3, .12, 0], [0, 6, .14, 0]], make: (parent, page, base, reduced) => new SwordGalaxyV6(parent, {
         ...page, ribbonTex, audio: { registerTakes() {}, playTake() {}, preDuck() {} }, targets: Object.assign(page.targets, { dieOver() {} }), pose() {}, launch() {}, blow() {},
         shake: (px, seconds, stop) => page.slam(stop ?? 0, px, seconds),
       }, base, reduced) };

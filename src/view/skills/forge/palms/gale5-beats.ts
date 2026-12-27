@@ -85,5 +85,7 @@ export class Beats {
     this.stars.count=this.count;this.stars.visible=this.count>0;
     this.stars.instanceMatrix.needsUpdate=this.brightness.needsUpdate=true;
   }
+  // The shade targets live outside the mesh tree released by ForgeView.
+  dispose() { for (const omen of this.omens) omen.dispose(); }
   clear(){for(const k of [...this.splinters,...this.last,...this.omens])k.clear();this.stars.visible=false;}
 }

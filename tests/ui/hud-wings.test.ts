@@ -97,7 +97,7 @@ describe("604 frameless wings", () => {
     expect(count.textContent).toBe("Talismans 1 / 4");
     expect(writes).toHaveBeenCalledTimes(2);
     expect(cells[0]!.getAttribute("aria-label")).toContain("type ");
-    expect(cells[0]!.getAttribute("aria-label")).not.toBe("Empty talisman place");
+    expect(cells[0]!.getAttribute("aria-label")).not.toBe("Empty talisman slot");
   });
   it("retains item label nodes while their cooldown changes", () => {
     const { world, host, frame } = setup("slots");

@@ -12,6 +12,7 @@ import { EVENT_RULES } from "../content/data/run-events";
  * world.heroes after each local step; heart keeps it local only.
  * Owner: Lane 2.
  */
+import { HABITS } from "../content/data/habits";
 import { PLAYER, TALISMAN_RULES } from "../content/rules";
 import type { LocalInput, LocalState, SimCommand, SimEvent, World } from "../content/types";
 import { mulDiv, pct } from "../sim/fixed";
@@ -40,6 +41,13 @@ function readWorld(local: LocalState, world: World): void {
   const guard = world.seats[local.seat]?.loadout.guard ?? "ward";
   for (const event of events) {
     switch (event.type) {
+      case "habit-tell":
+        // A successful counter buys back some of the risk of leaving firing range.
+        if (event.stage === "counter" && local.survival && !local.down && local.hp > 0) {
+          const recovery = mulDiv(local.hpMax, HABITS.rules[event.rule].recoverPm, 1000);
+          local.hp = Math.min(local.hpMax, local.hp + recovery);
+        }
+        break;
       case "hero-strike":
         if (event.seat === local.seat) {
           damagePlayer(local, event.hp, world, event.tick, false, event.species);

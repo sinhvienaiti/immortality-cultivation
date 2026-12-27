@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LETTER_AUDIO, LETTER_SOUNDS } from "../../src/audio/letter-effects";
 import { createSoundHooks, RecordedCardAudio, SilentMixer } from "../../src/audio/hooks";
@@ -76,7 +77,7 @@ describe("xa59 letter departure audio", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) })));
     let random = 0;
     const player = new RecordedCardAudio(() => ctx as unknown as AudioContext, undefined, () => random);
-    player.preload(); await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalled());
+    player.preload(); await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalled());
     const takes: { file: string; gain: number }[] = [];
     player.onTake = take => takes.push(take);
     for (let n = 0; n < 4; n++) { random = n / 4; player.play(LETTER_SOUNDS[0]!, { tag: "letter", duration: .17, gainDb: 0, offset: .025, fadeSeconds: .008 }); }

@@ -114,30 +114,46 @@ function splits(gl: THREE.WebGLRenderer, texture: THREE.Texture): boolean {
 }
 
 /** Uploads one texture behind the live game. The pixels, sampler and later updates are the ones initTexture would leave. */
-export async function uploadBehind(gl: THREE.WebGLRenderer, texture: THREE.Texture, share: Backstage = backstage): Promise<void> {
-  if (!texture.image) return;
+export async function uploadBehind(gl: THREE.WebGLRenderer, texture: THREE.Texture, share: Backstage = backstage, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || !texture.image) return;
   const held = gl.properties?.get(texture) as { __webglTexture?: WebGLTexture; __version?: number } | undefined;
   if (held?.__webglTexture && held.__version === texture.version) return;
   const image: unknown = texture.image;
   const made = await share.run(() => {
+    if (signal?.aborted) return;
     if (!gl.info || !gl.properties || !splits(gl, texture)) { gl.initTexture(texture); return "whole"; }
     const before = gl.info.memory.textures;
     texture.source.dataReady = false;
     try { gl.initTexture(texture); } finally { texture.source.dataReady = true; }
     return gl.info.memory.textures > before ? "empty" : "shared";
   });
+  if (!made) return;
   if (made === "empty") {
-    const bitmap = isElement(image) ? await decodeAside(image, texture.flipY) : null;
+    // Three already marked the sampler and Source current during the
+    // allocation. Invalidate both if a partial upload is interrupted.
+    let complete = false;
     try {
-      if (isElement(image) && !bitmap) await share.run(() => sendElement(gl, texture, image));
-      else await share.steps(fillTexture(gl, texture, share, bitmap ?? undefined));
-    } finally { bitmap?.close(); }
+      if (signal?.aborted) return;
+      const bitmap = isElement(image) ? await decodeAside(image, texture.flipY) : null;
+      try {
+        if (isElement(image) && !bitmap) await share.run(() => { if (!signal?.aborted) sendElement(gl, texture, image); });
+        else await share.steps((function* () {
+          const rows = fillTexture(gl, texture, share, bitmap ?? undefined);
+          while (!signal?.aborted) {
+            const step = rows.next();
+            if (step.done) return;
+            yield step.value;
+          }
+        })());
+        complete = !signal?.aborted;
+      } finally { bitmap?.close(); }
+    } finally { if (!complete) texture.needsUpdate = true; }
   }
-  if (!(texture as THREE.DataTexture).isDataTexture) onGpu.set(texture.source, pixels(texture));
+  if (!signal?.aborted && !(texture as THREE.DataTexture).isDataTexture) onGpu.set(texture.source, pixels(texture));
 }
 
 /** Uploads a set; the next pictures decode while the first ones are sent. */
-export async function uploadAllBehind(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>, share: Backstage = backstage): Promise<void> {
+export async function uploadAllBehind(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>, share: Backstage = backstage, signal?: AbortSignal): Promise<void> {
   const rest = [...new Set(textures)];
-  await Promise.all(Array.from({ length: 3 }, async () => { for (let next = rest.shift(); next; next = rest.shift()) await uploadBehind(gl, next, share); }));
+  await Promise.all(Array.from({ length: 3 }, async () => { for (let next = rest.shift(); next && !signal?.aborted; next = rest.shift()) await uploadBehind(gl, next, share, signal); }));
 }

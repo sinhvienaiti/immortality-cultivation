@@ -59,8 +59,10 @@ export class ElementAir {
             float al = mass * uAir.x * .74 * (1. - .55 * smoothstep(.7, 1.8, peak)); c = mix(c, cloud, al);
             // Light of the element on everything near it.
             c += uAirHot * uAir.z * exp(-r * r * 9.) * .050 * (1. - smoothstep(.4, 1.3, peak));
-            vec2 drift = vec2(.045, uAirHow.y); float bits = airBits(vUv * vec2(uAspect, 1.) + uAir.w, 13., t, .10, drift) + .8 * airBits(vUv * vec2(uAspect, 1.) + 3.7 + uAir.w, 22., t, .12, drift * 1.4);
-            c += uAirHot * bits * uAirHow.x * uAir.x * (.22 + .78 * rim + .6 * front) * 1.9;
+            if (uAirHow.x != 0.) {
+              vec2 drift = vec2(.045, uAirHow.y); float bits = airBits(vUv * vec2(uAspect, 1.) + uAir.w, 13., t, .10, drift) + .8 * airBits(vUv * vec2(uAspect, 1.) + 3.7 + uAir.w, 22., t, .12, drift * 1.4);
+              c += uAirHot * bits * uAirHow.x * uAir.x * (.22 + .78 * rim + .6 * front) * 1.9;
+            }
           }
           ` + end);
     material.needsUpdate = true;

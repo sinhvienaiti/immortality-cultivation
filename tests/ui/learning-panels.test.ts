@@ -81,7 +81,7 @@ describe("Sổ Từ and the IME banner (canon §17, §5.2)", () => {
   });
 
   it("says how to switch to English typing per platform", () => {
-    expect(imeHint("other").how).toContain("Unikey");
+    expect(imeHint("other").how).toContain("UniKey");
     expect(imeHint("mac").how).toContain("ABC");
   });
 });

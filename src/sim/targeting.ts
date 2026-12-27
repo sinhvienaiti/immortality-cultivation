@@ -129,13 +129,13 @@ export function nearestToHeart(world: World, from: PointU, rangeU: number): Beas
 }
 
 /** Nearest to this seat's hero, among live beasts in range of the attack origin. */
-export function nearestToHero(world: World, seat: number, from: PointU, rangeU: number): BeastState | null {
+export function nearestToHero(world: World, seat: number, from: PointU, rangeU?: number): BeastState | null {
   const hero = world.heroes?.[world.seats.findIndex((item) => item.seat === seat)];
   if (!hero) return null;
   let best: BeastState | null = null;
   let bestDist = 0;
   for (const beast of world.beasts.list) {
-    if (!beast.alive || !within(beast.x, beast.z, from.x, from.z, rangeU)) continue;
+    if (!beast.alive || (rangeU !== undefined && !within(beast.x, beast.z, from.x, from.z, rangeU))) continue;
     const d = dist2(beast.x, beast.z, hero.x, hero.z);
     if (nearer(beast, d, best, bestDist)) {
       best = beast;

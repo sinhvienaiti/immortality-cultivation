@@ -304,7 +304,7 @@ describe("647g presenter", () => {
     expect(labelWrites).not.toHaveBeenCalled();
     beast.telegraph = -1; beast.attackAt = -1;
     presenter.frame(world, info);
-    expect(button.title).toBe("View 1 offscreen elite group");
+    expect(button.title).toBe("View offscreen elite group: 1");
     expect(button.getAttribute("aria-label")).toBe(button.title);
     expect(labelWrites).toHaveBeenCalledTimes(1);
     addBeast(world, "phong-lang", { x: 15, z: -18 });

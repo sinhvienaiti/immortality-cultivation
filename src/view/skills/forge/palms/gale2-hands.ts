@@ -1,3 +1,4 @@
+import { forMatch } from "../../../match-resources";
 // Source: captures/tu-tien/van-phong-chuong-DUYET-r6-src/gale2-hands.ts sha256 6d1688203616 (26/12/2026, approved r6).
 // Source: Như Lai r6. Bake three articulated states once and interpolate per instance.
 import { gameImages } from "../../../game-assets";
@@ -8,9 +9,9 @@ export const NOISE_GLSL = /* glsl */ `uniform sampler2D uGrain; float n1(vec2 p)
 let grain: THREE.DataTexture | null = null;
 /** Smooth noise that repeats after 64 cells. */
 export function grainMap() {
-  if (grain) return grain; const S = 512, C = 64, d = new Uint8Array(S * S), r = Float32Array.from({ length: C * C }, (_, i) => { const s = Math.sin(i * 78.233 + 1.3) * 43758.5453; return s - Math.floor(s); }), s = (t: number) => t * t * (3 - 2 * t);
+  if (grain) return forMatch(grain); const S = 512, C = 64, d = new Uint8Array(S * S), r = Float32Array.from({ length: C * C }, (_, i) => { const s = Math.sin(i * 78.233 + 1.3) * 43758.5453; return s - Math.floor(s); }), s = (t: number) => t * t * (3 - 2 * t);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const u = x * C / S, v = y * C / S, i = Math.floor(u), j = Math.floor(v), a = s(u - i), b = s(v - j), at = (p: number, q: number) => r[((q + C) % C) * C + ((p + C) % C)]!; d[y * S + x] = 255 * ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b); }
-  grain = new THREE.DataTexture(d, S, S, THREE.RedFormat); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.minFilter = grain.magFilter = THREE.LinearFilter; grain.needsUpdate = true; return grain;
+  grain = new THREE.DataTexture(d, S, S, THREE.RedFormat); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.minFilter = grain.magFilter = THREE.LinearFilter; grain.needsUpdate = true; return forMatch(grain);
 }
 /** Half width of the outline map, in lengths of the hand. */
 export const SPAN = 1.0;

@@ -118,17 +118,17 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
   const node = (tag: string, cls: string, text = "") => { const n = doc.createElement(tag); n.className = "ic-run-cards__" + cls; n.textContent = text; return n; };
   const root = doc.createElement("section");
   root.className = "ic-run-cards"; root.dataset.ui = "run-cards"; root.hidden = true;
-  root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Choose a wave card");
+  root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Choose a card");
   const sheet = doc.createElement("style"); sheet.textContent = CSS; root.append(sheet);
   const header = node("header", "header");
-  const heading = node("h2", "heading", "Choose your blessing");
-  const hint = node("p", "hint", "Type a word to claim its card · Click to inspect");
+  const heading = node("h2", "heading", "Choose a card");
+  const hint = node("p", "hint", "Type a word to take its card. Click to listen.");
   const footer = node("div", "footer");
   const commands = node("div", "commands");
   const renew = node("span", "renew"); const pass = node("span", "pass");
   const renewWord = doc.createElement("kbd"); renewWord.textContent = "renew";
   const passWord = doc.createElement("kbd"); passWord.textContent = "pass";
-  renew.append(renewWord, doc.createTextNode(" · free")); pass.append(passWord, doc.createTextNode(` · +${CARDS_RULES.passLinhSa} gold`));
+  renew.append(renewWord, doc.createTextNode(" · free")); pass.append(passWord, doc.createTextNode(` · +${CARDS_RULES.passLinhSa} Gold`));
   commands.append(renew, pass);
   const buffer = node("div", "buffer"); buffer.setAttribute("role", "status"); buffer.setAttribute("aria-live", "polite");
   header.append(heading, hint); footer.append(commands, buffer); root.append(header, footer); host.append(root);
@@ -283,7 +283,7 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
         renderedKey = input.key; highlighted = -1; lastLayout = "";
         root.tabIndex = -1;
         root.focus?.({preventScroll:true});
-        hint.textContent = `${offer.pick} / 6 · Type a word to claim its card · Click to inspect`;
+        hint.textContent = `${offer.pick} / 6 · Type a word to take its card. Click to listen.`;
       }
       const win = doc.defaultView;
       const width = win?.innerWidth ?? 1280, height = win?.innerHeight ?? 720;
@@ -313,11 +313,11 @@ export function createRunCards(host: HTMLElement, send: CommandSink, options: Ru
       });
       if (root.dataset.reduced !== String(reduced)) root.dataset.reduced = String(reduced);
       const renewState = cardRenewState(world);
-      const price = ` · ${renewState.available ? renewState.cost === 0 ? "free" : renewState.cost + " gold" : "limit reached"}`;
+      const price = ` · ${renewState.available ? renewState.cost === 0 ? "free" : renewState.cost + " Gold" : "limit reached"}`;
       if (renew.lastChild!.textContent !== price) renew.lastChild!.textContent = price;
       renew.classList.toggle("ic-run-cards__disabled", !renewState.available || !renewState.affordable);
       const locked = input.locked(world.tick);
-      const status = locked ? "Revealing…" : input.buffer || "Backspace to erase · Esc to clear";
+      const status = locked ? "Opening…" : input.buffer || "Backspace to erase · Esc to clear";
       if (buffer.textContent !== status) buffer.textContent = status;
       buffer.classList.toggle("ic-run-cards__error", world.tick - mistakeAt < 24);
     },

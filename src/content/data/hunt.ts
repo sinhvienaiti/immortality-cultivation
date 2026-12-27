@@ -7,9 +7,9 @@ export const KING_HUNT = {
   ],
   text: {
     name: "King Hunt", goal: "Defeat both kings.", title: "Unbroken Hunt",
-    bonus: "Defeat both kings on your first attempt.", kings: ["Xiangliu", "Ironback Wolf King"],
+    bonus: "Defeat both kings on your first attempt.", kings: ["Xiangliu", "Thiết Bối Lang Vương"],
     tips: ["Watch for the bite and move out of the marked circle.", "Dodge the charge and break the king’s stance."],
-    next: "Continue hunt", retry: "Retry this king", practice: "Practice on Relaxed", restart: "Start a new hunt",
+    next: "Continue hunt", retry: "Retry this king", practice: "Practice on Relax", restart: "Start a new hunt",
     fresh: "Fresh start with full health and a new hand.", passed: "Both kings defeated", cleared: "King defeated",
     attacks: {
       "vuong-vo-xe": "Rending Claws", "vuong-thiet-boi-xung": "Ironback Charge",

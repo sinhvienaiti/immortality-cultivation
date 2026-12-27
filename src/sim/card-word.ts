@@ -243,7 +243,7 @@ export function stepCardEffects(world: World): void {
       if (!beast) continue;
       while (world.tick >= burn.next && burn.next <= burn.until) {
         burn.next += 60;
-        damageBeast(world, beast, burn.amount, "typed", { seat: burn.seat, source: "slot2", grade: null, card: burn.word, cardSecondary: true });
+        damageBeast(world, beast, burn.amount, "typed", { seat: burn.seat, source: "slot2", grade: null, card: burn.word, cardSecondary: true, dot: true });
       }
       if (beast.alive && burn.next <= burn.until) cards.burns[keep++] = burn;
     }
