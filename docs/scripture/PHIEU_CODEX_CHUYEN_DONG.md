@@ -1,6 +1,6 @@
 # Phiếu giao Codex · Lãng khách mũ rơm ra đòn theo phím
 
-Giao 01/01/2027. Làm trọn từ đầu tới cuối, không dừng giữa chừng để hỏi. Thư mục làm việc: gốc worktree. Game: `games/immortality-cultivation` (viết tắt G).
+Giao 01/01/2027, chạy `gpt-6.3-astra` mức high (chủ dự án: "nhớ giao cho codex mức astra 6.3 high để xử lý code và logic đấy"). Làm trọn từ đầu tới cuối, không dừng giữa chừng để hỏi. Thư mục làm việc: gốc worktree. Game: `games/immortality-cultivation` (viết tắt G).
 
 ## Chủ dự án muốn
 - "tôi cần chuyển động mượt mà, cần vẽ 1 nhân vật 2d và xử lý animation thật tốt chứ k thể chỉ làm mấy độc tác cứng đơ như vậy"
@@ -14,14 +14,15 @@ Giao 01/01/2027. Làm trọn từ đầu tới cuối, không dừng giữa ch�
 Chỉ `G/scripts/scripture/swordsman/`, `G/tests/scripture/`, `G/docs/scripture/` và `G/tmp/shots/scripture/kiem-khach/`. Không sửa `src/kit`, không thêm thư viện, không git, không đưa ảnh vào thư mục có git theo dõi. Ghi chú trong mã bằng tiếng Anh, ngắn.
 Node: `D:\_tools\node-v24.11.0-win-x64\node.exe`. Chrome và WSL KHÔNG chạy được trong hộp cát của bạn: đừng thử nhiều lần, hãy tự dựng ảnh bằng Node (việc 3).
 
-## Việc 1 · Vẽ mảnh
+## Việc 1 · Vẽ mảnh · ĐÃ XONG 01/01/2027
+Năm tờ đã vẽ và đã xem từng tờ (5 trên 10 lượt). Không vẽ lại từ đầu; mở xem để đặt khớp. Chỉ vẽ lại một tờ khi có lỗi nặng làm hỏng chuyển động, tối đa 5 lượt còn lại.
 Làm theo `G/docs/scripture/PHIEU_VE_MANH_ROI.md` (đã soát), nộp vào `G/tmp/shots/scripture/kiem-khach/manh/`. Mở xem từng tờ. Đủ 10 lượt thì dùng tờ tốt nhất.
 
 ## Việc 2 · Tách và gom ảnh
 Viết `swordsman/atlas.mjs` (Node thuần, tự đọc và ghi PNG bằng `node:zlib`): tách nền xanh có mép mềm, khử ám xanh, cắt từng mảnh, thu nhỏ còn khoảng 640 px cho cả người, gom vào một ảnh `tmp/…/manh/atlas.png` và `atlas.json` (ô, khớp gắn, chiều dài xương). Khớp gắn đặt tay sau khi nhìn từng mảnh.
 
 ## Việc 3 · Bộ dựng hình
-`swordsman/motion.js` đã viết sẵn nhưng CHƯA CHẠY LẦN NÀO: tìm và sửa lỗi của nó trước, giữ ý tưởng của nó:
+`swordsman/motion.js` đã viết sẵn nhưng CHƯA CHẠY LẦN NÀO: tìm và sửa lỗi của nó trước, giữ ý tưởng của nó. Ba lỗi lượt trước đã nghi: chọn combo bằng số ngẫu nhiên không gieo mầm nên không lặp lại được phép kiểm; góc kiếm lệch một vòng khi đổi trạng thái; việc thu kiếm phụ thuộc bước khung hình. Ý tưởng:
 - Combo là một đường cong liền qua lấy đà, chạm, đà dư. Mỗi phím đẩy đích đi một nhịp, lò xo tắt dần tới hạn kéo đầu phát theo. Giữa hai phím, người nằm ở thế lấy đà của nhịp sau, nên bấm là bung ngay.
 - Hông đi trước, rồi ngực, tay, lưỡi kiếm (`LEAD`). Đổi trạng thái thì phần lệch cũ tan dần, không cắt.
 - `chain` trống phím cách thì ra `finish`; từ nghỉ ra đòn bằng `draw` (rút kiếm khỏi vỏ).
