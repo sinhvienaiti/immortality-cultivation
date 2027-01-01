@@ -41,3 +41,10 @@ Hình que cứng vì mỗi phím nhảy sang một thế, không lấy đà, kh�
 
 ## Thứ tự
 Chọn dạng → hai tranh để chọn nhân vật → tách lớp → một combo và bốn trạng thái trong trang thử → bạn gõ thử → mới làm các combo còn lại.
+
+## Chọn và tranh lượt 1 · 01/01/2027
+- Chủ dự án chọn dạng 2, chê bảng sơ đồ "màu mè quá": "nên làm kiếm khách dạng hắc ám, đội nón, lùn vừa, nhìn hay hay chứ đừng làm kiếm khách dạng nghiêm trang quá".
+- Mô tả chốt: "kiếm khách đội mũ rơm hơi rách, có kiếm bên hông, áo dạng nhật ngày xưa, có thêm áo choàng ngoài cũng được, bộ đồ thì hơi tối màu". Kiểu Nhật xưa thay hướng kiếm khách mực cổ trang Trung Hoa.
+- Codex vẽ 4 bản theo [PHIEU_VE_KIEM_KHACH.md](PHIEU_VE_KIEM_KHACH.md), ở `tmp/shots/scripture/kiem-khach/ve-1/` (không vào git): a1, a2 hất vành mũ; b1, b2 sắp rút kiếm; a1, b1 đơn sắc, a2, b2 mũ rơm xỉn.
+- Claude soi: a1, b1 đúng tỉ lệ lùn vừa và lém nhất; a2, b2 đầu nhỏ hơn. Lỗi phải sửa ở bản chốt: bàn tay cạnh chuôi của a1 chỉ thấy ba ngón, chuôi khuất sau tay; viền sáng của a1, b1 dày ở nền đêm, a2, b2 thiếu viền. Cả bốn chưa chấm mù.
+- Đề nghị: người của a1, màu mũ rơm của a2.
