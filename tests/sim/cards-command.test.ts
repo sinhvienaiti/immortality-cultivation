@@ -171,7 +171,7 @@ describe("card turn and command (552)", () => {
     expect(world.cards!.owned).toEqual([offer.ids[0]]);
   });
 
-  it.each(["balanced", "relax", "learn"] as const)("holds all break ticks and rejects continue for %s", (preset) => {
+  it.each(["balanced", "challenge", "relax", "learn"] as const)("holds all break ticks and rejects continue during a card offer for %s", (preset) => {
     const world = setup({ preset });
     endWave(world);
     const left = world.phaseEndsAt - world.tick;
@@ -184,6 +184,22 @@ describe("card turn and command (552)", () => {
     card(world, "pass");
     step(world);
     expect(world.phaseEndsAt - world.tick).toBe(left - 1);
+  });
+
+  it("keeps wave pay, picked card and review pay when skipping a long Survival break", () => {
+    const w = setup({ preset: "balanced" });
+    endWave(w);
+    expect(w.phaseEndsAt - w.tick).toBe(28 * 60);
+    const chosen = w.cardOffer!.ids[0]!;
+    card(w, chosen);
+    applyCommand(w, { type: "review-card", seat: 0, wordId: "river", correct: true });
+    expect(w.economy.paidWaveEnds).toBeGreaterThan(0);
+    expect(w.economy.reviewPaid).toBe(1);
+    const wallet = w.economy.wallets[0]!.linhSa;
+    applyCommand(w, { type: "continue" });
+    expect(w.phase).toBe("warning");
+    expect(w.cards!.owned).toContain(chosen);
+    expect(w.economy.wallets[0]!.linhSa).toBe(wallet);
   });
 
   it("opens wave 6 in the boss lull while beasts remain alive, then resumes that lull", () => {
@@ -313,5 +329,5 @@ describe("card turn and command (552)", () => {
     expect(world.cards!.owned).toHaveLength(1);
     expect(world.cards!.renewsTotal).toBe(1);
     expect(world.cardOffer).toBeUndefined();
-  }, 60_000);
+  });
 });

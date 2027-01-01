@@ -9,6 +9,7 @@
  * boss after `fake.bossTicks`); nothing else fights. Counters in `fake` record
  * what the world asked of the other lanes. Not a test file (no .test.ts).
  */
+import { vi } from "vitest";
 import { BOSS, ELITES, PRESETS, beastHp } from "../../src/content/rules";
 import type {
   BeastState,
@@ -348,9 +349,11 @@ export const consumableData = () => ({
   } satisfies Record<ConsumableId, ConsumableDef>,
 });
 
-export const schoolData = () => ({
+/** The real rows follow the fake one: skill-registry.ts builds its table from them on import. */
+export const schoolData = async () => ({
   SCHOOL_KIEM: [
     { id: "kiem-auto", school: "kiem", slot: "auto", name: "Phi Kiếm", cooldownMs: 1200, castStyle: "move", effect: { kind: "auto", everyMs: 1200, w100: 25, rangeMm: 10_000, hitTick: 18 } },
+    ...(await vi.importActual<typeof import("../../src/content/data/school-kiem")>("../../src/content/data/school-kiem")).SCHOOL_KIEM,
   ] satisfies SkillDef[],
   TAM_PHAP: {
     "kiem-tam": { id: "kiem-tam", name: "Kiếm Tâm", kind: "S" },

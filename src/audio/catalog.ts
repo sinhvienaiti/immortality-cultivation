@@ -207,7 +207,7 @@ const BASE_SOUNDS: readonly SoundCard[] = [
 
 /** A card by id (undefined when the catalogue has no such id). */
 export function soundCard(id: string): SoundCard | undefined {
-  return SOUNDS.find((entry) => entry.id === id) ?? BACKLOG_SOUNDS.find((entry) => entry.id === id);
+  return SOUNDS.find((entry) => entry.id === id) ?? backlogCard(id) ?? actionById.get(id) ?? menuById.get(id) ?? reviewById.get(id);
 }
 
 
@@ -352,11 +352,26 @@ const BACKLOG_DEFS = {
   "world-wave-clear": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-clear-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
   "world-wave-warning": {"files":["/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-1.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-2.ogg","/assets/immortality-cultivation/audio/sfx/backlog/world-wave-warning-3.ogg"],"lengthMs":1200,"bus":"enemies","major":false},
 } as const;
-export const BACKLOG_SOUNDS: readonly SoundCard[] = Object.entries(BACKLOG_DEFS).map(([id, e]) => ({
+// Recorded combat feedback. Keep it in the existing preload and voice budget.
+function combatTake(id: string, purpose: string, shape: [string, string, string, string],
+  lengthMs: number, gainDb: number, count: 2 | 3): SoundCard {
+  return {
+    ...card(id, purpose, shape, count === 2 ? "large" : "small", lengthMs, "warnings", 2),
+    silent: false, gainDb, pitch: [.98, 1.02],
+    files: Array.from({ length: count }, (_, i) => `/assets/immortality-cultivation/audio/sfx/xs16/${id}-${i + 1}.ogg`),
+  };
+}
+const COMBAT_TAKES = [
+  combatTake("hero-hit", "Mất máu", ["—", "lưỡi chạm", "thân chịu lực", "tắt nhanh"], 420, -7, 3),
+  combatTake("hero-block", "Khiên đỡ trọn", ["—", "đỡ đòn", "khí nứt", "rung tắt"], 620, -7, 3),
+  combatTake("hero-down", "Gục", ["—", "khí vỡ", "rơi xuống đá", "ánh khí tắt dần"], 2100, -4, 2),
+  combatTake("world-defeat", "Thua trận", ["trận rạn", "đá vỡ", "khí tàn", "vọng xa"], 3500, -3, 2),
+];
+export const BACKLOG_SOUNDS: readonly SoundCard[] = [...COMBAT_TAKES, ...Object.entries(BACKLOG_DEFS).map(([id, e]): SoundCard => ({
   id, purpose: "Existing recording " + id, shape: { prepare: "recorded onset", attack: "action contact", body: "recorded material", tail: "recorded decay" },
   size: e.major ? "huge" : id.startsWith("foe-boss") ? "large" : /^foe-(elite|captain)/.test(id) ? "medium" : "small", lengthMs: e.lengthMs, bus: e.bus, priority: e.major || e.bus === "warnings" || /^foe-(boss|captain)/.test(id) ? 2 : id.startsWith("foe-elite") ? 3 : 5,
   milestone: "M0a", silent: false, files: e.files, gainDb: e.major ? -3 : id.startsWith("foe-boss") ? -7 : -5,
-}));
+}))];
 export const backlogCard = (id: string): SoundCard | undefined => BACKLOG_SOUNDS.find(c => c.id === id);
 export const backlogMajor = (id: string): boolean => BACKLOG_DEFS[id as keyof typeof BACKLOG_DEFS]?.major ?? false;
 // xa25 end
@@ -370,7 +385,7 @@ export const BACKLOG_WIRING: Readonly<Record<string, { source: string; tier: num
   "kiem-ward-block": { source: "component:impact-spirit", tier: 3, gainDb: -10 },
   "kiem-dash": { source: "component:cast-wind", tier: 2, gainDb: -12 },
   "kiem-zone": { source: "component:cast", tier: 4, gainDb: -6 },
-  "kiem-ultimate": { source: "component:impact-spirit", tier: 6, gainDb: -2 },
+  "kiem-ultimate": { source: "component:impact-spirit", tier: 6, gainDb: 2 },
   "heart-hit": { source: "component:impact-stone-earth", tier: 3, gainDb: -10 },
   "still-mind-layer-1": { source: "proc-shield", tier: 2, gainDb: -13 },
   "still-mind-layer-2": { source: "proc-shield", tier: 2, gainDb: -11 },
@@ -418,3 +433,72 @@ export const CALLOUT_SOUNDS: readonly SoundCard[] = [
 /** Which callout may cut a sounding one: higher rank wins, equal or lower is dropped. */
 export const CALLOUT_RANK: Readonly<Record<string, number>> = { "callout-k1": 1, "callout-dash": 2, "callout-ult": 3, "callout-twin": 3 };
 export const calloutCard = (id: string): SoundCard | undefined => CALLOUT_SOUNDS.find(card => card.id === id);
+
+// Secondary uses share already decoded sources, without changing their original cards.
+function action(id: string, source: string, purpose: string, gainDb: number, bus: AudioBus, priority: SoundCard["priority"]): SoundCard {
+  const base = BASE_SOUNDS.find(c => c.id === source) ?? componentCard(source);
+  if (!base?.files || base.files.length < 2) throw new Error("Missing action takes: " + id);
+  return { ...base, id, purpose, bus, priority, gainDb, files: base.files.slice(0, 3) };
+}
+const actionById = new Map([
+  action("talisman-spent", "component:world-close-light", "Dùng hết bùa", -12, "self", 4),
+  action("talisman-fade", "component:world-close-wind", "Bùa tan trên đất", -18, "world", 6),
+  action("sword-splash", "component:impact-spirit", "Kiếm nổ lan", -13, "self", 5),
+  action("foe-drain", "component:cast-void", "Tiêu hao chân nguyên", -9, "enemies", 3),
+  action("foe-relay", "component:cast-wind", "Truyền tốc độ cho đàn", -11, "enemies", 4),
+  action("foe-tunnel", "component:impact-stone-earth", "Độn thổ", -10, "enemies", 4),
+  action("item-heal", "proc-heal", "Hồi máu", -8, "self", 4),
+  action("item-guard", "proc-shield", "Dựng khiên", -8, "self", 4),
+  action("foe-guard", "proc-shield", "Quái dựng giáp", -12, "enemies", 4),
+  action("item-blast", "component:impact-spirit-thunder", "Lôi Hoả Phù nổ", -7, "self", 3),
+  action("portal-open", "component:cast-dark", "Cổng quái mở", -17, "world", 6),
+  action("hero-revive", "component:cast-light", "Hồi sinh", -6, "warnings", 2),
+].map(c => [c.id, c]));
+
+// Paper and ink menus. Keep the canon groups and the generated backlog intact.
+// Two edited Firefly takes per action, matched at −20 LUFS-M before the UI trim.
+function menu(name: string, purpose: string, attack: string, body: string, tail: string,
+  lengthMs: number, gainDb: number, cooldownMs: number, priority: SoundCard["priority"] = 5) {
+  return {
+    ...card("menu-" + name, purpose, ["—", attack, body, tail], "tiny", lengthMs, "ui", priority),
+    silent: false, gainDb, cooldownMs, pitch: [.985, 1.015] as const,
+    files: [1, 2].map(n => `/assets/immortality-cultivation/audio/sfx/xs13/${name}-${n}.ogg`),
+  };
+}
+
+export const MENU_SOUNDS = {
+  hover: menu("hover", "Trỏ qua mục", "đầu bút", "lướt lụa", "tan rất khẽ", 82, -19, 150, 6),
+  "main-tab": menu("main-tab", "Đổi tab chính", "mép giấy", "giấy trượt ngang", "thẻ nằm xuống", 194, -8, 200),
+  "sub-tab": menu("sub-tab", "Đổi tab phụ", "bút quét", "tre chạm nhẹ", "lụa tắt", 112, -9.5, 120),
+  select: menu("select", "Chọn ô", "thẻ đáp", "ngọc chạm", "ngân gọn", 122, -9, 130),
+  open: menu("open", "Mở màn", "giấy bật", "lụa mở", "ngọc ngân lên", 238, -7.5, 250),
+  close: menu("close", "Đóng màn", "lụa cuộn", "giấy khép", "mép thẻ hạ", 194, -8, 200),
+  buy: menu("buy", "Mua món", "tiền ngọc", "chạm khay", "lụa lắng", 196, -7, 210, 4),
+  upgrade: menu("upgrade", "Nâng bậc", "ngọc chạm", "pha lê dâng", "ngân sáng", 240, -7, 250, 4),
+  sell: menu("sell", "Bán món", "thẻ gỗ", "trượt khỏi khay", "lụa rút", 187, -8, 200, 4),
+  insufficient: menu("insufficient", "Không đủ tiền", "gỗ chặn", "nhịp sau hạ", "bút dừng", 176, -8, 300, 4),
+  adjust: menu("adjust", "Chỉnh giá trị", "nấc tre", "bút dịch", "tắt gọn", 81, -10, 95),
+  equip: menu("equip", "Trang bị chiêu", "bút lướt", "thẻ vào ô", "ấn ngọc ngân", 216, -7.5, 230, 4),
+} as const;
+export type MenuSound = keyof typeof MENU_SOUNDS;
+const menuById = new Map<string, SoundCard>(Object.values(MENU_SOUNDS).map(entry => [entry.id, entry]));
+
+// Review lives in the match mixer, even while the break clock is stopped.
+function review<T extends string>(name: T, purpose: string, attack: string, body: string, tail: string,
+  lengthMs: number, gainDb: number, priority: SoundCard["priority"]) {
+  const id = `review-${name}` as const;
+  return {
+    ...card(id, purpose, ["—", attack, body, tail], "small", lengthMs, "ui", priority),
+    id, silent: false, gainDb, pitch: [1, 1] as const,
+    files: [1, 2].map(n => `/assets/immortality-cultivation/audio/sfx/xs14/${name}-${n}.ogg`),
+  };
+}
+export const REVIEW_SOUNDS = [
+  review("open", "Mở nắp lưu ly", "ngọc chạm", "pha lê dâng", "ngân trong", 1080, -8, 4),
+  review("idle", "Châu nghỉ", "gió nhẹ", "ánh ngọc rung", "lấp lánh xa", 2150, -23, 6),
+  review("right", "Trả lời đúng", "chuông ngọc", "châu bừng", "cánh sen đáp", 790, -7, 3),
+  review("wrong", "Ôn lại từ", "chạm nhẹ", "lụa khẽ lướt", "ngọc dịu xuống", 480, -12, 4),
+  review("complete", "Xong ba câu", "ngọc chạm", "chuông mở rộng", "sáng dần rồi tan", 900, -6, 3),
+  review("close", "Nắp khép", "mép ngọc chạm", "khớp cài", "lụa lắng", 360, -9, 4),
+] as const;
+const reviewById = new Map<string, SoundCard>(REVIEW_SOUNDS.map(entry => [entry.id, entry]));

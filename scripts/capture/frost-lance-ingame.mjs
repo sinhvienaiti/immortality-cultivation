@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { clockSource, closeProcess, createCapture, createStepper, key, run, sleep } from "./lib/capture-core.mjs";
+import { FOUR, clockSource, closeProcess, createCapture, createStepper, key, run, sleep } from "./lib/capture-core.mjs";
 import { navigateCapture } from "./capture-preflight.mjs";
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"../..");
 const repo=resolve(root,"../.."), reviewRoot=resolve(repo,"../typing-game-review");
@@ -46,14 +46,13 @@ async function until(expression,{virtual=true,maxFrames=3600,timeoutMs=90000}={}
  throw new Error("Capture condition timed out: "+expression+"; "+JSON.stringify(await evaluate("window.__ic?.state()")));
 }
 async function boot(mode,virtual){
- await navigateCapture(capture,`${base}/?debug=1${mode==="survival"?"&mode=survival":""}&wpm=35&seed=1`);
+ await navigateCapture(capture,`${base}/?debug=1${mode==="survival"?"&mode=survival":""}&wpm=35&seed=1&four=${FOUR}`);
  await send("Page.bringToFront");
  // Lift the start/focus veil through an actual pointer gesture.
  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:960,y:540,button:"left",clickCount:1});
  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:960,y:540,button:"left",clickCount:1});
  await until("window.__ic.state().phase === 'prep' && !window.__ic.state().paused",{virtual});
- await click("[...document.querySelectorAll('.ic-slot4-choice button')].find(n=>n.textContent.includes('Frost Lance'))");
- await until("window.__ic.world().seats[0].loadout.slot4 === 'frost-lance'",{virtual});
+ await until("window.__ic.world().seats[0].loadout.skills?.[2] === 'frost-lance'",{virtual});
  // Give the prep-time texture uploads and compilation real time to finish.
  await sleep(3500);if(virtual)await tick(3);
  const gpu=await evaluate("window.__ic.state().gpu");

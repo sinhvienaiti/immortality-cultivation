@@ -4,9 +4,14 @@
  * Both gates share its mouth. The flow pulls strings inside the S-shaped boundary.
  * Six waves and the live cap are unchanged (387c owns those).
  */
+import { BLUESTONE, passStages } from "./bluestone";
 import { FIELD, FORMATION, STAGE_M0A } from "../rules";
 import { unitPm } from "../../sim/fixed";
-import type { PointMm, StageDef } from "../types";
+import type { MatchMode, PointMm, StageDef } from "../types";
+import { DAILY_TRIAL, TWIN_TIDE, type ShortActivity } from "./short-modes";
+import { WORD_GARDEN } from "./garden";
+import { KING_HUNT, type HuntActivity, type HuntLeg } from "./hunt";
+import { HIDDEN_PATHS, pathRoom, type PathActivity } from "./paths";
 import { M0A_WAVES } from "./waves";
 
 /** Catmull-Rom, step 0.1, rounded to 10 mm; adjacent duplicates removed offline. */
@@ -115,4 +120,75 @@ export const THANH_THACH_AI: StageDef = {
   liveCap: STAGE_M0A.liveCap,
 };
 
-export const STAGES: Readonly<Record<string, StageDef>> = { [THANH_THACH_AI.id]: THANH_THACH_AI };
+/** Activities reuse a simulation rule. Their stage id and rule identify them in v1 replays. */
+export interface ModeDefinition {
+  readonly id: string;
+  readonly rules: MatchMode;
+  readonly arena?: "open" | "fan";
+  readonly spawn?: "front" | "ring";
+  /** The ordered wave list defines length (each wave carries durationMs) and the stage supplies the boss. */
+  readonly stage: StageDef;
+  readonly reward: "harvest" | "none";
+  readonly seed: "random" | "utc" | number;
+  readonly goal?: typeof DAILY_TRIAL | typeof TWIN_TIDE;
+  readonly oddStage?: StageDef;
+  readonly paths?: typeof HIDDEN_PATHS;
+  readonly branches?: readonly StageDef[];
+  readonly hunt?: typeof KING_HUNT;
+  readonly secondStage?: StageDef;
+  readonly hidden: boolean;
+}
+
+function shortStage(id: string, name: string, plan: readonly number[]): StageDef {
+  return { ...THANH_THACH_AI, id, name, waves: plan.map(n => M0A_WAVES[n - 1]!), boss: null };
+}
+
+function huntStage(index: HuntLeg): StageDef {
+  const leg = KING_HUNT.legs[index];
+  return { ...shortStage(leg.stageId, KING_HUNT.text.kings[index], leg.waves), boss: leg.boss };
+}
+
+const pathStages = HIDDEN_PATHS.rooms.map(p => shortStage(p.stageId, HIDDEN_PATHS.text.rooms[p.room - 1]!, p.waves));
+const garden = { id: WORD_GARDEN.id, rules: "study", garden: WORD_GARDEN, reward: "none", hidden: false } as const;
+
+const pass = passStages(THANH_THACH_AI);
+export const MODES = [
+  { id: "heart", rules: "heart", stage: THANH_THACH_AI, reward: "harvest", seed: "random", hidden: false },
+  { id: "survival", rules: "survival", arena: "open", spawn: "front", stage: THANH_THACH_AI, reward: "harvest", seed: "random", hidden: false },
+  { id: TWIN_TIDE.id, goal: TWIN_TIDE, rules: "survival", arena: "open", spawn: "front", reward: "none", seed: "random", hidden: false,
+    stage: shortStage("twin-tide-v1", TWIN_TIDE.text.name, TWIN_TIDE.waves) },
+  { id: DAILY_TRIAL.id, goal: DAILY_TRIAL, rules: "survival", arena: "open", spawn: "front", reward: "none", seed: "utc", hidden: false,
+    stage: shortStage("daily-even-v1", DAILY_TRIAL.text.name, DAILY_TRIAL.even),
+    oddStage: shortStage("daily-odd-v1", DAILY_TRIAL.text.name, DAILY_TRIAL.odd) },
+  { id: KING_HUNT.id, hunt: KING_HUNT, rules: "survival", arena: "open", spawn: "front", reward: "none", seed: "random",
+    stage: huntStage(0), secondStage: huntStage(1), hidden: false },
+  garden,
+  { id: HIDDEN_PATHS.id, paths: HIDDEN_PATHS, rules: "survival", arena: "open", spawn: "front", reward: "none", seed: "random",
+    stage: pathStages[0]!, branches: pathStages.slice(1), hidden: false },
+  { id: BLUESTONE, rules: "survival", arena: "open", spawn: "front", reward: "harvest", seed: "random",
+    stage: pass[0]!, branches: pass.slice(1), hidden: true },
+] as const satisfies readonly (ModeDefinition | typeof garden)[];
+
+export type ModeId = typeof MODES[number]["id"];
+export const STAGES: Readonly<Record<string, StageDef>> = Object.fromEntries(
+  MODES.flatMap((row: ModeDefinition | typeof garden) => row.rules === "study" ? [] :
+    [row.stage, row.oddStage, row.secondStage, ...(row.branches ?? [])].flatMap(stage => stage ? [[stage.id, stage]] : [])),
+);
+
+export function nextBattle(stage: StageDef): StageDef | undefined {
+  return stage.battle ? pass[stage.battle] : undefined;
+}
+
+export function activityStage(a: ShortActivity | HuntActivity | PathActivity): StageDef {
+  if (a.id === "hidden-paths") return STAGES[pathRoom(a.room, a.route.at(-1)).stageId]!;
+  const mode = selectMode(a.id);
+  if (a.id === "king-hunt") return a.leg === 0 ? mode.stage : mode.secondStage!;
+  return a.id === "daily-trial" && a.day % 2 ? mode.oddStage! : mode.stage;
+}
+
+type CombatMode = ModeDefinition & { id: Exclude<ModeId, "word-garden"> };
+export function selectMode(id: CombatMode["id"], includeHidden?: boolean): CombatMode;
+export function selectMode(id: string | null | undefined, includeHidden?: boolean): CombatMode | typeof garden;
+export function selectMode(id: string | null | undefined, includeHidden = false): CombatMode | typeof garden {
+  return MODES.find(row => row.id === id && (includeHidden || !row.hidden)) ?? MODES[0];
+}

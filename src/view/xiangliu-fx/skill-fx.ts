@@ -69,7 +69,7 @@ import { debugVisibleCounts } from "../skills/fxkit";
  * holds then fades cleanly; a white flash on every body the hit shoves.
  */
 import * as THREE from "three";
-import { createFormation, type FormationElement } from "../fx/formation";
+import { createFormation, formationPixels, type FormationElement } from "../fx/formation";
 import { createPolarRingGeometry, createRibbonStrip, type RibbonStrip } from "./kit";
 import { BLAST_BOOK, blastScaleFor, type BlastBook, type XiangliuElement } from "./blast-table";
 import { reducedParticleCount, reducedVfx } from "../reduced-motion";
@@ -481,8 +481,9 @@ export async function createXiangliuSkillFx(base: string, load: LoadTexture, cam
   ]);
   // Two alternating formations; a new charge never waits for the previous cast to fade.
   const formationElement: Record<XiangliuElement, FormationElement> = { fire: "fire", shadow: "dark", venom: "poison", ash: "fire" };
+  const pixels = formationPixels();
   const formations = Array.from({ length: 2 }, (_, slot) => {
-    const fx = createFormation({ element: "fire", preloadElements: ["dark", "poison"], radiusM: 8, onGround: true, audioEnemy: true });
+    const fx = createFormation({ element: "fire", preloadElements: ["dark", "poison"], radiusM: 8, onGround: true, audioEnemy: true }, pixels);
     fx.group.name = `xl-ground-formation-${slot}`;
     // Draw after the lava decal (order 2); depth testing keeps the opaque boss in front.
     fx.group.renderOrder = 3;

@@ -38,6 +38,9 @@ const END_S = 2.7;
 export interface SwordCommandHost {
   readonly layer: THREE.Group;
   readonly camera: THREE.Camera;
+  /** A self of the hero swings (sim/mirror.ts): no formation and no planted swords, so four casts stay readable. */
+  readonly light?: boolean;
+  readonly soul?: boolean;
   /** One sword arrived (index 0 first): drives the camera jolt and foe reactions. */
   impact(index: number, x: number, z: number): void;
 }
@@ -60,6 +63,7 @@ export class SwordCommandFx {
   private readonly atlases = new SwordAtlases();
   private seal!: Cards; private formation!: Cards; private streak!: Cards; private sheath!: Cards; private core!: Cards; private ring!: Cards; private glint!: Cards;
   private loaded = false;
+  private disposed = false;
   private pre = -1; private preAlpha = 0; private preTime = 0;
   private clock = -1; private cast: SwordCommandCast | null = null; private sent = 0; private near = 0;
   private readonly hero = new THREE.Vector3(); private readonly v = new THREE.Vector3(); private readonly w = new THREE.Vector3();
@@ -75,6 +79,7 @@ export class SwordCommandFx {
   private async load(): Promise<void> {
     const tex = (path: string) => this.atlases.acquire(massArtPath(path)).ready;
     const [seal, streak, core, sheath, ring, star] = await Promise.all([ART.seal, ART.streak, ART.core, ART.sheath, ART.ring, ART.star].map(tex));
+    if (this.disposed) return;
     const make = (t: THREE.Texture, n: number, name: string, order: number, premul: boolean): Cards => {
       const c = new Cards(t, n, `command-${name}`, true, order, premul); this.batches.push(c); this.group.add(c.mesh); return c;
     };
@@ -87,6 +92,7 @@ export class SwordCommandFx {
     this.core = make(core!, SWORDS + 1, "core", 40, true);
     this.glint = make(star!, 48, "motes", 41, false);
     const m = await loadSwordModels({ model: massArtPath(ART.blade) });
+    if (this.disposed) return;
     if (!m.full.real) throw new Error("Sword Command needs the platinum sword GLB");
     this.blades.setModel(m.full, m.full);
     this.loaded = true;
@@ -124,6 +130,7 @@ export class SwordCommandFx {
   /** The fan slot of sword i behind the hero, facing (fx, fz). */
   private fanPoint(i: number, fx: number, fz: number, out: THREE.Vector3): THREE.Vector3 {
     const rx = -fz, rz = fx, k = i - (SWORDS - 1) / 2;
+    if (this.host.soul) return out.copy(this.hero);
     return out.set(this.hero.x + rx * k * 1.05 - fx * .5, 3 + .9 * (1 - Math.abs(k) / 2), this.hero.z + rz * k * 1.05 - fz * .5);
   }
   private endPoint(i: number, out: THREE.Vector3): THREE.Vector3 {
@@ -188,10 +195,10 @@ export class SwordCommandFx {
       const c = this.cast!, launch = .04;
       // 2 Release: one short flash at the hand, the seal snaps bright and fades.
       if (t < .14) {
-        const k = t / .14, hy = 1.4;
+        const k = t / .14, hy = this.host.soul ? this.hero.y : 1.4;
         this.core.put(cam, "camera", hx + fx * .5, hy, hz + fz * .5, 1.6 + 1.2 * k, 1.6 + 1.2 * k, 0, FULL, 1 - smooth01(k), 1.1, CHAMPAGNE);
       }
-      if (t < .5) this.seal.put(cam, "ground", hx, .05, hz, 5.4, 5.4, t * .4, FULL, .8 * (1 - smooth01(t / .5)), 1, CHAMPAGNE);
+      if (!this.host.soul && t < .5) this.seal.put(cam, "ground", hx, .05, hz, 5.4, 5.4, t * .4, FULL, .8 * (1 - smooth01(t / .5)), 1, CHAMPAGNE);
       for (let i = 0; i < SWORDS; i++) {
         const hit = c.hits[i] ?? c.hits.at(-1)!;
         this.fanPoint(i, fx, fz, this.start[i]!); this.endPoint(i, this.end[i]!);
@@ -219,7 +226,7 @@ export class SwordCommandFx {
           }
           // 5 Aftermath: swords 0, 2, 4 stay planted round the target, tilted out; 1 and 3 break into motes.
           const out = (i - (SWORDS - 1) / 2) * .5, gone = smooth01((age - 1.6) / .5);
-          if (i % 2 === 0 && gone < 1) {
+          if (i % 2 === 0 && gone < 1 && !this.host.light) {
             const ang = i * 2.1 + .4, ox = Math.cos(ang) * PLANT_R, oz = Math.sin(ang) * PLANT_R, tilt = .2;
             const ax = Math.cos(ang) * tilt, az = Math.sin(ang) * tilt, ay = Math.sqrt(1 - tilt * tilt), sink = .35 * BLADE_M;
             const bx = e.x + ox - ax * sink, by = -ay * sink, bz = e.z + oz - az * sink;
@@ -237,7 +244,7 @@ export class SwordCommandFx {
       const first = c.hits[0]!, age = t - first;
       if (age >= 0) {
         if (age < .5) { const k = age / .5, d = 3 + (RING_M - 3) * smooth01(k); this.ring.put(cam, "ground", c.toX, .06, c.toZ, d, d, first, FULL, (1 - k) * .9, 1, CHAMPAGNE); }
-        const fa = smooth01(age / .12) * (1 - smooth01((age - 1.5) / .7)), d = FORMATION_M * (.85 + .15 * smooth01(age / .3));
+        const fa = this.host.light ? 0 : smooth01(age / .12) * (1 - smooth01((age - 1.5) / .7)), d = FORMATION_M * (.85 + .15 * smooth01(age / .3));
         this.formation.put(cam, "ground", c.toX, .05, c.toZ, d, d, -t * .25, FULL, fa * (age < .25 ? 1 : .7), age < .25 ? 1.2 : .85, CHAMPAGNE);
         for (let i = 0; i < 12; i++) {
           const u = (age * .45 + i * .083) % 1, ang = i * 2.39996, r = 3 + 2.5 * ((i * .618) % 1);
@@ -257,7 +264,12 @@ export class SwordCommandFx {
     for (const b of this.batches) { b.begin(); b.end(); }
   }
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.clear();
+    // The command owns the instanced view, never its cached model or maps.
+    this.blades.mesh.dispose();
+    this.blades.mesh.geometry.dispose();
     for (const b of this.batches) b.dispose();
     this.atlases.dispose();
     this.group.removeFromParent();

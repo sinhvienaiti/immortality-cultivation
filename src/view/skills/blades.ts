@@ -1,3 +1,4 @@
+import { forMatch, hasMatch } from "../match-resources";
 /**
  * The skill swords (linh kiếm) of the Kiếm skills: instanced copies of the EQUIPPED weapon (D55, owner
  * 02/11/2026), so 3 or 300 swords cost one draw call per mesh. Owner 03/11/2026: the copies are the real
@@ -14,8 +15,8 @@
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { loadBlade } from "../ktx2-assets";
-import { loadModel } from "../../kit/three/model-loader";
+import { loadGameModel as loadModel } from "../game-assets";
+import { trackBlade } from "../blade-cache";
 import { edgeField, patchSwordMaterial, type SwordMaterialOptions } from "./sword-material";
 
 /** One blade 1 m long (tip at y = 1, guard at y = 0); scaled per use. */
@@ -91,27 +92,30 @@ export interface BladeBake {
  * Returns null when `root` has no triangles.
  */
 export function bladeFromObject(root: THREE.Object3D, fit: BladeFit = {}, bake: BladeBake = {}): THREE.BufferGeometry | null {
-  const prepared = prepareBlade(root, fit, bake);
+  const steps = prepareBlade(root, fit, bake);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  const prepared = next.value;
   return prepared && finishBlade(mergeVertices(prepared.merged, 1e-5), prepared.map);
 }
 
-function prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
+function* prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
   root.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   const normalMatrix = new THREE.Matrix3();
   const v = new THREE.Vector3();
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  const meshes: THREE.Mesh[] = [];
+  root.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  for (const mesh of meshes) {
     const src = mesh.geometry;
     const pos = src.getAttribute("position");
-    if (pos === undefined) return;
+    if (pos === undefined) continue;
     const nrm = src.getAttribute("normal");
     const uvs = bake.keepUv === true ? src.getAttribute("uv") : undefined;
     const index = src.getIndex();
     const all = index !== null ? index.count : pos.count;
     const count = all - (all % 3);
-    if (count < 3) return;
+    if (count < 3) continue;
     const p = new Float32Array(count * 3);
     const n = nrm !== undefined ? new Float32Array(count * 3) : null;
     const t = uvs !== undefined ? new Float32Array(count * 2) : null;
@@ -119,6 +123,7 @@ function prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
     // A mirrored node (negative scale) flips the triangle winding once baked: swap two corners back.
     const mirrored = mesh.matrixWorld.determinant() < 0;
     for (let i = 0; i < count; i += 1) {
+      if (i && i % 16384 === 0) yield;
       const corner = i % 3;
       const j = mirrored && corner !== 0 ? i + (corner === 1 ? 1 : -1) : i;
       const k = index !== null ? index.getX(j) : j;
@@ -143,7 +148,8 @@ function prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
     else g.computeVertexNormals();
     if (t !== null) g.setAttribute("uv", new THREE.BufferAttribute(t, 2));
     parts.push(g);
-  });
+  }
+  yield;
   if (parts.length === 0) return null;
   // Every part must carry the same attributes to merge: a part without UVs drops them all.
   if (parts.some((g) => g.getAttribute("uv") === undefined)) for (const g of parts) g.deleteAttribute("uv");
@@ -239,6 +245,7 @@ function prepareBlade(root: THREE.Object3D, fit: BladeFit, bake: BladeBake) {
     rz = row(zAxis, -k);
     m.set(...rx, -xMid * k, ...ry, -guardT * k * sign, ...rz, zMid * k, 0, 0, 0, 1);
   }
+  yield;
   return transformBlade(merged, m, bake.keepUv === true);
 }
 
@@ -255,7 +262,13 @@ function transformBlade(merged: THREE.BufferGeometry, m: THREE.Matrix4, keepUv: 
 export async function bakeBlade(root: THREE.Object3D, fit: BladeFit = {}, bake: BladeBake = {}): Promise<THREE.BufferGeometry | null> {
   const yieldTask = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
   await yieldTask();
-  const prepared = prepareBlade(root, fit, bake);
+  const steps = prepareBlade(root, fit, bake);
+  let next = steps.next();
+  while (!next.done) {
+    await yieldTask();
+    next = steps.next();
+  }
+  const prepared = next.value;
   if (!prepared) return null;
   const { merged, map } = prepared;
   const attributes = Object.entries(merged.attributes) as [string, THREE.BufferAttribute][];
@@ -263,7 +276,7 @@ export async function bakeBlade(root: THREE.Object3D, fit: BladeFit = {}, bake: 
   const seen = new Map<string, number>();
   const indices: number[] = [];
   for (let i = 0; i < count; i++) {
-    if (i % 8192 === 0) await yieldTask();
+    if (i % 2048 === 0) await yieldTask();
     let key = "";
     for (const [, { array, itemSize }] of attributes) {
       for (let j = 0; j < itemSize; j++) key += ((array[i * itemSize + j]! * 1e5 + .5) | 0) + ",";
@@ -322,25 +335,25 @@ export function guardBand(geometry: THREE.BufferGeometry): [number, number] {
   return [lo + (a / S) * (hi - lo), lo + ((b + 1) / S) * (hi - lo)];
 }
 
-const models = new Map<string, Promise<GLTF | null>>();
+// A blade bake needs the scene only. GLTFParser keeps the original file,
+// image buffers and accessor caches alive for as long as its result lives.
+type BladeFile = Pick<GLTF, "scene">;
+const models = new Map<string, Promise<BladeFile | null>>();
 
 /**
  * A weapon GLB, loaded once per URL however many users share it (the blade
  * geometry and the lab's hand prop); null when the file is missing or
- * unreadable. The dev server answers a missing file with its HTML page, so
- * the type is checked first. Users must not change the returned scene (clone
+ * unreadable. GLTFLoader rejects HTML too. Users must not change the returned scene (clone
  * what they reparent or patch).
  */
-export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
+export function loadWeaponModel(url: string | undefined): Promise<BladeFile | null> {
   if (url === undefined || url === "") return Promise.resolve(null);
   let p = models.get(url);
   if (p === undefined) {
     p = (async () => {
       try {
-        const head = await fetch(url, { method: "HEAD" });
-        const type = head.headers.get("content-type") ?? "";
-        if (!head.ok || type.includes("text/html")) return null;
-        return await loadBlade(url, loadModel);
+        const { scene } = await loadModel(url);
+        return { scene };
       } catch (error) {
         console.warn("[blades] weapon model unreadable:", url, error);
         return null;
@@ -348,6 +361,12 @@ export function loadWeaponModel(url: string | undefined): Promise<GLTF | null> {
     })();
     models.set(url, p);
   }
+  if (hasMatch()) void p.then(model => model?.scene.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const value of Object.values(m)) if (value instanceof THREE.Texture) forMatch(value);
+    }
+  }));
   return p;
 }
 
@@ -449,6 +468,7 @@ function modelOf(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMat
   const half = edgeField(geometry, bladeFrom);
   const look = { bladeFrom, jade };
   patchSwordMaterial(material, look);
+  trackBlade(material);
   const index = geometry.getIndex();
   return {
     geometry,
@@ -476,9 +496,11 @@ export function overlayModel(model: SwordModel): SwordModel {
     material.transparent = true;
     material.depthWrite = true;
     patchSwordMaterial(material, model.look);
+    trackBlade(material);
     o = { ...model, material };
     overlays.set(model, o);
   }
+  if (hasMatch()) forMatch(o.material);
   return o;
 }
 
@@ -548,6 +570,14 @@ export function loadSwordModels(def: SwordSource): Promise<{ full: SwordModel; l
     })();
     swordModels.set(key, p);
   }
+  // Cache hits bypass loadWeaponModel. Register both samplers and materials
+  // for this match even when the same sword was used in the preceding one.
+  if (hasMatch()) void p.then(({ full, lod }) => {
+    for (const { material } of [full, lod]) {
+      forMatch(material);
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) forMatch(value);
+    }
+  }, () => {});
   return p;
 }
 

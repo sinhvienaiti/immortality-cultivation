@@ -1,7 +1,9 @@
+import { sharedPool } from "../match-resources";
 import { debugVisibleCounts } from "../skills/fxkit";
 /** Painted formation components, recipe §9. View only; time is supplied by the caller in seconds. */
 import * as THREE from "three";
 import { emitViewSound } from "../../audio/skill-cues";
+import { hasSidecar, loadArtHandle } from "../ktx2-assets";
 import { loadGrid, loadPixels } from "../asset-cache";
 import { warmTextures } from "../warm-textures";
 import { reducedParticleCount, reducedVfx } from "../reduced-motion";
@@ -55,29 +57,36 @@ export interface FormationOptions {
   preloadElements?: readonly FormationElement[];
 }
 interface ImageEntry { texture: THREE.Texture; ready: Promise<boolean>; refs: number; loaded: boolean }
-const images = new Map<string, ImageEntry>();
+// Sidecar handles keep their blocks (or original fallback image). Only
+// loadPixels returns samplers whose CPU storage goes away after upload.
+const retained = new Map<string, ImageEntry>();
+export function formationPixels() { return new Map<string, ImageEntry>(); }
 let plane: THREE.PlaneGeometry | undefined, planeUsers = 0;
-function acquireImage(url: string): ImageEntry {
+sharedPool(function* () {
+  if (plane) yield plane;
+  for (const entry of retained.values()) yield entry.texture;
+});
+function acquireImage(images: Map<string, ImageEntry>, url: string): ImageEntry {
   const cached = images.get(url);
   if (cached) { cached.refs++; return cached; }
   let finish!: (loaded: boolean) => void;
   const ready = new Promise<boolean>(resolve => { finish = resolve; });
   const entry: ImageEntry = { texture: new THREE.Texture(), ready, refs: 1, loaded: false };
-  entry.texture = loadPixels(url, () => { entry.loaded = true; finish(true); }, () => finish(false));
+  entry.texture = (hasSidecar(url) ? loadArtHandle : loadPixels)(url, () => { entry.loaded = true; finish(true); }, () => finish(false));
   entry.texture.colorSpace = THREE.SRGBColorSpace;
   entry.texture.anisotropy = 4;
   if (url.endsWith(".atlas.png")) { entry.texture.generateMipmaps = false; entry.texture.minFilter = THREE.LinearFilter; }
   images.set(url, entry);
   return entry;
 }
-function releaseImage(url: string): void {
+function releaseImage(images: Map<string, ImageEntry>, url: string): void {
   const entry = images.get(url);
   if (entry && --entry.refs === 0) { entry.texture.dispose(); images.delete(url); }
 }
 /** The sword ground layer uses the same sRGB sigils and anisotropy as the caster. */
 export function acquireSwordSigils() {
   const { core, grid, arcs } = FORMATION_LAYERS.sword;
-  const entries = [core, grid, arcs].map(acquireImage);
+  const entries = [core, grid, arcs].map(url => acquireImage(retained, url));
   let released = false;
   return {
     core: entries[0]!.texture, blades: entries[1]!.texture, arcs: entries[2]!.texture,
@@ -85,21 +94,34 @@ export function acquireSwordSigils() {
     dispose(): void {
       if (released) return;
       released = true;
-      for (const url of [core, grid, arcs]) releaseImage(url);
+      for (const url of [core, grid, arcs]) releaseImage(retained, url);
     },
   };
 }
 const clamp = (t: number): number => Math.max(0, Math.min(1, t));
 const smooth = (t: number): number => { const u = clamp(t); return u * u * (3 - 2 * u); };
 
-export function createFormation(opts: FormationOptions) {
+export function createFormation(opts: FormationOptions, pixels = formationPixels()) {
   if (!Number.isFinite(opts.radiusM) || opts.radiusM <= 0) throw new RangeError("Formation radius must be positive");
   const group = new THREE.Group(); group.name = `formation-${opts.element}`; group.visible = false;
   if (opts.onGround === false) group.rotation.x = Math.PI / 2;
   const geometry = plane ??= new THREE.PlaneGeometry(1, 1); planeUsers++;
-  const urls: string[] = [], materials: THREE.ShaderMaterial[] = [], jobs: Promise<unknown>[] = [];
+  // One lease per URL and formation. Alternating casts in the same pool
+  // share the sampler. Other pools can still join the decode in loadPixels.
+  const images = new Map<string, ImageEntry>();
+  const cache = (url: string) => hasSidecar(url) ? retained : pixels;
+  function take(url: string): ImageEntry {
+    const existing = images.get(url);
+    if (existing) return existing;
+    const entry = acquireImage(cache(url), url);
+    images.set(url, entry);
+    return entry;
+  }
+  const textures = () => [...images.values()].filter(image => image.loaded).map(image => image.texture);
+  const materials: THREE.ShaderMaterial[] = [], jobs: Promise<unknown>[] = [];
   let radius = opts.radiusM;
   let reduced = false;
+  const controller = new AbortController();
   let disposed = false, clock = 0, start = Infinity, end = Infinity, pulseAt = -Infinity;
   let openSeconds = 0.5, closeSeconds = 0.9, closeFrom = 1;
   let audioOpen = false, audioClosed = false, audioPulse = -Infinity;
@@ -123,7 +145,7 @@ export function createFormation(opts: FormationOptions) {
   const defaults = defaultsFor(element);
   function material(layer: FormationLayer): THREE.ShaderMaterial {
     const url = layer.image + (layer.flipbook ? ".atlas.png" : "");
-    const image = acquireImage(url); urls.push(url);
+    const image = take(url);
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: layer.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
@@ -192,7 +214,7 @@ export function createFormation(opts: FormationOptions) {
   if (!custom && opts.preloadElements?.length) for (const next of new Set([opts.element, ...opts.preloadElements])) {
     const specs = defaultsFor(next);
     const prepared = specs.map(spec => {
-      const url = spec.image + (spec.flipbook ? ".atlas.png" : ""), image = acquireImage(url); urls.push(url);
+      const url = spec.image + (spec.flipbook ? ".atlas.png" : ""), image = take(url);
       const state = { spec, image, fps: 12, frames: 1, cols: 1, rows: 1, available: false };
       const metadata = spec.flipbook ? loadGrid(spec.image + ".json").then(m => {
         if (!m || ![m.cols, m.rows, m.frames, m.fps].every((n: unknown) => typeof n === "number" && n > 0)) return false;
@@ -289,7 +311,7 @@ export function createFormation(opts: FormationOptions) {
   return {
     debugPoolCounts: () => debugVisibleCounts(group),
     group, ready,
-    textures: (): THREE.Texture[] => urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }),
+    textures,
     open(t0 = 0, seconds = 0.5): void { if (Number.isFinite(t0) && Number.isFinite(seconds) && seconds > 0) { openSeconds = seconds; closeFrom = 1; start = clock = t0; end = Infinity; pulseAt = -Infinity; audioOpen = audioClosed = false; audioPulse = -Infinity; sample(clock); } },
     pulse(t0 = clock): void { pulseAt = t0; sample(clock); },
     close(t0 = clock, seconds = 0.9): void { if (Number.isFinite(t0) && Number.isFinite(seconds) && seconds > 0) { closeFrom *= 1 - smooth((t0 - end) / closeSeconds); closeSeconds = seconds; end = t0; sample(clock); } },
@@ -302,11 +324,14 @@ export function createFormation(opts: FormationOptions) {
     setRadius(value: number): void { if (Number.isFinite(value) && value > 0) radius = value; },
     setHole(x: number, z: number, radius: number): void { for (const mat of materials) mat.uniforms.uHole!.value.set(x, z, radius); },
     warm(renderer: THREE.WebGLRenderer): Promise<void> {
-      return warmTextures(renderer, urls.flatMap(url => { const image = images.get(url); return image?.loaded ? [image.texture] : []; }));
+      if (disposed) return Promise.resolve();
+      return warmTextures(renderer, textures(), undefined, controller.signal);
     },
     dispose(): void {
-      if (disposed) return; disposed = true; group.removeFromParent(); group.clear();
-      for (const mat of materials) mat.dispose(); moteGeo.dispose(); for (const url of urls) releaseImage(url);
+      if (disposed) return; disposed = true; controller.abort(); group.removeFromParent(); group.clear();
+      for (const mat of materials) mat.dispose(); moteGeo.dispose();
+      for (const url of images.keys()) releaseImage(cache(url), url);
+      images.clear();
       if (--planeUsers === 0) { plane?.dispose(); plane = undefined; }
     },
   };

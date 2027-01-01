@@ -1,246 +1,219 @@
-/**
- * Damage compilation (power pass, canon D58 (5), POWER_RESEARCH §5). Round 3a (P7; the diagnosis of 03/11/2026:
- * "never more than eight combat-number objects visible", and both round-2 judges counted 12 to 30+ labels over the
- * beasts, some cut off at the frame's edge) makes it a budget, not a hierarchy of sizes:
- * - blows add up per attack and target, and every 125 ms (BATCH_S) an attack's batch is decided at once;
- * - a HEADLINE attack (a field-wide skill, an ultimate, a multi-target skill: the host says which) shows one
- *   running total that counts every blow, and pops on its finisher;
- * - of a batch, at most 2 crits or elites (crit, elite, king) and at most 4 notable victims (the largest packets)
- *   get their own number; a packet under 15 % of the attack's largest so far (MICRO) is total-only, and so is
- *   everything past the budgets;
- * - a new batch fades the attack's older victim numbers at once (SkillNumbers.fadeVictims);
- * - the number field itself never holds more than 8 (hitfx.ts SKILL_NUMBER_CAP: 2 headlines, 4 victims, 2 crits),
- *   keeps every label 5 % inside the view and moves it off any word tag.
- * View only: the sim owns damage; the game feeds this from its hit events, the lab from its stand-ins.
- * Preallocated, no allocation per blow (a label string is built when a number shows or its value changes).
- */
-import type { SkillNumbers } from "./hitfx";
+import type { HitSource, SimEvent, SkillId, World } from "../content/types";
+import { skillById } from "../content/data/skill-registry";
+import { STYLE } from "../kit/feedback/numbers";
+import { ElementDamage, Kind, type DamageNumbers } from "./damage-numbers";
 
-/** One target's open packet in an attack's batch. */
-interface Packet {
-  open: boolean;
-  attack: number;
-  target: number;
-  value: number;
-  hits: number;
-  crits: number;
-  x: number;
-  y: number;
-  z: number;
-  rgb: number;
-  beastTier: number;
-  big: boolean;
+const colors = { kim: 0xffdb8f, thuy: 0x82deff, moc: 0x91efbf, tho: 0xf0b073, hoa: 0xff9053, loi: 0xb49cff };
+/** What a skill looks like, for its numbers only. Most skill rows carry no element: the rules do not need one. */
+const looks: Partial<Record<SkillId, keyof typeof colors>> = {
+  "ngu-kiem-giang": "hoa", "hoa-long": "hoa", "thien-thach": "hoa", "hoa-hai": "hoa", "hoa-tu-quyet": "hoa",
+  "thuy-long": "thuy", "phi-kinh": "thuy", "kiem-thuy": "thuy", "doc-long": "moc", "tho-long": "tho", "kiem-tho": "tho",
+  "loi-long": "loi", "kiem-khong": "loi", "tram-huyet-nguyet": "loi",
+};
+const families: Record<HitSource, number> = {
+  auto: 0,
+  slot1: 1,
+  slot2: 2,
+  slot3: 3,
+  slot4: 4,
+  slot5: 5,
+  seal: 6,
+  cleanse: 7,
+  mechanism: 8,
+  consumable: 9,
+  formation: 10,
+};
+const slots = ["auto", "slot1", "slot2", "slot3", "slot4", "slot5"] as const;
+/** Owner 27/12/2026 ("Nhân 10"): what the player reads on foes is ten times the health taken. Display only. */
+export const SHOWN_PER_HP = 10;
+type Hit = Extract<SimEvent, { type: "hit" }>;
+export function numberStyle(e: Pick<Hit, "source" | "tier" | "grade" | "crit" | "dot">) {
+  return e.dot ? STYLE.tick : e.crit || e.grade === "flash" ? STYLE.crit : STYLE.normal;
 }
 
-/** An attack with blows in flight: its batch clock, its largest packet so far, its headline. */
-interface Attack {
-  id: number;
-  batchAge: number;
-  open: boolean;
-  largest: number;
-  headline: boolean;
-  lane: number;
-  total: number;
-  hits: number;
-  rgb: number;
-  idle: number;
-  pop: boolean;
-  shown: number;
+// One counter per active release. Keep the serial set after the label fades,
+// so another wave can resume the same raw total without double-counting foes.
+class Release {
+  id = -1;
+  sum = 0;
+  count = 0;
+  lane = -1;
+  x = 0;
+  z = 0;
+  radius = 0;
+  stamp = 0;
+  readonly victims = new Int32Array(2048);
+  readonly damage = new ElementDamage();
+  reset(id: number) {
+    this.damage.reset();
+    this.id = id;
+    this.sum = this.count = this.radius = 0;
+    this.lane = -1;
+  }
 }
-
-const CAP = 256;
-const ATTACKS = 8;
-/** An attack's batch: its blows are decided together this long after the batch's first blow (s). */
-export const BATCH_S = 0.125;
-/** A packet under this share of the attack's largest packet so far shows only in its total. */
-export const MICRO = 0.15;
-/** Own numbers per batch: crits and elites, then notable victims. */
-export const BATCH_CRITS = 2;
-export const BATCH_VICTIMS = 4;
-/** A headline stops counting this long (s) after its attack's last blow, then fades over HEADLINE_FADE_S. */
-const HEADLINE_IDLE_S = 0.6;
-const HEADLINE_FADE_S = 1.4;
-
 export class DamageCompiler {
-  private readonly packets: Packet[] = [];
-  private readonly attacks: Attack[] = [];
-  /** A batch's packets (scratch indices) and which already have a number. */
-  private readonly due = new Int32Array(CAP);
-  private readonly used = new Uint8Array(CAP);
-  /** Numbers shown since reset (captures read them) and packets that went into a total only. */
+  private readonly releases = Array.from({ length: 32 }, () => new Release());
+  private readonly family = new Int32Array(128);
+  private readonly skills = Array.from({ length: 9 }, () => new Map<string, number>());
+  private clock = 0;
+  private serial = 1000;
+  private lane = 0;
+  private measured = -1;
   shown = 0;
   totalOnly = 0;
-  /** Kept for the lab's report: round 2's cluster totals (none since round 3a). */
   readonly clusters = 0;
-
-  constructor(private readonly numbers: SkillNumbers) {
-    for (let i = 0; i < CAP; i += 1) this.packets.push({ open: false, attack: 0, target: -1, value: 0, hits: 0, crits: 0, x: 0, y: 0, z: 0, rgb: 0xffffff, beastTier: 0, big: false });
-    for (let i = 0; i < ATTACKS; i += 1) this.attacks.push({ id: -1, batchAge: 0, open: false, largest: 0, headline: false, lane: 0, total: 0, hits: 0, rgb: 0xffffff, idle: 0, pop: false, shown: -1 });
+  constructor(private readonly numbers: DamageNumbers) {}
+  reset() {
+    this.family.fill(0);
+    for (const map of this.skills) map.clear();
+    for (const a of this.releases) a.reset(-1);
+    this.shown = this.totalOnly = this.lane = 0;
+    this.measured = -1;
   }
-
-  /** The attack's record (a new one takes the slot of the oldest idle attack). */
-  private attack(id: number): Attack {
-    let free: Attack | null = null;
-    for (const a of this.attacks) {
-      if (a.id === id) return a;
-      if (free === null && (a.id < 0 || (!a.open && !a.headline))) free = a;
-    }
-    if (free === null) {
-      free = this.attacks[0]!;
-      for (const a of this.attacks) if (a.id < free.id) free = a;
-    }
-    free.id = id;
-    free.batchAge = 0;
-    free.open = false;
-    free.largest = 0;
-    free.headline = false;
-    free.total = free.hits = 0;
-    free.idle = 0;
-    free.pop = false;
-    free.shown = -1;
-    return free;
-  }
-
-  /**
-   * A blow of `attack` (an id per release) on `target` worth `value`; `big` a finisher or major strike. The window
-   * and area flags of round 2 are accepted and ignored (every attack batches over BATCH_S).
-   */
-  add(attack: number, target: number, value: number, crit: boolean, x: number, y: number, z: number, rgb: number, beastTier: number, _window = BATCH_S, big = false, _area = false): void {
-    const a = this.attack(attack);
-    if (a.headline) {
-      a.total += value;
-      a.hits += 1;
-      a.rgb = rgb;
-      a.idle = 0;
-    }
-    if (!a.open) {
-      a.open = true;
-      a.batchAge = 0;
-    }
-    let free = -1;
-    for (let i = 0; i < CAP; i += 1) {
-      const p = this.packets[i]!;
-      if (p.open && p.target === target && p.attack === attack) {
-        p.value += value;
-        p.hits += 1;
-        if (crit) p.crits += 1;
-        p.big = p.big || big;
-        p.x = x;
-        p.y = y;
-        p.z = z;
-        if (beastTier > p.beastTier) p.beastTier = beastTier;
-        return;
+  private record(id: number) {
+    let oldest = this.releases[0]!;
+    for (let i = 0; i < this.releases.length; i++) {
+      const a = this.releases[i]!;
+      if (a.id === id) {
+        a.stamp = ++this.clock;
+        return a;
       }
-      if (!p.open && free < 0) free = i;
+      if (a.id === -1 || a.stamp < oldest.stamp) oldest = a;
     }
-    if (free < 0) {
-      // Every packet slot is open: this blow counts in the total only.
-      this.totalOnly += 1;
-      return;
-    }
-    const p = this.packets[free]!;
-    p.open = true;
-    p.attack = attack;
-    p.target = target;
-    p.value = value;
-    p.hits = 1;
-    p.crits = crit ? 1 : 0;
-    p.big = big;
-    p.x = x;
-    p.y = y;
-    p.z = z;
-    p.rgb = rgb;
-    p.beastTier = beastTier;
+    oldest.reset(id);
+    oldest.stamp = ++this.clock;
+    return oldest;
   }
-
-  /** `attack`'s blows add up into one running headline total (a field-wide skill, an ultimate, a multi-target skill). */
-  headline(attack: number): void {
-    const a = this.attack(attack);
-    a.headline = true;
-    a.total = a.hits = 0;
-    a.idle = 0;
-    a.pop = false;
-    a.shown = -1;
-    // Two lanes: a second headline running at once sits under the first.
-    let lane = 0;
-    for (const o of this.attacks) if (o !== a && o.headline && o.idle <= HEADLINE_IDLE_S && o.lane === lane) lane = 1;
-    a.lane = lane;
-  }
-
-  /** The headline attack's finisher landed: its total pops. */
-  finisher(attack: number): void {
-    for (const a of this.attacks) if (a.id === attack && a.headline) a.pop = true;
-  }
-
-  update(dt: number): void {
-    for (const a of this.attacks) {
-      if (a.id < 0) continue;
-      if (a.open) {
-        a.batchAge += dt;
-        if (a.batchAge >= BATCH_S) this.flush(a);
+  event(e: Extract<SimEvent, { type: "cast" | "skill-fx" }>) {
+    if (e.type === "cast" && e.state !== "resolved") return;
+    const entry = e.skill ? skillById(e.skill) : undefined;
+    const source = entry?.source ?? (e.type === "cast" ? (typeof e.slot === "number" ? slots[e.slot] : e.slot) : undefined);
+    if (!source) return;
+    const slot = (e.seat + 1) * 12 + families[source];
+    const map = this.skills[e.seat + 1];
+    if (!map) return;
+    const fx = e.type === "skill-fx" ? e : null;
+    const phase = fx?.frost ?? fx?.van ?? fx?.forge ?? fx?.crescent ?? fx?.array ?? fx?.aegis;
+    const previous = (e.skill && map.get(e.skill)) || this.family[slot] || slot + 1;
+    // Authoritative effect IDs distinguish simultaneous echoes and repeated
+    // impacts. A resolved cast can follow the charge in the same tick.
+    const id = phase && "castId" in phase ? -2 - phase.castId : !fx || fx.stage === "auto" ? ++this.serial : previous;
+    this.family[slot] = id;
+    if (e.skill) map.set(e.skill, id);
+    if (
+      fx &&
+      (fx.stage === "frost-impact" ||
+        fx.stage === "van-impact" ||
+        fx.stage === "forge-strike" ||
+        fx.radiusM ||
+        fx.stage === "ultimate" ||
+        fx.stage === "zone-hit")
+    ) {
+      const a = this.record(id);
+      a.x = fx.toX;
+      a.z = fx.toZ;
+      a.radius = fx.radiusM || 10;
+      if (phase && "radiusMm" in phase) {
+        a.x = phase.x / 1000;
+        a.z = phase.z / 1000;
+        a.radius = phase.radiusMm / 1000;
       }
-      if (a.headline && a.total > 0) {
-        a.idle += dt;
-        if (a.idle <= HEADLINE_IDLE_S && (a.total !== a.shown || a.pop)) {
-          this.numbers.headline(a.total, a.hits, a.rgb, a.pop, HEADLINE_FADE_S, a.lane);
-          a.shown = a.total;
-          a.pop = false;
+    }
+  }
+  /** Mean full health of the ordinary foes now, as shown: a big number is sized against it. Once a tick. */
+  private measure(world: World) {
+    if (this.measured === world.tick) return;
+    this.measured = world.tick;
+    const list = world.beasts?.list;
+    let sum = 0,
+      n = 0;
+    if (list)
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i]!;
+        if (b.alive && b.hpMax > 0 && !b.boss && !b.general && !b.elite) {
+          sum += b.hpMax;
+          n++;
         }
       }
-    }
+    if (n) this.numbers.meanHp = (sum / n) * SHOWN_PER_HP;
   }
-
-  /** Decides one batch of `a`: crits and elites, then notable victims, the rest in the total only. */
-  private flush(a: Attack): void {
-    a.open = false;
-    let n = 0;
-    for (let i = 0; i < CAP; i += 1) {
-      const p = this.packets[i]!;
-      if (!p.open || p.attack !== a.id) continue;
-      this.due[n] = i;
-      this.used[n] = 0;
-      n += 1;
-      if (p.value > a.largest) a.largest = p.value;
-    }
-    if (n === 0) return;
-    // The attack's older victim numbers give way to this batch.
-    this.numbers.fadeVictims(a.id);
-    const micro = a.largest * MICRO;
-    for (let pass = 0; pass < 2; pass += 1) {
-      const budget = pass === 0 ? BATCH_CRITS : BATCH_VICTIMS;
-      for (let k = 0; k < budget; k += 1) {
-        // The largest packet left in this pass's class.
-        let best = -1;
-        for (let j = 0; j < n; j += 1) {
-          if (this.used[j] === 1) continue;
-          const p = this.packets[this.due[j]!]!;
-          const critClass = p.crits * 3 >= p.hits || p.beastTier >= 2;
-          // Crits and elites past their budget stay in the total, like micro packets.
-          if (pass === 0 ? !critClass : critClass || p.value < micro) continue;
-          if (best < 0 || p.value > this.packets[this.due[best]!]!.value) best = j;
-        }
-        if (best < 0) break;
-        this.used[best] = 1;
-        const p = this.packets[this.due[best]!]!;
-        const crit = p.crits * 3 >= p.hits;
-        // Size by weight: a crit, an elite or a finisher T4, a compiled packet T2, a lone hit T1.
-        const tier = pass === 0 || p.big ? 4 : p.hits > 1 ? 2 : 1;
-        this.numbers.show(p.target, p.value, p.hits, p.x, p.y, p.z, crit, p.rgb, tier, 0, a.id);
-        this.shown += 1;
-      }
-    }
-    for (let j = 0; j < n; j += 1) {
-      this.packets[this.due[j]!]!.open = false;
-      if (this.used[j] === 0) this.totalOnly += 1;
-    }
+  hit(e: Hit, world: World, x: number, y: number, z: number) {
+    this.measure(world);
+    const b = world.beasts?.list[e.beast.slot];
+    // Xiangliu's outer heads span almost half the playfield at the play camera.
+    const rank =
+      b?.serial !== e.beast.serial ? 0 : b.boss && b.species === "tuong-lieu" ? 4 : b.boss || b.general ? 3 : b.elite ? 2 : 0;
+    const slot = (e.seat + 1) * 12 + families[e.source];
+    const id = (e.skill && this.skills[e.seat + 1]?.get(e.skill)) || this.family[slot] || slot + 1;
+    const skill = e.skill ? skillById(e.skill) : undefined;
+    const element = e.dot ? colors.hoa : colors[looks[e.skill as SkillId] ?? skill?.def.element ?? "kim"];
+    const kind = e.dot
+      ? Kind.Burn
+      : e.source === "auto" || e.source === "slot1" || e.source === "mechanism"
+        ? Kind.Small
+        : Kind.Skill;
+    // Only casts have a running total. Ambient mechanisms and item
+    // procs without a release must not build a match-long headline.
+    const a =
+      kind === Kind.Skill &&
+      (e.skill || this.family[slot] || e.source === "slot2" || e.source === "slot4" || e.source === "slot5")
+        ? this.record(id)
+        : null;
+    const delay = a && a.radius > 0 ? Math.round(6 * Math.min(1, Math.hypot(x - a.x, z - a.z) / a.radius)) / 60 : 0;
+    if (
+      this.numbers.show(e.beast.serial, e.amount * SHOWN_PER_HP, x, y, z, e.tier, numberStyle(e), id, kind, element, rank, e.hpLeft === 0, delay)
+    )
+      this.shown++;
+    else this.totalOnly++;
+    if (a) this.credit(a, e.beast.serial, e.amount * SHOWN_PER_HP, element);
   }
-
-  reset(): void {
-    for (const p of this.packets) p.open = false;
-    for (const a of this.attacks) {
-      a.id = -1;
-      a.open = a.headline = false;
-    }
-    this.shown = this.totalOnly = 0;
+  private credit(a: Release, target: number, amount: number, color: number) {
+    a.sum += amount;
+    const leading = a.damage.add(color, amount);
+    let i = 0;
+    while (i < a.count && a.victims[i] !== target) i++;
+    if (i === a.count && i < a.victims.length) a.victims[a.count++] = target;
+    if (a.lane < 0 && a.count >= 2) this.headline(a.id);
+    if (a.lane >= 0) this.numbers.show(a.lane, a.sum, 0, 0, 0, 0, 0, a.id, Kind.Total, leading, 0, false, 0, a.count);
+  }
+  headline(id: number) {
+    const a = this.record(id);
+    if (a.lane < 0) a.lane = this.lane++ & 1;
+  }
+  // Lab adapter. Match events always use hit() above.
+  add(
+    id: number,
+    target: number,
+    value: number,
+    crit: boolean,
+    x: number,
+    y: number,
+    z: number,
+    rgb: number,
+    rank: number,
+    _window: number,
+    big: boolean,
+    area: boolean,
+  ) {
+    value = Math.round(value);
+    if (
+      this.numbers.show(
+        target,
+        value,
+        x,
+        y,
+        z,
+        big ? 4 : 2,
+        crit ? STYLE.crit : STYLE.normal,
+        id,
+        Kind.Skill,
+        rgb,
+        rank >= 4 ? 3 : rank >= 2 ? 2 : 0,
+      )
+    )
+      this.shown++;
+    else this.totalOnly++;
+    if (area) this.headline(id);
+    this.credit(this.record(id), target, value, rgb);
   }
 }

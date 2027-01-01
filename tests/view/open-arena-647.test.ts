@@ -17,9 +17,9 @@ const input: PanInput = { pointer: { x: 1920, y: 500 }, viewport: { left: 0, rig
 describe("647 D66 open view", () => {
   it("pans from hero start to rectangle-minus-frustum limits and holds immediately on release", () => {
     const limits = openArenaPanLimits();
-    expect(limits).toMatchObject({ homeX: 0, homeZ: -27.554625, stopOnRelease: true });
-    expect(limits.minX).toBeCloseTo(-40.511122); expect(limits.maxX).toBeCloseTo(40.511122);
-    expect(limits.minZ).toBeCloseTo(-43.525236); expect(limits.maxZ).toBeCloseTo(15.772801);
+    expect(limits).toMatchObject({ homeX: 0, homeZ: -25.55, stopOnRelease: true });
+    expect(limits.minX).toBeCloseTo(-48.549064); expect(limits.maxX).toBeCloseTo(48.549064);
+    expect(limits.minZ).toBeCloseTo(-44.0618); expect(limits.maxZ).toBeCloseTo(19.862404);
     let state = panHome(limits);
     for (let i=0;i<600;i++) state = stepEdgePan(state, input, limits);
     expect(state.x).toBe(limits.maxX); expect(state.z).toBe(limits.homeZ);
@@ -54,7 +54,7 @@ describe("647 D66 open view", () => {
       const camera=new THREE.PerspectiveCamera(28,aspect,1,400), limits=openArenaPanLimits(aspect);
       for(const x of [limits.minX,limits.maxX])for(const z of [limits.minZ,limits.maxZ]) {
         placeOpenArenaCamera(camera,{x,z:z-limits.homeZ});
-        expect(camera.position.y).toBeCloseTo(61.63299981230373,10); expect(camera.fov).toBe(28);
+        expect(camera.position.y).toBeCloseTo(Math.sin(42*Math.PI/180)*52.8,10); expect(camera.fov).toBe(28);
         for(const sx of [-1,1])for(const sy of [-1,1]) {
           const ray=new THREE.Vector3(sx,sy,.5).unproject(camera).sub(camera.position).normalize();
           const ground=camera.position.clone().addScaledVector(ray,-camera.position.y/ray.y);
@@ -120,9 +120,10 @@ describe("647 D66 open view", () => {
     boss.alive=false;elite.freed=true;
     expect(offscreenFoeDirections(world,project,1920,1080).map(p=>p.serial)).toEqual([normal.serial,far.serial,left.serial]);
   });
-  it("enables pointer pan only for open survival while preserving the existing pause/shop/end guards", () => {
+  it("supplies the survival follow point with the existing pause/shop/end guards", () => {
     const app=readFileSync("src/app/app.ts","utf8");
     expect(app).toContain('cameraStatus.arena = w.header.arena === "open" ? "open" : undefined;');
+    expect(app).toContain('cameraStatus.follow = survival ? cameraFollow : null;');
     expect(app).toContain('cameraStatus.enabled = (!survival || cameraStatus.arena === "open") && !pausedNow(timing.now) && !m.shopMode.isOpen && !m.runner.finished');
   });
 });

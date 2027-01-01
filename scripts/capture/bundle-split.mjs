@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { createCapture, key, sleep } from "./lib/capture-core.mjs";
+import { createCapture, key, sleep, takeSkill } from "./lib/capture-core.mjs";
 
 const root = new URL("../..", import.meta.url).pathname;
 const review = "/Volumes/SS990TPRO/htdocs/typing-game-review";
@@ -70,7 +70,9 @@ try {
       await cap.evaluate(`(() => {
         const w = window.__ic.world(); w.header.devTools = true; w.stage.boss = ${JSON.stringify(boss === "xiangliu" ? "tuong-lieu" : "taotie")};
         window.__bundlePrep = performance.now();
-        if (!window.__ic.send({ type: 'loadout', seat: 0, guard: 'ward', tamPhap: 'kiem-tam', slot4: 'frost-lance' })) throw Error('loadout rejected');
+        ${takeSkill()};
+        // The warm-up starts on the next frame; before it the game still says ready.
+        return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));
       })()`);
       await cap.waitFor("window.__ic.ready", { timeoutMs: 20000 });
       const prepMs = await cap.evaluate("performance.now() - window.__bundlePrep");

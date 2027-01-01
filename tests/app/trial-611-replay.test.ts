@@ -48,4 +48,4 @@ it("611 exports Backspace in trial-keys, reproduces scoring and rebuilds the rea
     runner.tick(); runner.drain();
   }
   throw new Error("No real realm opened");
-},30000);
+});

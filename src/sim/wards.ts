@@ -1,3 +1,4 @@
+import { counter } from "./feel";
 /**
  * Hộ thân `ward` (canon §9.1, §12.1, D34, PB-01): a world object at the
  * Cast's `origin`, r 2 m, 5 s, 3 blocks. It shields bots and node points
@@ -11,12 +12,14 @@
  * both may block, one block of drift). The sim never asks where a player is.
  * Owner: Lane 4.
  */
-import { kiemSkill } from "../content/data/school-kiem";
+import { END_AT, tickOf } from "../content/data/bell-clock";
+import { skillById } from "../content/data/skill-registry";
 import { SURVIVAL } from "../content/rules";
-import type { PointU, SimCommand, Ward, WardsState, World, WorldInit } from "../content/types";
+import type { BeastState, PointU, SimCommand, Ward, WardsState, World, WorldInit } from "../content/types";
 import { emit } from "./events";
 import { isqrt, mmToU, msToTicks, within } from "./fixed";
 import { pushBeast } from "./survival-seek";
+import { bellOf, bellStands, strikeBell } from "./bell-wall";
 import { cardParam, cardValue } from "./card-effects";
 
 export function createWardsState(_init: WorldInit): WardsState {
@@ -37,7 +40,7 @@ function liveWard(world: World, seat: number): Ward | null {
 
 /** Ô 3 resolved with the ward loadout: r 2 m, 5 s, 3 blocks at `origin` (data/school-kiem.ts). */
 export function createWard(world: World, seat: number, origin: PointU, gradeCharges?: number): Ward {
-  const def = kiemSkill(3, "ward");
+  const def = skillById("hoi-kiem-ho-than").def;
   const effect = def.effect.kind === "ward" ? def.effect : { radiusMm: 0, durationMs: 0, charges: 0 };
   const rule = world.survival ? SURVIVAL.ward : null;
   const ward: Ward = {
@@ -100,6 +103,7 @@ export function wardCovering(world: World, point: PointU): Ward | null {
 function takeCharge(world: World, ward: Ward): boolean {
   if (ward.charges <= 0) return false;
   ward.charges -= 1;
+  if (world.feel) counter(world);
   if (world.survival) {
     const index = world.seats.findIndex((seat) => seat.seat === ward.seat);
     if (index >= 0) (world.survival.wardLastBlockTick ??= world.seats.map(() => -msToTicks(SURVIVAL.ward.blockGapMs)))[index] = world.tick;
@@ -108,10 +112,23 @@ function takeCharge(world: World, ward: Ward): boolean {
   return true;
 }
 
+/** The bell guards only its caster. Read the live cast so cancellation ends protection immediately. */
+export function bellGuards(world: World, seat: number, tick = world.tick): boolean {
+  const cast = bellOf(world, seat);
+  return cast !== undefined && bellStands(cast, tick);
+}
+
+/** The tick at which the seat's own bell is gone, its gold home; 0 without one. Until then no second bell can be called: one alive for each player. */
+export function bellUntil(world: World, seat: number): number {
+  const cast = bellOf(world, seat);
+  return cast ? cast.castTick + tickOf(END_AT) - (cast.wall?.skip ?? 0) : 0;
+}
+
 /** Survival melee alone respects the ward block gap; local ward-use always spends a charge. */
-export function blockHeroMelee(world: World, seat: number): boolean {
+export function blockHeroMelee(world: World, seat: number, foe?: BeastState, hp = 0): boolean {
   const state = world.survival;
   if (!state) return false;
+  if (strikeBell(world, seat, hp, foe)) return true;
   const index = world.seats.findIndex((item) => item.seat === seat);
   const last = state.wardLastBlockTick?.[index];
   if (last !== undefined && world.tick - last < msToTicks(SURVIVAL.ward.blockGapMs)) return false;

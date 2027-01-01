@@ -1,3 +1,4 @@
+import { releaseQuad } from "./match-resources";
 /**
  * Screen effects by tier (canon D58 (3); docs/games/tu-tien/skills/POWER_RESEARCH.md
  * table "Bậc"): basic blow, skill, ultimate. One module the skills lab uses
@@ -32,10 +33,12 @@
  *   darkening and the graphic frames (0 turns them off); hit-stop and slow
  *   motion are timing and stay.
  * The DOM (word tags, panels) and the overlays drawn after the composer
- * (damage numbers, renderer.addOverlay) are never darkened or inverted. Tiers
- * that draw without the composer (no bloom: Low, Medium) get the darkening
- * only (lights, or an overlay quad without the hook). No allocation per
- * frame. View only: it never touches the sim.
+ * (damage numbers, renderer.addOverlay) are never darkened or inverted. The
+ * tier that draws without the composer (no bloom: Low; Medium has it, rules.ts
+ * TT_TIERS) gets the darkening only (lights, or an overlay quad without the
+ * hook). In the game the hook is one client of view/scene-dim.ts, which holds
+ * the darkest level any skill asks for. No allocation per frame. View only: it
+ * never touches the sim.
  */
 import * as THREE from "three";
 import type { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -243,6 +246,11 @@ void main() {
 class ScreenPass extends ShaderPass {
   constructor() {
     super(SCREEN_SHADER);
+  }
+
+  override dispose(): void {
+    this.material.dispose();
+    releaseQuad(this.fsQuad);
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
@@ -572,6 +580,7 @@ class ImpactPass extends Pass {
   override dispose(): void {
     this.material.dispose();
     this.mask.dispose();
+    releaseQuad(this.quad);
   }
 }
 
@@ -711,7 +720,8 @@ export class ScreenFx {
    * Shown values this frame (checks and captures). impactStep: the graphic frame's index in its sequence (−1 none);
    * impactMode: 0 none, 1 dark, 2 invert; impactLocal: a local burst shows (1) or the whole screen (0).
    */
-  readonly shown = { dark: 0, light: 1, desat: 0, warm: 0, impactStep: -1, impactMode: 0, impactLocal: 0, impactFrames: 0, shakePx: 0, rollDeg: 0, punch: 0, worldScale: 1, stopping: false };
+  private static readonly idle = { dark: 0, light: 1, desat: 0, warm: 0, impactStep: -1, impactMode: 0, impactLocal: 0, impactFrames: 0, shakePx: 0, rollDeg: 0, punch: 0, worldScale: 1, stopping: false };
+  readonly shown = { ...ScreenFx.idle };
 
   constructor(private readonly host: ScreenFxHost) {
     this.pass = new ScreenPass();
@@ -1173,11 +1183,16 @@ export class ScreenFx {
   reset(): void {
     this.trauma = this.traumaRate = this.rollPeak = 0;
     this.rumbleLevel = this.rumbleLeft = 0;
-    this.punchAge = this.darkAge = this.warmAge = 10;
+    // A long ice rain can exceed ten seconds. End the actual intervals,
+    // even if Results stops calling update immediately after this reset.
+    this.punchAge = this.punchS;
+    this.darkAge = this.darkS;
+    this.warmAge = this.warmS;
     this.darkHold = this.darkHoldGoal = 0;
-    this.step = this.localStep = -1;
-    this.stepFresh = this.localFresh = false;
-    this.impactPass.enabled = false;
+    this.focusSet = false;
+    this.pass.enabled = this.impactPass.enabled = false;
+    this.quad.dark = 0;
+    Object.assign(this.shown, ScreenFx.idle);
     this.cut();
     this.guardLeft = 0;
     this.offset.set(0, 0, 0);

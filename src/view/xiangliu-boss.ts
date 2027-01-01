@@ -1,3 +1,6 @@
+import { bossLens } from "./skill-camera";
+import { hookScene } from "./scene-hooks";
+import { loadGameModel } from "./game-assets";
 import { BossArt } from "./boss-art";
 import { prepareModelMaps, usePackedMetalness } from "./model-maps";
 import { debugVisibleCounts } from "./skills/fxkit";
@@ -16,9 +19,7 @@ import { debugVisibleCounts } from "./skills/fxkit";
  */
 import * as THREE from "three";
 import { loadPool } from "../app/load-pool";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { BOSS_ASSETS } from "../content/boss-assets";
 import { BOSSES } from "../content/data/boss";
@@ -33,9 +34,14 @@ import { createXiangliuSkillFx, RAIN_SLOTS, type Residue, type XiangliuElement, 
 import { createXiangliuEmergeFx, type XiangliuEmergeFx } from "./xiangliu-fx/emerge-fx";
 import { HEAD_ELEMENT } from "./xiangliu-fx/blast-table";
 import { emitViewSound, bossSoundElement } from "../audio/skill-cues";
-import { fitSize, uploadSpread, type SlowUpload } from "./xiangliu-fx/preload";
-import { queueGpuWarmup } from "./warm-textures";
+import { fitSize } from "./xiangliu-fx/preload";
+import { backstage } from "./backstage";
+import { buildNeckTube, decodeBehind, decodesBehind, loadModelBehind } from "./boss-load";
+import { uploadAllBehind } from "./upload-behind";
+import { bossWarming, linkBehind } from "./prewarm";
 import { createGpuNeck, type GpuNeck } from "./gpu-neck";
+import { breathCurve } from "./boss-breath";
+import { LIFE_REDUCED } from "./beast-life";
 import { keepResident } from "./keep-resident";
 import { retainCurveScratch } from "./curve-scratch";
 import { reducedParticleCount, reducedVfx } from "./reduced-motion";
@@ -95,19 +101,17 @@ export interface XiangliuModel extends BossModel {
   target(x: number, z: number): void;
 }
 
-export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false): Promise<XiangliuModel> {
-  const bitmapLoader = typeof createImageBitmap === "function" ? new THREE.ImageBitmapLoader()
-    .setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }) : null;
-  const art = new BossArt(bitmapLoader ? async url => {
-    const t = new THREE.Texture(await bitmapLoader.loadAsync(url));
+export async function loadXiangliuModel(renderer: Renderer3D | null, reduced: () => boolean = () => false, signal?: AbortSignal): Promise<XiangliuModel> {
+  const art = new BossArt(decodesBehind() ? async url => {
+    const t = new THREE.Texture(await decodeBehind(url, true));
     t.flipY = false;
     return t;
   } : undefined, image => closeXiangliuImages([image]));
-  try { return await buildXiangliuModel(art, renderer, reduced); }
+  try { return await buildXiangliuModel(art, renderer, reduced, signal); }
   catch (error) { art.dispose(); throw error; }
 }
 
-async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, reduced: () => boolean): Promise<XiangliuModel> {
+async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, reduced: () => boolean, signal?: AbortSignal): Promise<XiangliuModel> {
   const group = new THREE.Group();
   group.name = "xiangliu-pit";
   group.scale.setScalar(WORLD_SCALE);
@@ -130,30 +134,21 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   let decalMaterial: THREE.MeshStandardMaterial | null = null;
   const decalOpacity = (o: number): void => { if (decalMaterial) decalMaterial.opacity = o; };
   const textures = new Set<THREE.Texture>();
-  const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
   const uploaded = new Set<THREE.Texture>();
-  const preload = { uploadMs: 0, count: 0, maxSliceMs: 0, maxUploadMs: 0, slow: [] as SlowUpload[] };
+  const preload = { uploadMs: 0, count: 0 };
   let uploads = Promise.resolve();
   function preloadTextures(items: Iterable<THREE.Texture>): Promise<void> {
-    if (!renderer) return uploads;
+    if (!renderer || signal?.aborted) return uploads;
     const gl = renderer.stage.renderer;
     const batch = [...items].filter((t) => { if (uploaded.has(t)) return false; uploaded.add(t); return true; });
     if (batch.length === 0) return uploads;
-    uploads = uploads.then(async () => {
-      await nextFrame();
-      const start = performance.now();
-      const result = await queueGpuWarmup(gl, () => uploadSpread(batch, async (t) => {
-        const img = t.image as HTMLImageElement | undefined;
-        if (img && typeof img.decode === "function") await img.decode().catch(() => {});
-        gl.initTexture(t);
-      }, nextFrame, 6, () => performance.now(), 40,
-      (t) => ({ name: t.name || t.image?.src?.split("/").pop() || t.uuid, w: t.image?.width ?? 0, h: t.image?.height ?? 0 })));
-      preload.uploadMs += performance.now() - start;
-      preload.count += result.count;
-      preload.maxSliceMs = Math.max(preload.maxSliceMs, result.maxSliceMs);
-      preload.maxUploadMs = Math.max(preload.maxUploadMs, result.maxUploadMs);
-      preload.slow = [...preload.slow, ...result.slow].sort((a, b) => b.ms - a.ms).slice(0, 10);
-    });
+    // Each batch starts at once: the shared slice, not this order, keeps the live game smooth.
+    const start = performance.now();
+    const sent = uploadAllBehind(gl, batch, backstage, signal).then(() => { preload.uploadMs += performance.now() - start; preload.count += batch.length; });
+    // Whoever waits hears of a failure; a batch nobody has asked for yet must not end as an unhandled rejection.
+    sent.catch(() => {});
+    uploads = Promise.all([uploads, sent]).then(() => {});
+    uploads.catch(() => {});
     return uploads;
   }
   async function texture(url: string): Promise<THREE.Texture> {
@@ -430,6 +425,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       [m.map, m.normalMap, m.roughnessMap].filter((v): v is THREE.Texture => !!v)));
     const images = new Map<ImageBitmap | HTMLImageElement, THREE.Texture[]>();
     for (const t of collect()) {
+      if (t instanceof THREE.CompressedTexture) continue; // Already fitted offline to the same 2048 cap.
       const img = t.image as ImageBitmap | HTMLImageElement;
       if (!img || Math.max(img.width, img.height) <= 2048) continue;
       const shared = images.get(img) ?? []; shared.push(t); images.set(img, shared);
@@ -447,22 +443,21 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     void preloadTextures(maps);
   }
   async function buildNecks(): Promise<void> {
-    const loader = new GLTFLoader();
+    // Decoded inside the worker, at the size fitModelMaps keeps and with the neck's roughness channels packed.
+    const read = (url: string) => loadGameModel(url, file => loadModelBehind(file, { maxSize: 2048, channels: true }));
     const files = [...new Set(SLOT_HEADS)];
     const loaded = new Map<string, { head: THREE.Object3D; tube: THREE.Mesh }>();
     const loadFile = async (file: string) => {
-      const [h, t] = await Promise.all([loader.loadAsync(`${DARK}${file}.head.glb`), loader.loadAsync(`${DARK}${file}.neck.glb`)]);
+      const [h, t] = await Promise.all([read(`${DARK}${file}.head.glb`), read(`${DARK}${file}.neck.glb`)]);
+      await backstage.turn();
       await fitModelMaps(h.scene, `${DARK}${file}.head.glb`);
       await fitModelMaps(t.scene, `${DARK}${file}.neck.glb`);
       let tube: THREE.Mesh | undefined; t.scene.traverse(o => { if (!tube && o instanceof THREE.Mesh) tube = o; });
       tube!.updateWorldMatrix(true, false);
       loaded.set(file, { head: h.scene, tube: tube! });
     };
-    // Four bounded jobs overlap network, GLB decode and worker resize; each yields before the next model.
-    await loadPool(files, 4, async file => {
-      await loadFile(file);
-      if (renderer) await nextFrame();
-    });
+    // Four bounded jobs overlap network, decode and transcode; the main thread's part takes turns in the shared slice.
+    await loadPool(files, 4, loadFile);
     // Bases: the king tallest in the middle-back; eight necks around the lip, back ones taller.
     // Coordinator 28/11: bases spread evenly round the whole lip (more negative space), heights varied more;
     // the king stays tallest, centre-back, low enough that its crown clears the 55° frame.
@@ -475,11 +470,9 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       { a: -1.8, r: .66, h: .92, lean: .14, fan: 1.9 }, { a: 1.85, r: .66, h: .92, lean: .16, fan: 1.9 },
       { a: -2.4, r: .66, h: .6, lean: .12, fan: 2.3 }, { a: 2.3, r: .66, h: .56, lean: .14, fan: 2.3 },
     ];
-    if (renderer) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    for (let i = 0; i < 9; i++) {
-      const buildStart = performance.now();
+    const shapes = await Promise.all(Array.from({ length: 9 }, async (_, i) => {
+      await backstage.turn();
       const king = i === 0, spot = ring[i]!, file = SLOT_HEADS[i]!, source = loaded.get(file)!;
-      const head = clone(source.head);
       const scale = SCALE * NECK_LENGTH * (king ? 1.5 : 1 + .04 * Math.sin(i * 2.7));
       const cut = king ? 1 : 1.13; // neck length unit (kept from the approved layout)
       const striker = STRIKERS.includes(i), spitter = !king && !striker;
@@ -497,40 +490,34 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       // Game: the hero stands ~13.5 m from the pit (15 m in pit space), so biters keep a long reserve in the shaft;
       // spitters keep a short one for their lunge.
       const total = (king ? 3 : striker ? STRIKER_CUTS : spitter ? 3.2 : 2) * cut;
-      const n = Math.ceil(total / pieceH);
+      const n = Math.ceil(total / pieceH), k = scale * HEAD_BIG;
       // Built top-down from the joint so the top tile's edge always meets the head at the same texel row.
       // c = -1 is a short sleeve above the joint that dives inside the head's stub (hidden), so the stub's
       // jagged scale edge overlaps real tube skin instead of ending on a flat cut line.
       // Scales grow toward the pit (coordinator 28/11): tile c is up to 1.4× taller; the top tile stays 1× for the joint.
       const tiles: { c: number; top: number; h: number }[] = [{ c: -1, top: total + pieceH, h: pieceH }];
       for (let c = 0, top = total; top > -pieceH && c < 4 * n; c++) { const h = pieceH * (1 + .4 * THREE.MathUtils.smoothstep(c, 0, 5)); tiles.push({ c, top, h }); top -= h; }
-      void n;
-      const geometry = mergeVertices(mergeGeometries(tiles.map(({ c, top, h }) => {
-        const g = piece.clone().scale(1, h / pieceH, 1).translate(0, top - h, 0), uv = g.getAttribute("uv") as THREE.BufferAttribute;
-        for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) + c + vPhase); // glTF V is flipped: continue downward
-        if (c < 0) { const p = g.getAttribute("position") as THREE.BufferAttribute; for (let k = 0; k < p.count; k++) p.setY(k, Math.min(p.getY(k), total + SLEEVE)); }
-        return g;
-      }))!, 1e-5);
-      const position = geometry.getAttribute("position") as THREE.BufferAttribute;
-      const rest = new Float32Array(position.array.length);
       const visibleFrom = striker || spitter ? total - 2 * cut : king ? 2 * cut : 0; // strikers keep a reserve inside the pit
-      const k = scale * HEAD_BIG;
-      let radius = 0;
-      const sculpt = geometry.morphAttributes.position?.[0] as THREE.BufferAttribute | undefined;
-      for (let v = 0; v < position.count; v++) {
-        const y = position.getY(v);
-        // Below the joint ≥ the stub: exactly the stub's section at the head, thickening smoothly to +40 % at the pit.
-        const u = THREE.MathUtils.clamp((y - visibleFrom) / (total - visibleFrom), 0, 1);
-        const taper = (1 + .4 * (1 - THREE.MathUtils.smoothstep(u, 0, .9))) * (1 - .3 * THREE.MathUtils.smoothstep(y, total, total + SLEEVE));
-        // The sculpted form fades in below the collar so the joint ring still equals the head stub.
-        const w = 1 - THREE.MathUtils.smoothstep(y, total - .24, total - .02);
-        const x = position.getX(v) + (sculpt ? sculpt.getX(v) * w : 0), z = position.getZ(v) + (sculpt ? sculpt.getZ(v) * w : 0);
-        rest[v * 3] = x * k * taper; rest[v * 3 + 1] = Math.max(0, y) * k; rest[v * 3 + 2] = z * k * taper;
-        if (y > total - .01 && y <= total) radius = Math.max(radius, Math.hypot(position.getX(v), position.getZ(v)));
-      }
-      geometry.morphAttributes = {};
-      // Normals from the sculpted rest shape (keel and scute steps shade as form).
-      (position.array as Float32Array).set(rest); position.needsUpdate = true; geometry.computeVertexNormals();
+      const plain = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array => {
+        const out = new Float32Array(a.count * a.itemSize);
+        for (let v = 0; v < a.count; v++) for (let c = 0; c < a.itemSize; c++) out[v * a.itemSize + c] = a.getComponent(v, c);
+        return out;
+      };
+      const sculpt = piece.morphAttributes.position?.[0], corners = piece.index;
+      // The weld, the taper, the sculpted form and the normals (neck-tube.ts), in the worker.
+      const shape = await buildNeckTube({ position: plain(piece.getAttribute("position")), uv: plain(piece.getAttribute("uv")), sculpt: sculpt ? plain(sculpt) : null,
+        index: corners ? Uint32Array.from(corners.array) : Uint32Array.from({ length: piece.getAttribute("position").count }, (_, v) => v),
+        tiles, pieceH, vPhase, total, visibleFrom, sleeve: SLEEVE, k });
+      return { king, spot, file, source, scale, cut, look, pieceH, vPhase, total, visibleFrom, k, shape };
+    }));
+    for (let i = 0; i < 9; i++) {
+      const { king, spot, file, source, scale, cut, look, pieceH, vPhase, total, visibleFrom, k, shape: { rest, uv, normal, index, radius } } = shapes[i]!;
+      await backstage.turn();
+      const head = clone(source.head);
+      const geometry = new THREE.BufferGeometry();
+      const position = new THREE.BufferAttribute(rest.slice(), 3);
+      geometry.setAttribute("position", position); geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+      geometry.setIndex(new THREE.BufferAttribute(index, 1));
       // Head and tube share the dark material settings; each keeps its own maps.
       head.traverse(o => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -548,11 +535,14 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       // Bite point: the snout tip measured from the mesh (farthest +X vertex).
       const tipLocal = new THREE.Vector3(-Infinity, 0, 0);
       head.updateMatrixWorld(true);
-      head.traverse(o => {
-        if (!(o instanceof THREE.Mesh)) return;
-        const a = o.geometry.getAttribute("position") as THREE.BufferAttribute, p = new THREE.Vector3();
-        for (let j = 0; j < a.count; j++) { p.fromBufferAttribute(a, j).applyMatrix4(o.matrix); if (p.x > tipLocal.x) tipLocal.copy(p); }
-      });
+      const skins: THREE.Mesh[] = [];
+      head.traverse(o => { if (o instanceof THREE.Mesh) skins.push(o); });
+      await backstage.steps((function* () {
+        for (const o of skins) {
+          const a = o.geometry.getAttribute("position") as THREE.BufferAttribute, p = new THREE.Vector3();
+          for (let j = 0; j < a.count; j++) { if (j % 2048 === 2047) yield; p.fromBufferAttribute(a, j).applyMatrix4(o.matrix); if (p.x > tipLocal.x) tipLocal.copy(p); }
+        }
+      })());
       const jaw = new THREE.Group(); jaw.name = "mouth-anchor"; head.add(jaw);
       const flare: Standard[] = [];
       head.traverse(o => { if (o instanceof THREE.Mesh && !Array.isArray(o.material)) flare.push(o.material as Standard); });
@@ -562,16 +552,10 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       const lip = dir.clone().multiplyScalar(spot.r * RADIUS * .9).setY(.2);
       const deep = dir.clone().multiplyScalar(spot.r * RADIUS * .75).setY(-1.6);
       const tubeLength = total * k, visibleLength = (total - visibleFrom) * k;
-      necks.push({ head, jaw, jawRest: jaw.quaternion.clone(), cut, scale, tube: mesh, gpu, rest, restN: Float32Array.from((geometry.getAttribute("normal") as THREE.BufferAttribute).array), tubeLength, visibleLength, slide: 0,
+      necks.push({ head, jaw, jawRest: jaw.quaternion.clone(), cut, scale, tube: mesh, gpu, rest, restN: normal.slice(), tubeLength, visibleLength, slide: 0,
         lip, deep, height: spot.h, lean: spot.lean, spread: spot.a, phase: i * 2.39996, index: i,
         biteLocal: tipLocal, contact: new THREE.Vector3(), strikeReach: 0, tip: new THREE.Vector3(), aim: new THREE.Vector3(), king, lungeNow: 0, fan: (spot as { fan?: number }).fan ?? 1, minBend: 0, diameter: 2 * radius * k * 1.05, hinge: new THREE.Vector3(0, 0, 1), flare, file, roll: 0, persona: PERSONAS[i]!, depthPrev: 0, tubeCuts: total });
       group.add(head, mesh);
-      // Keep the nine geometry builds out of one long main-thread frame.
-      if (renderer) {
-        const costly = performance.now() - buildStart > 40;
-        await nextFrame();
-        if (costly) { await nextFrame(); await nextFrame(); }
-      }
     }
   }
 
@@ -718,15 +702,18 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     if (x <= 0 || x >= 1) return 0;
     return Math.sin(Math.PI * x) ** 2;
   }
+  /** Breath cycles of this neck by view time; the king is the slowest. */
+  const breathOf = (neck: Neck, t: number): number => t / (neck.king ? 5.4 : 3.4 + 1.8 * neck.persona.seed) + neck.persona.seed * 7;
   interface Idle { fwd: number; up: number; side: number; yaw: number; pitch: number; roll: number }
   const idleNow: Idle = { fwd: 0, up: 0, side: 0, yaw: 0, pitch: 0, roll: 0 };
   /** Per-head idle behaviour (units of H for offsets, radians for angles). No shared sine, no shared phase. */
   function idleMotion(neck: Neck, t: number, out: Idle): Idle {
     const P = neck.persona, s = P.seed * 10;
     out.fwd = out.up = out.side = out.yaw = out.pitch = out.roll = 0;
-    // Everyone breathes a little, on its own slow period (2.3–5.3 s) plus noise.
-    const breathP = 2.3 + 3 * P.seed;
-    out.up += .025 * Math.sin(t * 2 * Math.PI / breathP + s) + .012 * vnoise(t * .6, s);
+    // Everyone breathes, on its own slow period (3.4–5.4 s) plus noise: the head rides up just after the swell
+    // has run up its neck (swellNeck), quicker in, slower out, with a pause.
+    out.up += .038 * (breathCurve(breathOf(neck, t) - .24) - .4) + .012 * vnoise(t * .6, s);
+    out.pitch += .035 * (breathCurve(breathOf(neck, t) - .3) - .4);
     switch (P.idle) {
       case "regal": // the king: slow, heavy, calm
         out.up += .04 * Math.sin(t * 2 * Math.PI / 5.1 + s); out.yaw = .06 * vnoise(t * .25, s); out.pitch = .03 * vnoise(t * .2, s + 3);
@@ -828,6 +815,18 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   const samplesT = Array.from({ length: SAMPLES + 1 }, () => new THREE.Vector3());
   const frontLip = new THREE.Vector3(), look = new THREE.Vector3(), radial = new THREE.Vector3(), toHeroFlat = new THREE.Vector3(), sideVec = new THREE.Vector3(), tmp = new THREE.Vector3(), tangentV = new THREE.Vector3();
   const basis = new THREE.Matrix4(), headMatrix = new THREE.Matrix4(), xAxis = new THREE.Vector3(), zAxis = new THREE.Vector3();
+  /** The breath under the scales (owner 23/12): a swell climbs from the pit to the throat, then sinks. It scales the
+   * neck's cross-section only, and is 0 at both ends, so the collar still meets the head and the lip stays put. */
+  function swellNeck(neck: Neck): void {
+    const amount = (neck.king ? .15 : .17) * (reduced() ? LIFE_REDUCED : 1) * (1 + .5 * (chargeKind !== null && neck.index === strikerIndex ? chargeQ : 0));
+    const cycle = breathOf(neck, time), hidden = Math.min(.6, neck.depthPrev / Math.max(1e-3, curve.getLength()));
+    for (let k = 1; k < SAMPLES; k++) {
+      const u = (k / SAMPLES - hidden) / (1 - hidden); // 0 at the lip, 1 at the collar
+      if (u <= 0) continue;
+      const g = 1 + amount * breathCurve(cycle - u * .26) * smooth(u / .3) * (1 - smooth((u - .7) / .28));
+      samplesD[k]!.multiplyScalar(g); samplesZ[k]!.multiplyScalar(g);
+    }
+  }
   /** Bend the straight tube along the curve with parallel-transported frames (dorsal +X faces back, then up). */
   function deformTube(neck: Neck): void {
     for (let k = 0; k <= SAMPLES; k++) curve.getPointAt(k / SAMPLES, samplesP[k]!);
@@ -850,6 +849,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       rotation.setFromAxisAngle(samplesT[k]!, twist * k / SAMPLES);
       samplesD[k]!.applyQuaternion(rotation); samplesZ[k]!.crossVectors(samplesD[k]!, samplesT[k]!).normalize();
     }
+    swellNeck(neck);
     if (neck.gpu) { neck.gpu.update(samplesP, samplesD, samplesZ, samplesT, curve.getLength(), neck.slide); return; }
     const position = neck.tube.geometry.getAttribute("position") as THREE.BufferAttribute;
     const out = position.array as Float32Array, rest = neck.rest, curveLen = curve.getLength(), restN = neck.restN;
@@ -1840,34 +1840,17 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     skill = loadedSkill; emerge = emergeFx;
   } finally { resizeWorker?.terminate(); }
   await uploads;
+  await backstage.turn();
   fx.add(skill.group); // fx children are placed in world coordinates
   fx.add(emergeFx.group);
-  if (renderer) {
+  if (renderer && !signal?.aborted) {
     // Warm boss and skill shaders during preload, before their first visible pose or spit.
-    const hidden: THREE.Object3D[] = [];
+    const compileStart = performance.now();
     // Include the post pass too; it lives outside the boss hierarchy during play.
     const hazeWarm = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), heatHaze.material);
     root.add(hazeWarm);
-    root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-    const gl = renderer.stage.renderer, compileStart = performance.now();
-    try {
-      if (typeof gl.compileAsync === "function") await gl.compileAsync(root, camera, renderer.scene);
-      else gl.compile(root, camera, renderer.scene);
-      // compileAsync waits for linking; the first uniform lookup still initializes each linked program.
-      const materials = new Set<THREE.Material>();
-      root.traverse((o) => {
-        const m = (o as THREE.Mesh).material;
-        for (const material of Array.isArray(m) ? m : m ? [m] : []) materials.add(material);
-      });
-      await uploadSpread(materials, (m) => {
-        const state = gl.properties.get(m) as { currentProgram?: { getUniforms(): unknown } };
-        state.currentProgram?.getUniforms();
-      },
-        () => new Promise<void>((r) => requestAnimationFrame(() => r())));
-    } finally {
-      hazeWarm.removeFromParent(); hazeWarm.geometry.dispose();
-      for (const o of hidden) o.visible = false;
-    }
+    try { await linkBehind(renderer, root, signal); }
+    finally { hazeWarm.removeFromParent(); hazeWarm.geometry.dispose(); }
     const compileMs = performance.now() - compileStart;
     // Upload the flipbooks too (the strike and orb atlases are first drawn mid-fight otherwise).
     const list: THREE.Texture[] = [];
@@ -1886,18 +1869,17 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
   }
   // The haze runs only while the boss is posed (the model may be preloaded during the last wave, unseen).
   heatHaze.enabled = false;
-  if (renderer) renderer.stage.composer.insertPass(heatHaze, 1);
+  if (renderer && !signal?.aborted) renderer.stage.composer.insertPass(heatHaze, 1);
 
   // Bite shake and FOV punch only around this scene's render, so the game camera stays untouched.
   const scene = renderer?.scene;
-  const before = scene?.onBeforeRender, after = scene?.onAfterRender;
+  let detachBefore: (() => void) | undefined, detachAfter: (() => void) | undefined;
   const savedPos = new THREE.Vector3(); let savedFov = 0, shaken = false;
   const sharedLight = renderer?.stage.impactLight;
   const savedLightPos = new THREE.Vector3(), savedLightColour = new THREE.Color();
   let savedLightIntensity = 0, savedLightDistance = 0, savedLightDecay = 0, borrowedLight = false;
-  if (scene) {
-    scene.onBeforeRender = (r, s, c, t, m, g) => {
-      before?.call(scene, r, s, c, t, m, g);
+  if (scene && !signal?.aborted) {
+    detachBefore = hookScene(scene, "onBeforeRender", () => {
       if (root.visible) applyBodies();
       if (root.visible && sharedLight && blastLight.intensity > sharedLight.intensity) {
         borrowedLight = true; savedLightPos.copy(sharedLight.position); savedLightColour.copy(sharedLight.color);
@@ -1914,10 +1896,9 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       // Round 3: the shake's phase runs on real time (hit-stop slows the boss clock, which held the camera still).
       // v5: a lower shake frequency (~9 Hz, was ~18 Hz) so it reads at 30 fps instead of aliasing to a shimmer.
       camera.position.addScaledVector(right, Math.sin(realT * 58) * shakeNow).addScaledVector(up, Math.sin(realT * 47 + 1.3) * shakeNow * .7);
-      camera.fov = savedFov - 2.6 * punchNow; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
-    };
-    scene.onAfterRender = (r, s, c, t, m, g) => {
-      after?.call(scene, r, s, c, t, m, g);
+      bossLens(camera, savedFov - 2.6 * punchNow); camera.updateMatrixWorld(true);
+    });
+    detachAfter = hookScene(scene, "onAfterRender", () => {
       restoreBodies();
       if (borrowedLight && sharedLight) {
         borrowedLight = false; sharedLight.position.copy(savedLightPos); sharedLight.color.copy(savedLightColour);
@@ -1925,8 +1906,8 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
         sharedLight.updateMatrixWorld(true);
       }
       if (!shaken) return;
-      shaken = false; camera.position.copy(savedPos); camera.fov = savedFov; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
-    };
+      shaken = false; camera.position.copy(savedPos); bossLens(camera, savedFov, true); camera.updateMatrixWorld(true);
+    });
   }
 
   const animator = new BossAnimator(new THREE.Object3D(), [], BOSS_ASSETS.taotie);
@@ -2072,7 +2053,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
       stopResident();
       if (debugEmerge.__xlEmerge === emergeProbe) delete debugEmerge.__xlEmerge;
       if (renderer) renderer.stage.composer.removePass(heatHaze);
-      if (scene) { scene.onBeforeRender = before ?? (() => {}); scene.onAfterRender = after ?? (() => {}); }
+      detachBefore?.(); detachAfter?.();
       animator.dispose();
       root.removeFromParent();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
@@ -2094,7 +2075,10 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     get seed() { return emergeSeed; },
     screen() { probeV.copy(root.position).project(camera); return { x: probeV.x * .5 + .5, y: .5 - probeV.y * .5 }; },
   };
-  if (renderer) {
+  if (renderer && !signal?.aborted) {
+    // The nine necks pose together, about 7 ms: at the head of a slice of its own.
+    await backstage.turn(true);
+    if (signal?.aborted) return model;
     // Seed the hidden render with a real, risen pose. Keep the birth clock, anchor and solver state
     // pristine: the first live pose still starts the same rise and follows the same neck trajectory.
     const heroStart = heroWorld.clone(), rootStart = root.position.clone();
@@ -2113,7 +2097,7 @@ async function buildXiangliuModel(art: BossArt, renderer: Renderer3D | null, red
     }
     // xa111: the preloaded boss waits hidden for minutes; keep its maps and buffers GPU-resident
     // (offscreen, one mesh every few frames) so its first live frame does not stall.
-    stopResident = keepResident(renderer.stage.renderer, renderer.scene, camera, root, renderer.stage.composer.readBuffer);
+    stopResident = keepResident(renderer.stage.renderer, renderer.scene, camera, root, renderer.stage.composer.readBuffer, undefined, () => renderer.stage.bloom.enabled === false, bossWarming);
   }
   return model;
 }

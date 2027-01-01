@@ -6,7 +6,7 @@ it("overlaps independent jobs but keeps the bound and processes every item once"
   const seen: number[] = [];
   await loadPool([0, 1, 2, 3, 4, 5, 6], 4, async item => {
     active++; peak = Math.max(peak, active);
-    await new Promise(resolve => setTimeout(resolve, 1));
+    await Promise.resolve();
     seen.push(item); active--;
   });
   expect(peak).toBe(4); expect(active).toBe(0);
@@ -18,7 +18,7 @@ it("drains active jobs before rejecting and stops scheduling after failure", asy
   const result = loadPool([0, 1, 2, 3], 2, async item => {
     seen.push(item);
     if (item === 0) throw Error("decode");
-    await new Promise(resolve => setTimeout(resolve, 5)); drained = true;
+    await new Promise<void>(resolve => setImmediate(resolve)); drained = true;
   });
   await expect(result).rejects.toThrow("decode");
   expect(drained).toBe(true); expect(seen).toEqual([0, 1]);

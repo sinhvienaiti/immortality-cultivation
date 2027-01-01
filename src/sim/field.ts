@@ -165,6 +165,46 @@ export function clearLine(grid: Grid, ax: number, az: number, bx: number, bz: nu
   return true;
 }
 
+/** On an empty rectangle every shortest 10/14 path can take its vertical
+ * and diagonal steps in one row direction, then any horizontal steps.
+ * Two raster passes therefore give the same costs as the heap. */
+function openFlow(grid: Grid): FlowField {
+  const { cols, rows } = grid;
+  const total = cols * rows;
+  const far = 0x3fff_ffff;
+  const steps = new Int32Array(total).fill(far);
+  const waypoint = new Int32Array(total).fill(HEART);
+  const pathU = new Int32Array(total);
+  const edge = heartEdgeU();
+  let seeded = false;
+  for (let i = 0; i < total; i += 1) {
+    const d = dist(cellCenterX(grid, i), cellCenterZ(grid, i), 0, 0);
+    pathU[i] = d;
+    if (d <= edge) {
+      steps[i] = 0;
+      seeded = true;
+    }
+  }
+  if (!seeded) return { steps: steps.fill(-1), waypoint: waypoint.fill(UNREACHABLE), pathU: pathU.fill(-1) };
+  for (const dir of [1, -1]) {
+    let i = dir === 1 ? 0 : total - 1;
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1, i += dir) {
+        let cost = steps[i]!;
+        if (col > 0) cost = Math.min(cost, steps[i - dir]! + 10);
+        if (row > 0) {
+          const prev = i - dir * cols;
+          cost = Math.min(cost, steps[prev]! + 10);
+          if (col > 0) cost = Math.min(cost, steps[prev - dir]! + 14);
+          if (col + 1 < cols) cost = Math.min(cost, steps[prev + dir]! + 14);
+        }
+        steps[i] = cost;
+      }
+    }
+  }
+  return { steps, waypoint, pathU };
+}
+
 /** Integer Dijkstra from the heart edge, then string-pulled waypoints and path lengths (cells in cost order). */
 function buildFlow(grid: Grid): FlowField {
   const total = grid.cols * grid.rows;
@@ -281,7 +321,8 @@ function build(stage: StageDef): FieldBuild {
   if (hit) return hit;
   const g = geometry(stage);
   const blocked = blockedCells(stage, FIELD.clearanceMm, { lane: true, ...(stage.arena ? { arena: stage.arena } : {}) });
-  const flow = buildFlow({ ...g, blocked });
+  const grid = { ...g, blocked };
+  const flow = stage.arena === "open" && blocked.every(cell => cell === 0) ? openFlow(grid) : buildFlow(grid);
   const made = { blocked, flow };
   byKey.set(key, made);
   return made;

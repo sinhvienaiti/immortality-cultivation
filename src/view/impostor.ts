@@ -240,7 +240,7 @@ export async function loadImpostorAtlas(url: string): Promise<ImpostorAtlas> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("impostor: " + url + " " + response.status);
   const meta = (await response.json()) as ImpostorFileMeta;
-  const imageUrl = new URL(meta.image, new URL(url, globalThis.location?.href ?? "http://localhost/")).href;
+  const imageUrl = new URL(meta.image, new URL(url, globalThis.location?.href ?? "https://game.invalid/")).href;
   const texture = await new THREE.TextureLoader().loadAsync(imageUrl);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearMipmapLinearFilter;

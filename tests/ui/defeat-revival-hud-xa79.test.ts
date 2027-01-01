@@ -36,7 +36,7 @@ describe("xa79 defeat HUD revival", () => {
     const { world, local, host, hud, info } = fixture(false);
     hud.onEvents([{ tick: 600, type: "player-down", seat: 0, x: 0, z: 0 }], world);
     hud.frame(world, info);
-    expect(host.textContent).toContain("Down: revive at core in 8 s");
+    expect(host.textContent).toContain("Back at the Core in 8 s");
     expect(host.textContent).toContain("Revive in 8 s");
     local.tick += 60;
     hud.frame(world, { ...info, now: 2000 });

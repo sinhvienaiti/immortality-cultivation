@@ -7,8 +7,8 @@
  * While it is open the break clock stops (the app does not step the sim) and
  * the combat letter layer hides (the learning frame is covered). A right
  * answer sends `review-card` (Linh Sa in the sim); a wrong one costs nothing
- * and shows the word, meaning and IPA again. The word and its IPA stay hidden
- * while the player answers, so an answer carries no hint.
+ * and both outcomes show the word, meaning and IPA. Meaning-type questions
+ * cannot play the answer until submitted.
  * The panel's steps (`ReviewModel`) are pure and tested in node.
  * Owner: Lane 3.
  */
@@ -18,10 +18,11 @@ import type { ReviewQuestion } from "../app/learning";
 import type { KeyAction } from "../content/rules";
 import type { SimEvent, World } from "../content/types";
 import type { UiSound } from "../audio/hooks";
-import { keyLegend } from "./key-legend";
+import { menuIcon } from "./key-legend";
+import type { CardLetters } from "./card-typing";
 import { keyFor, type Keymap } from "./settings/model";
-import { keyCap } from "./skin";
-import { drawAnswer, panelBox } from "./review-panel";
+import { keyCap, motionReduced } from "./skin";
+import { reviewTyping, panelBox } from "./review-panel";
 import { node } from "./learning-frame";
 
 /** UI timings (not rules): next question after a right answer, after a wrong one. */
@@ -42,7 +43,8 @@ export class ReviewModel {
   open = false;
   private startedAt = 0;
 
-  constructor(readonly questions: readonly ReviewQuestion[]) {}
+  readonly questions: ReviewQuestion[];
+  constructor(questions: readonly ReviewQuestion[]) { this.questions = [...questions]; }
 
   get question(): ReviewQuestion | null {
     return this.open ? (this.questions[this.index] ?? null) : null;
@@ -63,12 +65,12 @@ export class ReviewModel {
     return { kind: "answered", question: this.question!, correct, answer, responseMs: Math.max(0, nowMs - this.startedAt) };
   }
 
-  /** A letter (typing kinds): the answer goes in when it has the word's length. */
-  letter(letter: string, nowMs: number): ReviewStep {
+  /** A full answer stays editable until Enter. */
+  letter(letter: string, _nowMs: number): ReviewStep {
     const question = this.question;
     if (question === null || this.waiting || question.kind === "meaning-pick" || !/^[a-z]$/.test(letter) || this.typed.length >= question.text.length) return { kind: "none" };
     this.typed += letter;
-    return this.typed.length === question.text.length ? this.answer(this.typed === question.text, this.typed, nowMs) : { kind: "none" };
+    return { kind: "none" };
   }
 
   /** Keys 1/2/3 (or a click) on a meaning-pick question. */
@@ -105,7 +107,7 @@ export class ReviewModel {
 
 const KIND_TITLES: Readonly<Record<ReviewQuestion["kind"], string>> = {
   listening: "Listen, then type",
-  "meaning-type": "Read the meaning, then type",
+  "meaning-type": "Type the word",
   "meaning-pick": "Choose the meaning",
 };
 
@@ -114,23 +116,83 @@ export interface ReviewHooks {
   readonly learning?: {
     review(question: ReviewQuestion, correct: boolean, responseMs: number, answer: string): unknown;
     reviewQuestions(wave: number): ReviewQuestion[];
+    reviewShown?(question: ReviewQuestion): void;
   };
   readonly keymap?: Keymap | (() => Keymap);
+  readonly reduced?: () => boolean;
+  readonly letters?: () => Partial<CardLetters>;
+  readonly claimSound?: () => void;
+  readonly onTyping?: (back: boolean) => void;
   readonly onSound?: (id: UiSound) => void;
   readonly speak?: (text: string) => void;
+  readonly readWord?: (text: string, failed: () => void) => boolean;
+  readonly reading?: () => boolean;
+  readonly blocked?: () => boolean;
+  readonly stop?: () => void;
+  readonly prepare?: (words: string[]) => void;
   readonly onClose?: () => void;
   readonly now?: () => number;
   readonly later?: (ms: number, run: () => void) => void;
 }
 
-export type ReviewCardPanel = KeyPanel & Presenter & { open(questions?: readonly ReviewQuestion[]): void; close(): void };
+export type ReviewCardPanel = KeyPanel & Presenter & { replay(): boolean; open(questions?: readonly ReviewQuestion[]): void; close(): void };
 
 export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: number, hooks: ReviewHooks = {}): ReviewCardPanel {
   const doc = host.ownerDocument;
-  const box = panelBox(host, "Review Card");
+  const box = panelBox(host, "Review card");
+  const speaker = menuIcon(doc, "listen");
+  let typing: ReturnType<typeof reviewTyping> | undefined;
+  const letters = hooks.letters ?? (() => ({}));
+  const reduced = hooks.reduced ?? (() => motionReduced(doc.documentElement));
+  let wallet: World["economy"]["wallets"][number] | undefined;
+  let marks: ("right" | "wrong")[] = [];
+  function progress() {
+    const count = model.questions.length;
+    const buds = model.questions.map((_, i) => {
+      const bud = node(doc, "i", marks[i] || (i === model.index ? "now" : "next"));
+      bud.setAttribute("aria-hidden", "true");
+      return bud;
+    });
+    box.step.replaceChildren(...buds, node(doc, "b", "", `${model.index + 1} / ${count}`));
+    box.balance(wallet?.linhSa);
+  }
+  function showWord(text: string, display: boolean) {
+    typing?.dispose();
+    typing = reviewTyping(box.root, display ? box.word : box.answer, model.question!.text.length, seat, letters, reduced, display);
+    typing.update(text);
+  }
+  const empty: Keymap = {};
+  const map = () => typeof hooks.keymap === "function" ? hooks.keymap() : hooks.keymap ?? empty;
+  let displayedKeys = map();
+  const shortcuts = new Map<KeyAction, HTMLElement>();
+  function shortcut(action: KeyAction) {
+    const key = cap(keyCap(keyFor(action, displayedKeys)));
+    shortcuts.set(action, key);
+    return key;
+  }
+  const cap = (text: string) => node(doc, "kbd", "ic-key-hint", text);
+  const listenState = (locked: boolean) => {
+    const shortcut = !Object.values(map()).includes("Slash");
+    box.listen.hidden = !hooks.speak && !hooks.readWord;
+    box.listen.disabled = locked;
+    box.listen.replaceChildren(speaker, node(doc, "span", "", locked ? "Listen after answering" : "Listen"),
+      ...(shortcut ? [cap("/")] : []));
+    if (shortcut && !locked) box.listen.setAttribute("aria-keyshortcuts", "/");
+    else box.listen.removeAttribute("aria-keyshortcuts");
+  };
   const now = hooks.now ?? (() => performance.now());
-  const later = hooks.later ?? ((ms: number, run: () => void) => void setTimeout(run, ms));
+  let answerTimer: ReturnType<typeof setTimeout> | undefined;
+  let deferred: (() => void) | undefined;
+  const later = hooks.later ?? ((ms: number, run: () => void) => { answerTimer = setTimeout(run, ms); });
+  function cancelAdvance() {
+    clearTimeout(answerTimer);
+    deferred = undefined;
+  }
   let model = new ReviewModel([]);
+  let closing = false;
+  let idleAt = Infinity;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let priorFocus: HTMLElement | null = null;
   let lastWave = 0;
   const soundOnFocus = (button: HTMLButtonElement) => {
     button.addEventListener("focus", () => {
@@ -140,137 +202,299 @@ export function createReviewCard(host: HTMLElement, sink: CommandSink, seat: num
   [box.listen, box.submit, box.close].forEach(soundOnFocus);
   box.close.addEventListener("click", () => close());
   box.submit.addEventListener("click", () => handle(model.enter(now())));
-  box.listen.addEventListener("click", () => {
+  function replay(initial = false): boolean {
     const question = model.question;
-    if (question && question.kind === "listening") hooks.speak?.(question.text);
+    if (!question || (!model.waiting && question.kind === "meaning-type")) return false;
+    const current = model;
+    const fallback = () => {
+      // Only the first prompt may change question kind. A failed replay
+      // (for example after muting) must never discard the learner's answer.
+      if (!initial || current !== model || model.waiting || model.question !== question || question.kind !== "listening") return;
+      if (!question.vi) {
+        if (model.typed) return; // The download failed after the learner started typing.
+        model.next(now());
+        if (model.open) show();
+        else close();
+        return;
+      }
+      model.questions[model.index] = { ...question, kind: "meaning-type" };
+      draw();
+    };
+    if (hooks.readWord) {
+      if (!hooks.readWord(question.text, fallback)) fallback();
+    } else hooks.speak?.(question.text);
+    return true;
+  }
+  box.listen.addEventListener("click", () => {
+    replay();
     box.root.focus();
   });
 
+  // Keep the full Vietnamese gloss. Fit only when a long line would push into the verdict.
+  let viewport = "";
+  const viewportKey = (view: Window) => [view.innerWidth, view.innerHeight,
+    doc.documentElement.style.getPropertyValue("--ic-text-scale")].join("/");
+  function fitClues() {
+    const view = doc.defaultView;
+    if (!view || !box.stage.clientHeight) return;
+    viewport = viewportKey(view);
+    const unit = box.stage.clientHeight / 1080;
+    const fit = (element: HTMLElement, height: number) => {
+      element.style.fontSize = "";
+      let size = parseFloat(view.getComputedStyle(element).fontSize);
+      while (size > 18*unit && (element.scrollHeight > height*unit + 1 || element.scrollWidth > element.clientWidth + 1)) {
+        size = Math.max(18*unit, size * .9);
+        element.style.fontSize = size + "px";
+      }
+    };
+    fit(box.mean, 118);
+    fit(box.ipa, 70);
+    for (const button of box.choices.children) fit(button as HTMLElement, 84);
+    fit(box.result, 148);
+  }
   const draw = (): void => {
     const question = model.question;
     if (question === null) return;
-    const keymap = typeof hooks.keymap === "function" ? hooks.keymap() : hooks.keymap ?? {};
-    const label = (action: KeyAction) => keyCap(keyFor(action, keymap));
-    box.title.textContent = "Review Card";
-    box.close.textContent = label("escape") + " · Close";
-    box.submit.textContent = label("enter") + " · Submit";
-    box.submit.disabled = true;
+    box.light(null, reduced());
+    box.root.classList.toggle("is-still", reduced());
+    box.stage.classList.toggle("is-correction", false);
+    displayedKeys = map();
+    shortcuts.clear();
     const pick = question.kind === "meaning-pick";
+    box.root.classList.toggle("is-pick", pick);
+    progress();
+    box.title.textContent = KIND_TITLES[question.kind];
+    box.close.replaceChildren(shortcut("escape"), "Close");
+    box.submit.replaceChildren(shortcut("enter"), "Submit");
+    box.submit.disabled = !model.typed;
+    box.submit.hidden = model.typed.length !== question.text.length;
+    box.keys.replaceChildren(shortcut("backspace"), " Erase");
     if (pick) box.actions.replaceChildren(box.close);
-    else box.actions.replaceChildren(box.submit, box.close);
-    keyLegend(box.keys, pick ? "reviewPick" : "review", keymap);
-    box.step.textContent = KIND_TITLES[question.kind] + " · " + (model.index + 1) + " / " + model.questions.length;
-    box.word.textContent = question.kind === "meaning-pick" ? question.text : "";
-    box.ipa.textContent = "";
-    box.mean.textContent = question.kind === "meaning-type" ? question.vi : "";
-    box.listen.hidden = question.kind !== "listening" || hooks.speak === undefined;
+    else box.actions.replaceChildren(box.keys, box.submit, box.close);
+    showWord(pick ? question.text : model.typed, pick);
+    box.ipa.textContent = question.ipa.trim();
+    box.mean.textContent = pick ? "" : question.vi.trim();
+    listenState(question.kind === "meaning-type");
     if (question.kind === "meaning-pick") {
+      const longest = Math.max(...question.choices.map(c => c.length));
+      box.stage.style.setProperty("--choices-r", longest > 12 ? "67%" : "49%");
       box.choices.replaceChildren(
         ...question.choices.map((choice, k) => {
           const button = node(doc, "button", "ic-lpanel__choice");
           button.type = "button";
           button.dataset.tier = "quiet";
-          button.setAttribute("aria-pressed", "false");
-          button.append(node(doc, "kbd", "", label(`item-${k + 1}` as KeyAction)), node(doc, "span", "", choice));
+          const meaning = node(doc, "span", "", choice);
+          meaning.lang = "vi";
+          button.append(shortcut(`item-${k + 1}` as KeyAction), meaning);
           soundOnFocus(button);
-          button.addEventListener("click", () => handle(model.pick(k, now()), k));
+          button.addEventListener("click", () => handle(model.pick(k, now())));
           return button;
         }),
       );
-      box.answer.replaceChildren();
+      hooks.learning?.reviewShown?.(question);
     } else {
       box.choices.replaceChildren();
-      drawAnswer(doc, box.answer, model.typed, question.text.length);
     }
     box.result.textContent = "";
     box.result.className = "ic-lpanel__result";
+    fitClues();
+    if (!reduced()) box.stage.animate?.([{ opacity:.12, translate:"0 10px" }, { opacity:1, translate:"0 0" }],
+      { duration:280, easing:"ease-out" });
   };
   const show = (): void => {
+    idleAt = now() + 1200;
+    hooks.stop?.();
+    hooks.prepare?.(model.questions.slice(model.index, model.index + 2).map(q => q.text));
     draw();
     box.root.focus();
-    const question = model.question;
-    if (question?.kind === "listening") hooks.speak?.(question.text);
+    replay(true);
   };
-  const close = (): void => {
-    if (box.root.hidden) return;
-    model.close();
+  const finish = (): void => {
+    clearTimeout(closeTimer);
+    closing = false;
     box.root.hidden = true;
-    hooks.onSound?.("ui-panel-close");
+    box.chest.release();
+    box.light(null, true);
+    typing?.dispose();
+    typing = undefined;
+    priorFocus?.focus({ preventScroll: true });
+    priorFocus = null;
+    hooks.onSound?.("review-close");
     hooks.onClose?.();
   };
-  function handle(step: ReviewStep, index?: number): void {
+  const close = (automatic = false): void => {
+    if (box.root.hidden) return;
+    // The delegate would otherwise play Back immediately, before the lid lands.
+    if (!automatic) hooks.claimSound?.();
+    cancelAdvance();
+    if (closing) return finish();
+    hooks.stop?.();
+    model.close();
+    if (reduced() || !box.chest.close(automatic)) return finish();
+    // Keep the break clock paused and the last answer visible until the lid lands.
+    closing = true;
+    box.root.focus();
+    box.stage.inert = true;
+    // A missing or blocked page must never trap the player in the dialog.
+    closeTimer = setTimeout(finish, automatic ? 2800 : 1300);
+  };
+  function handle(step: ReviewStep): void {
     box.submit.disabled = model.waiting || !model.typed;
+    box.submit.hidden = model.waiting || model.typed.length !== model.question?.text.length;
     if (step.kind === "answered") {
       const { question, correct } = step;
       const answered = model;
-      hooks.onSound?.("ui-confirm");
-      if (index !== undefined) {
-        Array.from(box.choices.children).forEach((row, i) => {
-          row.setAttribute("aria-pressed", String(i === index));
-          (row as HTMLButtonElement).disabled = true;
-        });
-      }
-      box.root.focus();
-      if (question.kind !== "meaning-pick") drawAnswer(doc, box.answer, step.answer, question.text.length);
+      box.root.classList.toggle("is-pick", false);
+      box.choices.replaceChildren();
+      box.actions.replaceChildren(box.close);
+      // Commands apply synchronously, even with the break clock stopped. Show only the actual credit.
+      const before = wallet?.linhSa;
       sink({ type: "review-card", seat, wordId: question.wordId, correct });
       hooks.learning?.review(question, correct, step.responseMs, step.answer);
+      const paid = wallet && before !== undefined ? wallet.linhSa - before : 0;
+      marks[model.index] = correct ? "right" : "wrong";
+      progress();
+      if (question.kind !== "meaning-pick") showWord(question.text, true);
+      box.stage.classList.toggle("is-correction", !correct && question.kind !== "meaning-pick");
+      box.mean.textContent = question.vi.trim();
+      listenState(false);
+      box.root.focus();
+      replay();
       if (correct) {
-        box.result.textContent = "Correct!";
-        box.result.className = "ic-lpanel__result is-right";
+        box.result.textContent = "Correct! ";
+        if (paid > 0) {
+          const reward = node(doc, "span", "ic-lpanel__reward", "+" + paid);
+          reward.append(node(doc, "small", "", " Gold"));
+          box.result.append(reward);
+        }
+      } else if (question.kind === "meaning-pick") {
+        const wrong = node(doc, "strong", "", step.answer);
+        wrong.lang = "vi";
+        box.result.replaceChildren(node(doc, "span", "", "Not quite. You chose "), wrong);
       } else {
-        // A wrong answer costs nothing: the word, its meaning and IPA come back (canon §17).
-        box.word.textContent = question.text;
-        box.ipa.textContent = question.ipa;
-        box.mean.textContent = question.vi;
-        box.result.textContent = "Not quite. Remember this word.";
-        box.result.className = "ic-lpanel__result is-wrong";
-        hooks.speak?.(question.text);
+        const attempt = node(doc, "span", "");
+        for (let i = 0; i < question.text.length; i++) {
+          const c = step.answer[i];
+          attempt.append(c === question.text[i] ? doc.createTextNode(c!) : node(doc, "strong", "", c ?? "·"));
+        }
+        box.result.replaceChildren(node(doc, "span", "", "Almost. You typed "), attempt);
       }
-      later(correct ? REVIEW_MS.right : REVIEW_MS.wrong, () => {
-        if (model !== answered || !model.open) return;
+      box.result.className = "ic-lpanel__result " + (correct ? "is-right" : "is-wrong");
+      box.light(correct, reduced());
+      hooks.onSound?.(correct ? "review-right" : "review-wrong");
+      fitClues();
+      const deadline = now() + 5000;
+      const advance = () => {
+        if (model !== answered || !model.open || model.question !== question) return;
+        // A focus pause is temporary. Never treat it as a missing listening voice.
+        if (hooks.blocked?.()) { deferred = advance; return; }
+        if (hooks.reading?.() && now() < deadline) return later(40, advance);
         model.next(now());
         if (model.open) show();
-        else close();
-      });
+        else {
+          // A failed listening card without a gloss may have been skipped.
+          if (marks.filter(Boolean).length === 3) hooks.onSound?.("review-complete");
+          close(true);
+        }
+      };
+      later(correct ? REVIEW_MS.right : REVIEW_MS.wrong, advance);
     } else if (step.kind === "closed") close();
-    else {
-      const question = model.question;
-      if (question !== null && question.kind !== "meaning-pick") drawAnswer(doc, box.answer, model.typed, question.text.length);
-    }
+    else if (!model.waiting && model.question?.kind !== "meaning-pick") typing?.update(model.typed);
   }
 
   return {
+    replay,
     get isOpen() {
-      return model.open;
+      return model.open || closing;
     },
     open(questions?: readonly ReviewQuestion[]): void {
-      model = new ReviewModel(questions ?? hooks.learning?.reviewQuestions(lastWave) ?? []);
-      if (!model.start(now())) return;
+      const next = new ReviewModel(questions ?? hooks.learning?.reviewQuestions(lastWave) ?? []);
+      if (!next.start(now())) return;
+      cancelAdvance();
+      clearTimeout(closeTimer);
+      closing = false;
+      box.stage.inert = false;
+      box.openArt(reduced());
+      model = next;
+      marks = [];
+      if (box.root.hidden) priorFocus = doc.activeElement as HTMLElement | null;
       box.root.hidden = false;
+      hooks.onSound?.("review-open");
       show();
     },
     close,
     handleLetter(letter: string): boolean {
+      if (closing) return true;
       if (!model.open) return false;
-      handle(model.letter(letter, now()));
+      const before = model.typed;
+      const step = model.letter(letter, now());
+      // Never reveal correctness before the learner submits.
+      if (before !== model.typed) hooks.onTyping?.(false);
+      handle(step);
       return true;
     },
     handleAction(action: KeyAction): boolean {
+      if (closing) {
+        if (action === "escape") close();
+        return true;
+      }
       if (!model.open) return false;
       const pick = PICKS[action];
-      if (pick !== undefined) handle(model.pick(pick, now()), pick);
+      if (pick !== undefined) handle(model.pick(pick, now()));
       else if (action === "escape") close();
       else if (action === "backspace") {
+        const before = model.typed;
         model.backspace();
+        if (before !== model.typed) hooks.onTyping?.(true);
         handle({ kind: "none" });
       } else if (action === "enter") handle(model.enter(now()));
       return true;
     },
-    onEvents(events: readonly SimEvent[], _world: World): void {
+    onEvents(events: readonly SimEvent[], world: World): void {
+      wallet = world.economy?.wallets[seat];
       for (const event of events) if (event.type === "wave-end") lastWave = event.wave;
     },
-    frame(_world: World, _info: FrameInfo): void {},
+    frame(world: World, info: FrameInfo): void {
+      const next = world.economy?.wallets[seat];
+      if (wallet !== next) {
+        wallet = next;
+        if (model.open) box.balance(wallet?.linhSa);
+      }
+      if (deferred && !hooks.blocked?.()) {
+        const advance = deferred;
+        deferred = undefined;
+        advance();
+      }
+      if (!model.open && !closing) return;
+      const keys = map();
+      if (model.open && keys !== displayedKeys) {
+        displayedKeys = keys;
+        for (const [action, key] of shortcuts) key.textContent = keyCap(keyFor(action, keys));
+        listenState(!model.waiting && model.question?.kind === "meaning-type");
+        fitClues();
+      }
+      const still = reduced();
+      if (box.root.classList.contains("is-still") !== still) {
+        box.root.classList.toggle("is-still", still);
+        if (still) box.light(null, true);
+      }
+      if (!box.chest.frame(info.now, still) && closing) return finish();
+      if (model.open && !model.waiting && !doc.hidden && box.chest.resting && info.now >= idleAt && !hooks.blocked?.()) {
+        idleAt = info.now + 2400;
+        hooks.onSound?.("review-idle");
+      }
+      const view = doc.defaultView;
+      if (view && viewport !== viewportKey(view)) fitClues();
+      typing?.frame(info.now);
+    },
     dispose(): void {
+      cancelAdvance();
+      clearTimeout(closeTimer);
+      closing = false;
+      box.chest.release();
+      if (model.open) hooks.stop?.();
+      typing?.dispose();
+      model.close();
       box.root.remove();
     },
   };

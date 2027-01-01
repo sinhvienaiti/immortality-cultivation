@@ -69,7 +69,7 @@ describe("557b: card dismissal", () => {
 describe("557b: measured alpha coverage", () => {
   it("normalizes every actual icon to 88% ± 5% without changing media", () => {
     const measured = JSON.parse(execFileSync(process.execPath, ["tools/measure-card-icons.mjs"], { encoding: "utf8" })) as { id: CardId; coverage: number }[];
-    expect(measured.map(r => r.id).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker"].sort());
+    expect(measured.map(r => r.id).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker", "scribes-blessing", "afterglow-blades", "insight-resonance"].sort());
     expect(Object.keys(CARD_ICON_SCALE).sort()).toEqual(Object.keys(CARDS).sort());
     for (const row of measured) expect(Math.abs(row.coverage * cardIconScale(row.id) - .88), row.id).toBeLessThanOrEqual(.05);
     expect(CARD_ICON_SCALE["deep-incantation"]).toBeGreaterThan(1.3);

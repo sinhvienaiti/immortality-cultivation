@@ -10,15 +10,14 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 it("covers the opening models, maps, HUD atlases, key sounds and battle chunks once", () => {
   const list = [...firstFrame, ...firstImages, ...firstModules];
   expect(new Set(list).size).toBe(list.length);
-  expect(firstModules).toEqual(expect.arrayContaining(["main", "stage", "match-panels", "sword-fx-bridge", "hero-formation-view"]));
+  expect(firstModules).toEqual(["main"]);
   const paths = [...firstFrame, ...firstImages].map(url => url.split("/").pop());
   expect(paths).toEqual(expect.arrayContaining([
-    "hero.glb", "sword.glb", "blight-wolf.glb", "hall-a.wav",
-    ...["sRGB", "normal", "ORM"].map(k => "sword." + k + ".uastc.ktx2"),
+    "hero.glb", "blight-wolf.glb", "hall-a.wav",
     ...[1, 2, 3, 4].map(k => "key-letter-" + k + ".ogg"),
-    "slot-energy-v8medium-round-grey.atlas.png", "slot-energy-v8medium-square.atlas.png",
+    "slot-energy-v8medium-round-grey.atlas.png",
   ]));
-  expect(list.join(" ")).not.toMatch(/taotie|xiangliu|boss/);
+  expect(list.join(" ")).not.toMatch(/taotie|xiangliu|boss|hero\/sword/);
 });
 
 it.each([true, false])("joins one warmup before the boss, early promotion %s", async early => {
@@ -78,4 +77,30 @@ it("keeps every Frost Lance atlas row in order including the partial final tile"
   await warmTextures(gl, [texture]);
   expect(uploaded).toEqual(full);
   expect(texture.generateMipmaps).toBe(false);
+});
+
+it("keeps the boss gate closed until the shared warmup settles, including cancellation during teardown", async () => {
+  let uploaded!: () => void;
+  const load = vi.fn(() => new Promise<void>(resolve => { uploaded = resolve; }));
+  const job = bossWarmup(load, () => true);
+  const first = job.promote();
+  job.cancel();
+  expect(job.promote()).toBe(first);
+  expect(job.settled).toBe(false);
+  uploaded();
+  await first;
+  expect(job.settled).toBe(true);
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it("only redirects byte-identical shipped assets", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { identicalFiles, sharedFile } = await import("../../src/view/shared-files");
+  const root = "/assets/immortality-cultivation/";
+  for (const [original, target] of Object.entries(identicalFiles)) {
+    const path = sharedFile(root + original);
+    expect(path).toBe(root + target);
+    expect(sharedFile(path)).toBe(path);
+    expect((await readFile("public" + root + original)).equals(await readFile("public" + path)), original).toBe(true);
+  }
 });

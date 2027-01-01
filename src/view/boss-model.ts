@@ -3,7 +3,11 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BOSS_ASSETS, type BossAssetDef, type BossModelId } from "../content/boss-assets";
 import { loadBeastGltf } from "./beast-models";
+import { backstage } from "./backstage";
+import { loadBossGltf } from "./boss-load";
 import type { CrowdInstance } from "./crowd";
+import { TAOTIE_BREATH, createBossBreath } from "./boss-breath";
+import { LIFE_REDUCED } from "./beast-life";
 import { deformSerpent, SerpentSpine } from "./serpent-spine";
 
 export type BossClipState = "idle" | "walk" | "attack";
@@ -306,7 +310,19 @@ function release(objects: readonly THREE.Object3D[], retained: readonly THREE.Ma
   skeletons.forEach((s) => s.dispose()); textures.forEach((t) => t.dispose()); materials.forEach((m) => m.dispose()); geometries.forEach((g) => g.dispose());
 }
 
-export async function loadBossModel(id: BossModelId, heightMm: number, load: (url: string) => Promise<GLTF> = loadBeastGltf): Promise<BossModel> {
+/** SkinnedMesh.computeBoundingBox and computeBoundingSphere, a few thousand vertices a step: Box3.setFromObject and the first draw find the bodies measured. */
+function* skinnedBounds(root: THREE.Object3D): Generator<void, void, undefined> {
+  const bodies: THREE.SkinnedMesh[] = [], at = new THREE.Vector3();
+  root.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && !(o as THREE.SkinnedMesh).boundingBox) bodies.push(o as THREE.SkinnedMesh); });
+  for (const body of bodies) {
+    const box = new THREE.Box3(), sphere = new THREE.Sphere().makeEmpty(), { count } = body.geometry.getAttribute("position");
+    for (let i = 0; i < count; i++) { if (i % 2048 === 2047) yield; box.expandByPoint(body.getVertexPosition(i, at)); sphere.expandByPoint(at); }
+    body.boundingBox = box; body.boundingSphere = sphere;
+    yield;
+  }
+}
+
+export async function loadBossModel(id: BossModelId, heightMm: number, load: (url: string) => Promise<GLTF> = loadBeastGltf, reduced: () => boolean = () => false): Promise<BossModel> {
   const def = BOSS_ASSETS[id];
   const files = await Promise.allSettled([def.url, ...(def.extraUrls ?? [])].map(load));
   const loaded = files.flatMap((r) => r.status === "fulfilled" ? [r.value] : []);
@@ -315,7 +331,7 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
   const gltf = loaded[0]!;
   const source = gltf.scene;
   // The cauldron clones this material with its own shader, which reads standard glTF channels.
-  if (id === "taotie" && load === loadBeastGltf) await prepareModelMaps(source, def.url, "taotie");
+  if (id === "taotie" && (load === loadBeastGltf || load === loadBossGltf)) await prepareModelMaps(source, def.url, "taotie");
   const retained: THREE.Material[] = [];
   for (const g of loaded) g.scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -327,6 +343,7 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
     root.visible = false;
     root.add(source);
     source.updateMatrixWorld(true);
+    await backstage.steps(skinnedBounds(source));
     const box = new THREE.Box3().setFromObject(source);
     if (box.isEmpty() || box.max.y - box.min.y <= 0) throw new Error("Boss GLB has no visible body");
     const nativeHeight = box.max.y - box.min.y;
@@ -392,7 +409,11 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
       if (id !== "taotie") source.position.set(-(box.min.x + box.max.x) / 2 * fit, -box.min.y * fit, -(box.min.z + box.max.z) / 2 * fit);
       source.rotation.y += def.yawOffsetRad;
     }
+    await backstage.turn(true);
     const animator = new BossAnimator(source, gltf.animations, def);
+    await backstage.turn();
+    // After the bounds and the fit, before the hulls: they take the ribs' swell from the same material hook.
+    const breath = id === "taotie" ? createBossBreath(source, TAOTIE_BREATH) : null;
     const outline = addOutlines(source);
     let elapsed = 0;
     let followed = false;
@@ -413,8 +434,8 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
     const model: BossModel = {
       root, animator, heightM: targetHeight, reachM: reach,
       ...(def.clips.death ? { deathS: 5.8 } : {}),
-      attack(seconds, telegraph): void { animator.attack(seconds, telegraph); pendingAttack = seconds; },
-      release(telegraph): void { animator.release(telegraph); },
+      attack(seconds, telegraph): void { breath?.restore(); animator.attack(seconds, telegraph); pendingAttack = seconds; },
+      release(telegraph): void { breath?.restore(); animator.release(telegraph); },
       hit(): void { animator.hit(); },
       cancel(): void { pendingAttack = null; animator.cancel(); spine?.cancel(); coil?.cancel(); },
       pose(instance, dt, speed): void {
@@ -425,7 +446,10 @@ export async function loadBossModel(id: BossModelId, heightMm: number, load: (ur
         outline(instance.outline ?? 1);
         elapsed += dt;
         if ((instance.dissolve ?? 0) > 0) animator.die();
+        breath?.restore();
         animator.move(speed); animator.update(dt);
+        // The breath rides every clip; it deepens while a strike gathers and holds back once the strike is loose or the king falls.
+        breath?.apply(elapsed, dt, (instance.dissolve ?? 0) > 0 ? 0 : animator.waitingForStrike ? 1.35 : animator.state === "attack" ? 0.45 : 1, reduced() ? LIFE_REDUCED : 1);
         if (spine && deform) {
           const half = spine.length / 2;
           if (dt > 0 || !followed) {

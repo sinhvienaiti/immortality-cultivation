@@ -1,3 +1,4 @@
+import { sizePicture, releasePicture, textureTier, textureLimit } from "./texture-budget";
 import * as THREE from "three";
 import { uploadSpread } from "./xiangliu-fx/preload";
 
@@ -20,10 +21,11 @@ function decode(image: HTMLImageElement): Promise<void> {
   return job;
 }
 
-export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>): Promise<void> {
+export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>, resume?: (completed: number) => Promise<void>, signal?: AbortSignal): Promise<void> {
   const batch = [...textures];
   for (const { image } of batch) {
-    if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) void decode(image);
+    if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0 &&
+        Math.max(image.width, image.height) <= textureLimit(textureTier())) void decode(image);
   }
   const frame = (): Promise<void> => new Promise(resolve => {
     if (typeof requestAnimationFrame === "undefined") setTimeout(resolve, 0);
@@ -31,7 +33,8 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
   });
   return queueGpuWarmup(gl, async () => {
     await uploadSpread(batch, async texture => {
-      if (!texture.image) return;
+      if (signal?.aborted || !texture.image || gl.getContext?.()?.isContextLost?.()) return;
+      await sizePicture(texture);
       const image: unknown = texture.image;
       if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0) {
         await decode(image);
@@ -39,9 +42,12 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
       // Decode can resume in the same task as other loader completions. Give
       // large, indivisible WebGL uploads a fresh task and the entire slice.
       const size = image as { width?: number; height?: number };
-      if ((size.width ?? 0) * (size.height ?? 0) >= 2048 * 2048) {
+      // KTX2 already has GPU-ready blocks. uploadSpread still enforces its slice
+      // budget, including uploads delayed by driver work.
+      if (!texture.mipmaps?.length && (size.width ?? 0) * (size.height ?? 0) >= 2048 * 2048) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      if (signal?.aborted || gl.getContext?.()?.isContextLost?.()) return;
       if (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap &&
           image.width * image.height >= 4096 * 2048 && texture.source.dataReady &&
           Math.max(image.width, image.height) <= gl.capabilities.maxTextureSize &&
@@ -54,6 +60,11 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
         const mipmaps = texture.generateMipmaps;
         for (let y = 0; y < image.height; y += 1024) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (signal?.aborted || gl.getContext?.()?.isContextLost?.()) {
+            // initTexture already recorded this version with empty storage.
+            texture.needsUpdate = true;
+            return;
+          }
           const end = Math.min(image.height, y + 1024);
           region.min.set(0, y); region.max.set(image.width, end);
           texture.generateMipmaps = mipmaps && end === image.height;
@@ -61,6 +72,7 @@ export function warmTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.T
           finally { texture.generateMipmaps = mipmaps; }
         }
       } else gl.initTexture(texture);
-    }, frame);
+      releasePicture(texture, gl);
+    }, resume ?? frame);
   });
 }

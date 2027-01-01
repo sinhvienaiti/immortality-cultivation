@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Living text</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#0b0f16; color:white; display:grid; place-items:center; min-height:100vh }
+  main { display:grid; grid-template-columns:repeat(3,628px); gap:9px; padding:9px }
+  main.single { grid-template-columns:628px }
+  section {
+    position:relative; height:347px; border-radius:9px;
+    background:#746f65 url(/assets/immortality-cultivation/lookdev/PavingStones128/Color.jpg) center / 640px;
+  }
+  h2 { margin:12px 16px; font:600 21px/1.25 sans-serif; text-shadow:0 1px 5px #000 }
+  .sample {
+    position:absolute; left:50%; translate:-50% -50%; white-space:nowrap;
+    font:700 34px/1 "IC Purple Qi"; letter-spacing:.09em;
+  }
+  .ic-bq__letter {
+    display:inline-block; position:relative; color:#fff7e4; z-index:1;
+    -webkit-text-stroke:.15em #17110c; paint-order:stroke fill;
+  }
+</style>
+<main></main>
+<script type="module">
+import { LIVELY } from "./src/app/storage";
+import { createLivingBar, LivingWord, LIVING_TEXT_NAMES, poseCss } from "./src/ui/living-text";
+import { WORD_STYLE_CSS } from "./src/ui/word-style";
+
+if (!import.meta.env.DEV) throw Error("Development only");
+const css = document.createElement("style");
+css.textContent = WORD_STYLE_CSS;
+document.head.append(css);
+const q = new URLSearchParams(location.search), main = document.querySelector("main");
+const selected = q.get("kind"), single = LIVELY.includes(selected);
+main.classList.toggle("single", single);
+const stone = new Image();
+stone.src = "/assets/immortality-cultivation/lookdev/PavingStones128/Color.jpg";
+await Promise.all([document.fonts.load('700 118px "IC Purple Qi"'), stone.decode()]);
+const ctx = document.createElement("canvas").getContext("2d");
+const samples = [], text = "spirit";
+function sample(panel, kind, em, baseline) {
+  const node = document.createElement("div");
+  node.className = "sample";
+  node.style.fontSize = em + "px";
+  const font = '700 ' + em + 'px "IC Purple Qi"';
+  ctx.font = font;
+  const m = ctx.measureText(text);
+  const base = (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
+  const face = { font, em, base, spacing: em * .09 };
+  node.style.top = baseline - base + "px";
+  for (const ch of text) {
+    const glyph = document.createElement("span");
+    glyph.className = "ic-bq__letter";
+    glyph.textContent = ch;
+    node.append(glyph);
+  }
+  node.firstChild.classList.add("is-lead");
+  panel.append(node);
+  const word = new LivingWord(), bar = createLivingBar();
+  const frame = { kind, text, active:true, effects:"full", reduced:false, typed:0, key:kind, phaseMs:0 };
+  // Keep the word untyped so every pose can be inspected, even beyond the film's first four seconds.
+  samples.push(ms => {
+    frame.clock = frame.now = ms;
+    word.sample(frame, bar);
+    word.paintInk(node, frame, face);
+    for (let i = 0; i < text.length; i++) {
+      word.paintTransform(node.children[i], i, poseCss(word.letters[i]) || "none");
+    }
+  });
+}
+for (const kind of single ? [selected] : LIVELY) {
+  const panel = document.createElement("section"), label = document.createElement("h2");
+  label.textContent = (LIVELY.indexOf(kind) + 1) + " · " + LIVING_TEXT_NAMES[kind];
+  panel.append(label);
+  main.append(panel);
+  sample(panel, kind, 34, 102);
+  sample(panel, kind, 118, 270);
+}
+let raf;
+window.draw = seconds => {
+  cancelAnimationFrame(raf);
+  for (const render of samples) render(seconds * 1000);
+};
+const start = performance.now();
+function play(now) {
+  window.draw((now - start) / 1000);
+  raf = requestAnimationFrame(play);
+}
+if (q.has("t")) window.draw(Number(q.get("t")));
+else play(start);
+document.title = "ok";
+</script>
+</html>

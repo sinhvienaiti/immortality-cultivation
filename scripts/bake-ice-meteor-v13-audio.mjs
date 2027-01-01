@@ -1,6 +1,7 @@
 /**
  * Ice Meteor Rain v13 (owner 22/12/2026): bake the approved lab sound into game takes, and compare the two mixes.
  *   npx tsx scripts/bake-ice-meteor-v13-audio.mjs            bake public/.../sfx/ice-meteor-v13/*.ogg + SOURCES.json
+ *   npx tsx scripts/bake-ice-meteor-v13-audio.mjs --wind-long  adds only wind-long-1..3 (the slower lotus rain's wind); every other take stays
  *   npx tsx scripts/bake-ice-meteor-v13-audio.mjs --compare  tmp/audio-compare.json + tmp/ice-meteor-v13-game-mix.ogg
  * No new recording and no synthesis: every sample comes from the 24 shipped ice-meteor-rain takes. The processing is the
  * lab's own code (src/view/skills/ice-meteor-rain-audio.ts, unchanged) run on the small offline Web Audio below, so
@@ -232,25 +233,32 @@ export async function labStrikes() {
   return [...rain, { x: 0, k: 5, launchTick: 420, hitTick: 494 }].sort((a, b) => a.k - b.k);
 }
 
-async function bake() {
+/** The lotus rain's contacts after the cast (s) and how much longer than v13's its rain lasts: the wind goes on for as long. */
+async function lotusContacts() {
+  const { LOTUS_RAIN, FROST_LANCE } = await import("../src/content/data/frost-lance.ts");
+  return { hits: [...LOTUS_RAIN.rain.map(([launch]) => launch + LOTUS_RAIN.fallTicks), LOTUS_RAIN.finishTick].map(t => t / 60).sort((a, b) => a - b), hold: (LOTUS_RAIN.finishTick - FROST_LANCE.effect.finishTick) / 60 };
+}
+
+async function bake(onlyWind = false) {
   if (!/^public\/assets\/\*\*\s*$/m.test(await readFile(resolve(root, ".gitignore"), "utf8"))) throw Error("Media must remain ignored");
   const strikes = await labStrikes(), hits = strikes.map(s => s.hitTick / 60).sort((a, b) => a - b);
-  const dir = resolve(root, OUT); await rm(dir, { recursive: true, force: true }); await mkdir(dir, { recursive: true });
-  const rand = random(13), manifest = {};
+  const dir = resolve(root, OUT);
+  if (!onlyWind) { await rm(dir, { recursive: true, force: true }); await mkdir(dir, { recursive: true }); }
+  const rand = random(13), manifest = onlyWind ? JSON.parse(await readFile(resolve(dir, "SOURCES.json"), "utf8")).takes : {};
   // One value per layer in each variant, spread evenly over the lab's own random range (pitch ±1.5 semitones, onset 0–15 ms).
   const spread = n => { const a = Array.from({ length: n }, (_, i) => (i + .5) / n); for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   /** `layers`: [role, strength]; `ducks`: contacts around it that move the lab's buses while it sounds. */
-  const make = async (name, count, layers, { fixed = false, ducks = [], charge = false } = {}) => {
+  const make = async (name, count, layers, { fixed = false, ducks = [], charge = false, hold = 0 } = {}) => {
     const roles = layers.map(([r]) => r), rates = roles.map(() => spread(count)), onsets = roles.map(() => spread(count)), files = [];
     const base = roles.length > 1 ? 0 : ICE_AUDIO_LAYERS[roles[0]].offset, lead = ducks.length ? 1 : 0;
-    const seconds = Math.max(...layers.map(([r]) => ICE_AUDIO_LAYERS[r].offset - base + ICE_AUDIO_LAYERS[r].duration)) + (roles.includes("body") || roles.includes("releaseBody") ? LATENCY / SR : 0) + .002;
+    const seconds = Math.max(...layers.map(([r]) => ICE_AUDIO_LAYERS[r].offset - base + ICE_AUDIO_LAYERS[r].duration)) + hold + (roles.includes("body") || roles.includes("releaseBody") ? LATENCY / SR : 0) + .002;
     for (let v = 0; v < count; v++) {
       const audio = new IceMeteorRainAudio(); audio.record();
       const log = audio.takes(), at = charge ? 0 : lead; // record() empties the log: the takes below are the whole session
       layers.forEach(([role, strength], i) => {
         const spec = ICE_AUDIO_LAYERS[role], rate = fixed ? 1 : 2 ** ((rates[i][v] * 3 - 1.5) / 12), n = (v + i) % 3 + 1;
         log.push({ role, url: COMPONENT + (FROM[role] ?? role) + "-" + n + ".ogg", at: at + spec.offset - base, rate, rateEnd: role === "travel" ? rate * .9 : rate,
-          pan: 0, gain: spec.gain * strength, send: 0, duration: spec.duration, cast: 0, sourceOffset: fixed ? 0 : onsets[i][v] * .015, event: 0, priority: "routine" });
+          pan: 0, gain: spec.gain * strength, send: 0, duration: spec.duration + hold, cast: 0, sourceOffset: fixed ? 0 : onsets[i][v] * .015, event: 0, priority: "routine" });
       });
       // Unselected takes only drive the lab's ducks and its charge dip; they are never heard.
       const silent = { url: COMPONENT + "head-1.ogg", rate: 1, rateEnd: 1, pan: 0, gain: 0, send: 0, duration: .035, cast: 0, priority: "routine" };
@@ -266,6 +274,7 @@ async function bake() {
     manifest[name] = { layers: layers.map(([role, strength]) => ({ role, gain: ICE_AUDIO_LAYERS[role].gain * strength })), seconds: +seconds.toFixed(3), files };
   };
   const release = [["release", 1], ["releaseBody", 1], ["releaseLow", 1]], contact = s => [["head", s], ["body", s], ["low", s]];
+  if (!onlyWind) {
   await make("charge", 3, [["gather", 1], ["swell", 1]], { fixed: true, charge: true });
   await make("wind", 3, [["wind", 1]], { fixed: true, charge: true, ducks: hits });
   await make("release", 6, release);
@@ -276,6 +285,9 @@ async function bake() {
   await make("tail", 6, [["tail", .9 * .6]]);
   await make("tail-open", 3, [["tail", .9]], { ducks: [-.055] });
   await make("sweetener", 3, [["sweetener", 1]]);
+  }
+  const lotus = await lotusContacts();
+  await make("wind-long", 3, [["wind", 1]], { fixed: true, charge: true, ducks: lotus.hits, hold: lotus.hold });
   await writeFile(resolve(dir, "SOURCES.json"), JSON.stringify({ by: "scripts/bake-ice-meteor-v13-audio.mjs", chain: "src/view/skills/ice-meteor-rain-audio.ts", rule: "existing recordings only, no synthesis", takes: manifest }, null, 1) + "\n");
   const all = Object.values(manifest).flatMap(m => m.files);
   for (const [k, m] of Object.entries(manifest)) console.log(k.padEnd(13), m.seconds, "s", m.files.map(f => f.truePeakDb + "/" + f.lufsM).join("  "));
@@ -371,4 +383,4 @@ async function compare() {
     encode(wav, ["-c:a", "libopus", "-b:a", "160k", resolve(root, "tmp/" + name + ".ogg")]);
   console.log(JSON.stringify({ lab: L, game: G, difference, chrome: result.approvedVideo, mixer: result.gameMixer }, null, 0));
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await (process.argv.includes("--compare") ? compare() : bake());
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await (process.argv.includes("--compare") ? compare() : bake(process.argv.includes("--wind-long")));

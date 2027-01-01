@@ -2,7 +2,7 @@ import type { LetterTattooSetting } from "../app/storage";
 import { textContrast } from "./hud-legibility";
 
 export const LETTER_TATTOO_NAMES: Record<LetterTattooSetting, string> = {
-  none: "None", "peach-blossom": "Peach Blossom", lotus: "Lotus", cloud: "Cloud",
+  none: "None", "peach-blossom": "Peach blossom", lotus: "Lotus", cloud: "Cloud",
   flame: "Flame", frost: "Frost", butterfly: "Butterfly",
 };
 export const LETTER_TATTOO_SOURCES = {

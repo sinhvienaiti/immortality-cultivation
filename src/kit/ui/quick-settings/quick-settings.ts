@@ -572,20 +572,18 @@ export class QuickSettings {
 
   private paintCorners(): void {
     const muted = isQuickMuted(this.values);
-    this.paintCorner(this.corners.settings, TEXT.settings, "hud-settings", QUICK_KEYS.settings);
-    this.paintCorner(this.corners.sound, muted ? TEXT.soundOff : TEXT.sound, muted ? "hud-sound-muted" : "hud-sound", QUICK_KEYS.sound);
+    this.paintCorner(this.corners.settings, TEXT.settings, "hud-settings");
+    this.paintCorner(this.corners.sound, muted ? TEXT.soundOff : TEXT.sound, muted ? "hud-sound-muted" : "hud-sound");
   }
 
-  private paintCorner(button: HTMLButtonElement, text: string, icon: QuickIconKey, key: string): void {
+  private paintCorner(button: HTMLButtonElement, text: string, icon: QuickIconKey): void {
     const url = this.iconUrl(icon);
-    button.title = `${text} (${key})`;
+    button.setAttribute("aria-label", text);
     button.classList.toggle("has-icon", url !== null);
     if (url === null) {
-      button.removeAttribute("aria-label");
       if (button.firstElementChild !== null || button.textContent !== text) button.textContent = text;
       return;
     }
-    button.setAttribute("aria-label", text);
     if (button.firstElementChild?.getAttribute("src") !== url) button.replaceChildren(this.image(url, "kit-qs__corner-img"));
   }
 
@@ -597,7 +595,7 @@ export class QuickSettings {
     }
   }
 
-  /** Close as the skin's icon (accessible name "Close"), or the text button when there is none or it failed. */
+  /** Close as the skin's icon, or the text button when there is none or it failed. */
   private paintClose(): void {
     const url = this.closeArt !== null && !this.failedIcons.has(this.closeArt) ? this.closeArt : null;
     for (const kind of QUICK_PANELS) {
@@ -605,10 +603,8 @@ export class QuickSettings {
       button.classList.toggle("kit-qs__btn", url === null);
       button.classList.toggle("kit-qs__close--icon", url !== null);
       if (url === null) {
-        button.removeAttribute("aria-label");
         if (button.firstElementChild !== null || button.textContent !== TEXT.close) button.textContent = TEXT.close;
       } else {
-        button.setAttribute("aria-label", TEXT.close);
         if (button.firstElementChild?.getAttribute("src") !== url) button.replaceChildren(this.image(url, "kit-qs__close-img"));
       }
     }
@@ -704,7 +700,8 @@ export class QuickSettings {
     const title = this.el("h2", "kit-qs__title", kind === "settings" ? TEXT.settings : TEXT.sound);
     title.id = `${element.id}-title`;
     const close = this.button("kit-qs__btn kit-qs__close", TEXT.close);
-    close.title = TEXT.closeHint;
+    close.setAttribute("aria-label", TEXT.closeHint);
+    close.setAttribute("aria-keyshortcuts", "Escape");
     close.addEventListener("click", () => this.close());
     head.append(title, close);
     const body = this.el("div", "kit-qs__body");

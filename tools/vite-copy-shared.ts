@@ -28,7 +28,12 @@ export function copySharedFolders(options: SharedFoldersOptions = {}): Plugin {
     async generateBundle() {
       for (const file of await sharedBuildFiles(root, options)) {
         this.addWatchFile(file.sourcePath);
-        this.emitFile({ type: "asset", fileName: file.fileName, source: await readFile(file.sourcePath) });
+        const data = await readFile(file.sourcePath);
+        // Keep schema identifiers relative to the deployment, independent of the dev portal.
+        const source = file.fileName.endsWith("schema.json")
+          ? data.toString("utf8").replace(/("\$id"\s*:\s*")https:\/\/typing-game\.local\//g, "$1/")
+          : data;
+        this.emitFile({ type: "asset", fileName: file.fileName, source });
       }
     },
   };

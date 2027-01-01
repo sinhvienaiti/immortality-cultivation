@@ -5,7 +5,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { VisualQuality } from "./model-loader";
+import { releaseKtx2, type VisualQuality } from "./model-loader";
 import { damp, scratch } from "./util";
 
 /** What a quality tier allows: pixel ratio cap, particle budget, bloom, hero ribbons. */
@@ -40,6 +40,8 @@ export const SPACE_LIGHTS: StageLights = {
 
 export type StageOptions = {
   quality?: VisualQuality;
+  /** Multisampling of the canvas itself. Tiers without bloom draw the scene straight to it; with bloom only a full-screen quad lands there. Default true. */
+  antialias?: boolean;
   /** Clear colour; null: transparent (the page shows through). */
   background?: THREE.ColorRepresentation | null;
   camera?: { fov?: number; near?: number; far?: number };
@@ -83,7 +85,7 @@ export class Stage3D {
     this.tiers = options.tiers ?? STAGE_TIERS;
     this.fit = options.fit ?? "canvas";
     const transparent = options.background === null;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: options.antialias ?? true, alpha: transparent, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = options.exposure ?? 1.02;
@@ -197,6 +199,7 @@ export class Stage3D {
     this.pointScaleListeners.clear();
     this.environmentMap?.dispose();
     this.composer.dispose();
+    releaseKtx2(this.renderer);
     this.renderer.dispose();
   }
 }

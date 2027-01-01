@@ -103,7 +103,7 @@ export class EdgePan {
     this.state = { ...this.state, resetAge: EDGE_PAN.resetS };
   }
   /** A follow camera owns the origin; the pointer never contributes velocity. */
-  follow(x: number, z: number): void { this.destination = null; this.state = { ...this.state, x, z, vx: 0, vz: 0, dwell: 0, resetAge: EDGE_PAN.resetS }; }
+  follow(x: number, z: number): void { this.enabled = false; this.destination = null; this.state = { ...this.state, x, z, vx: 0, vz: 0, dwell: 0, resetAge: EDGE_PAN.resetS }; }
   update(dt: number, status: PanStatus, limits: PanLimits = EDGE_PAN): void {
     this.limits = limits;
     this.enabled = status.enabled;

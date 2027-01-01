@@ -12,6 +12,9 @@
  * Shapes are tested in millimetres so every product stays exact.
  * Owner: Lane 2.
  */
+import { bellGuards } from "../sim/wards";
+import { BELL_WALL } from "../content/data/heaven-bell";
+import { KING_HUNT } from "../content/data/hunt";
 import { TAOTIE } from "../content/data/taotie";
 import { consumeCardShield } from "./cards";
 import { TELEGRAPHS } from "../content/data/telegraphs";
@@ -91,18 +94,19 @@ export function insideShape(event: EventOf<"telegraph">, pxMm: number, pzMm: num
 const away = { x: 0, z: 0 };
 
 /** Both survival bites and telegraphs pay shields first; only heart uses Kết Giới reduction. */
-export function damagePlayer(local: LocalState, base: number, world?: World, strikeTick?: number, wardHalves = false): void {
+export function damagePlayer(local: LocalState, base: number, world?: World, strikeTick?: number, wardHalves = false, attack?: string): void {
   if (local.down) return;
+  if (world && realmInvulnerable(world, local.seat, strikeTick ?? world.tick)) return;
   if (local.survival && world) {
-    if (realmInvulnerable(world, local.seat, strikeTick ?? world.tick)) return;
     base = survivalDamageTaken(world, local.seat, base, strikeTick, wardHalves);
   }
   const amount = mulDiv(base, 1000 - (local.survival ? 0 : barrierReductionPm(local)), 1000);
   const absorbed = clamp(amount, 0, local.shield);
   consumeCardShield(local, absorbed);
   local.shield -= absorbed;
+  const before = local.hp;
   local.hp = clamp(local.hp - (amount - absorbed), 0, local.hpMax);
-  localEmit(local, { type: "player-hit", seat: local.seat, amount, blocked: false, x: local.x / 60_000, z: local.z / 60_000 });
+  localEmit(local, { type: "player-hit", seat: local.seat, amount: before - local.hp, blocked: amount > 0 && amount === absorbed, ...(attack && world?.header?.activity?.id === "king-hunt" ? { attack } : {}), x: local.x / 60_000, z: local.z / 60_000 });
 }
 
 /** Knock-back away from the shape (a line pushes sideways, the rest away from the centre or apex). */
@@ -122,6 +126,12 @@ function knock(local: LocalState, world: World, event: EventOf<"telegraph">, dis
   }
   const push = mmToU(distanceMm);
   moveBody(local, world.stage, mulDivSym(away.x, push, 1000), mulDivSym(away.z, push, 1000), world.heroes !== undefined);
+}
+
+/** The point of his bell nearest to where a blow comes from, or himself when it is struck from within (mm). */
+function wallPoint(event: EventOf<"telegraph">, px: number, pz: number): { readonly x: number; readonly z: number } {
+  const dx = mm(event.x) - px, dz = mm(event.z) - pz, d = isqrt(dx * dx + dz * dz), r = BELL_WALL.radiusMm;
+  return d <= r ? { x: px, z: pz } : { x: px + Math.round(dx * r / d), z: pz + Math.round(dz * r / d) };
 }
 
 /** Pays the strikes of the world's last tick on this player (before this tick's move). */
@@ -157,13 +167,15 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
     }
     if (realmInvulnerable(world, local.seat, event.strikeTick)) continue;
     const def = local.survival ? survivalTelegraphDef(event.def) : TELEGRAPHS[event.def];
-    if (!def || !insideShape(event, px, pz)) continue;
+    // Under the bell a bite from the wall need only reach the wall.
+    const bell = bellGuards(world, local.seat, event.strikeTick), near = bell && event.shape === "cone" ? wallPoint(event, px, pz) : { x: px, z: pz };
+    if (!def || !insideShape(event, near.x, near.z)) continue;
     const strike = def.strike;
     if (strike.playerHp <= 0 && (strike.hpMaxPm ?? 0) <= 0 && strike.knockMm <= 0) continue;
     // Own ward with a charge (canon §9.1: the player stands inside its ring at the strike tick).
     let blockedBy = -1;
     let halved = false;
-    for (const ward of world.wards.list) {
+    for (const ward of bell ? [] : world.wards.list) {
       if (ward.seat !== local.seat || ward.untilTick < event.strikeTick) continue;
       if (!within(local.x, local.z, ward.originU.x, ward.originU.z, ward.radiusU)) continue;
       const used = spent.get(ward.id) ?? 0;
@@ -186,8 +198,26 @@ export function strikePlayer(local: LocalState, world: World, events: readonly S
     const taotie = event.def.startsWith("taotie-") ? world.boss?.taotie : undefined;
     if (event.def.startsWith("taotie-") && taotie && event.source?.serial === taotie.serial)
       base = mulDiv(base, 1000 + taotie.meals * TAOTIE.damagePerMealPm, 1000);
+    const hunt = world.header?.activity;
+    if (hunt?.id === "king-hunt" && event.source) {
+      const caster = world.beasts.list[event.source.slot];
+      const leg = KING_HUNT.legs[hunt.leg];
+      if (caster?.serial === event.source.serial && caster.species === leg.boss) base = mulDiv(base, leg.damagePm, 1000);
+    }
     if (halved && !world.talismans) base = mulDiv(base, 1, 2);
-    damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans);
+    // The bell takes all of it on its armour: no ward charge is spent, he loses nothing and is not thrown.
+    if (bell) {
+      const hp = local.survival ? survivalDamageTaken(world, local.seat, base, event.strikeTick) : base;
+      if (hp > 0) local.outbox.push({ type: "bell-hit", seat: local.seat, hp });
+      localEmit(local, { type: "player-hit", seat: local.seat, amount: 0, blocked: true, x: local.x / 60_000, z: local.z / 60_000 });
+      continue;
+    }
+    if (hunt?.id === "king-hunt") {
+      damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans, event.def);
+    } else {
+      // Keep the ordinary strike call intact for the xa45 and xa84 damage observers.
+      damagePlayer(local, base, world, event.strikeTick, halved && !!world.talismans);
+    }
     if (event.def === "taotie-beam-travel") local.taotieBeamHit = { source: event.source, untilTick: event.tick + msToTicks(TAOTIE.swallowMs) };
     if (strike.knockMm > 0 && local.tick >= local.dashUntil) knock(local, world, event, strike.knockMm);
 

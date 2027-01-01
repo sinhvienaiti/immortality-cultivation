@@ -1,5 +1,6 @@
 // Source: src/lab/ice-meteor-v9-art.ts (xa195, owner-approved v13, sha256 fd3fd32bab5bb8dba451cd1d288128a51eabf0524ed0ed8add51d31e93bdaa68). Picture unchanged; public URLs, optional shared maps, live-prefix uploads.
 import * as T from "three";
+import { loadPixels } from "../../asset-cache";
 import { uploadLivePrefix } from "../../buffer-upload";
 import { warmTextures } from "../../warm-textures";
 
@@ -24,7 +25,10 @@ export type Maps = Record<Key,T.Texture>;
 export function loadMaps(loader=new T.TextureLoader()) {
   const maps={} as Maps;
   const loads=(Object.keys(paths) as Key[]).map(key=>new Promise<void>((resolve,reject)=>{
-    const map=maps[key]=loader.load(paths[key],()=>resolve(),undefined,reject);
+    // Share the formation bitmap even when the loadout changes after the opening warmup.
+    const map=maps[key]=key==="dust"
+      ? loadPixels(paths[key],resolve,()=>reject(new Error(paths[key])))
+      : loader.load(paths[key],()=>resolve(),undefined,reject);
     map.name=key;
     if(key==="frost"||key==="smoke") map.wrapS=map.wrapT=T.MirroredRepeatWrapping;
   }));
@@ -135,14 +139,14 @@ export class WinterArt {
   readonly glow; readonly floor; readonly shade; readonly fleck; readonly glint;
   readonly mist; readonly frost; readonly fissure; readonly fault; readonly shock;
   readonly flare; readonly core; readonly spray; readonly wind; readonly hand;
-  private disposed=false;
+  private readonly controller = new AbortController();
   private readonly owns:boolean;
   /** `shared`: maps another owner loads, warms and disposes; without them this art owns its own set. */
   constructor(readonly root:T.Group, renderer:T.WebGLRenderer|null, shared?:Maps) {
     this.owns=!shared;
     const own=shared?null:loadMaps();
     this.maps=shared??own!.maps;
-    this.ready=own?own.ready.then(()=>this.disposed||!renderer?undefined:warmTextures(renderer,Object.values(this.maps))):Promise.resolve();
+    this.ready=own?own.ready.then(()=>this.controller.signal.aborted||!renderer?undefined:warmTextures(renderer,Object.values(this.maps),undefined,this.controller.signal)):Promise.resolve();
     const layer=(name:string,key:Key,n:number,order:number,flags:string[]=[])=>{
       const normal=flags.includes("SHADE")||flags.includes("RIME");
       const material=new T.ShaderMaterial({
@@ -175,7 +179,7 @@ export class WinterArt {
     this.batches.push(b); return b;
   }
   dispose() {
-    this.disposed=true;
+    this.controller.abort();
     for(const b of this.batches) b.dispose();
     if(this.owns) for(const t of Object.values(this.maps)) t.dispose();
   }

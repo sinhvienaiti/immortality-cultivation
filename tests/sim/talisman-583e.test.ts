@@ -63,5 +63,5 @@ it.each(["heart", "survival"] as const)("583e preserves pinned %s/slots bytes", 
   const w = createWorld(THANH_THACH_AI, header.seed, header), local = createLocal(0, THANH_THACH_AI, w.gPm, mode);
   for (let tick = 0; tick < 600; tick++) stepMatch(w, local, tick === 0 ? [{ type: "arrows", mask: 8 }] : [], tick === 0 ? [{ type: "start" }] : []);
   expect(Object.hasOwn(w, "talismans")).toBe(false);
-  expect([hashWorldHex(w), hashLocalHex(local)]).toEqual(mode === "heart" ? ["8ec23f68", "725f950c"] : ["bb708b08", "51e2051b"]);
+  expect([hashWorldHex(w), hashLocalHex(local)]).toEqual(mode === "heart" ? ["8ec23f68", "725f950c"] : ["95fb5a3e", "52a95931"]);
 });

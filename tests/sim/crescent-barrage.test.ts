@@ -310,9 +310,22 @@ describe("Crescent Barrage w1", () => {
       expect(cancelled.map((e) => [e.tick, e.crescent!.shot]).sort()).toEqual(casting ? [1, 2, 3, 4, 5].map((shot) => [60, shot]) : []);
       expect(fxOf("crescent-launch")).toHaveLength(casting ? 1 : 0);
       expect(world.skills.crescents === undefined).toBe(!casting);
+      if (casting) expect(world.skills.crescents![0]!.blades).toHaveLength(1);
       cancelCrescents(world);
       expect(fxOf("crescent-end").filter((e) => e.crescent!.cancelled)).toHaveLength(cancelled.length);
     }
+  });
+
+  it("drops the empty barrage on victory before launch (xg75, Hunt seed 2857092226)", () => {
+    const { world, of } = makeWorld({ mode: "survival", seed: 2857092226, preset: "learn" });
+    world.seats[0]!.loadout = { guard: "ward", tamPhap: "kiem-tam", slot4: ID };
+    fire(world);
+    Object.assign(world.waves, { index: world.waves.total, endedThrough: world.waves.total, bossStarted: true });
+    world.phase = "boss";
+    step(world);
+    expect(world.phase).toBe("victory");
+    expect(of("skill-fx").filter(e => e.crescent?.cancelled)).toHaveLength(6);
+    expect(world.skills.crescents).toEqual([]);
   });
 
   it("drops them in the same tick as a lone survivor's defeat", () => {

@@ -5,18 +5,22 @@
  * clock. Runs and widths are integer tables of the lab's formulas at 60 Hz
  * (tests/sim/crescent-barrage.test.ts checks them against the formulas).
  */
-import { kiemSkill } from "../content/data/school-kiem";
+import { spreadPct } from "../content/even-hits";
+import { skillById } from "../content/data/skill-registry";
 import { SURVIVAL } from "../content/rules";
-import type { BeastState, CardWordEffect, Cast, Grade, PointU, SimEvent, SkillEffect, World } from "../content/types";
-import { areaClusterLeft, createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
+import type { BeastState, CardWordEffect, Cast, Grade, PointU, SimEvent, SkillEffect, SkillId, World } from "../content/types";
+import { areaClusterLeft, createAreaHit, evenShare, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { isqrt, mmToU, mulDiv, mulDivSym, uToM } from "./fixed";
 import { pushBeast } from "./survival-seek";
 import { primeGradedArea, speciesDef } from "./targeting";
 
+const W1: SkillId = "nguyet-nhan-lien-hoan";
 type Effect = Extract<SkillEffect, { kind: "crescent-barrage" }>;
 type FxCrescent = NonNullable<Extract<SimEvent, { type: "skill-fx" }>["crescent"]>;
 interface Blade {
+  focus?: { pool: number; share: number; extra: number };
+  legacy?: { pool: number; share: number; extra: number };
   readonly index: number;
   readonly heavy: boolean;
   readonly angleMdeg: number;
@@ -36,6 +40,11 @@ interface Blade {
   readonly victims: number[];
 }
 export interface CrescentCast {
+  legacy?: { dealt: number; hp: Record<number, number> };
+  /** A self of the hero casts it (mirror.ts): which, and where it stands from him. */
+  readonly echo?: Cast["echo"];
+  /** Absent: Crescent Barrage w1. */
+  readonly skill?: SkillId;
   readonly slotDamagePm?: number;
   readonly slotSizePm?: number;
   readonly gradeDamagePm?: number;
@@ -136,11 +145,8 @@ export function crescentSagU(widthU: number, acrossU: number): number {
 }
 
 /** The curved edge passes a point (along, across) in the flight ticks after `from`, up to `to`. */
-function crosses(effect: Effect, blade: Blade, sizePm: number, along: number, across: number, from: number, to: number): boolean {
-  const now = crescentReach(effect, blade.heavy, sizePm, to);
+function crosses(old: ReturnType<typeof crescentReach>, now: ReturnType<typeof crescentReach>, along: number, across: number): boolean {
   if (2 * Math.abs(across) > now.widthU || along > now.apexU - crescentSagU(now.widthU, across)) return false;
-  // Before its first tick the same curve stands with its apex on the launch point.
-  const old = from < 0 ? { apexU: 0, widthU: crescentReach(effect, blade.heavy, sizePm, 0).widthU } : crescentReach(effect, blade.heavy, sizePm, from);
   let back = old.apexU - crescentSagU(old.widthU, across);
   // Newly covered by a widening edge: a horn may open backwards faster than it flies.
   if (2 * Math.abs(across) > old.widthU) back = Math.min(back, now.apexU - crescentSagU(now.widthU, now.widthU));
@@ -159,7 +165,7 @@ const flightOf = (effect: Effect, heavy: boolean): number => (heavy ? effect.hea
 /** The seat's hero now (survival), else where the word was cast. */
 function launchPoint(world: World, state: CrescentCast): PointU {
   const hero = world.heroes?.[world.seats.findIndex((row) => row.seat === state.seat)] ?? state.origin;
-  return { x: hero.x, z: hero.z };
+  return { x: hero.x + (state.echo?.dx ?? 0), z: hero.z + (state.echo?.dz ?? 0) };
 }
 
 function bladeFx(world: World, state: CrescentCast, effect: Effect, blade: Blade, stage: "crescent-launch" | "crescent-hit" | "crescent-end", extra: Partial<FxCrescent> = {}, to?: PointU): void {
@@ -167,13 +173,13 @@ function bladeFx(world: World, state: CrescentCast, effect: Effect, blade: Blade
   const reach = crescentReach(effect, blade.heavy, state.sizePm, flightOf(effect, blade.heavy)).apexU;
   const end = to ?? { x: at.x + mulDivSym(blade.dirX1e6, reach, 1_000_000), z: at.z + mulDivSym(blade.dirZ1e6, reach, 1_000_000) };
   emit(world, {
-    type: "skill-fx", seat: state.seat, skill: "nguyet-nhan-lien-hoan", stage, x: uToM(at.x), z: uToM(at.z), toX: uToM(end.x), toZ: uToM(end.z), count: 1,
+    type: "skill-fx", seat: state.seat, skill: state.skill ?? W1, stage, x: uToM(at.x), z: uToM(at.z), toX: uToM(end.x), toZ: uToM(end.z), count: 1,
     crescent: { castId: state.id, castTick: state.tick, shot: blade.index, wave: blade.index, angleMdeg: blade.angleMdeg, launchTick: blade.launchTick,
       widthMm: blade.widthMm, sizePm: state.sizePm, dirX1e6: blade.dirX1e6, dirZ1e6: blade.dirZ1e6, ...extra },
   });
 }
 
-export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: Effect): boolean {
+export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: Effect, id: SkillId = W1): boolean {
   let dx = aim.x - cast.origin.x;
   let dz = aim.z - cast.origin.z;
   if (dx === 0 && dz === 0) dz = -1;
@@ -201,6 +207,8 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
     };
   });
   const state: CrescentCast = {
+    ...(id !== W1 ? { skill: id } : {}),
+    ...(cast.echo !== undefined ? { echo: cast.echo } : {}),
     ...(cast.slotDamagePm !== undefined ? { slotDamagePm: damagePm, slotSizePm: growPm } : {}),
     ...(graded ? { gradeDamagePm: cast.gradeDamagePm, gradeSizePm: cast.gradeSizePm } : {}),
     ...(cast.card ? { card: cast.card } : {}),
@@ -209,14 +217,14 @@ export function resolveCrescent(world: World, cast: Cast, aim: PointU, effect: E
   };
   (world.skills.crescents ??= []).push(state);
   emit(world, {
-    type: "skill-fx", seat: cast.seat, skill: "nguyet-nhan-lien-hoan", stage: "crescent-charge", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(aim.x), toZ: uToM(aim.z), count: blades.length,
-    crescent: { castId: state.id, castTick: state.tick, shot: -1, wave: -1, angleMdeg: 0, launchTick: blades[0]!.launchTick, widthMm: blades[0]!.widthMm, sizePm, dirX1e6: dx, dirZ1e6: dz },
+    type: "skill-fx", seat: cast.seat, skill: id, stage: "crescent-charge", x: uToM(cast.origin.x), z: uToM(cast.origin.z), toX: uToM(aim.x), toZ: uToM(aim.z), count: blades.length,
+    crescent: { castId: state.id, castTick: state.tick, ...(cast.echo !== undefined ? { echo: cast.echo.i } : {}), shot: -1, wave: -1, angleMdeg: 0, launchTick: blades[0]!.launchTick, widthMm: blades[0]!.widthMm, sizePm, dirX1e6: dx, dirZ1e6: dz },
   });
   return true;
 }
 
-const effectNow = (): Effect => {
-  const effect = kiemSkill(4, "ward", "nguyet-nhan-lien-hoan").effect;
+const effectNow = (id: SkillId = W1): Effect => {
+  const effect = skillById(id).def.effect;
   if (effect.kind !== "crescent-barrage") throw new Error("crescent: effect");
   return effect;
 };
@@ -229,7 +237,14 @@ function cancelUnlaunched(world: World, state: CrescentCast, effect: Effect): vo
 
 /** The match is over: no later step will launch what is left. */
 export function cancelCrescents(world: World): void {
-  for (const state of world.skills.crescents ?? []) cancelUnlaunched(world, state, effectNow());
+  const casts = world.skills.crescents;
+  if (!casts) return;
+  let keep = 0;
+  for (const state of casts) {
+    cancelUnlaunched(world, state, effectNow(state.skill));
+    if (state.blades.length) casts[keep++] = state;
+  }
+  casts.length = keep;
 }
 
 const seatFell = (world: World, seat: number): boolean => world.survival?.heroDown === true || (world.seats.find((row) => row.seat === seat)?.downUntil ?? -1) > world.tick;
@@ -237,9 +252,9 @@ const seatFell = (world: World, seat: number): boolean => world.survival?.heroDo
 export function stepCrescents(world: World): void {
   const casts = world.skills.crescents;
   if (casts === undefined) return;
-  const effect = effectNow();
   let keep = 0;
   for (const state of casts) {
+    const effect = effectNow(state.skill);
     if (seatFell(world, state.seat)) cancelUnlaunched(world, state, effect);
     let ended = 0;
     for (const blade of state.blades) {
@@ -248,6 +263,7 @@ export function stepCrescents(world: World): void {
       sweep(world, state, effect, blade);
       if (blade.age < flightOf(effect, blade.heavy)) continue;
       blade.pool = 0;
+      if (blade.legacy) blade.legacy.pool = 0;
       ended += 1;
       bladeFx(world, state, effect, blade, "crescent-end");
     }
@@ -279,46 +295,112 @@ function launch(world: World, state: CrescentCast, effect: Effect, blade: Blade)
   let held = state.dealt;
   for (const other of state.blades) held += other.pool;
   blade.pool = Math.max(0, mulDiv(castHp(world, state, effect.castCapW100), effect.budgetPm[blade.index]!, 1000) - held);
-  let targets = 0;
+  const old = world.header.evenHits === 1 ? state.legacy ??= { dealt: 0, hp: {} } : undefined;
+  let targets = 0, oldTargets = 0;
   const flight = flightOf(effect, blade.heavy);
+  // All targets see the same flight. Index zero is the edge before launch.
+  const path = [{ apexU: 0, widthU: crescentReach(effect, blade.heavy, state.sizePm, 0).widthU }];
+  for (let age = 0; age <= flight; age += 1) path.push(crescentReach(effect, blade.heavy, state.sizePm, age));
   for (const beast of world.beasts.list) {
-    if (!beast.alive || beastLeft(world, state, effect, beast) === 0 || (beast.cluster >= 0 && areaClusterLeft(world, state.area, beast.cluster) === 0)) continue;
+    if (!beast.alive) continue;
+    const left = beast.cluster < 0 ? Infinity : areaClusterLeft(world, state.area, beast.cluster);
+    const eligible = beastLeft(world, state, effect, beast) > 0 && left > 0;
+    const oldEligible = old && (state.area.legacyLeft?.[beast.cluster] ?? left) > 0 &&
+      (old.hp[beast.serial] ?? 0) < castHp(world, state, beast.boss ? effect.bossCapW100 : effect.beastCapW100);
+    if (!eligible && !oldEligible) continue;
     const { along, across } = placeOf(blade, blade.at, beast);
-    for (let age = 0; age <= flight; age += 1) if (crosses(effect, blade, state.sizePm, along, across, age - 1, age)) { targets += 1; break; }
+    for (let age = 0; age <= flight; age += 1) if (crosses(path[age]!, path[age + 1]!, along, across)) { if (eligible) targets++; if (oldEligible) oldTargets++; break; }
+  }
+  if (old) {
+    const held = state.blades.reduce((sum, b) => sum + (b.legacy?.pool ?? 0), old.dealt);
+    const pool = Math.max(0, mulDiv(castHp(world, state, effect.castCapW100), effect.budgetPm[blade.index]!, 1000) - held);
+    const count = Math.max(1, oldTargets);
+    blade.legacy = { pool, share: Math.floor(pool / count), extra: pool % count };
   }
   targets = Math.max(1, targets);
   blade.share = Math.floor(blade.pool / targets);
   blade.extra = blade.pool - blade.share * targets;
+  if (old) {
+    const pool = blade.pool - Math.floor(blade.pool * spreadPct(state.skill ?? W1) / 100);
+    const count = Math.max(1, oldTargets);
+    blade.focus = { pool, share: Math.floor(pool / count), extra: pool % count };
+  }
 }
 
 /** Hits each beast the edge passed since the last step, nearest first, once a sweep. */
 function sweep(world: World, state: CrescentCast, effect: Effect, blade: Blade): void {
   const flight = flightOf(effect, blade.heavy);
   const age = Math.min(flight, world.tick - blade.launchTick);
+  const now = crescentReach(effect, blade.heavy, state.sizePm, age);
+  const old = crescentReach(effect, blade.heavy, state.sizePm, Math.max(0, blade.age));
+  if (blade.age < 0) old.apexU = 0;
   const met: { beast: BeastState; along: number }[] = [];
   for (const beast of world.beasts.list) {
     if (!beast.alive || blade.victims.includes(beast.serial)) continue;
     const { along, across } = placeOf(blade, blade.at!, beast);
-    if (crosses(effect, blade, state.sizePm, along, across, blade.age, age)) met.push({ beast, along });
+    if (crosses(old, now, along, across)) met.push({ beast, along });
   }
   met.sort((a, b) => a.along - b.along || a.beast.serial - b.beast.serial);
+  const even = world.header.evenHits === 1 && world.beasts.list.filter(b => b.alive).length > 1;
+  let remaining = met.length;
+  const clusters = new Map<number, number>();
+  if (even && met.length) {
+    // Re-evaluate only on a contact tick. Late arrivals can join the rest
+    // of this blade's flight, without changing the original launch bearing.
+    const path = [now];
+    for (let t = age + 1; t <= flight; t++) path.push(crescentReach(effect, blade.heavy, state.sizePm, t));
+    for (const b of world.beasts.list) {
+      if (!b.alive || blade.victims.includes(b.serial)) continue;
+      if (!met.some(row => row.beast === b)) {
+        const { along, across } = placeOf(blade, blade.at!, b);
+        if (!path.some((p, i) => i > 0 && crosses(path[i-1]!, p, along, across))) continue;
+        remaining++;
+      }
+      if (b.cluster >= 0) clusters.set(b.cluster, (clusters.get(b.cluster) ?? 0) + 1);
+    }
+  }
   for (const { beast } of met) {
     if (!beast.alive) continue;
     blade.victims.push(beast.serial);
     const w100 = beast.boss ? (blade.heavy ? effect.bossHeavyW100 : effect.bossW100) : blade.heavy ? effect.heavyW100 : effect.w100;
     const amount = scaleHit(world, state.seat, castHp(world, state, w100), state.grade, "slot4", speciesDef(beast.species).element, state.card, beast);
     primeGradedArea(world, state.area, beast, state.gradeDamagePm ?? state.slotDamagePm);
+    const clusterHits = clusters.get(beast.cluster);
+    // Subsequent sweeps draw on the same area, not a fresh 60% each.
+    const later = clusterHits ? state.blades.filter(b => b.index > blade.index).length *
+      world.beasts.list.filter(b => b.alive && b.cluster === beast.cluster).length : 0;
+    if (clusterHits) clusters.set(beast.cluster, clusterHits - 1);
+    const focus = blade.focus;
+    const funded = beast.cluster < 0 || (state.area.legacyLeft?.[beast.cluster] ?? 1) > 0;
+    const first = focus && funded ? Math.min(focus.pool, focus.share + Number(focus.extra > 0)) : 0;
+    const single = blade.share + Number(blade.extra > 0);
+    const share = even && focus ? Math.min(single, first + evenShare(blade.pool - focus.pool, remaining--)) : single;
+    const prev = blade.legacy;
+    const legacy = prev ? { dealt: 0, limit: Math.min(prev.share + Number(prev.extra > 0), prev.pool,
+      castHp(world, state, beast.boss ? effect.bossCapW100 : effect.beastCapW100) - (state.legacy!.hp[beast.serial] ?? 0)) } : undefined;
     const dealt = damageBeast(world, beast, amount, "typed", {
-      seat: state.seat, source: "slot4", grade: state.grade, scaled: true, area: state.area, limit: Math.min(blade.share + (blade.extra > 0 ? 1 : 0), blade.pool, beastLeft(world, state, effect, beast)), card: state.card,
+      seat: state.seat, source: "slot4", skill: state.skill ?? W1, grade: state.grade, scaled: true, area: state.area, legacy, clusterHits: clusterHits && clusterHits + later, limit: Math.min(share, blade.pool, beastLeft(world, state, effect, beast)), card: state.card,
       strikeId: world.talismans ? `crescent:${state.id}:${blade.index}` : undefined, talisman: state.gradeDamagePm !== undefined,
     });
+    if (prev && legacy && legacy.dealt > 0) {
+      if (legacy.dealt > prev.share) prev.extra--;
+      prev.pool -= legacy.dealt;
+      state.legacy!.dealt += legacy.dealt;
+      const hp = state.legacy!.hp;
+      hp[beast.serial] = (hp[beast.serial] ?? 0) + legacy.dealt;
+    }
     if (dealt > 0) {
+      if (focus) {
+        const used = Math.min(first, dealt);
+        if (used > focus.share) focus.extra--;
+        focus.pool = Math.min(focus.pool - used, Math.max(0, blade.pool - dealt));
+      }
       if (dealt > blade.share) blade.extra -= 1;
       let index = state.beasts.indexOf(beast.serial);
       if (index < 0) { index = state.beasts.push(beast.serial) - 1; state.beastHp.push(0); }
       state.beastHp[index] = state.beastHp[index]! + dealt;
       state.dealt += dealt;
-      blade.pool -= dealt;
+      blade.pool = Math.max(0, blade.pool - dealt);
       bladeFx(world, state, effect, blade, "crescent-hit", { beast: { slot: beast.slot, serial: beast.serial }, pierce: blade.victims.length, ...(beast.alive ? {} : { killed: true as const }) }, { x: beast.x, z: beast.z });
     }
     // A point behind the beast makes pushBeast follow the sweep's heading; bosses never move.

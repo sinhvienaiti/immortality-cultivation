@@ -2,19 +2,25 @@ import { el, keyCap } from "./skin";
 import { keyFor, type Keymap } from "./settings/model";
 import type { KeyAction } from "../content/rules";
 
-export function menuIcon(doc: Document, name: string) {
+const navigationArt = {
+  "state-lock": "lock", listen: "hud-sound",
+};
+
+export function menuIcon(doc: Document, name: keyof typeof navigationArt) {
   const icon = el(doc, "img", "ic-nav-icon");
   icon.alt = "";
-  icon.src = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/icons-xu04/64/" + name + ".webp";
+  const base = (import.meta.env?.BASE_URL ?? "/") + "assets/immortality-cultivation/ui/";
+  icon.src = base + "settings-icons/crystal/" + navigationArt[name] + ".webp";
   return icon;
 }
 
 const legends = {
   review: ["enter Submit", "backspace Delete", "escape Close"],
   reviewPick: ["item-1 item-2 item-3 Choose", "escape Close"],
-  shop: ["left right Item", "up down Slot", "enter Buy/Place", "upgrade Upgrade", "sell Sell", "escape Close"],
+  shop: ["left right Item", "up down Slot", "enter Buy/place", "upgrade Upgrade", "sell Sell", "escape Close"],
   drawer: ["shop Keyboard shop"],
   pause: ["up down Select", "enter Open", "escape Resume"],
+  confirm: ["enter Confirm", "escape Cancel"],
   help: ["escape Back"],
   rail: ["up down Tab", "right enter Open", "escape Close"],
   railBack: ["up down Tab", "right enter Open", "escape Back"],

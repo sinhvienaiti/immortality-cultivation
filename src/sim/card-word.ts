@@ -119,7 +119,10 @@ export function onCardWord(world: World, event: EventOf<"word-complete">, action
     let best = 2;
     const cooldowns = world.skills.seats[seat]!.cooldownUntil;
     for (let slot = 3; slot <= 5; slot += 1) if (cooldowns[slot]! > cooldowns[best]!) best = slot;
-    reduceCooldown(world, seat, best, msToTicks(cardValue(world, "mirror-focus", "cooldownReductionMs", seat)));
+    const soul = world.souls?.[seat];
+    const ticks = msToTicks(cardValue(world, "mirror-focus", "cooldownReductionMs", seat));
+    if (soul && soul.readyAt > cooldowns[best]!) soul.readyAt = Math.max(world.tick, soul.readyAt - ticks);
+    else reduceCooldown(world, seat, best, ticks);
   }
   if (cardStacks(world, "arcing-qi", seat)) c.arc = (c.arc ?? 0) + weight;
   // Local applies shields from this notice, so HP never enters the sim.
@@ -153,7 +156,7 @@ export function onCardResolve(world: World, cast: Cast): void {
   }
   if (!cast.card || !cardSlot(cast.slot)) return;
   const seat = cast.seat;
-  if (cardStacks(world, "qi-circulation", seat)) {
+  if (!world.souls && cardStacks(world, "qi-circulation", seat)) {
     for (let slot = 2; slot <= 5; slot += 1) if (slot !== cast.slot) reduceCooldown(world, seat, slot, msToTicks(cardValue(world, "qi-circulation", "cooldownReductionMs", seat)));
   }
   const letters = cast.card.letters;
@@ -243,7 +246,7 @@ export function stepCardEffects(world: World): void {
       if (!beast) continue;
       while (world.tick >= burn.next && burn.next <= burn.until) {
         burn.next += 60;
-        damageBeast(world, beast, burn.amount, "typed", { seat: burn.seat, source: "slot2", grade: null, card: burn.word, cardSecondary: true });
+        damageBeast(world, beast, burn.amount, "typed", { seat: burn.seat, source: "slot2", grade: null, card: burn.word, cardSecondary: true, dot: true });
       }
       if (beast.alive && burn.next <= burn.until) cards.burns[keep++] = burn;
     }

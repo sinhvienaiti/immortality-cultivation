@@ -45,11 +45,11 @@ export function postureLocked(world: World, beast: BeastState, posture: PostureS
 const ref = (beast: BeastState) => ({ slot: beast.slot, serial: beast.serial });
 
 /** Lowers Thế by `delta` (no effect while broken, immune or roaring); emits `posture`; at 0 the beast breaks. */
-export function postureHit(world: World, beast: BeastState, delta: number, _source: HitSource): void {
+export function postureHit(world: World, beast: BeastState, delta: number, source: HitSource): void {
   const posture = beast.posture;
   if (posture === null || !beast.alive || delta <= 0 || postureLocked(world, beast, posture)) return;
   posture.value = Math.max(0, posture.value - delta);
-  emit(world, { type: "posture", stage: "change", beast: ref(beast), value: posture.value, max: posture.max });
+  emit(world, { type: "posture", stage: "change", ...(world.stage?.battle === 3 ? { source } : {}), beast: ref(beast), value: posture.value, max: posture.max });
   if (posture.value > 0) return;
   const want = msToTicks(POSTURE.brokenMs);
   // Survival counts breaks as hard control too; the ×1.5 damage window shares this budget.
@@ -60,7 +60,7 @@ export function postureHit(world: World, beast: BeastState, delta: number, _sour
   beast.mode = "downed";
   beast.modeUntil = posture.brokenUntil;
   cancelSourceTelegraphs(world, beast);
-  emit(world, { type: "posture", stage: "break", beast: ref(beast), value: 0, max: posture.max });
+  emit(world, { type: "posture", stage: "break", ...(world.stage?.battle === 3 ? { source, brokenUntil: posture.brokenUntil } : {}), beast: ref(beast), value: 0, max: posture.max });
 }
 
 /** Typed damage lowers Thế by 1 per whole W (1 W = 90 × g(K) HP); Lane 4's damageBeast passes the effective HP of typed hits. */

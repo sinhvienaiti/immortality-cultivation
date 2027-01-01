@@ -9,6 +9,7 @@
  * step has no elite slot).
  * Owner: Lane 5.
  */
+import { KING_HUNT } from "../content/data/hunt";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { BOSS, ELITES, LETTERS, PRESETS, SIM, TALISMAN_RULES, OPEN_ARENA_TUNING, SURVIVAL, matchMode, beastHp } from "../content/rules";
 import type { BeastState, EliteTraitId, SpeciesId, World } from "../content/types";
@@ -27,10 +28,19 @@ export function maxHpOf(world: World, species: SpeciesId, elite: EliteTraitId | 
   const survivalHp = matchMode(world.header) === "survival" && world.arena === "open" ? Math.round(talismanHp * SURVIVAL.balance.beastHpPm / 1000) : talismanHp;
   const hp = world.arena === "open" && world.talismans
     ? Math.round(survivalHp * OPEN_ARENA_TUNING.beastHpPm / 1000) : survivalHp;
+  // Leave enough health for a seal and a typed follow-up before the wolf dies.
+  const pass = world.stage?.passHp;
+  if (pass) {
+    const factor = def.tier === "boss" ? pass.bossPm : elite ? pass.elitePm : pass.packPm;
+    return Math.round(hp * factor / 1000);
+  }
   if (def.tier !== "boss") return hp;
   // HP by seats × 1.0 / 1.7 / 2.4 (Thất Tinh × 5.0), locked at match start (canon §10.5).
   const seatPm = world.seats.length >= 7 ? BOSS.sevenHpPm : (BOSS.seatHpPm[world.seats.length - 1] ?? BOSS.seatHpPm[0]!);
-  return Math.round((hp * seatPm) / 1000);
+  const scaled = Math.round((hp * seatPm) / 1000);
+  const activity = world.header?.activity;
+  if (activity?.id !== "king-hunt" || species !== world.stage.boss) return scaled;
+  return Math.round(scaled * KING_HUNT.legs[activity.leg].hpPm / 1000);
 }
 
 /** Makes `beast` a tinh anh: W × 1.6 + extra, armour + step, Thế 40. Speed and regen are read each tick. */
@@ -65,11 +75,12 @@ function healHoiNguyen(world: World): void {
 }
 
 /** The next beast an Ấn should go to, or null. */
-function nextSealTarget(world: World): BeastState | null {
+function nextSealTarget(world: World, seat?: number): BeastState | null {
   let best: BeastState | null = null;
   let bestDist = 0;
   for (const beast of world.beasts.list) {
-    if (!sealable(beast) || beast.seal >= 0) continue;
+    if (!sealable(beast)) continue;
+    if (seat === undefined ? beast.seal >= 0 : world.words.seats[seat]!.seals.some(i => world.words.live[i]!.beast?.serial === beast.serial)) continue;
     // Not while its Thế cannot drop: broken, the 15 s after, or the Vương's roar (its old Ấn was just cancelled, canon §10.5).
     if (postureLocked(world, beast)) continue;
     const d = beast.boss ? -1 : heartDistance(world, beast);
@@ -82,6 +93,14 @@ function nextSealTarget(world: World): BeastState | null {
 }
 
 function requestSeals(world: World): void {
+  if (world.souls) {
+    for (const { seat } of world.seats) {
+      if (!isBanQuyetLive(world, seat) || world.words.seats[seat]!.seals.length >= LETTERS.sealsPerSeat) continue;
+      const target = nextSealTarget(world, seat);
+      if (target) dealSeal(world, seat, { slot: target.slot, serial: target.serial });
+    }
+    return;
+  }
   let live = 0;
   for (const beast of world.beasts.list) if (beast.alive && beast.seal >= 0) live += 1;
   // M0a is solo: `beast.seal` holds one Ấn, so the count is the seat's (M1 needs one Ấn per seat per beast).

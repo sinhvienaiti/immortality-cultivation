@@ -1,3 +1,4 @@
+import { sharedPool } from "../match-resources";
 import * as THREE from "three";
 
 import { hasSidecar, loadArt } from "../ktx2-assets";
@@ -9,6 +10,7 @@ interface Atlas {
   refs: number;
 }
 const cache = new Map<string, Atlas>();
+sharedPool(function* () { for (const atlas of cache.values()) yield atlas.texture; });
 const base = "/assets/immortality-cultivation/fx/sword/";
 // copy-sword-fx-assets publishes these two files twice from the same originals.
 const aliases = new Map([

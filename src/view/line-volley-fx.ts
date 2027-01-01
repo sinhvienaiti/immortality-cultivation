@@ -10,7 +10,7 @@
  * settling along the 20 m line, gone in ~0.6 s). Every pool is fixed-size; nothing is allocated per frame.
  */
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { bladeRoom } from "./blade-room";
 import { HERO_ASSETS } from "../content/hero-assets";
 import { BladeSet, loadSwordModels } from "./skills/blades";
 import { RibbonPool, smooth01, SpritePool } from "./skills/fxkit";
@@ -94,7 +94,7 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
   const blades = new BladeSet(SWORDS, 1.1, SWORDS, { hero: false, mid: false });
   blades.mesh.renderOrder = 12;
   layer.add(blades.mesh);
-  let env: THREE.WebGLRenderTarget | null = null;
+  let env: ReturnType<typeof bladeRoom> | null = null;
   let ownMaterial: THREE.MeshStandardMaterial | null = null;
   let ownGeometry: THREE.BufferGeometry | null = null;
   let bladeFrom = blades.models().hero.look.bladeFrom;
@@ -114,11 +114,7 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
       // Preserve the approved mesh and maps; its face and thickness need more pixels at the 55° play camera.
       ownGeometry.scale(1.4, 1, 1.2);
       if (view.gl !== undefined) {
-        const pmrem = new THREE.PMREMGenerator(view.gl);
-        const room = new RoomEnvironment();
-        env = pmrem.fromScene(room, 0.04);
-        room.dispose();
-        pmrem.dispose();
+        env = bladeRoom(view.gl, [material]);
         material.envMap = env.texture;
         material.envMapIntensity = 0.5;
       }
@@ -373,6 +369,8 @@ export function createLineVolleyFx(layer: THREE.Object3D, load: (url: string) =>
     dispose() {
       this.clear();
       disposed = true;
+      // The cached promise can outlive this stage. Drop both gl and the onSword closure.
+      view = {};
       blades.mesh.removeFromParent();
       wake.mesh.removeFromParent();
       env?.dispose();

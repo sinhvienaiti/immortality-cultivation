@@ -1,0 +1,182 @@
+{
+ "boss-entrance-roar": [
+  4997,
+  0
+ ],
+ "fs-flyby-4": [
+  1206,
+  0
+ ],
+ "twin-dragon-roar-a": [
+  2990,
+  0
+ ],
+ "twin-dragon-roar-b": [
+  2966,
+  0
+ ],
+ "twin-dragon-roar-c": [
+  2977,
+  0
+ ],
+ "twin-mountain-echo": [
+  4989,
+  0
+ ],
+ "twin-sparkle-ticks": [
+  2949,
+  0
+ ],
+ "twin-roar-rumble": [
+  2987,
+  0
+ ],
+ "draw": [
+  2026,
+  0
+ ],
+ "suck": [
+  776,
+  0
+ ],
+ "rush": [
+  1944,
+  0
+ ],
+ "sea": [
+  3546,
+  0
+ ],
+ "break": [
+  2616,
+  0
+ ],
+ "spray": [
+  2236,
+  0
+ ],
+ "rain": [
+  3997,
+  0
+ ],
+ "fire-charge": [
+  2107,
+  0
+ ],
+ "fire-whirl": [
+  5006,
+  0
+ ],
+ "fire-surge": [
+  4006,
+  0
+ ],
+ "fire-surge-2": [
+  4006,
+  0
+ ],
+ "fire-burst": [
+  5006,
+  0
+ ],
+ "fire-tail": [
+  4006,
+  0
+ ],
+ "thunder-charge": [
+  2107,
+  0
+ ],
+ "thunder-whirl": [
+  5006,
+  0
+ ],
+ "thunder-surge": [
+  4006,
+  0
+ ],
+ "thunder-surge-2": [
+  4006,
+  0
+ ],
+ "thunder-burst": [
+  6006,
+  0
+ ],
+ "thunder-tail": [
+  4006,
+  0
+ ],
+ "water-charge": [
+  2107,
+  0
+ ],
+ "water-whirl": [
+  5006,
+  0
+ ],
+ "water-surge": [
+  4006,
+  0
+ ],
+ "water-surge-2": [
+  4006,
+  0
+ ],
+ "water-burst": [
+  5006,
+  0
+ ],
+ "water-tail": [
+  4006,
+  0
+ ],
+ "poison-charge": [
+  2107,
+  0
+ ],
+ "poison-whirl": [
+  5006,
+  0
+ ],
+ "poison-surge": [
+  4006,
+  0
+ ],
+ "poison-surge-2": [
+  4006,
+  0
+ ],
+ "poison-burst": [
+  6006,
+  0
+ ],
+ "poison-tail": [
+  4006,
+  0
+ ],
+ "earth-charge": [
+  2107,
+  0
+ ],
+ "earth-whirl": [
+  5006,
+  0
+ ],
+ "earth-surge": [
+  4006,
+  0
+ ],
+ "earth-surge-2": [
+  4006,
+  0
+ ],
+ "earth-burst": [
+  6006,
+  0
+ ],
+ "earth-tail": [
+  4006,
+  0
+ ]
+}

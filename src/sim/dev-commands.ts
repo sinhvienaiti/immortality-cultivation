@@ -7,6 +7,10 @@ import { damageBeast } from "./combat";
 import { spawnBeast } from "./spawn";
 import { placeAheadOfHero } from "./waves";
 
+// Replays, tests and development use the full command set. Vite folds this away for release.
+declare const __IC_RELEASE__: boolean;
+export const scenarios = typeof __IC_RELEASE__ === "undefined" || !__IC_RELEASE__;
+
 type DevState = TalismansState & { devNextTrial?: TrialKind };
 export function consumeDevTrial(world: World): TrialKind | undefined {
   if (world.header.devTools !== true || !world.talismans) return undefined;

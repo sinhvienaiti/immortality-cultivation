@@ -35,8 +35,13 @@ const STYLE: Record<ColumnKind, ColumnStyle> = {
 const smooth = smooth01;
 const easeOut = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
 
-export function createTaotieStrikeFx(scene: THREE.Scene, camera: THREE.Camera, art: TaotieStrikeArt, kit: XiangliuSkillFx, reduced: () => boolean) {
-  const group = new THREE.Group(); group.name = "taotie-strike-fx"; scene.add(group);
+export function createTaotieStrikeFx(scene: THREE.Scene, camera: THREE.Camera, art: TaotieStrikeArt, kit: XiangliuSkillFx, reduced: () => boolean, signal?: AbortSignal) {
+  const group = new THREE.Group(); group.name = "taotie-strike-fx";
+  const detach = () => { signal?.removeEventListener("abort", detach); group.removeFromParent(); };
+  if (!signal?.aborted) {
+    scene.add(group);
+    signal?.addEventListener("abort", detach, { once: true });
+  }
   const materials: THREE.ShaderMaterial[] = [], geometries: THREE.BufferGeometry[] = [], strips: RibbonStrip[] = [];
   const mat = (t: THREE.Texture, tint: THREE.Color, additive = true) => { const m = taotieArt(t, tint, additive); materials.push(m); return m; };
   const plane = new THREE.PlaneGeometry(1, 1); geometries.push(plane);
@@ -517,7 +522,7 @@ export function createTaotieStrikeFx(scene: THREE.Scene, camera: THREE.Camera, a
     },
     clear(): void { for (const p of [sparks, smoke, shardInk, shardLit]) p.clear(); shoves.length = 0; crowdHits.length = 0; for (const x of [...waves, ...columns, ...marks, ...masses]) x.t0 = -Infinity; hidden(); },
     dispose(): void {
-      group.removeFromParent(); for (const s of strips) s.dispose(); for (const g of geometries) g.dispose(); for (const m of materials) m.dispose();
+      detach(); for (const s of strips) s.dispose(); for (const g of geometries) g.dispose(); for (const m of materials) m.dispose();
       for (const p of [sparks, smoke, shardInk, shardLit]) { p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); }
     },
   };

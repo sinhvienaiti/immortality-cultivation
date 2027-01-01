@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { closeProcess, createCapture, key, sleep } from "./lib/capture-core.mjs";
+import { closeProcess, createCapture, key, sleep, takeSkill } from "./lib/capture-core.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const reviewRoot = resolve(root, "../../../typing-game-review");
@@ -241,8 +241,7 @@ try {
     const guard = cycle % 4 === 0 ? "dash" : "ward";
     const slot4 = choices[(cycle - 1) % choices.length];
     await ready();
-    if (!await evaluate(`__ic.send({type:"loadout",seat:0,guard:"${guard}",tamPhap:"kiem-tam",slot4:"${slot4}"})`))
-      throw Error("Không gửi được loadout");
+    await evaluate(takeSkill(slot4, guard));
     await ready();
     await evaluate('__ic.send({type:"place",seat:0,slot:0,mech:"kiem-thung"})');
     await key(capture.send, "Enter");

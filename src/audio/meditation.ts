@@ -1,4 +1,5 @@
 /** Tĩnh Tu presentation only: consumes drained session events, never writes to the session. */
+import { KEY } from "../kit/typing/router";
 import type { SessionEvent } from "../tinh-tu/sim/session";
 import { RecordedCardAudio, SilentMixer, type AudioPlayback, type CardAudio, type UiSound } from "./hooks";
 
@@ -8,6 +9,7 @@ export class MeditationAudio {
   private water: AudioPlayback | undefined;
   private nextWater = 0;
   private lastLeaf = -Infinity;
+  private lastExpiry = -Infinity;
   private disposed = false;
   constructor(private readonly audio: CardAudio = new RecordedCardAudio(), private readonly reduced = () => false) {
     this.mixer = new SilentMixer(16, audio);
@@ -17,17 +19,31 @@ export class MeditationAudio {
     if (this.disposed) return;
     this.mixer.play(id, now, { gainDb: this.reduced() ? -6 : 0, ...(this.reduced() ? { duration: .6 } : {}) });
   }
+  key(id: "key-letter" | "key-lock" | "key-word" | "key-wrong" | "trial-backspace", now: number): void {
+    if (!this.disposed) this.mixer.play(id, now, { gainDb: this.reduced() ? -6 : 0, shortTail: true });
+  }
   start(now: number): void {
     this.stop();
     if (this.disposed) return;
-    this.active = true; this.nextWater = now; this.lastLeaf = -Infinity;
+    this.active = true; this.nextWater = now; this.lastLeaf = this.lastExpiry = -Infinity;
   }
   events(events: readonly SessionEvent[], now: number): void {
     if (!this.active || this.disposed) return;
     for (const event of events) {
-      if (event.type === "done" && event.kind === "tam-ma") this.cue("meditation-heart-demon", now);
+      if (event.type === "key") {
+        const k = event.result;
+        if (k === KEY.forgiven) continue;
+        const id = k === KEY.wrong || k === KEY.stray ? "key-wrong"
+          : k === KEY.lock || k === KEY.switch ? "key-lock" : k === KEY.done ? "key-word" : "key-letter";
+        this.key(id, now);
+      } else if ((event.type === "backspace" || event.type === "escape") && event.acted) {
+        this.key("trial-backspace", now);
+      } else if (event.type === "done" && event.kind === "tam-ma") this.cue("meditation-heart-demon", now);
       else if (event.type === "spawn" && event.tick - this.lastLeaf >= (this.reduced() ? 36 : 8)) {
         this.cue("meditation-leaf-arrive", now); this.lastLeaf = event.tick;
+      } else if (event.type === "expire" && !event.grace && event.kind !== "tam-ma" && event.tick - this.lastExpiry >= 36) {
+        this.lastExpiry = event.tick;
+        this.mixer.play("menu-close", now, { gainDb: this.reduced() ? -14 : -8 });
       } else if (event.type === "end") {
         this.stop();
       }

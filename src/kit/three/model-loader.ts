@@ -187,14 +187,49 @@ export type Ktx2Renderer = Parameters<import("three/examples/jsm/loaders/KTX2Loa
 
 /** KTX2 (Basis Universal, KHR_texture_basisu) textures: set by enableKtx2, attached before any load that follows. */
 type BasisLoader = import("three/examples/jsm/loaders/KTX2Loader.js").KTX2Loader;
-let ktx2: { transcoderPath: string; renderer: Ktx2Renderer; ready: Promise<BasisLoader> | null } | null = null;
+type Ktx2Binding = {
+  renderer: WeakRef<Ktx2Renderer>;
+  transcoderPath: string;
+  lost: boolean;
+  ready: Promise<BasisLoader> | null;
+};
+let ktx2: Ktx2Binding | null = null;
+let pool: BasisLoader | undefined;
+let pending: Promise<BasisLoader> | undefined;
+
+async function prepareBasis(): Promise<BasisLoader> {
+  try {
+    const { KTX2Loader } = await import("three/examples/jsm/loaders/KTX2Loader.js");
+    // Resolve the owner *after* the import. A replacement stage inherits the wait.
+    const current = ktx2;
+    const renderer = current?.renderer.deref();
+    if (!current || current.lost || !renderer) throw new DOMException("KTX2 stage closed", "AbortError");
+    const candidate = new KTX2Loader().detectSupport(renderer);
+    // Workers latch their format at creation. Never retarget a busy pool or
+    // share its cached textures with an incompatible context.
+    if (!pool || pool.transcoderPath !== current.transcoderPath ||
+        JSON.stringify(pool.workerConfig) !== JSON.stringify(candidate.workerConfig)) {
+      pool = candidate.setTranscoderPath(current.transcoderPath);
+    }
+    return pool;
+  } finally {
+    pending = undefined;
+  }
+}
 
 /** Share one worker pool between external textures and KHR_texture_basisu. */
 export function textureTranscoder(): Promise<BasisLoader> | null {
-  const config = ktx2;
-  if (!config) return null;
-  return config.ready ??= import("three/examples/jsm/loaders/KTX2Loader.js").then(({ KTX2Loader }) =>
-    new KTX2Loader().setTranscoderPath(config.transcoderPath).detectSupport(config.renderer));
+  if (!ktx2?.renderer.deref() || ktx2.lost) return null;
+  if (ktx2.ready) return ktx2.ready;
+  if (!pending) {
+    const job = pending = prepareBasis();
+    // The requesting stage may have gone away. Observe the rejection even
+    // then, and never let a failed request poison the next one.
+    void job.catch(() => {
+      if (ktx2?.ready === job) ktx2.ready = null;
+    });
+  }
+  return ktx2.ready = pending;
 }
 
 async function gltfLoader(): Promise<GLTFLoader> {
@@ -208,24 +243,45 @@ async function gltfLoader(): Promise<GLTFLoader> {
   });
   const instance = await loaderPromise;
   const basis = await textureTranscoder();
-  if (basis) instance.setKTX2Loader(basis);
+  instance.setKTX2Loader(basis);
   return instance;
 }
 
 /**
  * Lets loadModel read KTX2 textures (MODEL_QUALITY §3 step 3: GPU-compressed maps, transcoded to the formats
  * `renderer` supports). `transcoderPath` is the folder serving three's basis_transcoder.js and .wasm
- * (three/examples/jsm/libs/basis/). Call once, before the first model that has KTX2 maps loads.
+ * (three/examples/jsm/libs/basis/). Call before loading textures on each new renderer.
  */
 export function enableKtx2(transcoderPath: string, renderer: Ktx2Renderer): void {
   if (transcoderPath.length === 0) throw new Error("models: enableKtx2 needs the transcoder's folder");
-  if (ktx2 !== null) return;
-  ktx2 = { transcoderPath: transcoderPath.endsWith("/") ? transcoderPath : transcoderPath + "/", renderer, ready: null };
+  const path = transcoderPath.endsWith("/") ? transcoderPath : transcoderPath + "/";
+  if (ktx2?.renderer.deref() === renderer && ktx2.transcoderPath === path) return;
+  const previous = ktx2?.renderer.deref();
+  if (previous) releaseKtx2(previous);
+  ktx2 = { transcoderPath: path, renderer: new WeakRef(renderer), lost: false, ready: null };
+  renderer.domElement?.addEventListener("webglcontextlost", contextChanged);
+  renderer.domElement?.addEventListener("webglcontextrestored", contextChanged);
 }
 
-/** Whether enableKtx2 was called (tests, diagnostics). */
+// Three replaces extensions at the event target. Use original images during
+// loss and the capture phase of restore, then probe the rebuilt context.
+function contextChanged(event: Event): void {
+  if (!ktx2 || ktx2.renderer.deref()?.domElement !== event.target) return;
+  ktx2.lost = event.type === "webglcontextlost";
+  ktx2.ready = null;
+}
+
+/** A late close of the previous stage must not detach its successor. */
+export function releaseKtx2(renderer: Ktx2Renderer): void {
+  if (ktx2?.renderer.deref() !== renderer) return;
+  renderer.domElement?.removeEventListener("webglcontextlost", contextChanged);
+  renderer.domElement?.removeEventListener("webglcontextrestored", contextChanged);
+  ktx2 = null;
+}
+
+/** Whether the current stage can request compressed textures. */
 export function ktx2Enabled(): boolean {
-  return ktx2 !== null;
+  return !!ktx2?.renderer.deref() && !ktx2.lost;
 }
 
 /** Loads a GLB (meshopt, quantized, WebP and, after enableKtx2, KTX2 textures). */

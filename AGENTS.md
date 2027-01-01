@@ -13,7 +13,7 @@ Dev port 3008, host `tutien.typing-game.local`; `gameId` `immortality-cultivatio
 - Authoritative design (Vietnamese): `docs/games/tu-tien/` in the parent repo
   (`../..` from this repo's root). `00-canon.md` holds every rule and number
   and wins when documents disagree (decisions D01–D53: D47 the noble style, D50 English text, D51 Claude builds models via Tripo, D52 painterly-realistic look, D53 camera headroom,
-  D48 the camera frames the whole pass and every beast, default tilt 55°,
+  D48 the camera frames the whole pass and every beast, default tilt 42° (was 55°),
   D49 the character roster); `M0A_PLAN.md` is the build plan (step 0, lanes,
   contracts, gates); `DANH_GIA_2026-10-24.md` gives the reasons.
 - Current milestone: **M0a** grey box (full core rules, primitive placeholders,
@@ -26,7 +26,7 @@ Dev port 3008, host `tutien.typing-game.local`; `gameId` `immortality-cultivatio
   Lane 7's gates and scenarios come next (they read `window.__ic`, LANES.md).
 - Camera (canon §21.1, D48 amended by D57 on 03/11/2026): the default frame is
   fixed 3/4 with the whole field, both gates, the sky route and every beast in
-  frame; tilt 55° (`rules.ts` `CAMERA.defaultTiltDeg`, read by
+  frame; tilt 42° (`rules.ts` `CAMERA.defaultTiltDeg`, read by
   `src/view/renderer.ts` `VIEW`), FOV 28°. The player may zoom (wheel or keys)
   smoothly toward a close view that follows the hero and return to the whole
   field in one action; off-screen beasts are flagged at the screen edge while

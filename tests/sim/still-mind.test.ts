@@ -126,7 +126,7 @@ describe("612 Still Mind Aegis", () => {
       const w = createWorld(stage, header.seed, header), l = createLocal(0, stage, w.gPm, mode);
       for (let tick = 0; tick < 600; tick++) stepMatch(w, l, tick === 0 ? [{ type: "arrows", mask: 8 }] : [], tick === 0 ? [{ type: "start" }] : []);
       expect(w.stillMind).toBeUndefined();
-      expect(hashWorldHex(w)).toBe(mode === "heart" ? "8ec23f68" : "bb708b08");
+      expect(hashWorldHex(w)).toBe(mode === "heart" ? "8ec23f68" : "95fb5a3e");
     }
   });
   it("hashes state and rebuilds identical live/runLog/bot results", () => {
@@ -142,7 +142,7 @@ describe("612 Still Mind Aegis", () => {
     const rebuilt = runLog(r.header, r.log!, r.simulatedTicks);
     expect(hashWorldHex(rebuilt.world)).toBe(r.checkpoints.at(-1)!.world);
     expect(hashLocalHex(rebuilt.local)).toBe(r.localHashes![0]);
-  }, 20000);
+  });
   it("pins both 622 tables and unchanged stacking, movement, push and cap", () => {
     expect(TALISMAN_RULES.stillMind).toEqual({
       reductionPm: { balanced: [0, 100, 200, 300], challenge: [0, 250, 450, 600] },

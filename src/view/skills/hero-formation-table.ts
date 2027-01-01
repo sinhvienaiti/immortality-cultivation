@@ -1,16 +1,16 @@
 import type { FormationElement } from "../fx/formation";
 
-/** View-only inventory. Shape components (QiSlash/FlameSlash/SkyGate) use their parent cast's pool. */
+/** View-only inventory; `existing`: the skill draws its own array, no generic ring under the hero. Shape components (QiSlash/FlameSlash/SkyGate) use their parent cast's pool. */
 export const HERO_FORMATION_TABLE = {
   "phi-kiem": { element: "sword", slot: 0 },
   "ngu-kiem-quyet": { element: "sword", slot: 1 },
   "nhat-tuyen-xuyen-van": { element: "sword", slot: 2 },
-  "hoi-kiem-ho-than": { element: "sword", slot: 3 },
+  "hoi-kiem-ho-than": { element: "sword", slot: 3, existing: true },
   "luu-quang-bo": { element: "sword", slot: 3 },
   "lac-kiem-tran": { element: "sword", slot: 4 },
   "nguyet-nhan-lien-hoan": { element: "sword", slot: 4 },
   "thien-ha-kiem-vu": { element: "sword", slot: 5 },
-  "van-kiem": { element: "sword", slot: 7 },
+  "van-kiem": { element: "sword", slot: 5, existing: true },
   "flame-slash": { element: "fire", slot: 7 },
   "frost-lance": { element: "ice", slot: 4, existing: true },
 } as const satisfies Record<string, { element: FormationElement; slot: number; existing?: boolean }>;

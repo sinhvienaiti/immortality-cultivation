@@ -80,7 +80,7 @@ describe("Crescent Barrage w1 view", () => {
       view.clear();
     }
     view.dispose();
-  }, 30_000);
+  });
 
   it("keeps the lab's curves: widths, runs and headings the sim was given", () => {
     expect(FAN_DEG.map(d => d * 1000)).toEqual(effect.anglesMdeg);

@@ -158,3 +158,18 @@ describe("local zones: Kết Giới buff (canon §8.2)", () => {
     expect(dist(local.x, local.z, 0, 0)).toBeLessThan(mToU(9));
   });
 });
+
+it("reports only real HP lost after shield and overkill, or Block for full absorption", () => {
+  const local = at(0, -14);
+  local.barrier.inside = false;
+  local.barrier.joinAt = 1_000_000;
+  local.shield = 65;
+  local.hp = 22;
+  for (let i = 0; i < 3; i++) {
+    strikePlayer(local, fakeWorld(), [strike("test-ring", "circle", [0, -20], [0, -15], 2, 4)]);
+  }
+  expect(local.events.filter(e => e.type === "player-hit")).toMatchObject([
+    { amount: 0, blocked: true }, { amount: 15, blocked: false }, { amount: 7, blocked: false },
+  ]);
+  expect(local.hp).toBe(0);
+});

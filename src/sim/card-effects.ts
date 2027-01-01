@@ -22,9 +22,10 @@ export function cardValue(world: World, id: CardId, key: string, seat = 0): numb
 
 /** The card part has its own +40% ceiling, before the canon's combined ceiling. */
 export function cardDamagePm(world: World, seat: number, source: HitSource, word?: CardWordEffect, beast?: BeastState): number {
-  if (source !== "slot2" && source !== "slot4" && source !== "slot5") return 0;
+  const sword = source === "slot1" && world.souls && word;
+  if (!sword && source !== "slot2" && source !== "slot4" && source !== "slot5") return 0;
   if (world.talismans && source === "slot5") return 0;
-  const id = world.talismans
+  const id = sword ? undefined : world.talismans
     ? source === "slot2" ? "piercing-thread" : world.seats[seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan" ? "tide-crescent" : "heaven-seal"
     : source === "slot2" ? "piercing-thread" : source === "slot4" ? "tide-crescent" : "heaven-seal";
   let mechanisms = 0;

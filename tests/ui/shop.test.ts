@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createRequire } from "node:module";
 const { JSDOM }=createRequire(new URL("../../../monkeytype/frontend/package.json",import.meta.url))("jsdom");
@@ -172,7 +172,7 @@ describe("shop mode by keys (canon §5.1, D45)", () => {
     t.model.handleAction("upgrade");
     t.model.handleAction("upgrade");
     expect(t.commands).toHaveLength(2);
-    expect(t.model.message).toContain("maximum level");
+    expect(t.model.message).toContain("max level");
     // An empty slot: nothing to upgrade or sell.
     t.model.point(0);
     t.model.handleAction("sell");
@@ -251,6 +251,73 @@ describe("the mouse strip (canon §14.3)", () => {
   });
 });
 
+describe("keyboard shop focus on close", () => {
+  function setupShop() {
+    const host = shopHost();
+    const doc = host.ownerDocument;
+    const opener = doc.createElement("button");
+    host.append(opener);
+    const commands: SimCommand[] = [];
+    const shop = createShopMode(host, command => commands.push(command), 0);
+    shop.frame(shopWorld(), {} as FrameInfo);
+    return { doc, opener, commands, shop };
+  }
+
+  it("releases the offer immediately when opened from the body, including after cancelling placement", () => {
+    const { doc, shop, commands } = setupShop();
+    shop.open();
+    expect(doc.activeElement?.getAttribute("data-item")).toBe("kiem-thung");
+    shop.close();
+    expect(doc.activeElement === doc.body).toBe(true);
+    shop.open();
+    shop.handleAction("enter");
+    shop.flushFocus?.();
+    expect(doc.activeElement?.hasAttribute("data-row")).toBe(true);
+    shop.handleAction("escape");
+    expect(doc.activeElement === doc.body).toBe(true);
+    shop.open();
+    expect(doc.activeElement?.getAttribute("data-item")).toBe("kiem-thung");
+    expect(commands).toEqual([]);
+    shop.dispose();
+    doc.defaultView!.close();
+  });
+
+  it("returns to the opener without scrolling or activating it and leaves a covering dialog alone", () => {
+    const { doc, shop, opener } = setupShop();
+    const dialogButton = doc.createElement("button");
+    doc.body.append(dialogButton);
+    const click = vi.fn();
+    opener.onclick = click;
+    opener.focus();
+    shop.open();
+    const focus = vi.spyOn(opener, "focus");
+    shop.close();
+    expect(doc.activeElement === opener).toBe(true);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    shop.open();
+    dialogButton.focus();
+    shop.close();
+    shop.close();
+    expect(doc.activeElement === dialogButton).toBe(true);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
+    shop.dispose();
+    doc.defaultView!.close();
+  });
+
+  it.each(["hidden", "inert", "disabled", "removed"])("releases focus if the opener becomes %s", state => {
+    const { doc, shop, opener } = setupShop();
+    opener.focus();
+    shop.open();
+    if (state === "removed") opener.remove();
+    else opener.setAttribute(state, "");
+    shop.close();
+    expect(doc.activeElement === doc.body).toBe(true);
+    shop.dispose();
+    doc.defaultView!.close();
+  });
+});
+
 it("refreshes both shop hints and confirmation keys from current settings", () => {
   let map: Record<string, string> = {};
   const options = { keymap: () => map };
@@ -267,7 +334,7 @@ it("refreshes both shop hints and confirmation keys from current settings", () =
     strip.frame(world, {} as FrameInfo);
     expect(host.querySelector(".ic-shop__title")!.textContent).toBe("Shop " + shop);
     expect([...host.querySelectorAll(".ic-shop__legend")].map(n => [...n.children].map(c=>c.textContent).join(" · "))).toEqual([
-      `←→ Item · ${arrows.replace(" ","")} Slot · ${enter} Buy/Place · ${upgrade} Upgrade · ${sell} Sell · Esc Close`,
+      `←→ Item · ${arrows.replace(" ","")} Slot · ${enter} Buy/place · ${upgrade} Upgrade · ${sell} Sell · Esc Close`,
       shop + " Keyboard shop",
     ]);
     (host.ownerDocument.activeElement as HTMLElement).blur();
@@ -331,16 +398,16 @@ it("classifies every shop id exactly once and ships both icon sizes",()=>{
     expect(SHOP_CATEGORIES.filter(c=>c.ids.includes(id))).toHaveLength(1);
     for(const size of [64,128] as const)expect(existsSync("public"+itemIcon(id,size))).toBe(true);
   }
-  expect(shopItems().map(categoryOf)).toEqual(["mechanisms","mechanisms","mechanisms","pills","talismans","talismans"]);
+  expect(shopItems().map(categoryOf)).toEqual(["mechanisms","mechanisms","mechanisms","pills","pills","pills"]);
 });
 it("formats all six base effects, units, fit and rebound pouch keys",()=>{
   expect(shopItems().map(id=>itemDescription(id))).toEqual([
-    "Slows foes on a 4 × 2 m strip by 25% and wounds them each second.",
-    "Every 4 s, lightning arcs to up to 3 foes within 7 m.",
-    "Every 10 s, binds a foe within 7 m for 3 s and wears down its Posture.",
-    "Restores 25% Health over 2 s.",
-    "Shields 20% of your max Health for 8 s.",
-    "Blasts foes within 3 m of a point up to 14 m away.",
+    "Strip: 4 × 2 m. Slows ground beasts by 25% and hits each second.",
+    "Every 4 s, hits up to 3 ground beasts within 7 m.",
+    "Every 10 s, traps a beast within 7 m. Lowers Posture. Holds it for up to 3 s.",
+    "Restores 25% health over 2 s.",
+    "Shield: 20% of max health for 8 s.",
+    "Blast radius: 3 m. Aim anywhere on the field. Auto-target: 14 m.",
   ]);
   const effect=MECHANISM_DEFS["kiem-thung"].effect;
   if(effect.kind!=="strip")throw Error("Expected strip");
@@ -351,6 +418,7 @@ it("formats all six base effects, units, fit and rebound pouch keys",()=>{
 it("groups only empty rows and keeps original indices in both match modes",()=>{
   const rows=shopRows(makeWorld({phase:"prep"}).world,0);
   expect(visibleRows(rows,null)).toEqual([{group:"+6 empty slots"},{group:"+2 empty pouch slots"}]);
+  expect(visibleRows([rows[0]!, rows.at(-1)!],null)).toEqual([{group:"+1 empty slot"},{group:"+1 empty pouch slot"}]);
   for(const id of ["kiem-thung","loi-phu-tru"] as const){
     const list=visibleRows(rows,id);
     expect(list.flatMap(r=>"index" in r?[r.index]:[])).toEqual(id==="kiem-thung"?[0,2]:[1,3,4,5]);
@@ -372,21 +440,23 @@ it("routes Enter and Space to tabs without a purchase or ultimate and follows ar
     frame();
   };
   frame();shop.open();frame();
-  expect(host.querySelectorAll('[role=tab]')).toHaveLength(3);
-  for(const [code,category] of [["Enter","pills"],["Space","talismans"]] as const){
+  expect(host.querySelectorAll('[role=tab]')).toHaveLength(2);
+  for(const [code,category] of [["Space","pills"],["Enter","mechanisms"],["Enter","pills"]] as const){
     host.querySelector<HTMLElement>("[data-category="+category+"]")!.focus();
     key(code);
     expect(host.querySelector("[aria-selected=true]")?.getAttribute("data-category")).toBe(category);
     expect(commands).toEqual([]);
   }
-  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(1);
-  key("ArrowLeft");expect(host.querySelectorAll("[data-item]")).toHaveLength(3);
+  key("ArrowRight");expect(host.querySelector("[aria-current]")?.getAttribute("data-item")).toBe("kim-than-phu");
+  key("ArrowLeft");key("ArrowLeft");expect(host.querySelector("[aria-current]")?.getAttribute("data-item")).toBe("phong-an-vong");
+  expect(host.querySelectorAll("[data-item]")).toHaveLength(6);
   for(const [id,need] of [["phong-an-vong",50],["loi-phu-tru",100]] as const){
     const button=host.querySelector<HTMLElement>('[data-item="'+id+'"]')!;
     button.focus();frame();
     expect(button.getAttribute("aria-label")).toContain("Need "+need+" more Gold");
     expect(button.querySelector(".ic-shop__need")?.textContent).toBe("Need "+need+" more");
-    expect(button.querySelector('img[src$="state-lock.webp"]')).toBeTruthy();
+    expect(button.querySelector(".ic-shop__coin")).toBeTruthy();
+    expect(button.classList.contains("is-poor")).toBe(true);
     expect(win.getComputedStyle(button.querySelector(".ic-shop__price")!).textDecorationLine).not.toBe("line-through");
     expect(host.querySelector(".ic-shop__detail")?.textContent).toContain("Need "+need+" more Gold");
   }
@@ -417,4 +487,9 @@ it("prioritizes held and built items over hover and restores focus after a sale"
   expect(cursors.at(-1)).toBe(-1);
   expect(host.querySelectorAll("[data-empty-group][tabindex]")).toHaveLength(0);
   mode.dispose();doc.defaultView!.close();
+});
+
+it("shows the soul pouch keys including the remapped third item", () => {
+  expect(itemUse("hoi-xuan-dan", {}, true, 3, true)).toBe("Use with 6 / 7 / 8");
+  expect(itemUse("hoi-xuan-dan", { "soul-item-3": "Digit9" }, true, 3, true)).toBe("Use with 6 / 7 / 9");
 });

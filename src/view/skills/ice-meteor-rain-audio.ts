@@ -106,6 +106,9 @@ function chargeDip(g: Graph, at: number): void {
 
 export class IceMeteorRainAudio {
   enabled = true;
+  /** A slower rain: seconds the fall's rush waits after its launch, and the wind goes on longer. */
+  dive = 0;
+  hold = 0;
   private context: AudioContext | null = null;
   private loading: Promise<void> | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
@@ -202,11 +205,11 @@ export class IceMeteorRainAudio {
     if (!this.enabled || (!this.recording && (!this.current || this.context?.state !== "running"))) return;
     const spec = ICE_AUDIO_LAYERS[role], choices = [1, 2, 3].filter(n => n !== this.last.get(role));
     const n = choices[Math.floor(Math.random() * choices.length)]!; this.last.set(role, n);
-    const varied = !["gather", "swell", "wind"].includes(role);
+    const late = role === "travel" || role === "travelWind" ? this.dive : 0, varied = !["gather", "swell", "wind"].includes(role);
     const rate = varied ? 2 ** ((Math.random() * 3 - 1.5) / 12) : 1;
-    const t: IceAudioTake = { role, url: urlFor(role, n), at: this.clock + spec.offset,
+    const t: IceAudioTake = { role, url: urlFor(role, n), at: this.clock + spec.offset + late,
       rate, rateEnd: role === "travel" ? rate * .90 : rate, pan, gain: spec.gain * strength,
-      send: spec.send, duration: spec.duration, cast: this.castId,
+      send: spec.send, duration: spec.duration + (role === "wind" ? this.hold : 0), cast: this.castId,
       sourceOffset: varied ? Math.random() * .015 : 0, event: this.event, priority: this.priority };
     const active = this.log.filter(p => p.cast === this.castId && (p.stopAt ?? p.at + p.duration) > t.at);
     const same = active.filter(p => p.role === role);
@@ -215,7 +218,7 @@ export class IceMeteorRainAudio {
     this.log.push(t);
     if (this.context && this.current) {
       const buffer = this.buffers.get(t.url);
-      if (buffer) this.playing.set(t, start(this.context, this.current, buffer, t, this.context.currentTime + spec.offset));
+      if (buffer) this.playing.set(t, start(this.context, this.current, buffer, t, this.context.currentTime + spec.offset + late));
       for (const p of this.playing.keys()) if (p.at + p.duration < this.clock) this.playing.delete(p);
     }
   }

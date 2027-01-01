@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createSoundHooks, SilentMixer, soundFor } from "../../src/audio/hooks";
-import { BACKLOG_WIRING, soundCard, SOUNDS } from "../../src/audio/catalog";
+import { BACKLOG_WIRING, MENU_SOUNDS, soundCard, SOUNDS } from "../../src/audio/catalog";
 import { TELEGRAPHS } from "../../src/content/data/telegraphs";
 import { AUDIO } from "../../src/content/rules";
 import type { LocalState, SimEvent, World } from "../../src/content/types";
@@ -202,6 +202,23 @@ describe("xa25 backlog recording routes", () => {
     expect(soundFor({...e,stage:"strike"},0,w)).toBe("foe-boss-rend-strike");
     expect(soundFor({...e,stage:"cancel"},0,w)).toBe("foe-attack-cancelled");
     hooks.dispose();
+  });
+  it("uses a single recorded menu cue for each shop outcome", () => {
+    const changes = { built:"buy", upgraded:"upgrade", sold:"sell" } as const;
+    const cases: [SimEvent, keyof typeof MENU_SOUNDS][] = [
+      [{ type:"linh-sa", tick:1, seat:0, delta:-30, total:170, reason:"buy" }, "buy"],
+      [{ type:"rejected", tick:1, command:"upgrade", reason:"linh-sa" }, "insufficient"],
+    ];
+    for (const stage of ["built", "upgraded", "sold"] as const) {
+      cases.push([{ type:"mechanism", stage, tick:1, slot:0, mech:"kiem-thung", level:1, x:0, z:0 }, changes[stage]]);
+    }
+    for (const [event, name] of cases) {
+      const { hooks, played, w } = fixture();
+      hooks.onEvents([event], w);
+      hooks.frame(w, info);
+      expect(played.map(p => p.id)).toEqual([MENU_SOUNDS[name].id]);
+      hooks.dispose();
+    }
   });
   it("voices all three mechanisms and gold rewards, without changing the world", () => {
     const { w, hooks, played } = fixture(), before = JSON.stringify(w);

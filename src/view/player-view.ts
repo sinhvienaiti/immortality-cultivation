@@ -13,15 +13,23 @@
 import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { FROST_LANCE } from "../content/data/frost-lance";
-import { kiemSkill, SCHOOL_ELEMENT } from "../content/data/school-kiem";
+import { VAN_KIEM } from "../content/data/van-kiem";
+import { SCHOOL_ELEMENT } from "../content/data/school-kiem";
+import { gestures, onThoughtRim } from "./skills/forge/thought/actors";
+import { prepareRim } from "./skills/forge/decree/rim";
+import { prepareHeroAnswer } from "./souls/hero-answer";
+import { BLOWS, strokes } from "../content/data/flame-decree-clock";
+import { FLAME_DECREE_SCALE } from "../content/data/flame-decree";
+import { skillById, skillIn } from "../content/data/skill-registry";
 import { matchMode } from "../content/rules";
-import type { GuardChoice, LocalState, SimEvent, Slot4Choice, SlotId, Ward, World } from "../content/types";
+import type { LocalState, SimEvent, SkillId, SlotId, Ward, World } from "../content/types";
 import { uToM } from "../sim/fixed";
 import type { Renderer3D } from "./renderer";
 import { HeroA3Animator } from "./anim/hero-a3-animator";
 import type { ClipKey } from "./anim/animator";
 import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "./presence-kit";
 import { StillMindView } from "./still-mind-view";
+import { heroMoveOf, SKILL_VIEWS } from "./skills/skill-views";
 import { createGroundTalismans } from "./talisman-ground";
 
 /** The placeholder's size (metres): 1.8 m tall meets canon §21.1's 64 px at 1080p at the far edge (tests/view/actors-player.test.ts). */
@@ -48,6 +56,7 @@ export interface PlayerView extends Presenter {
 }
 
 export interface PlayerViewOptions {
+  readonly souls?: boolean;
   readonly seat?: number;
   readonly reduced?: () => boolean;
   /** Keep the original ground ring when presence is disabled. */
@@ -68,26 +77,29 @@ interface WardRec {
 const WARD_POOL = 4;
 const FADE_S = 0.25;
 
-/** The lab Animator's move for a game slot (its gesture and, through the A3 profile, its clip). */
-function heroMove(slot: SlotId | "seal" | "cleanse" | null, guard: GuardChoice, slot4?: Slot4Choice): string {
-  if (slot === 1) return "k1";
-  if (slot === 2) return "k2";
-  if (slot === 3) return guard === "dash" ? "dash" : "guard";
-  // Ice Meteor Rain is a great cast: the lab raises the arm on the Ult clip, from the word on.
-  if (slot === 4) return slot4 === "frost-lance" ? "k5" : "k4";
-  if (slot === 5) return "k5";
-  return "k9";
-}
-/** Crescent Barrage w1 (owner 16/12/2026): one arm gesture per sweep, the giant sixth on the widest swing. */
-const CRESCENT_CLIPS: readonly ClipKey[] = ["g6", "g7", "g6", "g7", "g6", "ult"];
-/** Ice Meteor Rain v13: one raise, let go as the first meteors leave. */
-const METEOR_CLIPS: readonly ClipKey[] = ["ult"];
 /** The Animator's strike reaches the hand's peak ~45 ms after its release: 3 ticks before the sweep's launch. */
 const RELEASE_LEAD_TICKS = 3;
 /** Each later sweep winds up over this many ticks before its release. */
 const SWEEP_WIND_TICKS = 18;
+/** Sword Ward v17: ticks after the cast at which the picture looses each sword (its release at 180, 480, 780 plus GUARD_V17_LAG). */
+const GUARD_LAUNCH_TICKS = [184, 484, 784] as const;
 /** Slot skills face the nearest beast within this range (m); none: straight ahead. */
 const AIM_RANGE_M = 16;
+
+/** One arm swing of a long cast, on the sim's clock. The player's own typing always comes first: it is skipped then. */
+interface Swing {
+  readonly castId: number;
+  readonly skill: SkillId;
+  readonly k: number;
+  readonly at: number;
+  /** Ticks of wind-up before it. */
+  readonly wind: number;
+  readonly start?: { x: number; z: number };
+  readonly raise?: { x: number; z: number };
+  /** Where it points (metres). */
+  x: number;
+  z: number;
+}
 
 export function createPlayerView(renderer: Renderer3D, options: PlayerViewOptions = {}): PlayerView {
   const seat = options.seat ?? 0;
@@ -163,14 +175,17 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
   let groundTalismans: Presenter | null = null;
   // Reused by every frame; cast signals survive until the next rendered frame.
   const presenceState: { -readonly [K in keyof PresenceState]: PresenceState[K] } = { typing01: 0, release: false, element: null, reduced: false };
-  let disposed = false;
+  const loading = new AbortController();
   // Crescent Barrage sweeps: release ticks and the next one; the typed word followed by the wind-up (its id and keys).
   let sweepAt: number[] = [];
   let sweepNext = 0;
   let sweepMove = "k4";
-  let sweepClips = CRESCENT_CLIPS;
+  let sweepClips: readonly ClipKey[] = [];
   /** Where every sweep points (metres); null: at the nearest beast, sweep by sweep. */
   let sweepAim: { readonly x: number; readonly z: number } | null = null;
+  /** Swings still to come of Sword Ward and Myriad Swords, soonest first. */
+  let swings: Swing[] = [];
+  let filmId = -1, filmFrame = -1;
   let gestureTick = -1;
   let gestureTickCharged = -1;
   let chargeWord = "";
@@ -201,12 +216,14 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
     }
   };
 
-  void HeroA3Animator.load(look.heightM).then((loaded) => {
-    if (disposed) {
+  void HeroA3Animator.load(look.heightM, loading.signal).then((loaded) => {
+    if (loading.signal.aborted) {
       loaded.dispose();
       return;
     }
     hero = loaded;
+    prepareRim(renderer.scene, loaded.root);
+    if (options.souls) prepareHeroAnswer(renderer.scene, loaded.root);
     // The body lives in the world (the Animator writes its root's position and yaw); the rings stay on `root`.
     renderer.layers.actors.add(loaded.root);
     faceX = Math.sin(yaw);
@@ -214,10 +231,11 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
     figure.visible = false;
     if (options.presence !== false) {
       presence = new PresenceKit(root, presenceKitBaseUrl(), look.heightM);
+      onThoughtRim.get(renderer.scene)?.();
       ring.visible = false;
     }
   }).catch(() => {
-    if (!disposed) console.info("A3: model unavailable; keeping the player capsule.");
+    if (!loading.signal.aborted) console.info("A3: model unavailable; keeping the player capsule.");
   });
 
   const wardFor = (id: number): WardRec | null => {
@@ -237,13 +255,14 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
    * The body on the lab's Animator: the drawn position and facing, the typed word's wind-up (its slot's gesture and
    * clip, progress by keys), the Crescent Barrage sweeps on their launch ticks, the down pose. View only.
    */
-  const driveHero = (body: HeroA3Animator, world: World, local: LocalState, dt: number): void => {
+  const driveHero = (body: HeroA3Animator, world: World, local: LocalState, dt: number, alpha: number): void => {
     if (local.down) {
       if (!heroDown) {
         heroDown = true;
         body.model.rotation.x = Math.PI / 2;
         body.model.position.y = body.floorY + look.radiusM;
         sweepAt = [];
+        swings = [];
       }
       body.root.position.set(position.x, 0, position.z);
       body.root.rotation.y = yaw + Math.PI;
@@ -271,8 +290,9 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
         chargeWord = word.wordId;
         chargeTyped = word.typed;
         aimAt(world);
-        const loadout = world.seats[seat]?.loadout;
-        body.charge(heroMove(word.slot, loadout?.guard ?? "ward", loadout?.slot4), word.typed / word.text.length, aim.x, aim.z, word.text.length - word.typed);
+        // The lab Animator's move (its gesture and, through the A3 profile, its clip): skill-views.ts.
+        const move = word.slot === null ? "k9" : heroMoveOf(skillIn(world.seats[seat]?.loadout ?? {}, word.slot)?.id);
+        body.charge(move, word.typed / word.text.length, aim.x, aim.z, word.text.length - word.typed);
       }
     } else {
       if (chargeWord !== "") {
@@ -303,6 +323,35 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
         }
       }
     }
+    // Match the film's sub-tick clock, including a nearly whole tick left in the frame accumulator.
+    const decreeTick = world.tick + Math.floor(alpha + 1e-6);
+    // A late Ward launch must not postpone a Decree cut, even while typing.
+    const swing = swings.find(s => s.start && decreeTick >= s.at - s.wind) ?? swings[0];
+    if (swing !== undefined) {
+      const now = swing.start ? decreeTick : world.tick;
+      const free = !!swing.start || !typing && sweepNext >= sweepAt.length, { heroMove, heroClips } = SKILL_VIEWS[swing.skill];
+      if (now >= swing.at) {
+        swings.splice(swings.indexOf(swing), 1);
+        if (free && now - swing.at < 20) body.release(heroMove, swing.x, swing.z, heroClips?.[0]);
+      } else if (free && swing.at - now <= swing.wind && now !== gestureTickCharged) {
+        gestureTickCharged = now;
+        const p = 1 - (swing.at - now) / swing.wind;
+        if (swing.start) {
+          const left = swing.at - now, b = BLOWS[swing.k]!, wind = b.cut - b.ready + 4;
+          if (swing.raise && left > wind) body.charge(heroMove, (swing.wind - left) / 62, swing.raise.x, swing.raise.z, 1, heroClips?.[0]);
+          else body.charge(heroMove, (wind - left) / (wind - 1), swing.start.x, swing.start.z, 1, heroClips?.[0]);
+        } else body.charge(heroMove, p, swing.x, swing.z, p >= 0.66 ? 1 : 2, heroClips?.[0]);
+      }
+    }
+    const move = gestures.get(renderer.scene);
+    if (move) {
+      const cast = world.skills.forge?.find(c => c.id === filmId);
+      if (cast) {
+        const f = world.tick + alpha - cast.castTick + .0001;
+        if (f > filmFrame) move(body, f, filmFrame, position.x, position.z);
+        filmFrame = f;
+      }
+    }
     body.update(dt);
     // The rings and the presence turn with the body.
     root.rotation.y = body.yaw;
@@ -331,20 +380,20 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
           presenceState.element = null; // Auto is elementless; later impact/volley events do not retrigger.
         }
         if (hero !== null && event.type === "cast" && event.seat === seat && event.state === "resolved") {
-          const loadout = world.seats[seat]!.loadout;
-          const crescent = event.slot === 4 && loadout.slot4 === "nguyet-nhan-lien-hoan" ? kiemSkill(4, loadout.guard, "nguyet-nhan-lien-hoan").effect : null;
+          const skill = typeof event.slot === "number" ? event.skill === undefined ? skillIn(world.seats[seat]!.loadout, event.slot) : skillById(event.skill as SkillId) : undefined;
+          const view = skill === undefined ? undefined : SKILL_VIEWS[skill.id as SkillId], effect = skill?.def.effect;
           doneWord = event.wordId;
           chargeWord = "";
           chargeTyped = -1;
-          if (crescent?.kind === "crescent-barrage") {
+          if (effect?.kind === "crescent-barrage") {
             // The wind-up holds until the first sweep; each sweep then releases on its own launch tick.
-            sweepAt = crescent.launchTicks.map((t) => world.tick + t - RELEASE_LEAD_TICKS);
-            sweepNext = 0; sweepMove = "k4"; sweepClips = CRESCENT_CLIPS; sweepAim = null;
-          } else if (event.slot === 4 && loadout.slot4 === "frost-lance") {
-            // Its frost-charge has set the raise (below).
+            sweepAt = effect.launchTicks.map((t) => world.tick + t - RELEASE_LEAD_TICKS);
+            sweepNext = 0; sweepMove = view!.heroMove; sweepClips = view!.heroClips!; sweepAim = null;
+          } else if (skill?.id === "frost-lance" || skill?.id === "van-kiem" || effect?.kind === "forge" || effect?.kind === "mirror") {
+            // Its frost-charge, van-charge or forge-cast has set the raise (below).
           } else {
             aimAt(world);
-            hero.release(heroMove(event.slot, loadout.guard), aim.x, aim.z);
+            hero.release(heroMoveOf(skill?.id), aim.x, aim.z, view?.heroClips?.[0]);
           }
         } else if (hero !== null && event.type === "skill-fx" && event.seat === seat && event.stage === "auto" && sweepNext >= sweepAt.length && (!hero.busy || hero.move === "auto")) {
           hero.release("auto", event.toX ?? aim.x, event.toZ ?? aim.z);
@@ -353,8 +402,43 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
           // Ice Meteor Rain: the arm stays up while the ice gathers in the palm and lets go with the first launch (tick 69),
           // towards the rain's middle, as the lab faces it.
           sweepAt = [event.frost.castTick + FROST_LANCE.effect.releaseTick - RELEASE_LEAD_TICKS];
-          sweepNext = 0; sweepMove = "k5"; sweepClips = METEOR_CLIPS;
+          sweepNext = 0; sweepMove = SKILL_VIEWS["frost-lance"].heroMove; sweepClips = SKILL_VIEWS["frost-lance"].heroClips!;
           sweepAim = { x: event.frost.centreX / 1000, z: event.frost.centreZ / 1000 };
+        }
+        if (hero !== null && event.type === "skill-fx" && event.seat === seat) {
+          const { aegis, van } = event;
+          if (event.stage === "aegis-open" && aegis) {
+            // Sword Ward: the cast's own gesture came with the word; then one swing as each sword is loosed.
+            GUARD_LAUNCH_TICKS.forEach((tick, k) => swings.push({ castId: aegis.castId, skill: "hoi-kiem-ho-than", k, at: aegis.castTick + tick - RELEASE_LEAD_TICKS, wind: SWEEP_WIND_TICKS, x: event.toX, z: event.toZ }));
+          } else if ((event.stage === "aegis-plan" || event.stage === "aegis-aim") && aegis) {
+            for (const item of swings) if (item.skill === "hoi-kiem-ho-than" && item.castId === aegis.castId && item.k === aegis.k) { item.x = event.toX; item.z = event.toZ; }
+          } else if (event.stage === "aegis-cancel" && aegis) {
+            swings = swings.filter((item) => item.skill !== "hoi-kiem-ho-than" || item.castId !== aegis.castId || item.k < aegis.k);
+          } else if (van?.stage === "van-charge") {
+            // Myriad Swords: the arm rises while the array grows and lets go with the first sword; it rises again as the
+            // rest merge and strikes with the great one. It faces the array, up the field, as the film does.
+            const [, fire] = VAN_KIEM.effect.swords[0]!, { mergeTick, dropTick } = VAN_KIEM.effect, x = van.x / 1000, z = van.z / 1000 - 10;
+            for (const [k, tick, from] of [[0, fire, 0], [1, dropTick, mergeTick]] as const) swings.push({ castId: van.castId, skill: "van-kiem", k, at: van.castTick + tick - RELEASE_LEAD_TICKS, wind: tick - from - RELEASE_LEAD_TICKS, x, z });
+          } else if (van?.stage === "van-merge") {
+            for (const item of swings) if (item.skill === "van-kiem" && item.castId === van.castId) { item.x = van.x / 1000; item.z = van.z / 1000; }
+          } else if (van?.stage === "van-end") swings = swings.filter((item) => item.skill !== "van-kiem" || item.castId !== van.castId);
+          const { forge, mirror } = event;
+          if (mirror?.stage === "mirror-open") swings.push({ castId: mirror.castId, skill: event.skill as SkillId, k: 0, at: mirror.castTick + 84 - RELEASE_LEAD_TICKS, wind: 84 - RELEASE_LEAD_TICKS, x: event.x, z: event.z - 6 });
+          if (forge?.stage === "forge-cast" && forge.echo === undefined) {
+            // The arm rises while the sword gathers and lets go as it leaves.
+            const skill = event.skill as SkillId, own = skillById(skill).def.effect;
+            if (skill === "nhat-niem" || skill === "mua-kiem" || skill === "van-phong-van") {
+              filmId = forge.castId; filmFrame = -1;
+            } else if (skill === "hoa-tu-quyet") {
+              const point = ([, x, z]: readonly number[]) => ({ x: forge.x / 1000 + x! * FLAME_DECREE_SCALE, z: forge.z / 1000 + (z! - 3) * FLAME_DECREE_SCALE });
+              BLOWS.forEach((b, k) => {
+                const row = strokes[k]!, release = b.cut - 4;
+                swings.push({ castId: forge.castId, skill, k, at: forge.castTick + release, wind: k ? release - b.ready + 8 : release,
+                  raise: k ? undefined : point([0, 0, -6]), start: point(row[0]!), ...point(row.at(-1)!) });
+              });
+            } else if (own.kind === "forge") swings.push({ castId: forge.castId, skill, k: 0, at: forge.castTick + own.releaseTick - RELEASE_LEAD_TICKS, wind: own.releaseTick - RELEASE_LEAD_TICKS, x: forge.toX / 1000, z: forge.toZ / 1000 });
+          } else if (forge?.stage === "forge-end") swings = swings.filter((item) => item.skill !== event.skill || item.castId !== forge.castId);
+          swings.sort((a, b) => a.at - b.at);
         }
         if (event.type === "skill-fx" && event.seat === seat && event.stage === "crescent-end" && event.crescent?.cancelled) {
           sweepAt = [];
@@ -385,7 +469,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       const presenceSigil = presence?.group.getObjectByName("presence-kit-sigil");
       if (presenceSigil) presenceSigil.visible = !aegis;
       ring.visible = !presence && !aegis;
-      if (world.tick < gestureTick || world.phase === "victory" || world.phase === "defeat") sweepAt = [];
+      if (world.tick < gestureTick || world.phase === "victory" || world.phase === "defeat") { sweepAt = []; swings = []; }
       gestureTick = world.tick;
       const local = info.local;
       const x = uToM(local.x);
@@ -409,7 +493,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       while (delta < -Math.PI) delta += Math.PI * 2;
       yaw += Math.abs(delta) < info.dt * 12 ? delta : Math.sign(delta) * info.dt * 12;
       root.rotation.y = yaw;
-      if (hero !== null) driveHero(hero, world, local, info.dt);
+      if (hero !== null) driveHero(hero, world, local, swings.some(s => s.start) || gestures.has(renderer.scene) ? info.worldDt : info.dt, info.alpha);
       if (presence !== null) {
         const locked = world.words?.seats[seat]?.locked ?? -1;
         const word = locked >= 0 ? world.words.live[locked] : undefined;
@@ -486,7 +570,7 @@ export function createPlayerView(renderer: Renderer3D, options: PlayerViewOption
       presenceState.element = null;
     },
     dispose(): void {
-      disposed = true;
+      loading.abort();
       groundTalismans?.dispose();
       stillMind?.dispose();
       stillMind = null;

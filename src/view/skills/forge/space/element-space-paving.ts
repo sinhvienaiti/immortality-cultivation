@@ -1,0 +1,101 @@
+// Source: captures/tu-tien/space-sword/CHU-DU-AN-DUYET-r19-src/element-space-paving.ts sha256 8ce30b7074c9 @24/12/2026 (approved; only paths and loaders changed unless a comment says otherwise).
+/** Space, the pieces of the court the burst has torn out along the wound (Claude, 24/12/2026, round 16; two blind judges on round 15: "the grey boulders look like crumpled paper"). Each is a thick block of the court itself:
+ * its bricks still lie in rows on top, it broke along their joints, its sides are fresh rock. One path each: out with the burst, low and hard, one bounce, a second, a slide; then the wound draws it back, step by step, and
+ * where the wound closes it turns once more and fits into the rim, its bricks in line again; the joint is welded hot. The light of the wound lies on the sides that face it. World metres; u along the wound, y across it (y > 0 the hero's half). */
+import * as THREE from "three";
+import { clamp, ease, hash, TAU, UP } from "../light-skill-kit";
+import { v3, type HoleFrame, type U } from "./element-space-hole";
+import { AXIS, HEALS, JERK1, pourAt, SHUTS, STEPS_IN, wellAt } from "./element-space-clock";
+import { holds, kinkAt, lipAt, slipOf } from "./element-space-rent";
+
+const G = 30;
+/** Where each comes down first: along the wound, on which half, metres past the lip, and where along the wound it fits in again; none near the hero (u 8.4, y 4.3), none on another. */
+const SPOTS = [[-8.8, -1, 1.5, -9.8], [-6.1, -1, 3.0, -7.0], [-3.9, -1, 1.2, -4.0], [-1.2, -1, 2.7, -1.3], [1.7, -1, 1.1, 1.8], [4.2, -1, 2.9, 4.9], [6.9, -1, 1.3, 7.0], [9.6, -1, 2.2, 9.2], [-8.0, 1, 2.0, -8.4], [-5.2, 1, 1.0, -5.5], [-2.7, 1, 2.6, -2.6], [.1, 1, 1.2, .3], [2.6, 1, 2.0, 3.3]] as const;
+const N = SPOTS.length, BACK = 6;
+interface Piece { u1: number; y1: number; side: number; t0: number; F: number; T1: number; /** It sits in the rim again. */ T2: number; slot: number; home: THREE.Vector2; hull: THREE.Vector3[]; r: number; tilt: number; about: THREE.Vector3; yaw: number; seed: number }
+export interface Touch { readonly x: number; readonly z: number; readonly T: number; readonly r: number }
+/** How long it takes to turn home (s). */
+const TURNS = .26;
+const step3 = (x: number) => 1 - (1 - clamp(x)) ** 3, hump = (x: number) => Math.sin(Math.PI * clamp(x));
+
+export class Paving {
+  readonly blocks: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; readonly trail: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; readonly under: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; readonly touches: readonly Touch[];
+  private readonly pieces: Piece[] = []; private readonly mats = Array.from({ length: N }, () => new THREE.Matrix4()); private readonly state = Array.from({ length: N }, () => new THREE.Vector4()); private readonly u: U;
+  private readonly tp = new Float32Array(N * BACK * 2 * 3); private readonly ta = new Float32Array(N * BACK * 2 * 3); private readonly ga = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); private readonly gb = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
+  private readonly p = v3(); private readonly w = v3(); private readonly q = new THREE.Quaternion(); private readonly q2 = new THREE.Quaternion(); private readonly ax = v3(); private readonly on = v3(); private readonly side = v3(); private readonly to = v3(); private readonly d = v3(AXIS.dx, 0, AXIS.dz); private readonly k = { u: 0, y: 0, h: 0, air: 0, fit: 0 };
+  /** `court`: what carries the picture of the empty court, the eye it was taken with and how far the lamps are up. */
+  constructor(parent: THREE.Object3D, private readonly f: HoleFrame, court: { u: U }) {
+    const pos: number[] = [], home: number[] = [], kind: number[] = [], of: number[] = [], ix: number[] = [];
+    SPOTS.forEach(([u1, side, past, slot], i) => {
+      const h = (k: number) => hash(i * 7.31 + k * 1.93 + 4), big = .72 + .62 * h(0) ** 1.4, thick = big * (.58 + .22 * h(2)), wide = 1.18 + .30 * h(1);
+      const hx = (i % 2 ? 1 : -1) * (5.5 + 6 * h(3)), hz = -3 + 7 * h(12), first = pos.length / 3;
+      const put = (x: number, y: number, z: number, k: number, e: number) => { pos.push(x, y, z); home.push(hx, hz); kind.push(k, e); of.push(i); return pos.length / 3 - 1; }, quad = (a: number, b: number, c: number, d: number) => ix.push(a, b, c, c, b, d);
+      // Broken out of the floor: a few long straight breaks, sharp corners, here and there a brick torn out of the edge.
+      const M = 6 + Math.floor(2.4 * h(4)), ring: THREE.Vector2[] = [], corner = Array.from({ length: M }, (_, m) => { const a = (m + .62 * (h(20 + m) - .5)) / M * TAU, r = big * (.80 + .42 * h(30 + m)); return new THREE.Vector2(Math.cos(a) * r * wide, Math.sin(a) * r); });
+      corner.forEach((a, m) => { const b = corner[(m + 1) % M]!, l = a.distanceTo(b), n = Math.max(1, Math.round(l / .34)), inn = a.clone().add(b).multiplyScalar(-.5).normalize(), out1 = h(40 + m) > .62 ? 1 + Math.floor((n - 2) * h(50 + m)) : -1; for (let q = 0; q < n; q++) { const p = a.clone().lerp(b, q / n); if (q) p.addScaledVector(inn, (q === out1 || q === out1 + 1) && n > 3 ? .20 : .07 * (hash(i * 5.1 + m * 3.3 + q) - .5)); ring.push(p); } });
+      const middle = put(0, 0, 0, 0, big * .8), rim = ring.map(a => put(a.x, 0, a.y, 0, 0)); rim.forEach((a, j) => ix.push(middle, a, rim[(j + 1) % rim.length]!));
+      const foot = put(0, -thick * .94, 0, 3, 1), sole = ring.map(a => put(a.x * .74, -thick * .9, a.y * .74, 3, 1)); sole.forEach((a, j) => ix.push(foot, a, sole[(j + 1) % sole.length]!));
+      // The sides, in facets: the cut course of brick, a joint, then rough rock that stands out under it to an uneven foot.
+      const levels = [[0, 0], [.02, -.03], [.02, -.19], [.10, -.22], [.16, -.22 - .30 * (thick - .22)], [.26, -.22 - .72 * (thick - .22)], [.20, -thick]] as const, col = ring.map((a, j) => { const o = a.clone().normalize(), stands = .35 + 1.5 * hash(i * 2.9 + Math.floor(j / 4) * 7.1) * big; /* here it stands far out under its face, there it breaks off steep */ const g = (k: number) => hash(i * 3.7 + j * 2.11 + k * 5.3) - .5; return levels.map(([out, y], l): [number, number, number] => { const j1 = l < 2 ? 0 : l < 4 ? .05 : .24 * big; const w = l < 3 ? out : out * stands; return [a.x + o.x * (w + j1 * g(l)), y + (l > 3 && l < 6 ? .16 * big * g(8 + l) : l === 6 ? .12 * g(9) : 0), a.y + o.y * (w + j1 * g(l + 20))]; }); });
+      col.forEach((a, j) => { const b = col[(j + 1) % col.length]!; for (let l = 0; l < levels.length - 1; l++) { const k = l === 0 ? 1 : 2, A = a[l]!, B = b[l]!, C = a[l + 1]!, D = b[l + 1]!; quad(put(...A, k, -A[1]), put(...B, k, -B[1]), put(...C, k, -C[1]), put(...D, k, -D[1])); } });
+      const hull: THREE.Vector3[] = []; for (let v = first; v < pos.length / 3; v += 3) hull.push(v3(pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!));
+      this.pieces.push({ u1, y1: side * (lipAt(u1, side, HEALS) + past), side, t0: .34 + .12 * h(4), F: .62 + .18 * h(5), T1: 0, T2: SHUTS - .12, slot, home: new THREE.Vector2(hx, hz), hull, r: big * 1.12, tilt: .06 + .10 * h(6), about: v3(h(7) - .5, 0, h(8) - .5).normalize(), yaw: (h(9) - .5) * TAU, seed: h(50) });
+    });
+    // Each goes home when the closing has come to its place: from both ends to the point of the stab.
+    for (const p of this.pieces) { p.T1 = p.t0 + p.F; for (let c = HEALS + .30; c < SHUTS - .12; c += 1 / 120) if (holds(c) <= Math.abs(p.slot) + 2.5) { p.T2 = c; break; } }
+    this.touches = this.pieces.flatMap(p => [1, 1.40].map((k, j) => { this.path(p, p.t0 + p.F * k + 1e-4); return { x: AXIS.dx * this.k.u - AXIS.dz * this.k.y, z: AXIS.dz * this.k.u + AXIS.dx * this.k.y, T: p.t0 + p.F * k, r: p.r * (j ? .6 : 1) }; })).concat(this.pieces.map(p => { this.path(p, p.T2); return { x: AXIS.dx * this.k.u - AXIS.dz * this.k.y, z: AXIS.dz * this.k.u + AXIS.dx * this.k.y, T: p.T2, r: p.r * .8 }; }));
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("aHome", new THREE.Float32BufferAttribute(home, 2)); g.setAttribute("aKind", new THREE.Float32BufferAttribute(kind, 2)); g.setAttribute("aOf", new THREE.Float32BufferAttribute(of, 1)); g.setIndex(ix);
+    this.u = { uAt: { value: f.centre }, uNoise: f.noise, uTime: f.time, uPrint: court.u.uPrint!, uVP: court.u.uVP!, uDim: court.u.uDim!, uM: { value: this.mats }, uS: { value: this.state }, uAxis: { value: new THREE.Vector2(AXIS.dx, AXIS.dz) }, uWell: { value: 0 }, uPour: { value: 0 } };
+    this.blocks = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: this.u, vertexShader: `attribute vec2 aHome, aKind; attribute float aOf; uniform mat4 uM[${N}]; uniform vec4 uS[${N}]; uniform mat4 uVP; uniform vec3 uAt; varying vec3 vW, vL; varying vec2 vK; varying vec4 vC, vS;
+      void main() { int i = int(aOf + .5); vK = aKind; vL = position + vec3(aHome.x, 0., aHome.y); vS = uS[i]; vC = uVP * vec4(uAt.x + vL.x, 0., uAt.z + vL.z, 1.); vec4 w = uM[i] * vec4(position, 1.); vW = w.xyz; gl_Position = vS.w < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * w; }`, fragmentShader: /* glsl */ `
+      uniform sampler2D uPrint, uNoise; uniform vec3 uAt; uniform vec2 uAxis; uniform float uDim, uWell, uPour; varying vec3 vW, vL; varying vec2 vK; varying vec4 vC, vS; // vS: heat of its edges, in the air, seed, there
+      void main() { vec3 v = normalize(cameraPosition - vW), n = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(n, v) < 0.) n = -n; vec2 p = vL.xz + vL.y * vec2(.37, .61); vec3 n1 = textureLod(uNoise, p * .34 + vS.z, .5).rgb, n2 = textureLod(uNoise, vec2(p.x * .9, vL.y * 1.7 + vS.z), 0.).rgb, c;
+        float lit = clamp(dot(n, normalize(vec3(-.45, .78, .44))), 0., 1.) / .78, deep = exp(min(0., vW.y) * .085);
+        // On top the court's own picture, as clear as it lies in the floor. The sides: the cut course of brick, a black joint, then rock in rough beds.
+        vec3 stone = vK.x < .5 ? clamp(texture2D(uPrint, vC.xy / vC.w * .5 + .5).rgb, 0., 4.) : mix(vec3(.150, .146, .158), vec3(.30, .29, .30), n2.g) * (.35 + 1.15 * n1.r * n1.r * 1.7) * (vK.y < .195 ? 1.30 : .80) * (1. - .85 * smoothstep(.030, .0, abs(vK.y - .205))) * mix(1., .45, smoothstep(.05, .0, abs(n1.b - .5)) * step(.2, vK.y));
+        c = stone * (vK.x < .5 ? mix(.25, 1.30, min(1.35, lit)) : .15 + 1.0 * lit) * uDim;
+        // The wound lights it from the side and from below.
+        vec2 o = vW.xz - uAt.xz, across = vec2(-uAxis.y, uAxis.x); float y = dot(o, across); vec3 l = vec3(uAt.x + uAxis.x * dot(o, uAxis), -.6, uAt.z + uAxis.y * dot(o, uAxis)) - vW; float d2 = dot(l, l); l *= inversesqrt(d2 + .01); float face = max(0., dot(n, l)); face *= face * .6 + .4; c += stone * vec3(2.2, 1.65, 5.2) * uWell * (vK.x < .5 ? .105 * exp(-abs(y) * .16) : face * 9. / (6. + d2) * 1.5);
+        c += stone * vec3(.80, .56, 1.95) * uPour * (vK.x < .5 ? .34 : .30 * face);
+        // Where it was torn it is still hot: the edge of the bricks burns white-violet, broken, and cools.
+        float some = smoothstep(.47, .70, n1.g * .6 + n2.b * .45), e = vK.y; c += (vec3(3.4, 2.9, 4.6) * exp(-e * 38.) * step(.5, vK.x) + vec3(.80, .36, 2.3) * exp(-e * 9.) * .45) * some * some * vS.x * step(vK.x, 2.5);
+        gl_FragColor = vec4(c * deep, 1.); }` }));
+    // What it draws behind it while it flies: a sheath of violet light that tears into wisps.
+    const tg = new THREE.BufferGeometry(), ti: number[] = []; for (let i = 0; i < N; i++) for (let b = 0; b < BACK - 1; b++) { const a = (i * BACK + b) * 2; ti.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } tg.setAttribute("position", new THREE.BufferAttribute(this.tp, 3).setUsage(THREE.DynamicDrawUsage)); tg.setAttribute("aT", new THREE.BufferAttribute(this.ta, 3).setUsage(THREE.DynamicDrawUsage)); tg.setIndex(ti);
+    this.trail = new THREE.Mesh(tg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, uniforms: this.u, vertexShader: "attribute vec3 aT; varying vec3 vT; void main() { vT = aT; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }", fragmentShader: "uniform sampler2D uNoise; uniform float uTime; varying vec3 vT; void main() { float y = abs(vT.x), s = fract(vT.z), g = floor(vT.z) / 100., a = textureLod(uNoise, vec2(vT.x * .30 + s * 7., vT.y * .45 - uTime * 1.6), .5).g * .65 + textureLod(uNoise, vec2(vT.x * .8 + s * 3., vT.y * 1.1 - uTime * 2.6), 0.).r * .45, k = smoothstep(.34 + .30 * vT.y, .72, a) * (1. - y * y) * (1. - vT.y); gl_FragColor = vec4((vec3(.55, .30, 1.7) * k + vec3(1.7, 1.4, 2.6) * k * k * exp(-y * 4.) * (1. - vT.y)) * g, 1.); }" }));
+    // On the ground under it: its shadow, thrown away from the wound, and while it flies the light it carries.
+    const plane = new THREE.PlaneGeometry(2, 2), ug = new THREE.InstancedBufferGeometry(); ug.setAttribute("position", plane.getAttribute("position")); ug.setIndex(plane.index); ug.instanceCount = N; ug.setAttribute("iA", this.ga); ug.setAttribute("iB", this.gb);
+    this.under = new THREE.Mesh(ug, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: this.u, vertexShader: "attribute vec4 iA, iB; uniform vec2 uAxis; varying vec2 vP; varying vec2 vA; void main() { vP = position.xy; vA = iB.zw; vec2 out1 = vec2(-uAxis.y, uAxis.x) * iB.x, p = iA.xy + out1 * (position.y * iA.w + iB.y) + uAxis * position.x * iA.z; vec4 g = projectionMatrix * viewMatrix * vec4(p.x, .05, p.y, 1.), up = projectionMatrix * viewMatrix * vec4(p.x, .30, p.y, 1.); g.z = up.z / up.w * g.w; gl_Position = g; }", fragmentShader: "varying vec2 vP, vA; void main() { float r = length(vP), k = smoothstep(1., .25, r); gl_FragColor = vec4(vec3(.42, .26, 1.25) * k * k * vA.y, k * vA.x); }" }));
+    this.under.renderOrder = 6; this.blocks.renderOrder = 6; this.trail.renderOrder = 12; [this.under, this.blocks, this.trail].forEach((m, i) => { m.frustumCulled = false; m.visible = false; m.name = ["space-paving-under", "space-paving", "space-paving-trail"][i]!; parent.add(m); });
+  }
+  /** Where a piece is c seconds after the burst, in the wound's own frame (this.k): u, y, how high its foot is, how much it flies, how far it has turned home into the rim. */
+  private path(p: Piece, c: number) {
+    const k = this.k, t = c - p.t0, u0 = p.u1 * .18, y0 = p.y1 * .12, vu = (p.u1 - u0) / p.F, vy = (p.y1 - y0) / p.F, F2 = .40 * p.F, F3 = .16 * p.F; let go: number;
+    if (t < p.F) { go = t; k.h = .6 * (1 - t / p.F) + G / 2 * t * (p.F - t); k.air = 1; } else if (t < p.F + F2) { const a = t - p.F; go = p.F + .42 * a; k.h = G / 2 * a * (F2 - a); k.air = .45 * (1 - a / F2); } else if (t < p.F + F2 + F3) { const a = t - p.F - F2; go = p.F + .42 * F2 + .2 * a; k.h = G / 2 * a * (F3 - a); k.air = 0; } else { const a = t - p.F - F2 - F3; go = p.F + .42 * F2 + .2 * F3 + .2 * (1 - Math.exp(-6 * a)) / 6; k.h = 0; k.air = 0; }
+    k.u = u0 + vu * go; k.y = y0 + vy * go; k.fit = 0; const from = JERK1 + .02 + .05 * p.seed, turn = p.T2 - TURNS; if (c <= from) return k;
+    // The wound draws it: a step with each of its own, a little all the time between them, to the edge that comes to meet it.
+    const steps = STEPS_IN.filter(T => T + .1 < turn), way = clamp((c - from) / Math.max(.05, turn - from)), s = steps.length ? .62 * steps.reduce((n, T) => n + step3((c - T - .02 - .05 * p.seed) / .20), 0) / steps.length + .38 * way : ease(way), edge = p.side * (lipAt(p.slot, p.side, Math.min(c, turn)) + .55 * p.r) + kinkAt(p.slot, c); k.u += (p.slot - k.u) * s; k.y += (edge - k.y) * s;
+    if (c < turn) { for (const T of steps) k.h += .20 * hump((c - T - .02 - .05 * p.seed) / .20); return k; }
+    const q = clamp((c - turn) / TURNS); k.fit = q; k.h += .85 * Math.sin(Math.PI * q) * (1 - .35 * q); k.air = .5 * hump(q); k.y += (kinkAt(p.slot, c) + (lipAt(p.slot, 1, c) - lipAt(p.slot, -1, c)) * .5 - k.y) * ease(q); return k;
+  }
+  /** c seconds after the burst; `eye` in world metres. */
+  show(c: number, eye: THREE.Vector3, gain: number, live: boolean) {
+    const C = this.f.centre, on = c > .05 && c < 3.8; this.blocks.visible = this.trail.visible = this.under.visible = on; if (!on) return; const well = wellAt(c); this.u.uWell!.value = well * gain; this.u.uPour!.value = pourAt(c) * gain; let flying = false;
+    this.pieces.forEach((p, i) => {
+      const k = this.path(p, c), t = c - p.t0, fit = ease(k.fit), half = live ? slipOf(p.side, c) * (1 - fit) : 0, m = this.mats[i]!, s = this.state[i]!, F2 = .40 * p.F, landed = t - p.F, sat = c - p.T2; if (t < 0 || sat > .42) { s.w = 0; this.ga.setXYZW(i, 0, 0, 0, 0); this.gb.setXYZW(i, 0, 0, 0, 0); this.wipe(i); return; }
+      // It turns once over its own way as it flies and comes down on its foot, the bricks up; it rocks, it shudders; going home it turns until its bricks lie in line with the others.
+      const fly = clamp(1 - t / p.F), turn = this.on.set(-AXIS.dz * p.side, 0, AXIS.dx * p.side); this.ax.crossVectors(UP, turn).normalize(); this.q.setFromAxisAngle(this.ax, -fly * 6.283 * (p.seed > .5 ? 1 : fly));
+      const rock = landed > 0 ? .34 * Math.exp(-landed * 5.5) * Math.cos(landed * 15) : .34 * (1 - fly), shake = landed > F2 ? .022 * Math.sin(c * 47 + p.seed * 30) * smooth01((c - 1.26) / .3) : 0, still = sat > 0 ? .05 * Math.exp(-sat * 14) * Math.sin(sat * 60) : 0, line = Math.PI * Math.round(p.yaw / Math.PI); this.q.premultiply(this.q2.setFromAxisAngle(p.about, (p.tilt * Math.min(1, 1 - fly) + rock + shake) * (1 - fit) + still)); this.q.multiply(this.q2.setFromAxisAngle(UP, (p.yaw * (1 - .6 * fly) + .5 * (p.seed - .5) * step3((c - JERK1) / .4)) * (1 - fit) + line * fit)); if (k.fit > 0 && k.fit < 1) this.q.premultiply(this.q2.setFromAxisAngle(this.ax, -.75 * hump(k.fit)));
+      let low = 0; for (const h of p.hull) low = Math.min(low, this.w.copy(h).applyQuaternion(this.q).y); const y = k.y, u = k.u + half;
+      this.p.set(C.x + AXIS.dx * u - AXIS.dz * y, k.h - low * (1 - fit) - .03 * fit + .02, C.z + AXIS.dz * u + AXIS.dx * y); m.makeRotationFromQuaternion(this.q).setPosition(this.p); s.set(1.1 * Math.exp(-Math.max(0, c - .95) * 1.9) + .10 * well + (sat > 0 ? 1.6 * Math.exp(-sat * 6) : .5 * k.fit), k.air, p.seed, 1);
+      const high = k.h, air = 1 - fit; this.ga.setXYZW(i, this.p.x, this.p.z, p.r * 1.45, p.r * (1.50 + .25 * high)); this.gb.setXYZW(i, p.side, .30 + .45 * high, air * .88 / (1 + 1.3 * high), air * k.air * .55 * gain * clamp((c > 1.8 ? 1 : (1.61 - c) / .5)));
+      // The sheath: where it has just been.
+      const g = k.air * gain * (k.fit > 0 ? 1 : clamp((1.66 - c) / .5)) * clamp(t / .08); if (g < .02) { this.wipe(i); return; } flying = true; const hot = Math.floor(clamp(g) * 100) + p.seed * .98; for (let b = 0; b < BACK; b++) { const kb = this.path(p, Math.max(p.t0, c - .034 * b)), o = (i * BACK + b) * 2; this.to.set(C.x + AXIS.dx * (kb.u + half) - AXIS.dz * kb.y, kb.h + .45, C.z + AXIS.dz * (kb.u + half) + AXIS.dx * kb.y); if (!b) this.w.copy(this.to); else if (b === 1) this.side.crossVectors(this.on.copy(this.w).sub(this.to), this.p.copy(eye).sub(this.to)).normalize(); }
+      for (let b = 0; b < BACK; b++) { const kb = this.path(p, Math.max(p.t0, c - .034 * b)), wide = p.r * (1.05 - .11 * b); this.to.set(C.x + AXIS.dx * (kb.u + half) - AXIS.dz * kb.y, kb.h + .45, C.z + AXIS.dz * (kb.u + half) + AXIS.dx * kb.y); for (const e of [-1, 1]) { const o = ((i * BACK + b) * 2 + (e > 0 ? 1 : 0)) * 3; this.tp[o] = this.to.x + this.side.x * wide * e; this.tp[o + 1] = this.to.y + this.side.y * wide * e; this.tp[o + 2] = this.to.z + this.side.z * wide * e; this.ta[o] = e; this.ta[o + 1] = b / (BACK - 1); this.ta[o + 2] = hot; } }
+    });
+    this.trail.visible = flying; if (flying) { this.trail.geometry.getAttribute("position").needsUpdate = this.trail.geometry.getAttribute("aT").needsUpdate = true; } this.ga.needsUpdate = this.gb.needsUpdate = true;
+  }
+  private wipe(i: number) { this.tp.fill(0, i * BACK * 6, (i + 1) * BACK * 6); }
+  hide() { this.blocks.visible = this.trail.visible = this.under.visible = false; }
+}
+const smooth01 = (x: number) => ease(clamp(x));

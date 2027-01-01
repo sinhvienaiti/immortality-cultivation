@@ -74,5 +74,5 @@ describe("xa52 survival waves", () => {
       const run = runSurvival({ seed, preset, bot: "no-type", policy: "no-type", arena: "open", skillMode });
       expect(run.outcome, `seed ${seed}`).toBe("defeat"); expect(run.endWave).toBeLessThanOrEqual(GATES.cb1LoseByWave);
     }
-  }, 120_000);
+  });
 });

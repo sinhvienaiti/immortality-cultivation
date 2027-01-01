@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { CARDS } from "../../src/content/data/cards";
 import { CONSUMABLE_DEFS } from "../../src/content/data/consumables";
@@ -22,11 +23,15 @@ import { prepareSurvivalSeek } from "../../src/sim/survival-seek";
 import { survivalDamageTaken, survivalMeleeGap } from "../../src/sim/survival-strike";
 import { createWard } from "../../src/sim/wards";
 import { runLog, stepMatch } from "../../src/sim/world";
-import { advance, castOf, makeWorld } from "./combat-fixture";
+import { advance, castOf, makeWorld, THANH_THACH_AI } from "./combat-fixture";
 import { testHeader } from "../local/fakes";
 
+// Field geometry is cached by stage identity. Only share the static definition,
+// never a world, deck, event sink or local state.
+const realmOne = { ...THANH_THACH_AI, realm: 1 };
+
 function setup(ids: readonly CardId[] = [], options: Parameters<typeof makeWorld>[0] = {}) {
-  const match = makeWorld({ mode: "survival", phase: "prep", ...options });
+  const match = makeWorld({ mode: "survival", phase: "prep", stage: options.realm === 1 ? realmOne : THANH_THACH_AI, ...options });
   const { world } = match;
   world.cards?.owned.push(...ids);
   const local = createLocal(0, world.stage, world.gPm, matchMode(world.header));
@@ -359,7 +364,7 @@ describe("static survival cards (553)", () => {
     expect(MECHANISM_DEFS["loi-phu-tru"].effect).toMatchObject({ everyMs: 4000, w100: 25 });
   });
 
-  it.each(Object.values(CARDS))("keeps swarm/two-sword and small/whole-word kill invariants with $id at max stacks", (card) => {
+  it.each(Object.values(CARDS))("keeps swarm/two-sword and small/whole-word kill invariants with $id at max stacks", async (card) => {
     for (const preset of ["relax", "balanced", "challenge", "learn"] as Preset[]) {
       for (const realm of [0, 1]) for (const quality of ["flash", "perfect", "good", "ok"] as Grade[]) {
         for (const species of ["thach-thu", "phong-lang"] as const) {
@@ -376,6 +381,8 @@ describe("static survival cards (553)", () => {
           expect(foe.alive, `${card.id} ${preset} K${realm} ${quality} ${species}`).toBe(false);
         }
       }
+      // Let Vitest receive worker replies between presets, including the last preset of each card.
+      await setImmediate();
     }
   });
 

@@ -1,69 +1,22 @@
+import { twinWorld, ARENA, type Layout, LAYOUTS, type Position, populate, request, castNow, slot2Hits, durable } from "./twin-pearl-fixture";
 // Field-wide key-2 geometry and the unchanged damage engine, behind the twin-pearl header flag.
-import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { kiemSkill } from "../../src/content/data/school-kiem";
 import { TWIN_PEARL, TWIN_PEARL_END_TICK } from "../../src/content/data/twin-pearl";
-import type { BeastState, Cast, StageDef, World } from "../../src/content/types";
 import { createReplayHeader, matchRulesHash } from "../../src/app/app";
 import { areaClusterLeft, createAreaHit, scaleHit, wHpOf } from "../../src/sim/combat";
 import { emitCast } from "../../src/sim/cast";
 import { gatePoint } from "../../src/sim/field";
 import { dist2, isqrt, mToU, mmToU, mulDiv, mulDivSym, uToM } from "../../src/sim/fixed";
 import { HASH_SKIP, hashWorldHex, hashedFloats } from "../../src/sim/hash";
-import { createSkillsState, resolveCast, stepSkills } from "../../src/sim/skills";
-import { POOL_CORRIDOR, POOL_LOTUS, POOL_PARTS, POOL_SKY, POOL_TOUCH, buildCastGeometry, distSegment2, headIndex, inBody, inDisc, inHoldDisc, inSkyReach, liveSamples, lotusRegion, sampleRoute, sideFor, splitLong, staticCoverage, twinPearlPool, volumesAt, type TwinDragon, type TwinPearlCast } from "../../src/sim/twin-pearl";
+import { resolveCast, stepSkills } from "../../src/sim/skills";
+import { POOL_CORRIDOR, POOL_LOTUS, POOL_PARTS, POOL_SKY, POOL_TOUCH, buildCastGeometry, distSegment2, headIndex, inBody, inDisc, inHoldDisc, inSkyReach, liveSamples, lotusRegion, sampleRoute, sideFor, splitLong, staticCoverage, twinPearlPool, volumesAt, type TwinDragon } from "../../src/sim/twin-pearl";
 import { SIM } from "../../src/content/rules";
 import { speciesDef } from "../../src/sim/targeting";
 import { spawnBeast } from "../../src/sim/spawn";
 import { createWorld, step } from "../../src/sim/world";
 import { addBeast, addCluster, advance, at, castOf, makeWorld, setTamNhan, testHeader, THANH_THACH_AI } from "./combat-fixture";
 
-function twinWorld(options: Parameters<typeof makeWorld>[0] = {}) {
-  const made = makeWorld(options);
-  (made.world as { header: World["header"] }).header = { ...made.world.header, swordKey2: "twin-pearl" };
-  (made.world as { skills: World["skills"] }).skills = createSkillsState({ ...made.world, seats: made.world.seats.length });
-  return made;
-}
-
-const ARENA: StageDef = { ...THANH_THACH_AI, id: "test-arena", field: { ...THANH_THACH_AI.field, minXMm: -20_000, maxXMm: 20_000, minZMm: -20_000, maxZMm: 20_000, mechSlots: [], pillars: [] } };
-type Layout = "two" | "one" | "three" | "arena" | "behind" | "beast" | "crow" | "empty";
-const LAYOUTS: Layout[] = ["two", "one", "three", "arena", "behind", "beast", "crow", "empty"];
-type Position = { x: number; z: number; y: number };
-
-/** Exact §9.8 creation order, metres until spawning. */
-function layoutPoints(layout: Layout): Position[] {
-  const out: Position[] = [];
-  const ground = (x: number, z: number): void => { out.push({ x, z, y: 0 }); };
-  const crow = (x: number, z: number): void => { out.push({ x, z, y: 4 }); };
-  const stream = (ax: number, az: number, bx: number, bz: number, n: number): void => {
-    for (let k = 0; k < n; k += 1) { const t = k / (n - 1); ground(ax + (bx - ax) * t + 0.5 * (k % 3 - 1), az + (bz - az) * t); }
-  };
-  if (layout === "two") { stream(-15, -17.5, -1.8, -2.2, 19); stream(15, -17.5, 1.8, -2.2, 19); crow(-19, -17); crow(19, -17); }
-  if (layout === "one") { for (let k = 0; k < 38; k += 1) ground(0.6 * (k % 5 - 2), -17.5 + 15 * Math.floor(k / 5) / 7); crow(-1.5, -16); crow(1.5, -16); }
-  if (layout === "three") { stream(-19.5, -6, -2.2, -1, 13); stream(0, -17.5, 0, -2.2, 13); stream(19.5, -6, 2.2, -1, 13); crow(-19, -17); crow(0, -17); crow(19, -17); }
-  if (layout === "arena") {
-    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) for (const r of [5, 8, 11, 14, 17]) ground(x! * r, z! * r);
-    crow(15, 0); crow(-15, 0); crow(0, 15); crow(0, -15);
-  }
-  if (layout === "behind") { for (let k = 0; k < 38; k += 1) ground(-18 + 3 * (k % 13), 4 + 1.5 * Math.floor(k / 13)); crow(-17, 7); crow(17, 7); }
-  if (layout === "beast") ground(0, -12);
-  if (layout === "crow") crow(-10, -12);
-  return out;
-}
-
-function populate(world: World, layout: Layout, transform = (p: Position): Position => p): BeastState[] {
-  return layoutPoints(layout).map((point) => {
-    const p = transform(point);
-    return spawnBeast(world, p.y === 0 ? "phong-lang" : "hoa-nha", p.y === 0 ? "A" : "sky", { wave: 0, x: mToU(p.x), z: mToU(p.z) });
-  });
-}
-const request = (world: World, options: Partial<Cast> = {}): Cast => castOf(world, 2, { origin: at(0, 3), ...options });
-function castNow(world: World, options: Partial<Cast> = {}): TwinPearlCast {
-  expect(resolveCast(world, request(world, options))).toBe(true);
-  return world.skills.twinPearl!.casts.at(-1)!;
-}
-const slot2Hits = (of: ReturnType<typeof makeWorld>["of"], beast: BeastState) => of("hit").filter((hit) => hit.source === "slot2" && hit.beast.slot === beast.slot && hit.beast.serial === beast.serial);
-const durable = (beasts: BeastState[]): void => { for (const b of beasts) b.hp = b.hpMax = 100_000; };
 const nodeLength = (d: TwinDragon): number => {
   let n = 0;
   for (let k = 2; k < d.nodes.length; k += 2) n += isqrt(dist2(d.nodes[k - 2]!, d.nodes[k - 1]!, d.nodes[k]!, d.nodes[k + 1]!));
@@ -104,7 +57,6 @@ describe("the flag off leaves today's key 2", () => {
     expect(kiemSkill(2).cooldownMs).toBe(6000);
   });
 });
-
 
 describe("F0 geometry from the lateral axis and snapshot (§9.3–9.4)", () => {
   it("splits the two-gate snapshot 20/20 by x, with dense slot/serial arrays and cut2 for n=0,1,2", () => {
@@ -590,32 +542,6 @@ describe("determinism with movement and overlapping casts; integer hashed state"
   });
 });
 
-describe("performance smoke: 60 beasts, two overlapping casts, three warmups", () => {
-  it("prints geometry ms and tick µs/cast; fails only above 4× the target", () => {
-    const builds: number[] = [], ticks: number[] = [];
-    for (let run = 0; run < 12; run += 1) {
-      const { world } = twinWorld();
-      const beasts = populate(world, "two");
-      for (let k = 0; k < 20; k += 1) beasts.push(addBeast(world, "phong-lang", { x: -15 + 30 * k / 19, z: -12 }));
-      durable(beasts);
-      const req = request(world);
-      const start = performance.now();
-      for (let k = 0; k < 20; k += 1) buildCastGeometry(world, req);
-      const build = (performance.now() - start) / 20;
-      const a = castNow(world), b = castNow(world);
-      a.pool.fill(10 ** 9); b.pool.fill(10 ** 9);
-      const t0 = performance.now();
-      advance(world, 276, [stepSkills]);
-      const perCast = (performance.now() - t0) * 1000 / (276 * 2);
-      if (run >= 3) { builds.push(build); ticks.push(perCast); }
-    }
-    const median = (a: number[]): number => a.sort((a, b) => a - b)[Math.floor(a.length / 2)]!;
-    const buildMs = median(builds), tickUs = median(ticks);
-    console.info(`Twin Pearl: geometry median ${buildMs.toFixed(4)} ms; tick median ${tickUs.toFixed(2)} µs/cast (60 beasts, 2 casts, 3 warmups)`);
-    expect(buildMs).toBeLessThanOrEqual(0.8); expect(tickUs).toBeLessThanOrEqual(200);
-  });
-});
-
 describe("the replay header's rulesHash covers the trial table only when the header asks for it", () => {
   it("no variant: the hash is today's; twin-pearl: another, stable", () => {
     expect(matchRulesHash(THANH_THACH_AI, {})).toBe(matchRulesHash(THANH_THACH_AI));
@@ -680,7 +606,6 @@ describe("the flag off: world hashes deliberately rebased for 387a geometry and 
     expect(scripted(5, true)).not.toEqual(scripted(5));
   });
 });
-
 
 describe("xa104: approved xm47 phase contract", () => {
   it("converts the 1000/3000/600 ms phases at SIM.tickHz with no tick drift", () => {

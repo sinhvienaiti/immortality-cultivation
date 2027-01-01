@@ -5,10 +5,10 @@
  * disc with a rune ring that turns urgent orange under 30 % Trận Lực), the
  * Kết Giới ring (r 9 m), the Tâm nhãn (pale when lit; dark with an urgent
  * ring while a beast holds it, the Tẩy word is up), the 6 mechanism slot
- * marks (prep and breaks only), the built mechanisms as primitive
- * placeholders, and the sky route hint (dashed lines from the top corners at
- * flight height). Ramp shading in 3 steps (toon gradient) and a temporary ink
- * outline (inverted hull) on the solid pieces. Primitives only (canon D27).
+ * marks (prep and breaks only), the shop mechanisms, and the sky route hint
+ * (dashed lines from the top corners at flight height). Ramp shading in
+ * 3 steps (toon gradient) and a temporary ink
+ * outline (inverted hull) on the solid pieces.
  * Reads the stage once and the world each frame; never writes the world.
  * Owner: Lane 6.
  */
@@ -16,7 +16,8 @@ import * as THREE from "three";
 import type { FrameInfo, Presenter } from "../app/contracts";
 import { THANH_THACH_AI } from "../content/data/stage-m0a";
 import { FIELD, SURVIVAL, matchMode } from "../content/rules";
-import { MECHANISM_DEFS } from "../content/data/mechanisms";
+import { preparePosts, releasePost, type PostLoader } from "./shop-posts";
+import { prepareStakes, releaseStakes, type StakeLoader } from "./sword-stakes";
 import { TAOTIE } from "../content/data/taotie";
 import { taotieMealProgress, taotieMealLift } from "./taotie-motion";
 import type { MechanismId, MechSlotDef, Phase, SimEvent, StageDef, World } from "../content/types";
@@ -26,6 +27,8 @@ import { uToM } from "../sim/fixed";
 import { createActors, FLY_DRAW_M, type ActorsView } from "./actors";
 import { createFx, type FxDeps, type FxView } from "./fx";
 import { createGround } from "./ground";
+import { createOpenEdge } from "./open-edge";
+import type { EdgeSubjects } from "./open-edge-guard";
 import { updateOpenGround } from "./open-ground";
 import { OPEN_CLOUD_BACKGROUND } from "./cliff-altar";
 import { createPickups, type PickupsView } from "./pickups";
@@ -50,7 +53,6 @@ export const STAGE_COLOURS = {
   nodeOff: "#3b3f48",
   mark: "#f4efe2",
   sky: "#eef0f2",
-  mech: { "kiem-thung": "#9aa3ad", "loi-phu-tru": "#6e5a8a", "phong-an-vong": "#5f7d78" } as Readonly<Record<MechanismId, string>>,
 } as const;
 
 /** Slot mark sizes (metres): a strip 4 × 2 m laid towards the heart (Kiếm Thung, canon §8.3), a post r 0.8 m. */
@@ -72,23 +74,6 @@ export function slotYaw(slot: Pick<MechSlotDef, "at" | "alongPm">): number {
 /** The rune ring colour for Trận Lực `heart` of `max`. */
 export function heartColour(heart: number, max: number, urgent: string): string {
   return max > 0 && heart * 100 < max * HEART_LOW_PCT ? urgent : STAGE_COLOURS.rune;
-}
-
-let rampTexture: THREE.DataTexture | null = null;
-
-/** Ramp shading in 3 steps (92 / 168 / 255, as the crowd's). */
-function ramp(): THREE.DataTexture {
-  if (rampTexture === null) {
-    rampTexture = new THREE.DataTexture(new Uint8Array([92, 92, 92, 255, 168, 168, 168, 255, 255, 255, 255, 255]), 3, 1);
-    rampTexture.minFilter = THREE.NearestFilter;
-    rampTexture.magFilter = THREE.NearestFilter;
-    rampTexture.needsUpdate = true;
-  }
-  return rampTexture;
-}
-
-function toon(colour: string): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({ color: colour, gradientMap: ramp() });
 }
 
 const inkMaterial = (): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ color: STAGE_COLOURS.ink, side: THREE.BackSide });
@@ -136,40 +121,6 @@ export function slotOutline(kind: MechSlotDef["kind"]): number[] {
   return out;
 }
 
-/** A mechanism's placeholder (primitives; canon D27). */
-function mechanismModel(mech: MechanismId, kind: MechSlotDef["kind"]): THREE.Group {
-  const material = toon(STAGE_COLOURS.mech[mech]);
-  const group = new THREE.Group();
-  if (mech === "kiem-thung" || kind === "strip") {
-    const plank = inked(new THREE.BoxGeometry(SLOT_MARK.stripWidth * 0.9, 0.22, SLOT_MARK.stripLength * 0.94), material, 1.04);
-    plank.position.y = 0.11;
-    group.add(plank);
-    // Sword stakes in two rows (one instanced draw).
-    const stakes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 0.7, 6).translate(0, 0.35, 0), material, 10);
-    const m = new THREE.Matrix4();
-    for (let k = 0; k < 10; k += 1) stakes.setMatrixAt(k, m.makeTranslation(k % 2 === 0 ? -0.45 : 0.45, 0.2, -1.6 + Math.floor(k / 2) * 0.8));
-    stakes.name = "stakes";
-    group.add(stakes);
-    return group;
-  }
-  const post = inked(new THREE.CylinderGeometry(0.22, 0.3, mech === "loi-phu-tru" ? 2.2 : 1.8, 12), material);
-  post.position.y = mech === "loi-phu-tru" ? 1.1 : 0.9;
-  group.add(post);
-  if (mech === "loi-phu-tru") {
-    const orb = inked(new THREE.SphereGeometry(0.36, 16, 12), material, 1.08);
-    orb.position.y = 2.45;
-    orb.name = "top";
-    group.add(orb);
-  } else {
-    const ring = inked(new THREE.TorusGeometry(0.62, 0.07, 8, 32), material, 1.12);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 1.85;
-    ring.name = "top";
-    group.add(ring);
-  }
-  return group;
-}
-
 export interface StageView extends Presenter {
   readonly group: THREE.Group;
   /** Current match arena, forwarded to actors before their frame. */
@@ -183,23 +134,30 @@ export interface StageView extends Presenter {
 }
 
 export interface StageViewOptions {
+  readonly subjects?: EdgeSubjects;
+  readonly stakeLoader?: StakeLoader;
+  readonly postLoader?: PostLoader;
   /** Reduced motion (canon §24): the rune ring and highlights hold still. */
   readonly reduced?: () => boolean;
 }
 
 interface MechRec {
-  /** The mechanism and level its model shows (a change rebuilds it). */
+  /** Mechanism requested by the slot, including pending assets. */
   mech: MechanismId | null;
-  level: number;
   group: THREE.Group | null;
-  /** The model's toon materials (the trigger glow writes their emissive). */
-  readonly materials: THREE.MeshToonMaterial[];
+  /** Restore authored GLTF emission after a trigger. */
+  readonly emission: Map<THREE.Color, THREE.Color>;
   flash: number;
   lit: boolean;
 }
 
 /** The scene of `stage` on the renderer's ground layer. */
 export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_THACH_AI, options: StageViewOptions = {}): StageView {
+  // One three-step ramp per stage. A material's dispose does not free its maps.
+  const ramp = new THREE.DataTexture(new Uint8Array([92, 92, 92, 255, 168, 168, 168, 255, 255, 255, 255, 255]), 3, 1);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+  ramp.needsUpdate = true;
+  const toon = (colour: string) => new THREE.MeshToonMaterial({ color: colour, gradientMap: ramp });
   const urgent = SEMANTIC.urgent;
   const reduced = options.reduced ?? (() => false);
   const field = stage.field;
@@ -218,7 +176,15 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     openFog = new THREE.Fog(OPEN_CLOUD_BACKGROUND, 70, 210);
     scene.background = openBackground; scene.fog = openFog;
   };
-  if (groundArena === "open") applyOpenAtmosphere();
+  let edge: ReturnType<typeof createOpenEdge> | undefined;
+  let stopEdge: (() => void) | undefined;
+  const mountOpen = () => {
+    applyOpenAtmosphere();
+    if (!renderer.beforeDraw) return;
+    edge = createOpenEdge(ground, renderer, options.subjects ?? {});
+    stopEdge = renderer.beforeDraw((width, height) => edge?.draw(width, height, lastWorld));
+  };
+  if (groundArena === "open") mountOpen();
 
   // Kết Giới (r 9 m): an ivory ring and a faint fill.
   const barrierM = field.barrierRadiusMm / 1000;
@@ -337,7 +303,11 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   highlight.visible = false;
   group.add(highlight);
 
-  const mechs: MechRec[] = field.mechSlots.map(() => ({ mech: null, level: 0, group: null, materials: [], flash: 0, lit: false }));
+  const stakes = field.mechSlots.length && (options.stakeLoader || renderer.stage?.renderer)
+    ? prepareStakes(group, ground, SLOT_MARK.stripWidth, SLOT_MARK.stripLength, options.stakeLoader) : undefined;
+  const posts = field.mechSlots.length && (options.postLoader || renderer.stage?.renderer)
+    ? preparePosts(group, options.postLoader) : undefined;
+  const mechs: MechRec[] = field.mechSlots.map(() => ({ mech: null, group: null, emission: new Map(), flash: 0, lit: false }));
   let marksShown = true;
   let highlighted = -1;
   let time = 0;
@@ -349,12 +319,16 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
   renderer.layers.ground.add(group);
 
   const disposeGroup = (node: THREE.Object3D): void => {
-    node.traverse((object) => {
+    // Ink hulls share geometry.
+    const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
+    node.traverse(object => {
       const mesh = object as THREE.Mesh;
-      mesh.geometry?.dispose();
+      if (mesh.geometry) geometries.add(mesh.geometry);
       const material = mesh.material as THREE.Material | undefined;
-      if (material && material !== gateMaterial) material.dispose();
+      if (material && material !== gateMaterial) materials.add(material);
     });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
   };
 
   const placeHighlight = (): void => {
@@ -368,7 +342,19 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
     highlight.position.set(at ? uToM(at.x) : slot.at.xMm / 1000, 0.045, at ? uToM(at.z) : slot.at.zMm / 1000);
   };
 
+  const releaseMech = (rec: MechRec): void => {
+    rec.flash = 0;
+    rec.lit = false;
+    if (!rec.group) return;
+    rec.group.removeFromParent();
+    if (rec.mech === "kiem-thung") releaseStakes(rec.group);
+    else releasePost(rec.group);
+    rec.group = null;
+    rec.emission.clear();
+  };
+
   const mealEnd = new THREE.Vector3();
+  const peak = new THREE.Color(.9, .9, .9);
   const syncMechs = (world: World, dt: number, alpha: number): void => {
     const states = world.mechanisms?.slots;
     for (let index = 0; index < field.mechSlots.length; index += 1) {
@@ -377,34 +363,31 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       const rec = mechs[index]!;
       const mech = state?.mech ?? null;
       const level = mech === null ? 0 : (state?.level ?? 0);
-      // Rebuilt only when the slot changed (build, upgrade, sale).
-      if (mech !== rec.mech || level !== rec.level) {
-        if (rec.group) {
-          group.remove(rec.group);
-          disposeGroup(rec.group);
-          rec.group = null;
-          rec.materials.length = 0;
-        }
-        rec.mech = mech;
-        rec.level = level;
-        if (mech !== null) {
-          const model = mechanismModel(mech, survival ? MECHANISM_DEFS[mech].slotKind : slot.kind);
-          model.position.set(slot.at.xMm / 1000, 0, slot.at.zMm / 1000);
-          model.rotation.y = slotYaw(slot);
-          // Level 2 and 3 stand taller (view only).
-          model.scale.y = 1 + 0.18 * Math.max(0, level - 1);
-          model.name = "mech-" + index;
-          model.traverse((object) => {
-            const material = (object as THREE.Mesh).material;
-            if (material instanceof THREE.MeshToonMaterial && !rec.materials.includes(material)) rec.materials.push(material);
-          });
-          rec.group = model;
-          group.add(model);
-        }
+      // A rank change scales the same instance. Pending files attach
+      // only to slots still occupied on this frame, never from a load callback.
+      if (mech !== rec.mech) releaseMech(rec);
+      rec.mech = mech;
+      if (mech && !rec.group) {
+        const model = mech === "kiem-thung" ? stakes?.build() : posts?.build(mech);
+        if (!model) continue;
+        model.name = "mech-" + index;
+        model.traverse(object => {
+          if (!(object instanceof THREE.Mesh)) return;
+          const material = object.material;
+          if (material instanceof THREE.MeshStandardMaterial && (mech === "kiem-thung" || material.name === "glow")) {
+            rec.emission.set(material.emissive, material.emissive.clone());
+          }
+        });
+        rec.group = model;
+        group.add(model);
       }
       if (rec.group) {
         rec.group.visible = !survival || index < SURVIVAL.escort.slots;
-        rec.group.scale.set(1, 1 + 0.18 * Math.max(0, level - 1), 1);
+        const rank = Math.max(0, level - 1);
+        const strip = mech === "kiem-thung";
+        rec.group.rotation.y = strip ? slotYaw(slot) : 0;
+        if (strip) rec.group.scale.set(1, 1 + 0.18 * rank, 1);
+        else rec.group.scale.setScalar(1 + 0.08 * rank);
         rec.group.position.set(slot.at.xMm / 1000, 0, slot.at.zMm / 1000);
         if (survival && index < SURVIVAL.escort.slots) {
           const at = simSlotPoint(world, index);
@@ -421,14 +404,20 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
           rec.group.position.set(uToM(flight.from.x), .7, uToM(flight.from.z)).lerp(mealEnd, u);
           rec.group.position.y += taotieMealLift(t, reduced());
           rec.group.scale.multiplyScalar(shrink);
-          rec.group.rotation.y = slotYaw(slot) + (reduced() ? 0 : t * Math.PI * 2);
-        } else rec.group.rotation.y = slotYaw(slot);
-      }
-      if (rec.group && (rec.flash > 0 || rec.lit)) {
-        rec.flash = Math.max(0, rec.flash - dt * 4);
-        rec.lit = rec.flash > 0;
-        const glow = rec.flash * 0.6;
-        for (let k = 0; k < rec.materials.length; k += 1) rec.materials[k]!.emissive.setScalar(glow);
+          if (!reduced()) rec.group.rotation.y += t * Math.PI * 2;
+        }
+        if (!strip || rec.flash > 0 || rec.lit) {
+          rec.flash = Math.max(0, rec.flash - dt * 4);
+          rec.lit = rec.flash > 0;
+          const breath = strip || reduced() ? 0 : 0.025 * Math.sin(time * 2 * Math.PI / 3);
+          for (const [colour, base] of rec.emission) {
+            if (strip) colour.copy(base).addScalar(rec.flash * 0.6);
+            else {
+              const idle = 1 + 0.08 * rank + breath;
+              colour.copy(base).multiplyScalar(idle).lerp(peak, rec.flash);
+            }
+          }
+        }
       }
     }
   };
@@ -470,9 +459,10 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
         ground = createGround({ ...stage, arena: "open" });
         groundArena = "open";
         group.add(ground);
-        applyOpenAtmosphere();
+        mountOpen();
       }
       time += info.dt;
+      if (edge && !reduced()) edge.advance(info.dt);
       if (groundArena === "open") updateOpenGround(ground, time, reduced(), world.seed);
       lastWorld = world;
       survival = matchMode(world.header ?? {}) === "survival";
@@ -529,8 +519,14 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
       if (scene && openBackground && scene.background === openBackground) scene.background = previousBackground ?? null;
       if (scene && openFog && scene.fog === openFog) scene.fog = previousFog ?? null;
       group.removeFromParent();
+      for (const rec of mechs) releaseMech(rec);
+      stakes?.dispose();
+      posts?.dispose();
+      stopEdge?.();
+      edge?.dispose();
       disposeGroup(group);
       gateMaterial.dispose();
+      ramp.dispose();
     },
   };
 }
@@ -538,6 +534,7 @@ export function createStageView(renderer: Renderer3D, stage: StageDef = THANH_TH
 // ── The whole grey-box view for integration (M0A_PLAN §6.9) ─────────────────
 
 export interface GreyBoxOptions {
+  readonly souls?: boolean;
   readonly stage?: StageDef;
   /** This machine's seat (player view, own effects, motes). */
   readonly seat?: number;
@@ -546,7 +543,9 @@ export interface GreyBoxOptions {
   /** The DOM overlay for the Linh Sa motes (#ic-overlay); without it there are no motes. */
   readonly overlay?: HTMLElement;
   /** Where motes fly (the HUD's Linh Sa chip, hud.ts linhSaAnchor). */
-  readonly damageNumbers?: () => boolean;
+  readonly damageNumbers?: () => import("../app/storage").SettingsV1["damageNumbers"];
+  readonly numberScale?: () => number;
+  readonly numberWords?: () => import("./damage-numbers").WordLayout | null;
   readonly moteTarget?: () => { readonly x: number; readonly y: number } | null;
   /** Lane 1 factories (tests and previews pass stand-ins). */
   readonly fxDeps?: Partial<FxDeps>;
@@ -578,18 +577,22 @@ export interface GreyBoxView {
 export function createGreyBoxView(renderer: Renderer3D, options: GreyBoxOptions = {}): GreyBoxView {
   const reduced = options.reduced ?? (() => false);
   const seat = options.seat ?? 0;
-  const stage = createStageView(renderer, options.stage ?? THANH_THACH_AI, { reduced });
-  const actors = createActors(renderer, { reduced, openArena: () => stage.openArena });
+  const subjects: EdgeSubjects = { words: options.numberWords };
+  const stage = createStageView(renderer, options.stage ?? THANH_THACH_AI, { reduced, subjects });
+  const actors = createActors(renderer, { reduced, stage: options.stage, openArena: () => stage.openArena });
   const locate = actors.locate.bind(actors);
-  const player = createPlayerView(renderer, { seat, reduced });
+  const player = createPlayerView(renderer, { seat, reduced, souls: options.souls });
+  subjects.hero = player.position;
+  subjects.locate = locate;
   const telegraphs = createTelegraphView(renderer, { locate, reduced });
-  const fx = createFx(renderer, { locate, reduced, seat, ...(options.damageNumbers ? { damageNumbers: options.damageNumbers } : {}), ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
+  const fx = createFx(renderer, { locate, reduced, seat, numberWords: options.numberWords, numberScale: options.numberScale, ...(options.damageNumbers ? { damageNumbers: options.damageNumbers } : {}), ...(options.fxDeps ? { deps: options.fxDeps } : {}) });
   const spawnPortals = createSpawnPortals(renderer.layers.fx);
   const pickups = options.overlay ? createPickups(renderer, options.overlay, { seat, reduced, ...(options.moteTarget ? { target: options.moteTarget } : {}) }) : null;
   const presenters: Presenter[] = [stage, actors, player, telegraphs, fx, spawnPortals];
   if (pickups !== null) presenters.push(pickups);
-  if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, renderer.project, seat,
-    (x, z) => edgePanFor(renderer.camera)?.panTo(x, z)));
+  if (options.overlay) presenters.push(createOffscreenFoeArrows(options.overlay, renderer.canvas, fx.playProject, seat,
+    (x, z) => edgePanFor(renderer.camera)?.panTo(x, z),
+    () => fx.skillCamera?.showing ? fx.skillCamera.bottom : undefined));
   const cleared = new Set<Presenter>();
   return {
     clear(won = false): void {

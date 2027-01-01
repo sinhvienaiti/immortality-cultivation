@@ -1,9 +1,13 @@
 /** 647: D66 expanded stone field, formation and sparse seeded art props. View only. */
 import * as THREE from "three";
+import { ktx2Enabled } from "../kit/three/model-loader";
+import { hasSidecar, loadArtHandle } from "./ktx2-assets";
 import { OPEN_ARENA } from "../content/open-arena";
 import type { StageDef } from "../content/types";
 import type { GroundOptions } from "./ground";
 import { createCliffAltar, updateCliffAltar } from "./cliff-altar";
+import { openFloorGeometry } from "./open-rim";
+import { SOFT, swaying } from "./world-touch";
 
 const ROOT = "/assets/immortality-cultivation/ground/open-v1/";
 export const OPEN_GROUND_URLS = {
@@ -20,11 +24,13 @@ export const OPEN_EDGE_BRIGHTNESS = 0.85;
 // The painted disc occupies 1900 px of its 2048 px canvas (615i).
 export const OPEN_DISC_M = 11 * 2048 / 1900;
 export const OPEN_ENCLOSURE_ENABLED = false;
+// Legacy camera/fog envelope for Van Kiem. No longer a slab of stone.
+const apron = 4 + 12 * OPEN_TILE_M;
 export const OPEN_GROUND_EXTENT = {
-  minX: OPEN_ARENA.play.vertices[0].xMm / 1000 - 4,
-  maxX: OPEN_ARENA.play.vertices[1].xMm / 1000 + 4,
-  minZ: OPEN_ARENA.play.vertices[0].zMm / 1000 - 4,
-  maxZ: OPEN_ARENA.play.vertices[2].zMm / 1000 + 4,
+  minX: OPEN_ARENA.play.vertices[0].xMm / 1000 - apron,
+  maxX: OPEN_ARENA.play.vertices[1].xMm / 1000 + apron,
+  minZ: OPEN_ARENA.play.vertices[0].zMm / 1000 - apron,
+  maxZ: OPEN_ARENA.play.vertices[2].zMm / 1000 + apron,
 } as const;
 export const OPEN_PROP_URLS = {
   a: ROOT + "edge-cluster-a.webp", b: ROOT + "edge-cluster-b.webp",
@@ -37,7 +43,7 @@ export interface OpenProp {
   readonly asset: keyof typeof OPEN_PROP_URLS; readonly x: number; readonly z: number;
   readonly width: number; readonly height: number; readonly radius: number; readonly yaw: number;
 }
-export const OPEN_PROP_COUNT = Math.round((OPEN_GROUND_EXTENT.maxX - OPEN_GROUND_EXTENT.minX - 8) * (OPEN_GROUND_EXTENT.maxZ - OPEN_GROUND_EXTENT.minZ - 8) / 60);
+export const OPEN_PROP_COUNT = Math.round(OPEN_ARENA.play.widthMm * OPEN_ARENA.play.depthMm / 60_000_000);
 /** Distance from a decoration to an entry→hero segment, in metres. */
 export function openSpawnLaneDistance(x: number, z: number): number {
   const hx = OPEN_ARENA.hero.xMm / 1000, hz = OPEN_ARENA.hero.zMm / 1000;
@@ -129,7 +135,7 @@ export function openFloorMaterial(textures: Record<keyof typeof OPEN_GROUND_URLS
       vOpenGround = position.xz;
       // Smooth hash offsets across 24 m cells: no UV seams or extra texture taps.
       vec2 openOffset = vec2(openNoise(position.xz/24.0), openNoise(position.xz/24.0+vec2(37,19))) * 0.44;
-      vec2 openUv = position.xz / 8.0 + openOffset;
+      vec2 openUv = normal.y < 0.5 ? uv : position.xz / 8.0 + openOffset;
       vMapUv = openUv; vNormalMapUv = openUv; vRoughnessMapUv = openUv;
     `);
     shader.fragmentShader = `uniform vec3 openEdges[4]; uniform float openCentreDistance;\n` + declarations + shader.fragmentShader;
@@ -143,18 +149,27 @@ export function openFloorMaterial(textures: Record<keyof typeof OPEN_GROUND_URLS
       diffuseColor.rgb *= 1.0 - 0.04 * openDamp - 0.025 * openDust;
       float openNearest = 1000.0;
       for (int edge = 0; edge < 4; edge++) openNearest = min(openNearest, dot(openEdges[edge], vec3(vOpenGround, 1.0)));
-      if (openNearest < 0.0) discard;
       diffuseColor.rgb *= mix(${OPEN_EDGE_BRIGHTNESS.toFixed(2)}, 1.0, smoothstep(0.0, openCentreDistance, openNearest));
     `);
+    // r170 attenuates a finite point light to exactly zero at its radius.
+    // Skip both attenuation and the physical BRDF outside the light, keeping
+    // the original loop (including dark-light and shadow checks) intact.
+    const lights = THREE.ShaderChunk.lights_fragment_begin.replace(
+      /getPointLightInfo\( pointLight,[\s\S]*?RE_Direct\( directLight,[^;]+;/,
+      `if (pointLight.distance <= 0.0 || distance(pointLight.position, geometryPosition) <= pointLight.distance) {
+        $&
+      }`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", lights);
   };
-  material.customProgramCacheKey = () => "open-floor-627b-play";
+  material.customProgramCacheKey = () => "open-floor-xa314";
   return material;
 }
 export function openFormationPulse(seconds: number): number { return 0.9 - 0.1 * Math.cos(seconds * Math.PI * 2 / 3); }
 /** Called before drawing each frame; lights already exist when shaders compile. */
 export function updateOpenGround(group: THREE.Object3D, seconds: number, reduced = false, seed?: number): void {
   if (seed !== undefined) placeOpenProps(group, seed);
-  updateCliffAltar(group, seconds, reduced);
+  if (OPEN_ENCLOSURE_ENABLED) updateCliffAltar(group, seconds, reduced);
   const pulse = reduced ? 0.9 : openFormationPulse(seconds);
   const disc = group.getObjectByName("open-formation-disc") as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | undefined;
   if (disc) disc.material.emissiveIntensity = OPEN_LIGHTING.ringEmissive * pulse;
@@ -168,17 +183,16 @@ export function createOpenGround(stage: StageDef, options: GroundOptions = {}): 
   const loader = options.textureLoader ?? (typeof document === "undefined" ? { load: () => new THREE.Texture() } : new THREE.TextureLoader());
   const textures = {} as Record<keyof typeof OPEN_GROUND_URLS, THREE.Texture>;
   for (const key of Object.keys(OPEN_GROUND_URLS) as (keyof typeof OPEN_GROUND_URLS)[]) {
-    const texture = loader.load(OPEN_GROUND_URLS[key]);
+    const url = OPEN_GROUND_URLS[key];
+    const texture = !options.textureLoader && typeof document !== "undefined" && hasSidecar(url) && ktx2Enabled()
+      ? loadArtHandle(url) : loader.load(url);
     texture.colorSpace = key === "normal" || key === "roughness" ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     if (key === "floor" || key === "normal" || key === "roughness") texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     textures[key] = texture;
   }
   const seed = options.seed ?? openStageSeed(stage);
-  const box = OPEN_GROUND_EXTENT;
-  const geometry = new THREE.PlaneGeometry(box.maxX-box.minX, box.maxZ-box.minZ, 80, 76);
-  geometry.rotateX(-Math.PI / 2); geometry.translate(0, 0, (box.minZ + box.maxZ) / 2);
-  const floor = new THREE.Mesh(geometry, openFloorMaterial(textures, seed)); floor.name = "ground-field"; group.add(floor);
+  const floor = new THREE.Mesh(openFloorGeometry(), openFloorMaterial(textures, seed)); floor.name = "ground-field"; group.add(floor);
   floor.material.addEventListener("dispose", () => { for (const texture of Object.values(textures)) texture.dispose(); });
   const discGeometry = new THREE.PlaneGeometry(OPEN_DISC_M, OPEN_DISC_M); discGeometry.rotateX(-Math.PI/2);
   const disc = new THREE.Mesh(discGeometry, new THREE.MeshStandardMaterial({ map: textures.disc, emissiveMap: textures.emissive, emissive: 0xffffff, emissiveIntensity: OPEN_LIGHTING.ringEmissive * openFormationPulse(0), transparent: true, depthWrite: false, roughness: 0.78, metalness: 0.15 }));
@@ -197,12 +211,16 @@ export function createOpenGround(stage: StageDef, options: GroundOptions = {}): 
   const teal = new THREE.PointLight(0x65c8bc, OPEN_LIGHTING.teal * openFormationPulse(0), 7, 2); teal.name = "open-ward-teal"; teal.position.set(0, 0.8, -21.5);
   group.add(warm, teal);
   // Retain 627b/644 enclosure implementation behind an explicit disabled flag.
-  if (OPEN_ENCLOSURE_ENABLED) group.add(createCliffAltar(seed, loader));
+  if (OPEN_ENCLOSURE_ENABLED) group.add(createCliffAltar(seed, { load: url =>
+    !options.textureLoader && typeof document !== "undefined" && hasSidecar(url) && ktx2Enabled()
+      ? loadArtHandle(url) : loader.load(url) }));
   const scatter = new THREE.Group(); scatter.name = "open-scatter"; group.add(scatter);
   for (const [asset, url] of Object.entries(OPEN_PROP_URLS)) {
-    const map = loader.load(url); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    const geometry = new THREE.PlaneGeometry(1, 1); geometry.translate(0, 0.5, 0);
-    const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const map = !options.textureLoader && typeof document !== "undefined" && hasSidecar(url) && ktx2Enabled()
+      ? loadArtHandle(url) : loader.load(url);
+    map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    const geometry = new THREE.PlaneGeometry(1, 1, 1, 4); geometry.translate(0, 0.5, 0); // four rows, so that it can bend (world-touch.ts)
+    const material = swaying(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide }), SOFT[asset]!);
     material.addEventListener("dispose", () => map.dispose());
     const mesh = new THREE.InstancedMesh(geometry, material, OPEN_PROP_COUNT);
     material.addEventListener("dispose", () => mesh.dispose());

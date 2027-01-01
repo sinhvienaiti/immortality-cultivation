@@ -1,0 +1,98 @@
+import { createRequire } from "node:module";
+import { expect, it, vi } from "vitest";
+import { characterData } from "../../src/app/character";
+import { PaceMeter } from "../../src/app/typing-pace";
+import { freshProgress } from "../../src/app/progress";
+import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
+import { createLocal, stepLocal } from "../../src/local";
+import { createWorld } from "../../src/sim/world";
+import { grantCard } from "../../src/sim/cards";
+import { createCharacter } from "../../src/ui/character";
+import { createPeek } from "../../src/ui/character-peek";
+import { addBeast } from "../sim/combat-fixture";
+import { testHeader } from "../local/fakes";
+
+const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+function setup() {
+  const dom = new JSDOM("<body></body>");
+  const host: HTMLElement = dom.window.document.body;
+  const w = createWorld(stage,7,testHeader({mode:"survival"}));
+  const l = createLocal(0,stage,w.gPm,"survival");
+  return { w,l,dom,host,meter:new PaceMeter() };
+}
+it("compares the live run without spending a card or changing the local player", () => {
+  const {w,l,meter,dom} = setup();
+  const original = [l.hp,l.hpMax,w.cards!.owned.length,w.events.length];
+  const result = characterData(w,l,meter);
+  expect([l.hp,l.hpMax,w.cards!.owned.length,w.events.length]).toEqual(original);
+  expect(result.card).toBe("preview");
+  grantCard(w,0,"glass-meridian",1);
+  w.events.endTick!(); w.tick++;
+  stepLocal(l,w,[]);
+  const actual = characterData(w,l,meter);
+  expect(actual.card).toBe("owned");
+  expect(result.differences[0]?.next.total).toBe(l.hpMax);
+  expect(result.differences.slice(1).map(d=>d.next.total)).toEqual([1,3,4].map(i=>actual.current.slots[i]!.rows.bonus!.total));
+  dom.window.close();
+});
+it("displays real zeros, missing typing data, skill details and comparison, then resets", () => {
+  const {w,l,meter,host,dom} = setup();
+  const sheet = createCharacter(host,()=>"Locked",vi.fn());
+  const data = characterData(w,l,meter,freshProgress());
+  sheet.open(data);
+  expect(host.querySelectorAll(".ch-slot")).toHaveLength(5);
+  expect(host.querySelectorAll(".ch-stat")).toHaveLength(6);
+  expect(host.querySelector("[data-show='Iron Skin']")?.textContent).toContain("0%");
+  expect(host.querySelectorAll(".ch-empty")).toHaveLength(2);
+  expect(host.querySelector(".pi-crest")?.getAttribute("data-beast")).toBe("cuu-vi-ho");
+  const info = () => host.querySelector(".ch-info")?.textContent;
+  for (const slot of data.current.slots) {
+    host.querySelector<HTMLButtonElement>('[data-show=slot'+slot.slot+']')!.click();
+    expect(info()).toContain(slot.name);
+  }
+  sheet.key(new dom.window.KeyboardEvent("keydown"),null,"c");
+  expect(info()).toContain("Glass Meridian");
+  expect(info()).toContain("↓");
+  expect(info()).toContain("↑");
+  sheet.key(new dom.window.KeyboardEvent("keydown"),null,"d");
+  expect(info()).toContain("Best chain");
+  sheet.close();
+  sheet.open(data);
+  expect(host.querySelectorAll(".ch-stat")).toHaveLength(6);
+  expect(host.querySelectorAll(".pi-nav")).toHaveLength(1);
+  expect(host.querySelector(".ch-info")?.hasAttribute("hidden")).toBe(true);
+  dom.window.close();
+});
+it("only reports complete five-word readings and retains ten", () => {
+  const meter = new PaceMeter();
+  const word = {type:"word-complete",text:"rise",responseMs:500,errors:0} as const;
+  const feed = (n:number) => meter.onEvents(Array(n).fill(word));
+  feed(4);
+  expect(meter.recentPace()).toEqual([]);
+  feed(51);
+  expect(meter.recentPace()).toEqual(Array(10).fill(meter.wpm));
+});
+it("distinguishes a short tap from a hold, cancels on blur and avoids projected beasts", () => {
+  const {dom,host,w,l,meter} = setup();
+  const peek = createPeek(host);
+  const h = new dom.window.KeyboardEvent("keydown",{code:"KeyH",key:"h"});
+  peek.start(0,h);
+  expect(peek.release(90)).toBe(h);
+  peek.start(100,h);
+  const frame = (now:number) => peek.frame(now,w,l,meter,1000,1000,()=>({x:90,y:260,visible:true}));
+  frame(300);
+  expect(peek.root.hidden).toBe(true);
+  frame(410);
+  expect(peek.root.hidden).toBe(false);
+  expect(peek.root.querySelectorAll("strong")).toHaveLength(4);
+  expect(peek.root.dataset.position).toBe("1");
+  addBeast(w,"thiet-giap-tru");
+  frame(420);
+  expect(peek.root.dataset.position).not.toBe("1");
+  expect(peek.release(600)).toBeUndefined();
+  expect(peek.root.hidden).toBe(true);
+  peek.start(800,h);
+  peek.cancel();
+  expect(peek.release(830)).toBeUndefined();
+  dom.window.close();
+});

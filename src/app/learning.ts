@@ -20,16 +20,20 @@
  * Not pure (wall clock, portal); the sim never reads it.
  * Owner: Lane 3.
  */
+import { GOLDEN_SENTENCES } from "../content/data/golden-sentences";
 import { GAME_ID, LINH_SA, NEW_WORDS } from "../content/rules";
 import type { ActivityType, Channel, DeckWord, NewWordChannel, SimEvent, World, WordRecord } from "../content/types";
+import { LOOKUP_MAX_IDS } from "../kit/learning/contract";
 import { createLearningBridge } from "../kit/learning/bridge";
 import { buildCombatLearningEvent, normalizeLearningEntityId, type LearningEvent } from "../kit/learning/events";
+import { RngStream } from "../kit/platform/rng";
 import { filterVocabularyEntries, textHasBlockedWord } from "../kit/vocab/content-filter";
 import type { VocabularyEntry } from "../kit/vocab/types";
 import { loadVocabularyIndex, loadVocabularyLevel } from "../kit/vocab/vocabulary";
 import { groupForRecord, isDeckText } from "../typing/deck";
 import type { NewWordLedger } from "../typing/new-word-ledger";
 import { TRIAL_DECK_WORDS } from "../content/data/trial-set";
+import { answerPattern, keyPattern, type ErrorPattern } from "./word-book-model";
 import { gameStorage } from "./storage";
 import type { TrialSheet } from "./trial-build";
 import { scoreItems, type TrialItemScore } from "./trial-score";
@@ -205,9 +209,30 @@ export function createLearningQueue(send: (event: IcLearningEvent) => void, log:
   };
 }
 
+// The kit uses host.now only for request IDs. Its sequence starts over on
+// each bridge, so keep this stamp across concurrent bridges and disposal.
+// Attempts (including a queue flush) can also receive a portal error.
+let lastRequestStamp = 0;
+
+export function createClassicBridge() {
+  const view = typeof window === "undefined" ? undefined : window;
+  return createLearningBridge({
+    gameId: GAME_ID,
+    storage: gameStorage,
+    host: view && {
+      parent: view.parent === view ? null : view.parent,
+      addEventListener: (type, listener) => view.addEventListener(type, listener),
+      removeEventListener: (type, listener) => view.removeEventListener(type, listener),
+      setTimeout: (callback, ms) => view.setTimeout(callback, ms),
+      clearTimeout: handle => view.clearTimeout(handle as number),
+      now: () => (lastRequestStamp = Math.max(Date.now(), lastRequestStamp + 1)),
+    },
+  });
+}
+
 /** The portal bridge's sender (kit/learning; its local queue goes through storage.ts). */
 export function bridgeSender(): { readonly send: (event: IcLearningEvent) => void; dispose(): void } {
-  const bridge = createLearningBridge({ gameId: GAME_ID, storage: gameStorage });
+  const bridge = createClassicBridge();
   return { send: (event) => bridge.sendAttempt(event), dispose: () => bridge.dispose() };
 }
 
@@ -225,6 +250,7 @@ export interface DeckSource {
 
 /** A learning-core record as the game needs it. */
 export interface CoreRecord {
+  readonly retry?: true;
   readonly mastery: number;
   readonly due: boolean;
   readonly recalls: number;
@@ -252,7 +278,10 @@ export function parseLookup(value: unknown, nowMs: number): Map<string, CoreReco
       const s = sample as Record<string, unknown> | null;
       return s !== null && typeof s === "object" && isRightRecall(s["activityType"], s["result"], s["hintUsed"]);
     }).length;
-    out.set(normalizeLearningEntityId(id), { mastery, due: Number.isFinite(next) && next <= nowMs, recalls });
+    const wrong = typeof record["lastWrongAt"] === "string" ? Date.parse(record["lastWrongAt"]) : NaN;
+    const correct = typeof record["lastCorrectAt"] === "string" ? Date.parse(record["lastCorrectAt"]) : NaN;
+    const retry = Number.isFinite(wrong) && (!Number.isFinite(correct) || wrong > correct);
+    out.set(normalizeLearningEntityId(id), { mastery, due: Number.isFinite(next) && next <= nowMs, recalls, ...(retry ? { retry: true } : {}) });
   }
   return out;
 }
@@ -277,13 +306,31 @@ async function defaultEntries(levels: readonly number[], excludeMature: boolean)
   return lists.flat();
 }
 
-async function defaultLookup(ids: readonly string[]): Promise<unknown> {
-  const bridge = createLearningBridge({ gameId: GAME_ID, storage: gameStorage });
+/** One bridge gives concurrent batches distinct request ids and a single 2 s wait. */
+async function lookupDeck(ids: string[], nowMs: number, lookup?: DeckSourceOptions["lookup"]): Promise<Map<string, CoreRecord>> {
+  const core = new Map<string, CoreRecord>();
+  const bridge = lookup ? null : createClassicBridge();
   try {
-    return await bridge.lookup(ids);
+    if (bridge && !bridge.embedded) return core;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += LOOKUP_MAX_IDS) batches.push(ids.slice(i, i + LOOKUP_MAX_IDS));
+    await Promise.all(batches.map(async batch => {
+      try {
+        const response = await (lookup ? lookup(batch) : bridge!.lookup(batch));
+        for (const [id, record] of parseLookup(response, nowMs)) core.set(id, record);
+      } catch {
+        // Only the unavailable batch falls back to cold-start rules (§17.1).
+      }
+    }));
+    return core;
   } finally {
-    bridge.dispose();
+    bridge?.dispose();
   }
+}
+
+function deckRecord(text: string, level: number, record?: CoreRecord): WordRecord {
+  return { wordId: text, text, group: groupForRecord(record ?? null), level, mastery: record?.mastery ?? 0,
+    recalls: record?.recalls ?? 0, ...(record?.retry ? { retry: true } : {}) };
 }
 
 /** Vocabulary entries → WordRecord rows (one a–z word of 3–8 letters each, first spelling only, no blocked word). */
@@ -295,8 +342,7 @@ export function recordsFrom(entries: readonly (VocabularyEntry & { readonly leve
     const text = normalizeLearningEntityId(entry.en);
     if (!isDeckText(text) || seen.has(text) || textHasBlockedWord(text, { excludeMature })) continue;
     seen.add(text);
-    const record = core.get(text) ?? null;
-    records.push({ wordId: text, text, group: groupForRecord(record), level: entry.level, mastery: record?.mastery ?? 0, recalls: record?.recalls ?? 0 });
+    records.push(deckRecord(text, entry.level, core.get(text)));
     gloss.set(text, { vi: entry.vi, ipa: entry.ipa });
   }
   return { records, gloss };
@@ -318,19 +364,18 @@ export async function loadDeckSource(level: number, options: DeckSourceOptions =
   } catch (error) {
     console.warn("immortality-cultivation: vocabulary did not load; using the fallback set", error);
   }
-  const fallback = entries.length === 0;
-  if (fallback) entries = TRIAL_DECK_WORDS.map((word, index) => ({ id: "trial-" + index, en: word.en, vi: word.vi, ipa: word.ipa, level: word.level }));
-  const ids = [...new Set(entries.map((entry) => normalizeLearningEntityId(entry.en)).filter(isDeckText))].slice(0, 200);
-  let core = new Map<string, CoreRecord>();
-  if (!fallback && ids.length > 0) {
-    try {
-      core = parseLookup(await (options.lookup ?? defaultLookup)(ids), nowMs);
-    } catch {
-      // No portal, or it did not answer in 2 s: a cold start (canon §17.1, §25).
-    }
+  const { records, gloss } = recordsFrom(entries, new Map(), excludeMature);
+  // A pack of phrases or blocked entries leaves the same empty hand as a missing pack.
+  if (!records.length) {
+    const sample = TRIAL_DECK_WORDS.map((word, i) => ({ ...word, id: "trial-" + i }));
+    return { ...recordsFrom(sample, new Map(), excludeMature), dueCount: 0, fallback: true };
   }
-  const { records, gloss } = recordsFrom(entries, core, excludeMature);
-  return { records, gloss, dueCount: records.filter((record) => record.group === "due").length, fallback };
+  const core = await lookupDeck(records.map(word => word.wordId), nowMs, options.lookup);
+  for (const [i, word] of records.entries()) {
+    const record = core.get(word.wordId);
+    if (record) records[i] = deckRecord(word.text, word.level, record);
+  }
+  return { records, gloss, dueCount: records.filter((record) => record.group === "due").length, fallback: false };
 }
 
 // ── The match's words: Thẻ Ôn and Sổ Từ (canon §17) ─────────────────────────
@@ -349,6 +394,10 @@ export interface MatchWord {
   sloppy: boolean;
   hintUsed: boolean;
   errors: number;
+  seenAt?: number;
+  missedAt?: number;
+  pattern?: ErrorPattern;
+  answerErrors?: number;
 }
 
 export type ReviewKind = "listening" | "meaning-type" | "meaning-pick";
@@ -369,6 +418,25 @@ const REVIEW_KINDS: readonly ReviewKind[] = ["listening", "meaning-type", "meani
 /** canon §17: Thẻ Ôn chọn nghĩa → meaning-recall; nghe rồi gõ → listening; xem nghĩa rồi gõ → review-card. */
 export const REVIEW_ACTIVITY: Readonly<Record<ReviewKind, ActivityType>> = { listening: "listening", "meaning-type": "review-card", "meaning-pick": "meaning-recall" };
 
+/** Draw once per generated pick. Only a displayed pick affects the next exclusion. */
+function reviewPicker(seed: number) {
+  const rng = new RngStream(seed);
+  let previous = -1, last = -1;
+  function draw(meaning: string, wrong: string[]) {
+    // After a pair, draw uniformly from the two remaining slots.
+    const paired = last >= 0 && previous === last;
+    const answer = paired ? (last + rng.int(1, 2)) % 3 : rng.int(0, 2);
+    if (rng.int(0, 1)) wrong.reverse();
+    wrong.splice(answer, 0, meaning);
+    return { answer, choices: wrong };
+  }
+  function shown(answer: number) {
+    previous = last;
+    last = answer;
+  }
+  return { draw, shown };
+}
+
 /**
  * Up to 3 questions from the words of `wave` (canon §17): Ẩu words, then words
  * typed with the meaning shown, then new words; kinds rotate from `turn`
@@ -376,7 +444,7 @@ export const REVIEW_ACTIVITY: Readonly<Record<ReviewKind, ActivityType>> = { lis
  * other meanings (the deck's next words with a different one) or becomes
  * "meaning then type"; a word with no meaning only takes "listen".
  */
-export function reviewQuestions(words: readonly MatchWord[], wave: number, gloss: GlossOf, turn: number, others: readonly string[] = []): ReviewQuestion[] {
+export function reviewQuestions(words: readonly MatchWord[], wave: number, gloss: GlossOf, turn: number, others: readonly string[] = [], pick = reviewPicker(wave).draw): ReviewQuestion[] {
   const ofWave = words.filter((word) => word.wave === wave);
   const ranked = [
     ...ofWave.filter((word) => word.sloppy),
@@ -398,11 +466,7 @@ export function reviewQuestions(words: readonly MatchWord[], wave: number, gloss
         if (other !== "" && other !== g.vi && !wrong.includes(other)) wrong.push(other);
       }
       if (wrong.length < 2) kind = "meaning-type";
-      else {
-        answer = (turn + index) % 3;
-        choices = [...wrong];
-        choices.splice(answer, 0, g.vi);
-      }
+      else ({ answer, choices } = pick(g.vi, wrong));
     }
     return { wordId: word.wordId, text: word.text, vi: g.vi, ipa: g.ipa, kind, choices, answer };
   });
@@ -424,8 +488,8 @@ export function wordBookEntries(words: readonly MatchWord[], gloss: GlossOf): Wo
     out.push({ wordId: word.wordId, text: word.text, kind, ...(g ? { vi: g.vi, ipa: g.ipa } : {}) });
   };
   for (const word of words) if (word.isNew) add(word, "new");
-  for (const word of words) if (!word.isNew && (word.errors > 0 || word.sloppy)) add(word, "mistyped");
-  for (const word of words) if (!word.isNew && word.errors === 0 && !word.sloppy && word.wasDue) add(word, "due");
+  for (const word of words) if (!word.isNew && (word.errors > 0 || word.answerErrors || word.sloppy)) add(word, "mistyped");
+  for (const word of words) if (!word.isNew && word.errors === 0 && !word.answerErrors && !word.sloppy && word.wasDue) add(word, "due");
   return out;
 }
 
@@ -441,6 +505,8 @@ export interface LearningOptions {
   readonly bot?: boolean;
   /** Where real events go; default the portal bridge (bridgeSender). Never used in a dry run. */
   readonly send?: (event: IcLearningEvent) => void;
+  /** A retried hunt leg keeps its own set of scored combat words. */
+  readonly scoreWord?: (wordId: string) => boolean;
   readonly gloss?: GlossOf;
   /** The ledger took a word: the app saves `.newwords` (storage.ts). */
   readonly onLedgerChange?: (ledger: NewWordLedger) => void;
@@ -461,6 +527,8 @@ export interface LearningSession {
   review(question: ReviewQuestion, correct: boolean, responseMs: number, answer: string): IcLearningEvent;
   /** Up to 3 Thẻ Ôn questions from `wave`; each call moves the kind rotation on. */
   reviewQuestions(wave: number): ReviewQuestion[];
+  /** Called when the choices appear, even if the player closes without answering. */
+  reviewShown(question: ReviewQuestion): void;
   /** T6: caller releases local human records at realm-close; bot records always stay drafts. */
   trial(record: TrialRecord, deck: readonly DeckWord[]): readonly IcLearningEvent[];
   matchWords(): readonly MatchWord[];
@@ -481,10 +549,13 @@ export function createLearning(options: LearningOptions): LearningSession {
   const drafts: IcLearningEvent[] = [];
   const pending: IcLearningEvent[] = [];
   const words = new Map<string, MatchWord>();
+  const slips = new Map<string, { position: number; letter: number; count: number }>();
   let deck: readonly DeckWord[] = [];
   let deckIds: string[] = [];
   let wave = 0;
   let turn = 0;
+  let pick: ReturnType<typeof reviewPicker> | undefined;
+  let pendingPick: ReviewQuestion | undefined;
   let disposed = false;
 
   const marks = (): Marks => ({ dryRun: options.dryRun, bot: options.bot === true, wave });
@@ -511,8 +582,19 @@ export function createLearning(options: LearningOptions): LearningSession {
       };
       words.set(wordId, word);
     }
+    word.seenAt = now();
     return word;
   };
+
+  function noteAnswer(item: { wordId: string; text: string }, correct: boolean, answer: string) {
+    const word = matchWord(item.wordId, item.text);
+    word.answerErrors ??= 0;
+    if (!correct) {
+      word.missedAt = word.seenAt;
+      word.answerErrors++;
+      word.pattern = answerPattern(item.text, answer.trim().toLowerCase());
+    }
+  }
 
   return {
     get drafts() {
@@ -522,6 +604,7 @@ export function createLearning(options: LearningOptions): LearningSession {
     flush,
 
     onEvents(events: readonly SimEvent[], world: World): void {
+      pick ??= reviewPicker(world.header.seed);
       if (deck !== world.header.deck) {
         deck = world.header.deck;
         deckIds = deck.map((word) => word.wordId);
@@ -535,6 +618,17 @@ export function createLearning(options: LearningOptions): LearningSession {
           case "wave-start":
             wave = event.wave;
             break;
+          case "golden-done": {
+            const wordId = GOLDEN_SENTENCES[event.id - 1]?.wordId;
+            if (!world.souls || !wordId) break;
+            const bot = options.bot === true || world.seats[event.seat]?.human !== true;
+            const recall = recallEvent({ wordId, text: wordId }, event.hiddenErrors === 0, {
+              activity: "typing-skill", hintUsed: true, responseMs: event.hiddenTicks * 1000 / 60,
+              userAnswer: event.hiddenErrors === 0 ? wordId : "", occurredAt: occurredAt(),
+            }, { ...marks(), bot, dryRun: options.dryRun || bot });
+            out({ ...recall, channel: "trial", uid: event.id, itemIndex: 0, seat: event.seat });
+            break;
+          }
           case "word-first-seen": {
             take(event.wordId, event.channel);
             if (event.channel === "card") {
@@ -546,15 +640,34 @@ export function createLearning(options: LearningOptions): LearningSession {
             }
             break;
           }
+          case "word-assigned":
+            slips.delete(event.seat + ":" + event.word);
+            break;
+          case "word-progress": {
+            if (event.result !== "wrong") break;
+            const id = event.seat + ":" + event.word;
+            slips.set(id, { position: event.typed, letter: event.letter, count: (slips.get(id)?.count ?? 0) + 1 });
+            break;
+          }
           case "word-complete": {
             const word = matchWord(event.wordId, event.text);
+            const id = event.seat + ":" + event.word;
+            const slip = slips.get(id);
+            slips.delete(id);
+            if (event.errors || event.grade === "sloppy") {
+              word.missedAt = word.seenAt;
+              // The word was on screen, so only a slip to the next key says anything here; spelling is judged in recall.
+              const pattern = event.errors === 1 && slip?.count === 1
+                ? keyPattern(event.text, slip.position, String.fromCharCode(97 + slip.letter)) : undefined;
+              word.pattern = pattern?.kind === "neighbor" ? pattern : undefined;
+            }
             word.wave = wave;
             word.count += 1;
             word.sloppy ||= event.grade === "sloppy";
             word.hintUsed ||= event.hintUsed;
             word.errors += event.errors;
             // One scored event per word per match (canon §17); later ones stay local (Sổ Từ, Thẻ Ôn picks).
-            if (event.scored) out(typedWordEvent(event, occurredAt(), marks()));
+            if (event.scored && (options.scoreWord?.(event.wordId) ?? true)) out(typedWordEvent(event, occurredAt(), marks()));
             break;
           }
           case "wave-end":
@@ -569,19 +682,29 @@ export function createLearning(options: LearningOptions): LearningSession {
     },
 
     learnAhead(word, correct, responseMs, answer) {
-      matchWord(word.wordId, word.text);
+      noteAnswer(word, correct, answer);
       take(word.wordId, "learn-ahead");
       return out(recallEvent(word, correct, { activity: "review-card", hintUsed: true, responseMs, userAnswer: answer, occurredAt: occurredAt() }, marks()));
     },
 
     review(question, correct, responseMs, answer) {
+      if (question.kind === "meaning-pick") matchWord(question.wordId, question.text);
+      else noteAnswer(question, correct, answer);
       return out(recallEvent(question, correct, { activity: REVIEW_ACTIVITY[question.kind], hintUsed: false, responseMs, userAnswer: answer, occurredAt: occurredAt() }, marks()));
     },
 
     reviewQuestions(forWave: number): ReviewQuestion[] {
-      const list = reviewQuestions([...words.values()], forWave, gloss, turn, deckIds);
+      const list = reviewQuestions([...words.values()], forWave, gloss, turn, deckIds, pick?.draw);
+      // At most one pick per three-question break. A new list drops any unseen pick.
+      pendingPick = list.find(q => q.kind === "meaning-pick");
       turn += list.length;
       return list;
+    },
+
+    reviewShown(question) {
+      if (question !== pendingPick) return;
+      pendingPick = undefined;
+      pick?.shown(question.answer);
     },
 
     trial(record, trialDeck) {

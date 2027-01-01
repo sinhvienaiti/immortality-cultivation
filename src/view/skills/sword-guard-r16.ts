@@ -1,3 +1,4 @@
+import { gameModels, gameImages } from "../game-assets";
 // Source: games/.wt-ic-lab-all/src/lab/sword-guard-claude.ts @deb5902 (r16, adapted to sim events and the play camera).
 /**
  * Sword Ward r16 (owner 13/12/2026, in game 20/12/2026): three upright swords orbit the hero; about every 5 s one
@@ -7,8 +8,6 @@
  * no foe reactions (actors.ts), no hero clip calls, a cancel fade for swords a recast or a fall drops.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { SimEvent } from "../../content/types";
 import { CardPool } from "./crescent-w1-cards";
 import type { CrescentW1Host } from "./crescent-barrage-w1";
@@ -1113,8 +1112,8 @@ export class SwordGuardR16 {
   private disposed = false;
 
   constructor(host: Host) {
-    const loader = new THREE.TextureLoader();
-    const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = gameImages;
+    const gltf = gameModels;
     const maps = new Map<string, THREE.Texture>();
     const paths = new Set<string>(Object.values(parts).map(p => p[0]));
     paths.add(TRACE);

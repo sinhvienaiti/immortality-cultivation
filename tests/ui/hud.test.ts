@@ -72,7 +72,7 @@ describe("HUD values (canon §6.6)", () => {
   it("names the bar and marks phá thế and the 15 s immunity", () => {
     const elite = beast(0, { elite: "thiet-bi", species: "thiet-giap-tru", posture: posture(0, 40, 900, 1800) });
     expect(postureName(elite)).toBe("Armored boar · Ironhide");
-    expect(speciesName("thiet-boi-lang-vuong")).toBe("Iron-Back Wolf King");
+    expect(speciesName("thiet-boi-lang-vuong")).toBe("Thiết Bối Lang Vương");
     const view = hudView(hudWorld([elite]), local(), 0);
     expect(view.posture).toMatchObject({ value: 0, max: 40, broken: true, immune: true, boss: false });
   });
@@ -93,19 +93,19 @@ describe("HUD notices", () => {
     expect(events.map((event) => noticeFor(event, 0)?.text)).toEqual([
       undefined,
       "Boss arrived",
-      "Posture broken! Damage × 1.5",
-      "Node captured: type Cleanse",
-      "Spirit surge: core recovering",
+      "Posture broken! Damage ×1.5",
+      "Type the Cleanse word",
+      "Spirit surge: Core heals",
       "Pillar West cracked",
-      "Down: revive at core in 8 s",
+      "Back at the Core in 8 s",
     ]);
     expect(noticeFor({ tick, type: "player-down", seat: 1, x: 0, z: 0 }, 0)).toBeNull();
   });
 
   it("says a rejected shop or đan phù command softly, never a routine one", () => {
-    expect(noticeFor({ tick, type: "rejected", command: "buy", reason: "money" }, 0)).toEqual({ text: "Not enough gold", kind: "soft" });
-    expect(noticeFor({ tick, type: "rejected", command: "consumable", reason: "cooldown" }, 0)?.text).toBe("Item cooling down");
-    expect(noticeFor({ tick, type: "rejected", command: "place", reason: "who-knows" }, 0)?.text).toBe("Unavailable");
+    expect(noticeFor({ tick, type: "rejected", command: "buy", reason: "money" }, 0)).toEqual({ text: "Not enough Gold", kind: "soft" });
+    expect(noticeFor({ tick, type: "rejected", command: "consumable", reason: "cooldown" }, 0)?.text).toBe("Wait to use it");
+    expect(noticeFor({ tick, type: "rejected", command: "place", reason: "who-knows" }, 0)?.text).toBe("Try again");
     expect(noticeFor({ tick, type: "rejected", command: "auto", reason: "range" }, 0)).toBeNull();
     expect(noticeFor({ tick, type: "rejected", command: "key", reason: "phase" }, 0)).toBeNull();
   });
@@ -113,26 +113,59 @@ describe("HUD notices", () => {
 
 import { createRequire } from "node:module";
 import { createHud } from "../../src/ui/hud";
+import { QUICK_SETTINGS_CSS } from "../../src/kit/ui/quick-settings/css";
+import { applyTheme } from "../../src/ui/theme/tokens";
+import { KITS, SKINS } from "../../src/ui/theme/kits";
+import { textContrast } from "../../src/ui/hud-legibility";
+import { createFeel, FEEL } from "../../src/sim/feel";
+import { BATTLE_HUD_CSS } from "../../src/ui/styles/battle-hud";
 import { IC_CSS } from "../../src/ui/styles/game-css";
 import type { FrameInfo } from "../../src/app/contracts";
 
-it("keeps the primary track, warning and Gold anchor while changing HUD layout live",()=>{
-  const { JSDOM }=createRequire(new URL("../../../monkeytype/frontend/package.json",import.meta.url))("jsdom");
-  const dom=new JSDOM("<!doctype html><body></body>");
-  const doc=dom.window.document as Document;
-  const style=doc.createElement("style");
-  style.textContent=IC_CSS.slice(IC_CSS.indexOf(".ic-hud { position:"),IC_CSS.indexOf(".ic-hud__wave, html"));
+function battleDom() {
+  const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+  const dom = new JSDOM(`<!doctype html><body><main class="ic-overlay">
+    <div class="kit-qs"><div class="kit-qs__bar"><button class="kit-qs__corner has-icon"></button></div></div>
+    <button class="ic-shop-handle" data-tier="quiet"></button></main></body>`);
+  const doc: Document = dom.window.document;
+  const style = doc.createElement("style");
+  // Use the real cascade through the status strip. Omit the unrelated nested camp rules in jsdom.
+  style.textContent = QUICK_SETTINGS_CSS
+    + IC_CSS.slice(IC_CSS.indexOf(".ic-panel {"), IC_CSS.indexOf(".ic-btn {"))
+    + IC_CSS.slice(IC_CSS.indexOf(".ic-hud { position:"), IC_CSS.indexOf(".ic-notice.is-soft {"))
+    + BATTLE_HUD_CSS.split(".ic-overlay .ic-wave {")[0];
   doc.head.append(style);
+  applyTheme(doc);
+  const node = (s: string) => doc.querySelector<HTMLElement>(s)!;
+  const css = (s: string): CSSStyleDeclaration => dom.window.getComputedStyle(node(s));
+  return { doc, node, css, close: () => dom.window.close() };
+}
+
+it("places three skill names on independent HUD lines with their visible slot numbers", () => {
+  const { node, close } = battleDom();
+  const hud = createHud(node(".ic-overlay"), 0);
+  try {
+    const skills = ["Full Moon Barrage", "Mirror Selves", "Thousand Tempest Palms"].map((name,i) => ({name, slot:4-i}));
+    hud.notify("Skill announcements", "good", false, skills);
+    const lines = [...node(".ic-notices").querySelectorAll(".ic-skill-news__line")];
+    expect(lines.map(line => line.querySelector("strong")?.textContent)).toEqual(skills.map(s => s.name));
+    expect(lines.map(line => line.querySelector("b")?.textContent)).toEqual(["Slot 4", "Slot 3", "Slot 2"]);
+  } finally { hud.dispose(); close(); }
+});
+
+it("keeps the primary track, warning and Gold anchor while changing HUD layout live",()=>{
+  const { node, css, close } = battleDom();
   let mode:"full"|"minimal"="full";
-  const hud=createHud(doc.body,0,undefined,{hudMode:()=>mode});
+  const hud=createHud(node(".ic-overlay"),0,undefined,{hudMode:()=>mode});
   const world=hudWorld([beast(0,{boss:true,posture:posture(10,20)})],{waves:{index:1,total:6}});
   const frame=()=>hud.frame(world,{local:local(),now:100,dt:.016} as FrameInfo);
-  const node=(s:string)=>doc.querySelector<HTMLElement>(s)!;
-  const css=(s:string)=>dom.window.getComputedStyle(node(s));
   try {
     frame();
-    expect(parseFloat(css(".ic-hud__heart .ic-bar").height)).toBeGreaterThanOrEqual(1.5*parseFloat(css(".ic-hud__self .ic-bar").height));
-    expect(style.textContent).toContain("var(--th-plaque-img)");
+    expect(css(".ic-hud__wave").minHeight).toBe("52px");
+    expect(css(".ic-hud__heart .ic-bar").height).toBe("12px");
+    expect(css(".ic-life .ic-bar").height).toBe("20px");
+    expect(css(".ic-hud__row:not(.ic-life) .ic-bar").height).toBe("12px");
+    expect(css(".ic-hud__posture .ic-bar").height).toBe("12px");
     const hidden=[".ic-hud__heart .ic-hud__num",".ic-hud__row .ic-hud__label",".ic-hud__row .ic-hud__num",".ic-hud__posture .ic-hud__label"];
     for(const s of hidden) expect(css(s).display).not.toBe("none");
     expect(node(".ic-hud__wave").hidden).toBe(false);
@@ -149,5 +182,83 @@ it("keeps the primary track, warning and Gold anchor while changing HUD layout l
       expect(css(".ic-hud__money").visibility).toBe("visible");
       expect(node(".ic-hud__wave").hidden).toBe(true);
     }
-  } finally {hud.dispose();dom.window.close();}
+  } finally {hud.dispose();close();}
+});
+
+it("leaves the playfield visible through each status panel, Shop and the corner buttons", () => {
+  const { doc, node, css, close } = battleDom();
+  const hud = createHud(node(".ic-overlay"), 0);
+  try {
+    const card = doc.createElement("button");
+    card.className = "ic-hud__card";
+    node(".ic-hud__cards").append(card);
+    for (const selector of [".ic-hud__card", ".ic-hud__left", ".ic-hud__self", ".ic-hud__heart", ".ic-hud__posture",
+      ".ic-hud__wave", ".ic-hud__money", ".kit-qs__corner", ".ic-shop-handle", ".ic-life .ic-bar"]) {
+      const style = css(selector);
+      expect(style.backgroundColor, selector).toBe("rgba(0, 0, 0, 0)");
+      expect(style.backgroundImage, selector).toBe("none");
+      expect(style.boxShadow || "none", selector).toBe("none");
+      expect(style.borderTopStyle || "none", selector).toBe("none");
+      expect(style.getPropertyValue("backdrop-filter") || "none", selector).toBe("none");
+    }
+    expect(css(".kit-qs__corner").width).toBe("44px");
+    expect(css(".kit-qs__corner").height).toBe("44px");
+    expect(css(".ic-hud__card-detail").background).toContain("var(--surface)");
+    expect(css(".ic-overlay").getPropertyValue("--ink")).not.toBe("var(--hud-ivory)");
+    for (const id of SKINS) {
+      applyTheme(doc, id);
+      const token = (name: string) => doc.documentElement.style.getPropertyValue(name);
+      // A kit without its own ring must still show all three item slots.
+      if (KITS[id].details) {
+        expect(token("--hud-ring")).toBe("var(--vong)");
+        expect(token("--vong")).toContain("/" + id + "/vong.webp");
+      } else {
+        expect(token("--vong")).toBe("none");
+        expect(token("--hud-ring")).toContain("/moonlight/vong.webp");
+      }
+      for (const role of ["ivory", "danger", "gold", "ready", "cooling", "jade"]) {
+        expect(textContrast(token("--hud-" + role), token("--hud-outline")), id + " " + role).toBeGreaterThanOrEqual(7);
+      }
+      expect(textContrast(token("--th-keycap-ink"), token("--th-keycap-paper"))).toBeGreaterThanOrEqual(7);
+    }
+  } finally { hud.dispose(); close(); }
+});
+
+it.each(["heart", "survival"])("clips full-width brushes and aligns the low health tip in %s", mode => {
+  const { doc, node, css, close } = battleDom();
+  const hud = createHud(node(".ic-overlay"), 0);
+  const world = hudWorld([beast(0, { boss: true, posture: posture(10, 20) })], {
+    header: { mode }, waves: { index: 1, total: 6 }, feel: createFeel(FEEL.goal),
+  });
+  const info = { local: local({ hp: 200, hpMax: 1000, shield: 150 }), now: 100, dt: .1 } as FrameInfo;
+  try {
+    hud.frame(world, info);
+    expect(node(".ic-wave-title").textContent).toBe("Wave 1 of 6");
+    expect(node(".ic-wave-goal").textContent).toBe("Error-free words 0/4");
+    expect(css(".ic-hud__wave").minHeight).toBe("72px");
+    expect(node(".ic-wave-progress").children).toHaveLength(6);
+    expect(node(".ic-hpfire.is-tip").style.getPropertyValue("--v")).toBe("0.200");
+    expect(node(".ic-hpfire-wrap").classList.contains("is-burning")).toBe(true);
+    const check = (selector: string, value: string, variable = "--v") => {
+      const style = css(selector);
+      expect(style.width).toBe("100%");
+      expect(style.mask).toBe("var(--brush)");
+      expect(doc.defaultView!.getComputedStyle(node(selector).parentElement!).getPropertyValue("--brush")).toContain("hud-brush.webp");
+      expect(style.clipPath).toBe(`inset(0 calc(100% - var(${variable},0) * 100%) 0 0)`);
+      expect(node(selector).style.getPropertyValue(variable)).toBe(value);
+    };
+    check(".ic-life .ic-bar__fill", "0.200");
+    check(".ic-life .ic-bar__over", "0.150", "--s");
+    check(".ic-hud__heart > .ic-bar .ic-bar__fill", "0.640");
+    check(".ic-hud__self .ic-hud__row:not(.ic-life) .ic-bar__fill", "0.420");
+    check(".ic-hud__posture .ic-bar__fill", "0.500");
+    world.feel!.progress = 4;
+    info.local.hp = 1000;
+    info.local.shield = 0;
+    hud.frame(world, { ...info, dt: 1 });
+    expect(node(".ic-wave-goal").hidden).toBe(true);
+    expect(node(".ic-hpfire-wrap").classList.contains("is-burning")).toBe(false);
+    check(".ic-life .ic-bar__fill", "1.000");
+    check(".ic-life .ic-bar__over", "0.000", "--s");
+  } finally { hud.dispose(); close(); }
 });

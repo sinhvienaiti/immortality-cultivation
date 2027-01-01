@@ -17,7 +17,7 @@ function setup() {
   const { world } = makeWorld({ phase: "wave" });
   const doc = new TestDocument();
   const host = doc.createElement("main");
-  const presenter = createBanQuyet(host as unknown as HTMLElement, 0);
+  const presenter = createBanQuyet(host as unknown as HTMLElement, 0, { livingText: () => "still" });
   const frame = (now: number): void => {
     presenter.onEvents(world.events.drain(), world);
     presenter.frame(world, { now } as FrameInfo);
@@ -43,7 +43,7 @@ describe("Bàn Quyết letter presenter", () => {
     const word = root.find(hasClass("ic-bq__word"))!;
     const note = root.find(hasClass("ic-bq__note"))!;
     expect(word.textContent).toBe(entry.text);
-    expect(note.textContent).not.toBe("Waiting for slot");
+    expect(note.textContent).not.toBe("No slot yet");
     for (const char of entry.text) typeKey(world, key(world, char));
     frame(800);
     expect(root.className).toContain("is-ultimate-ready");
@@ -75,11 +75,13 @@ describe("Bàn Quyết letter presenter", () => {
     const wrong = entry.text[1] === "z" ? "x" : "z";
     typeKey(world, key(world, wrong));
     frame(410);
+    expect(word.children[1]!.classList.contains("is-error")).toBe(true);
     expect(root.style.getPropertyValue("--word-error")).toBe("1");
     frame(420);
     expect(root.style.getPropertyValue("transform")).toBe("none");
     expect(word.children[1]!.style.getPropertyValue("transform")).toContain("translateX(");
     frame(600);
+    expect(word.children[1]!.classList.contains("is-error")).toBe(false);
     expect(root.style.getPropertyValue("--word-error")).toBe("0");
     typeBackspace(world, 0);
     frame(610);

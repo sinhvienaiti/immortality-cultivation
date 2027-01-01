@@ -1,7 +1,8 @@
+import { backstage } from "../backstage";
+import { disposeTree } from "../dispose-tree";
+import { gameModels, gameImages } from "../game-assets";
 // Source: games/.wt-ic-lab-all/src/lab/sword-array-v3.ts @deb5902 (xa158c r7, adapted to sim events and the play camera).
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { BeastRef, SimEvent } from "../../content/types";
 import { uToM } from "../../sim/fixed";
 import { CardPool } from "./crescent-w1-cards";
@@ -870,13 +871,14 @@ export class SwordArrayV3 {
   private disposed = false;
 
   constructor(host: Host) {
-    const loader = new THREE.TextureLoader();
-    const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = gameImages;
+    const gltf = gameModels;
     const maps = new Map<string, THREE.Texture>();
     const paths = new Set<string>(Object.values(parts).map(p => p[0]));
     paths.add("../tex/trace_06.png");
     const images = [...paths].map(async path => {
       const map = await loader.loadAsync(base + path);
+      if (this.disposed) { map.dispose(); return; }
       if (path === "../tex/trace_06.png") { map.wrapT = THREE.RepeatWrapping; map.anisotropy = 4; }
       else map.colorSpace = THREE.SRGBColorSpace;
       maps.set(path, map);
@@ -885,14 +887,17 @@ export class SwordArrayV3 {
     const shapes = ["metal-ult/models3d/tripo/ult-metal-sword.nobase.platinum.v1", ...models.map(name => "../models/stress-props/" + name)];
     const meshes = shapes.map(async path => {
       const { scene } = await gltf.loadAsync(base + path + ".glb");
+      if (this.disposed) { disposeTree([scene]); return null; }
       scene.updateMatrixWorld(true);
       const mesh = scene.getObjectByProperty("isMesh", true) as Model;
       for (const value of Object.values(mesh.material)) if (value instanceof THREE.Texture) this.textures.add(value);
       return mesh;
     });
     this.ready = Promise.all([Promise.all(meshes), Promise.all(images)]).then(async ([sources]) => {
-      if (this.disposed) return;
+      if (this.disposed || !sources.every((src): src is Model => src !== null)) return;
       for (let i = 0; i < ARRAY_CASTS; i++) {
+        await backstage.turn(true);
+        if (this.disposed) return;
         const [sword, ...rocks] = sources.map(src => {
           const copy = new THREE.Mesh(src.geometry.clone(), src.material.clone());
           copy.matrixWorld.copy(src.matrixWorld);

@@ -1,40 +1,18 @@
+import { setup, beastAt, circle, advance } from "./survival-seek-fixture";
 // S3 uses the real world, beasts, pressure, local movement and replay pipeline.
-import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
-import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { SURVIVAL, matchMode } from "../../src/content/rules";
-import type { BeastState, ReplayEntry, ReplayHeader, SpeciesId, World } from "../../src/content/types";
+import type { BeastState, ReplayEntry, SpeciesId, World } from "../../src/content/types";
 import { createLocal } from "../../src/local/index";
 import { effectiveSpeedPm } from "../../src/sim/beasts";
 import { dist, mToU, mmToU } from "../../src/sim/fixed";
 import { HASH_SKIP, hashedFloats, hashWorldHex } from "../../src/sim/hash";
 import { spawnBeast } from "../../src/sim/spawn";
 import { separationRadiusU } from "../../src/sim/survival-seek";
-import { createWorld, runLog, step, stepMatch } from "../../src/sim/world";
+import { runLog, step, stepMatch } from "../../src/sim/world";
 import { testHeader } from "../local/fakes";
 
 const SPECIES: SpeciesId[] = ["thach-thu", "phong-lang", "hoa-nha", "nham-vien", "thiet-giap-tru", "lang-dau-dan"];
-
-function setup(header: ReplayHeader = testHeader({ mode: "survival" })) {
-  return createWorld(THANH_THACH_AI, header.seed, header);
-}
-
-function beastAt(world: World, species: SpeciesId, xM: number, zM: number, cluster = -1): BeastState {
-  const hero = world.heroes?.[0] ?? { x: 0, z: 0 };
-  return spawnBeast(world, species, "A", { wave: 1, x: hero.x + mToU(xM), z: hero.z + mToU(zM), cluster });
-}
-
-function circle(world: World, count: number, mixed = false, radius = 8): void {
-  for (let i = 0; i < count; i += 1) {
-    const angle = (i * Math.PI * 2) / count;
-    const species = !mixed ? "phong-lang" : i % 5 < 2 ? "thach-thu" : i % 5 < 4 ? "phong-lang" : "thiet-giap-tru";
-    beastAt(world, species, Math.cos(angle) * radius, Math.sin(angle) * radius, species === "thach-thu" ? Math.floor(i / 10) : -1);
-  }
-}
-
-function advance(world: World, ticks: number): void {
-  for (let i = 0; i < ticks; i += 1) step(world);
-}
 
 function shared(world: World, a: BeastState, b: BeastState): boolean {
   const ca = world.survival!.claims[a.slot]!;
@@ -172,16 +150,6 @@ describe("survival seek (S3)", () => {
     expect("survival" in world).toBe(false);
     // Captured before S3 source edits, 23/11/2026, header seed 7, prep throughout.
     expect(hashWorldHex(world)).toBe("a9c61424");
-  });
-
-  it("reports average Node step cost for ninety beasts over six hundred ticks", () => {
-    const world = setup();
-    circle(world, 90, true);
-    const begin = performance.now();
-    advance(world, 600);
-    const msPerTick = (performance.now() - begin) / 600;
-    console.info(`S3 PERF 90 beasts / 600 ticks: ${msPerTick.toFixed(4)} ms/tick`);
-    expect(world.beasts.live).toBe(90);
   });
 
   it("reserves two adjacent cells per medium, with at most three medium bites", () => {

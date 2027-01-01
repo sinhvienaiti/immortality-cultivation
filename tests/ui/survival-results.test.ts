@@ -28,7 +28,7 @@ describe("survival results", () => {
     const view = harvestView(world, 0, "victory", 2, null);
     expect(view).toMatchObject({ title: "Results · Pass defended", stars: 2 });
     expect(view.rpg[0]).toEqual({ label: "Core remaining", value: "71%" });
-    expect(harvestView(world, 0, "defeat", 3, null).title).toBe("Results · Pass fallen");
+    expect(harvestView(world, 0, "defeat", 3, null).title).toBe("Results · Pass lost");
   });
 
   it("passes FrameInfo.local to the result presenter", () => {

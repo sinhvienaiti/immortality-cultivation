@@ -1,3 +1,5 @@
+import { eventSpeed } from "./run-events";
+import { pressureSpeed } from "./forge-pressure";
 import { survivalRest } from "./survival-rest";
 /**
  * Beast behaviour (canon §10, data/beasts.ts): fill a spawned beast from its
@@ -21,12 +23,14 @@ import { survivalRest } from "./survival-rest";
  * Owner: Lane 5.
  */
 import { clampToArena } from "./arena";
+import { HABITS } from "../content/data/habits";
 import { BOSSES } from "../content/data/boss";
 import { ELITE_TRAITS } from "../content/data/elites";
 import { DAMAGE, FIELD, FORMATION, LINH_SA, PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastActDef, BeastState, BossId, EliteTraitId, GeneralDef, PointU, SpeciesId, World } from "../content/types";
 import { applyElite, maxHpOf, stepElites } from "./elites";
 import { fieldStep } from "./field";
+import { reachOf } from "./bell-wall";
 import { moveSurvivalBeast, nearestHero, prepareSurvivalSeek, separateSurvivalBeasts, survivalSpeedMm } from "./survival-seek";
 import { isqrt, mmToU, mulDiv, within } from "./fixed";
 import { cardParam } from "./card-effects";
@@ -172,6 +176,9 @@ export function slowFactorPm(world: World, beast: BeastState): number {
 export function effectiveSpeedPm(world: World, beast: BeastState, generals: readonly BeastState[] = aurasOf(world)): number {
   const base = matchMode(world.header) === "survival" ? survivalSpeedMm(beast) : speciesDef(beast.species).speedMm;
   let speed = base * PRESETS[world.preset].speedPm;
+  const sprint = world.habits?.sprint;
+  if (sprint && sprint.until > world.tick && sprint.beast.serial === beast.serial && sprint.beast.slot === beast.slot)
+    speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, mulDiv(speed, 100 + HABITS.rules.relay.hastePct, 100));
   if (beast.elite !== null) speed = Math.round((speed * (100 + ELITE_TRAITS[beast.elite].speedPct)) / 100);
   const aura = auraPct(beast, generals);
   if (aura > 0) speed = Math.round((speed * (100 + aura)) / 100);
@@ -182,7 +189,8 @@ export function effectiveSpeedPm(world: World, beast: BeastState, generals: read
   if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) {
     speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, mulDiv(speed, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
   }
-  return Math.round((speed * slowFactorPm(world, beast)) / 1000);
+  if (world.runEvents) speed = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000, eventSpeed(world, beast, speed));
+  return pressureSpeed(world, beast, Math.round((speed * slowFactorPm(world, beast)) / 1000));
 }
 
 /** Where a beast's attack lands: the heart centre, the node, or for a flyer the heart edge point under its approach. */
@@ -319,7 +327,7 @@ function moveBoss(world: World, beast: BeastState): void {
     const hero = world.heroes?.[nearestHero(world, beast)];
     if (!hero || !(world.boss.strikes && world.boss.strikes > 0)) return hold(beast, "hold");
     const rule = act.approach;
-    beast.speedPm = rule.speedMmPerS * 1000;
+    beast.speedPm = pressureSpeed(world, beast, rule.speedMmPerS * 1000);
     const d = straightDistance(beast.x, beast.z, hero.x, hero.z);
     const step = stepOf(beast);
     if (d > mmToU(rule.maxMm)) {
@@ -343,7 +351,8 @@ function moveBoss(world: World, beast: BeastState): void {
     beast.speedPm = SURVIVAL.hero.speedMmPerS * SURVIVAL.boss.chaseSpeedPm;
     if (cardParam(world, "avarice-incense", "beastSpeedBonusPm") > 0) beast.speedPm = Math.min(SURVIVAL.hero.speedMmPerS * 1000 - 1000,
       mulDiv(beast.speedPm, 1000 + cardParam(world, "avarice-incense", "beastSpeedBonusPm"), 1000));
-    if (stepToward(beast, hero, stepOf(beast), mmToU(act.meleeMm))) return hold(beast, "hold");
+    beast.speedPm = pressureSpeed(world, beast, beast.speedPm);
+    if (stepToward(beast, hero, stepOf(beast), reachOf(world, beast, hero, mmToU(act.meleeMm)))) return hold(beast, "hold");
     beast.mode = "walk";
     return;
   }

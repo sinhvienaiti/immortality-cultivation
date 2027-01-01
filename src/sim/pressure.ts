@@ -1,3 +1,4 @@
+import { filmSafe } from "./skill-films";
 import { survivalRest } from "./survival-rest";
 /**
  * Constant pressure (canon §10.8): bites at the heart edge (swarm 1, small 2,
@@ -13,8 +14,10 @@ import { survivalRest } from "./survival-rest";
  * `local`'s part (D34): the strike event carries the shape.
  * Owner: Lane 5.
  */
-import { clampToArena } from "./arena";
+import { clampToArena, clampToField } from "./arena";
 import { SUMMON_TELEGRAPHS } from "../content/data/telegraphs";
+import { HABITS } from "../content/data/habits";
+import { FOES } from "../content/data/foes";
 import { PRESETS, PRESSURE, SIM, SURVIVAL, matchMode } from "../content/rules";
 import type { ActiveTelegraph, BeastState, PointU, TelegraphDef, World } from "../content/types";
 import { atHeartEdge, attackPoint } from "./beasts";
@@ -27,7 +30,8 @@ import { cancelTelegraph, dueTelegraphs, strikeTelegraph, telegraph, telegraphDe
 import { blockHeroMelee, useWard, wardAt, wardCrosses } from "./wards";
 import { beastAt } from "./world";
 import { nearestHero } from "./survival-seek";
-import { realmInvulnerable, survivalMeleeGap, survivalTelegraphDef } from "./survival-strike";
+import { realmInvulnerable, survivalDamageTaken, survivalMeleeGap, survivalTelegraphDef } from "./survival-strike";
+import { bellOf, chargeEnd, reachOf, strikeBell, wallBefore } from "./bell-wall";
 
 /** Beast damage on the heart and on players × g(K) × preset (canon §10.8, §13.4), half up after each factor. */
 export function beastDamage(world: World, base: number): number {
@@ -118,9 +122,11 @@ function resolveBeastAttack(world: World, t: ActiveTelegraph, beast: BeastState)
     if (controlled(world, beast)) return cancelTelegraph(world, t.id);
     strikeTelegraph(world, t);
     if (survivalTelegraphDef(t.def).shape === "line") {
-      beast.x = t.to.x;
-      beast.z = t.to.z;
+      const end = chargeEnd(world, beast, t.from, t.to);
+      beast.x = end.x;
+      beast.z = end.z;
       if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
+      else clampToField(beast, world.stage.field);
       beast.cell = -1;
     }
     return;
@@ -185,14 +191,16 @@ function startSurvivalAttack(world: World, beast: BeastState): void {
   if (controlled(world, beast) || (beast.attackAt >= 0 && world.tick < beast.attackAt)) return;
   const act = actOf(beast.species);
   const id = act.heartAttack;
-  const hero = world.heroes?.[nearestHero(world, beast)];
+  const hero = world.heroes?.[nearestHero(world, beast, true)];
   if (id === null || !hero) return;
+  if (world.habits?.active?.beast.serial === beast.serial) return;
   const ape = beast.species === "nham-vien";
   if (ape) {
     const rule = SURVIVAL.beasts.nhamVien;
     if (beast.mode !== "throw" || !within(beast.x, beast.z, hero.x, hero.z, mmToU(rule.keepMaxMm))
       || within(beast.x, beast.z, hero.x, hero.z, mmToU(rule.keepMinMm) - 1)) return;
-  } else if (!within(beast.x, beast.z, hero.x, hero.z, mmToU(act.rangeMm))) return;
+  } else if (!within(beast.x, beast.z, hero.x, hero.z, reachOf(world, beast, hero, mmToU(beast.longDive ? FOES.diveRangeMm : act.rangeMm)))) return;
+  if (beast.longDive) beast.longDive = false;
   const def = survivalTelegraphDef(id);
   const ref = { slot: beast.slot, serial: beast.serial };
   if (def.shape === "line") {
@@ -214,6 +222,31 @@ function startSurvivalAttack(world: World, beast: BeastState): void {
   beast.attackAt = world.tick + msToTicks(ape ? SURVIVAL.beasts.nhamVien.throwMs : act.everyMs);
 }
 
+/** What a bite of `hp` would have cost the hero, taken by his bell. */
+const bellHp = (world: World, seat: number, hp: number): number => survivalDamageTaken(world, seat, beastDamage(world, hp));
+
+/** Each foe at a bell's wall strikes it on its own time; there are no six places and no pause between two blows. */
+function biteWalls(world: World): void {
+  for (const beast of world.beasts.list) {
+    if (!beast.alive || beast.boss || beast.mode !== "bite" || beast.telegraph >= 0 || controlled(world, beast)) continue;
+    const hero = world.heroes?.[nearestHero(world, beast)], at = hero && wallBefore(world, beast, hero), wall = at && bellOf(world, at.seat)?.wall;
+    if (!at || !wall) continue;
+    const bite = biteOf(beast), next = wall.bites[beast.serial];
+    if (bite.hp <= 0) continue;
+    // The first blow comes somewhere in its time, so a crowd that arrives together does not strike as one.
+    if (next === undefined || world.tick > next + bite.ticks) wall.bites[beast.serial] = world.tick + bite.ticks - (beast.serial * 7) % 30;
+    else if (world.tick >= next) {
+      wall.bites[beast.serial] = world.tick + bite.ticks;
+      strikeBell(world, at.seat, bellHp(world, at.seat, bite.hp), beast);
+    }
+  }
+}
+
+function biteOf(beast: BeastState): { readonly hp: number; readonly ticks: number } {
+  const rule = beast.species === "thach-thu" ? SURVIVAL.beasts.thachThu : beast.species === "phong-lang" ? SURVIVAL.beasts.phongLang : null;
+  return rule ? { hp: rule.biteHp, ticks: msToTicks(rule.biteMs) } : { hp: speciesDef(beast.species).bitePerS, ticks: SIM.tickHz };
+}
+
 /** Ring cells own their cadence, including shared swarm members and lost gap hits. */
 function biteHeroes(world: World): void {
   const state = world.survival!;
@@ -227,19 +260,20 @@ function biteHeroes(world: World): void {
         times[s] = -1;
         continue;
       }
-      const rule = beast.species === "thach-thu" ? SURVIVAL.beasts.thachThu
-        : beast.species === "phong-lang" ? SURVIVAL.beasts.phongLang : null;
-      const hp = rule ? rule.biteHp : speciesDef(beast.species).bitePerS;
+      if (filmSafe(world, world.seats[h]!.seat, world.tick, beast)) { times[s] = -1; continue; }
+      const { hp, ticks: interval } = biteOf(beast);
       if (hp <= 0 || speciesDef(beast.species).flying) continue;
-      const interval = rule ? msToTicks(rule.biteMs) : SIM.tickHz;
       if (times[s]! < 0) times[s] = world.tick + interval;
       if (world.tick < times[s]!) continue;
       times[s] = world.tick + interval;
       if (world.tick - state.lastMeleeTick[h]! < survivalMeleeGap(world, world.seats[h]!.seat)) continue;
       if (realmInvulnerable(world, world.seats[h]!.seat)) continue;
-      if (blockHeroMelee(world, world.seats[h]!.seat)) continue;
+      const charged = (beast.chargedBiteUntil ?? 0) > world.tick;
+      const bite = charged ? hp + HABITS.rules.devour.biteBonus : hp;
+      if (charged) delete beast.chargedBiteUntil;
+      if (blockHeroMelee(world, world.seats[h]!.seat, beast, bellHp(world, world.seats[h]!.seat, bite))) continue;
       state.lastMeleeTick[h] = world.tick;
-      emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, hp),
+      emit(world, { type: "hero-strike", seat: world.seats[h]!.seat, hp: beastDamage(world, bite),
         source: { slot: beast.slot, serial: beast.serial }, species: beast.species, kind: "melee" });
     }
   }
@@ -268,7 +302,10 @@ export function stepBeastAttacks(world: World): void {
     resolveBeastAttack(world, t, beast);
   }
   const survival = matchMode(world.header) === "survival";
-  if (survival) biteHeroes(world);
+  if (survival) {
+    biteHeroes(world);
+    if (world.skills.forge?.some((cast) => cast.wall)) biteWalls(world);
+  }
   for (const beast of world.beasts.list) {
     if (!beast.alive || beast.boss || controlled(world, beast) || beast.telegraph >= 0) continue;
     if (beast.mode === "roar" && beast.modeUntil > world.tick) continue;

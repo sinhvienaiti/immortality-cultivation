@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newSkillProfile, serializeSkill } from "../../src/kit/balance/profile";
 import { SAVE } from "../../src/content/rules";
-import { defaultValue, encode, loadKey, loadSkill, migrate, saveKey, storageKey, type KeyStore, type SaveV1 } from "../../src/app/storage";
+import { defaultValue, encode, loadKey, loadSkill, migrate, saveKey, storageKey, type KeyStore } from "../../src/app/storage";
 import { loadSettings, saveAfterMatch, saveSettings } from "../../src/app/save";
 
 /** canon §23.1: every save key has a migration and sample files (M0A_PLAN §6.9). */
@@ -58,7 +58,9 @@ describe("save keys: migrate the v1 samples", () => {
   });
 
   it(".save: keeps valid fields, drops broken rows", () => {
-    const save = migrate("save", SAVE_SAMPLE) as SaveV1;
+    const save = migrate("save", SAVE_SAMPLE)!;
+    expect(save.v).toBe(2);
+    expect(save.thuHach).toBe(31);
     expect(save.realm).toBe(1);
     expect(save.congPhap).toEqual([{ id: "kiem-2", tier: 1, points: 30, ngoChieu: null }]);
     expect(save.phapBao).toEqual({ id: "thanh-phong-kiem", level: 2 });
@@ -112,7 +114,12 @@ describe("save keys: migrate the v1 samples", () => {
 
   it(".settings: valid values kept, empty keymap codes dropped, bad values back to defaults", () => {
     expect(migrate("settings", SETTINGS_SAMPLE)).toEqual({ ...defaultValue("settings"), v: 1, motion: "reduce", textScale: 125, typingFx: "full", wordStyle: "classic", letterEffect: "fly-up", letterTattoo: "none", keySounds: true, keymap: { shop: "Backslash" }, pacing: false, quality: "medium" });
-    expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "ultra" }))).toEqual({ ...defaultValue("settings") });
+    expect(migrate("settings", JSON.stringify({ v: 1, motion: "fast", textScale: 110, quality: "unknown" }))).toEqual({ ...defaultValue("settings") });
+  });
+
+  it.each(["low", "medium", "high", "ultra", null])("reads v1 graphics quality %s", quality => {
+    expect(migrate("settings", JSON.stringify({ v: 1, quality }))?.quality).toBe(quality);
+    expect(migrate("settings", '{"v":1}')?.quality).toBeNull();
   });
 
   it("refuses broken JSON, other versions and wrong shapes", () => {
@@ -141,9 +148,9 @@ describe("save keys: read, write, backup slot", () => {
     expect(loaded.value.motion).toBe("reduce");
   });
 
-  it("never backs up a broken value", () => {
+  it("never backs up a broken value", async () => {
     const store = memoryStore({ [storageKey("save")]: "{broken" });
-    saveKey("save", defaultValue("save"), 0, store);
+    expect(await saveKey("save", defaultValue("save"), 0, store)).toBe(true);
     expect(store.data.has(storageKey("save") + ".bak")).toBe(false);
   });
 
@@ -170,6 +177,14 @@ it("persists Always and defaults legacy settings without learnMeaning to Off", (
 });
 
 
+it("enables pronunciation on old saves and keeps the explicit preference and Voice level", () => {
+  const store = memoryStore({ [storageKey("settings")]: SETTINGS_SAMPLE });
+  const old = loadSettings(store);
+  expect(old.pronunciation).toBe(true);
+  saveSettings({ ...old, pronunciation: false, voice: 38 }, store);
+  expect(loadSettings(store)).toEqual({ ...old, pronunciation: false, voice: 38 });
+});
+
 describe("pause volume persistence", () => {
   it.each(["master", "music", "effects", "voice"] as const)("defaults, clamps and round-trips %s", id => {
     expect(migrate("settings", SETTINGS_SAMPLE)?.[id]).toBe(100);
@@ -185,10 +200,10 @@ describe("pause volume persistence", () => {
 it("migrates legacy and invalid HUD preferences without changing v1", () => {
   for (const extra of [{}, { hud:"invalid", damageNumbers:0 }]) {
     const settings = loadSettings(memoryStore({ [storageKey("settings")]: JSON.stringify({ v:1, textScale:150, ...extra }) }));
-    expect(settings).toMatchObject({ v:1, textScale:150, hud:"full", damageNumbers:true });
+    expect(settings).toMatchObject({ v:1, textScale:150, hud:"full", damageNumbers:"full" });
   }
   expect(loadSettings(memoryStore({ [storageKey("settings")]: '{"v":1,"hud":"minimal","damageNumbers":false}' })))
-    .toMatchObject({ v:1, hud:"minimal", damageNumbers:false });
+    .toMatchObject({ v:1, hud:"minimal", damageNumbers:"off" });
 });
 
 it("keeps C11 zoom levels and both legacy sizes, defaulting malformed reading preferences",()=>{
@@ -198,4 +213,48 @@ it("keeps C11 zoom levels and both legacy sizes, defaulting malformed reading pr
   }
   expect(migrate("settings",JSON.stringify({v:1,highContrastWords:1,keyHints:"false"})))
     .toMatchObject({highContrastWords:false,keyHints:true});
+});
+
+it("accepts only valid damage number modes and migrates old toggles", async () => {
+  const {quickPatch}=await import("../../src/app/quick");
+  for(const [value,mode] of [[true,"full"],[false,"off"],["off","off"],["simple","simple"],["full","full"],["bad","full"]] as const){
+    const data=memoryStore({[storageKey("settings")]:JSON.stringify({v:1,damageNumbers:value})});
+    expect(loadSettings(data).damageNumbers).toBe(mode);
+    expect(quickPatch("damageNumbers",mode)).toEqual({damageNumbers:mode});
+  }
+  expect(quickPatch("damageNumbers","bad")).toEqual({});
+});
+
+describe("xg301 settings edits", () => {
+  const key = storageKey("settings"), backup = key + ".bak";
+  const base = defaultValue("settings");
+  it("merges multiple fields over a good backup and keeps the damaged primary for recovery", () => {
+    const good = { ...base, wordElement: "ice", keyboardVolume: 31 } as const;
+    const raw = JSON.stringify(good, null, 1);
+    const store = memoryStore({ [key]: "{", [backup]: raw });
+    const patch = { keySounds: false, music: 90 };
+    expect(saveSettings({ ...base, ...patch }, store, patch)).toBe(true);
+    expect(loadSettings(store)).toEqual({ ...good, ...patch });
+    expect(store.getItem(backup)).toBe(raw);
+    expect(store.getItem(key + ".quarantine")).toBe(JSON.stringify(["{"]));
+  });
+
+  it("retries just the refused fields, then forgets them after a successful write", () => {
+    const disk = memoryStore();
+    let blocked = true;
+    const tab = { ...disk, commitItem: (k: string, text: string) => !blocked && disk.setItem(k, text) };
+    const local = { ...base, music: 90 };
+    expect(saveSettings(local, tab, { music: 90 })).toBe(false);
+    expect(loadSettings(tab)).toEqual(local);
+    expect(loadSettings(disk)).toEqual(base);
+    const other = { ...base, wordElement: "ice" } as const;
+    expect(saveSettings(other, disk)).toBe(true);
+    blocked = false;
+    expect(saveSettings({ ...local, muted: true }, tab, { muted: true })).toBe(true);
+    expect(loadSettings(disk)).toEqual({ ...other, music: 90, muted: true });
+    expect(disk.getItem(backup)).toBe(JSON.stringify(other));
+    expect(saveSettings(other, disk)).toBe(true);
+    expect(saveSettings(local, tab, {})).toBe(true);
+    expect(loadSettings(disk)).toEqual(other);
+  });
 });

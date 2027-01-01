@@ -2,11 +2,11 @@
 import * as T from "three";
 import { WinterArt, blue, ease, fade, mint, out, sat, snow, tau, vertex } from "./art";
 import { Fall } from "./flight";
+import type { LotusLight } from "./lotus-light";
 
 // C's closed fluted petals, without the old pedestal.
-function relief() {
+export function petalShape(n=36,m=32) {
   const xyz:number[]=[], uv:number[]=[], faces:number[]=[];
-  const n=36, m=32;
   for(let i=0;i<=n;i++) {
     const u=i/n;
     for(let j=0;j<=m;j++) {
@@ -83,11 +83,13 @@ export class Lotus {
   private readonly delay:number;
   private readonly lean:number;
   constructor(private readonly art:WinterArt,private readonly camera:T.Camera,public gain:number,
-    index:number,x:number,y:number,z:number) {
+    private readonly index:number,x:number,y:number,z:number,
+    /** v14's light; null draws v13. */
+    private readonly light:LotusLight|null=null) {
     this.path.from.set(x,y,z);
     this.delay=index*7/60;
     this.lean=Math.sign(x);
-    this.petals=art.batch("lotus"+index,224,relief(),enamel(art),9);
+    this.petals=art.batch("lotus"+index,224,petalShape(),light?.material(index,enamel(art))??enamel(art),9);
     // Isolate B's blended Blender frames from rain mist for coverage checks.
     const template=art.mist.mesh.material;
     const mat=new T.ShaderMaterial({
@@ -101,7 +103,7 @@ export class Lotus {
       "vec2 pad=clamp(uv,.008,.992);", `
         vec2 st=uv+vec2(.31,-.15)*frame*.09;
         float eddy=texture2D(cloud,2.1*st).a;
-        vec2 pad=clamp(uv+.092*vec2(eddy,texture2D(cloud,st.yx).a),.008,.992);`);
+        vec2 pad=clamp(uv+${light?".034":".092"}*vec2(eddy,texture2D(cloud,st.yx).a),.008,.992);`);
     this.fog=art.batch("breath"+index,48,new T.PlaneGeometry(),mat,10);
   }
 
@@ -121,9 +123,15 @@ export class Lotus {
     b.position.y+=(.96+.21*Math.sin(t*3+d.seed)+.69*ease((t-d.start+.31)/.34))*(1-fall);
     b.scale.setScalar(.81*.735*(1-.15*fall));
     b.rotation.set(-.29*(1-fall),.08*Math.sin(t+d.seed),-.09*this.lean*(1-fall));
+    this.light?.float(b,this.index,t,fall,d.seed,this.opening(t));
     b.updateMatrix();
     return b;
   }
+
+  get seed() { return this.path.seed; }
+  opening(t:number) { return out((t-this.delay-.04)/.71); }
+  /** The flower's frame at a moment of the cast. */
+  where(t:number) { return this.frame(this.path,t); }
 
   private petal(t:number,seed:number,i:number,j:number) {
     const p=this.pose,b=this.pivot;
@@ -138,6 +146,7 @@ export class Lotus {
     return h;
   }
 
+  /** Sets the strike's start on the outer tip that faces it; returns that petal, 0–9. */
   source(meteor:Fall) {
     const d=this.path,t=meteor.start;
     const b=this.frame(d,t);
@@ -145,14 +154,15 @@ export class Lotus {
     // far corner shots from running along the outside of the formation.
     const dx=meteor.to.x-b.position.x-.32*d.from.x;
     const dz=meteor.to.z-b.position.z+.32*(d.to.z-d.from.z);
-    let best=-Infinity;
+    let best=-Infinity, pick=0;
     for(let i=0;i<10;i++) {
       this.petal(t,d.seed,i,0);
       const p=this.pose;
       const tip=this.point.set(0,.33*p.scale.y,p.scale.z).applyQuaternion(p.quaternion).add(p.position);
       const score=dx*tip.x+dz*tip.z;
-      if(score>best) {best=score;meteor.from.copy(tip);}
+      if(score>best) {best=score;pick=i;meteor.from.copy(tip);}
     }
+    return pick;
   }
 
   draw(t:number) {
@@ -164,7 +174,9 @@ export class Lotus {
     const b=this.frame(d,t), u=sat((t-d.start)/(d.hit-d.start));
     const open=out((t-this.delay-.04)/.71);
     const light=(6+7*u*u)*open;
-    art.floor.stamp(b.position.x,.067,b.position.z,light,light*.9,0,blue,(.18+.21*u*u)*a*fade(age,0,.24));
+    // v14's petals read a tier; the burst keeps v13's enamel.
+    const tier=this.light?16:0;
+    if(!this.light) art.floor.stamp(b.position.x,.067,b.position.z,light,light*.9,0,blue,(.18+.21*u*u)*a*fade(age,0,.24));
     if(t>=this.launch && t-this.launch<.22) {
       const flash=fade(t-this.launch,0,.22)*this.gain;
       const size=this.gain<1?4.8:6;
@@ -183,7 +195,7 @@ export class Lotus {
       p.position.y+=split*(1-split)*(6+11*f);
       p.rotateX(split*(1.2+f)); p.rotateZ(split*2*Math.sin(i*7));
       p.scale.multiplyScalar(1-.52*out(split));
-      this.petals.put(p,t*1.67,a*.98,i+j*1.2,1.24*ease(split*.88));
+      this.petals.put(p,t*1.67,a*.98,i+j*1.2+j*tier,1.24*ease(split*.88));
       const tip=this.point.set(0,.33*p.scale.y,p.scale.z).applyQuaternion(p.quaternion).add(p.position);
       if(!j) this.tips[i]!.copy(tip);
       const glint=(.5+.5*Math.cos(i*2.4-t*4.1+j))*(1-split);
@@ -197,7 +209,7 @@ export class Lotus {
       p.position.copy(b.position); p.position.y-=.108;
       p.quaternion.copy(b.quaternion); p.rotateY(h); p.rotateX(top?-1.03+.19*Math.sin(i):1.43);
       p.scale.set(len*1.22,len,len);
-      this.petals.put(p,t*1.67,a,i,1.46*ease(age/.22));
+      this.petals.put(p,t*1.67,a,i+4*tier,1.46*ease(age/.22));
     }
     // Close the seams between the three offset tiers with a tight inner bud.
     for(let i=0;i<6;i++) {
@@ -205,7 +217,7 @@ export class Lotus {
       p.quaternion.copy(b.quaternion); p.rotateY(i*tau/6+t*.34); p.rotateX(-.54);
       const len=b.scale.x*open*1.12;
       p.scale.set(1.86*len,len,len);
-      this.petals.put(p,t*1.67,a,i,1.46*ease(age/.18));
+      this.petals.put(p,t*1.67,a,i+3*tier,1.46*ease(age/.18));
     }
     art.glow.stamp(b.position.x,b.position.y+.48,b.position.z,2.2,1.75,0,mint,.32*a,camera);
     // Trail only the outer facets, with a short history of their actual
@@ -226,7 +238,7 @@ export class Lotus {
           v.transformDirection(camera.matrixWorldInverse);
           const angle=Math.atan2(v.y,v.x);
           art.glow.stamp((tip.x+last.x)*.5,(tip.y+last.y)*.5,(tip.z+last.z)*.5,
-            .8+3.9*span*Math.hypot(v.x,v.y),.85,angle,mint,power*(1-step/6)*(.72+.28*Math.sin(i*7+seed)),camera);
+            .8+3.9*span*Math.hypot(v.x,v.y),.85,angle,this.light?0x3f9dff:mint,power*(1-step/6)*(.72+.28*Math.sin(i*7+seed)),camera);
           last.copy(tip);
         }
       }
@@ -248,7 +260,7 @@ export class Lotus {
         d.to.z+r*dz*(1-.2*far));
       p.rotation.set(i+7*u,h,u*11);
       p.scale.set(len*.72,len*.62,len);
-      this.petals.put(p,t*2,1,i%8,.19+u*.36);
+      this.petals.put(p,t*2,1,i%8+(this.light?80:0),.19+u*.36);
     }
   }
 
@@ -269,8 +281,8 @@ export class Lotus {
       const pos=this.point.set(Math.sin(h)*r,y*open,Math.cos(h)*r).applyMatrix4(b.matrix);
       const strength=a*ease(phase/.2)*fade(phase,.48,1);
       if(fog) {
-        const w=open*b.scale.x*(5.35+1.17*Math.sin(i)+phase*2.4);
-        this.fog.stamp(pos.x,pos.y,pos.z,w,w*(.61+u*.4),h*.23,0xd5f3ff,.76*strength*bank*gain*fade(t-d.hit,-.15,.02),camera,4+36*phase);
+        const w=open*b.scale.x*(5.35+1.17*Math.sin(i)+phase*2.4)*(this.light?1.75:1);
+        this.fog.stamp(pos.x,pos.y,pos.z,w,w*(.61+u*.4),h*.23,this.light?0x7cc0ff:0xd5f3ff,(this.light?.42:.76)*strength*bank*gain*fade(t-d.hit,-.15,.02),camera,4+36*phase);
       } else {
         const w=.19+.13*Math.cos(i+t*6);
         art.glint.stamp(pos.x,pos.y,pos.z,w,w,h,mint,strength*.88,camera);
@@ -292,7 +304,7 @@ export class Lotus {
         const a=h+i*2.4+turn, len=grow*(1+.55*Math.sin(j*3.7)+.23*Math.sin(i*9+j));
         p.position.set(x,.065,z); p.rotation.set(0,a,0); p.rotateX(-.19-.44*(i%3)+.17*turn);
         p.scale.set(1.32*len,len,len);
-        this.petals.put(p,age*1.6,cool*.92,i+1,1.26*(1-cool));
+        this.petals.put(p,age*1.6,cool*.92,i+1+(this.light?80:0),1.26*(1-cool));
       }
     }
   }

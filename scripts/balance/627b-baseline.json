@@ -1,0 +1,254 @@
+{
+  "geometry": {
+    "hero": {
+      "xMm": 0,
+      "zMm": -18000
+    },
+    "camera": {
+      "tiltDeg": 42,
+      "fovDeg": 28,
+      "distanceMm": 52800
+    },
+    "frame": [
+      {
+        "xMm": -32366,
+        "zMm": -45208
+      },
+      {
+        "xMm": 32366,
+        "zMm": -45208
+      },
+      {
+        "xMm": 18328,
+        "zMm": -2592
+      },
+      {
+        "xMm": -18328,
+        "zMm": -2592
+      }
+    ],
+    "play": {
+      "shrinkMm": 6000,
+      "vertices": [
+        {
+          "xMm": -24072,
+          "zMm": -39208
+        },
+        {
+          "xMm": 24072,
+          "zMm": -39208
+        },
+        {
+          "xMm": 12010,
+          "zMm": -2592
+        },
+        {
+          "xMm": -12010,
+          "zMm": -2592
+        }
+      ],
+      "insetMm": 500,
+      "inset": [
+        {
+          "xMm": -23380,
+          "zMm": -38708
+        },
+        {
+          "xMm": 23380,
+          "zMm": -38708
+        },
+        {
+          "xMm": 11648,
+          "zMm": -3092
+        },
+        {
+          "xMm": -11648,
+          "zMm": -3092
+        }
+      ],
+      "bounds": {
+        "minXMm": -23500,
+        "maxXMm": 23500,
+        "minZMm": -39000,
+        "maxZMm": -3000
+      },
+      "spawns": {
+        "top": [
+          {
+            "xMm": -23380,
+            "zMm": -38708
+          },
+          {
+            "xMm": -18184,
+            "zMm": -38708
+          },
+          {
+            "xMm": -12989,
+            "zMm": -38708
+          },
+          {
+            "xMm": -7793,
+            "zMm": -38708
+          },
+          {
+            "xMm": -2598,
+            "zMm": -38708
+          },
+          {
+            "xMm": 2598,
+            "zMm": -38708
+          },
+          {
+            "xMm": 7793,
+            "zMm": -38708
+          },
+          {
+            "xMm": 12989,
+            "zMm": -38708
+          },
+          {
+            "xMm": 18184,
+            "zMm": -38708
+          },
+          {
+            "xMm": 23380,
+            "zMm": -38708
+          }
+        ],
+        "left": [
+          {
+            "xMm": -21424,
+            "zMm": -32772
+          },
+          {
+            "xMm": -19469,
+            "zMm": -26836
+          },
+          {
+            "xMm": -17514,
+            "zMm": -20900
+          },
+          {
+            "xMm": -15558,
+            "zMm": -14964
+          },
+          {
+            "xMm": -13603,
+            "zMm": -9028
+          },
+          {
+            "xMm": -11648,
+            "zMm": -3092
+          }
+        ],
+        "right": [
+          {
+            "xMm": 21424,
+            "zMm": -32772
+          },
+          {
+            "xMm": 19469,
+            "zMm": -26836
+          },
+          {
+            "xMm": 17514,
+            "zMm": -20900
+          },
+          {
+            "xMm": 15558,
+            "zMm": -14964
+          },
+          {
+            "xMm": 13603,
+            "zMm": -9028
+          },
+          {
+            "xMm": 11648,
+            "zMm": -3092
+          }
+        ]
+      }
+    },
+    "spawnWeight": {
+      "top": 2,
+      "left": 1,
+      "right": 1
+    }
+  },
+  "talismanOpen": [
+    {
+      "phase": "before",
+      "configuration": {
+        "rulesHash": "4f9b2711",
+        "headerSha256": "ce9ab60810cc6e28cf91c061f6c411703202b29edd47d5d377dd75eea2ef4915"
+      },
+      "tick600": {
+        "tick": 600,
+        "world": "e1a5bdb4",
+        "local": "04ef8b35"
+      }
+    },
+    {
+      "phase": "after",
+      "configuration": {
+        "rulesHash": "8a6e95b6",
+        "headerSha256": "19ee73c114ad42e933ff4da659e859ad87e55449154baeaa997b5383def4a18e"
+      },
+      "tick600": {
+        "tick": 600,
+        "world": "2741f557",
+        "local": "04ef8b35"
+      }
+    }
+  ],
+  "legacyPins": [
+    {
+      "mode": "heart",
+      "skillMode": "omitted",
+      "world": "8ec23f68",
+      "local": "725f950c",
+      "noState": true
+    },
+    {
+      "mode": "heart",
+      "skillMode": "slots",
+      "world": "8ec23f68",
+      "local": "725f950c",
+      "noState": true
+    },
+    {
+      "mode": "survival",
+      "skillMode": "omitted",
+      "world": "2336843c",
+      "local": "51e2051b",
+      "noState": true
+    },
+    {
+      "mode": "survival",
+      "skillMode": "slots",
+      "world": "2336843c",
+      "local": "51e2051b",
+      "noState": true
+    }
+  ],
+  "unchangedFiles": [
+    {
+      "path": "tests/sim/talisman-invariants.test.ts",
+      "expected": "c8a4fd4efa104e2011691b0a3548f85d1ccd8127edd6b4b75b4ffb54f1cea9b7",
+      "actual": "c8a4fd4efa104e2011691b0a3548f85d1ccd8127edd6b4b75b4ffb54f1cea9b7",
+      "same": true
+    },
+    {
+      "path": "tests/sim/fixtures/survival-golden.json",
+      "expected": "28132c2f9964c7f4d5c0fcffa931c7183c9a7fc8084c88a9e02d919721b246d5",
+      "actual": "28132c2f9964c7f4d5c0fcffa931c7183c9a7fc8084c88a9e02d919721b246d5",
+      "same": true
+    },
+    {
+      "path": "../../docs/codex-queue/578-baseline-slots.json",
+      "expected": "8f1d8d6ee0b673e13b8a1571e4271b39d00993b0cad7df9c9f505bf17ebee864",
+      "actual": "8f1d8d6ee0b673e13b8a1571e4271b39d00993b0cad7df9c9f505bf17ebee864",
+      "same": true
+    }
+  ]
+}

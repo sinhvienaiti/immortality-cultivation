@@ -174,8 +174,9 @@ describe("boss clips and the real actors handoff", () => {
 describe("boss URL override", () => {
   it("accepts exactly the six models with an explicit flag, without changing seed or sim options", () => {
     for (const boss of Object.keys(BOSS_ASSETS)) {
-      for (const dev of [true, false]) expect(optionsFromUrl("?boss=" + boss + "&seed=42", dev)).toMatchObject({ boss, seed: 42 });
+      expect(optionsFromUrl("?boss=" + boss + "&seed=42", true)).toMatchObject({ boss, seed: 42 });
+      expect(optionsFromUrl("?boss=" + boss + "&seed=42", false)).toMatchObject({ boss: undefined, seed: 42 });
     }
-    for (const search of ["", "?boss=", "?boss=toString", "?boss=TAOTIE", "?boss=wolf", "?bossOnly=1"]) expect(optionsFromUrl(search, false).boss).toBeUndefined();
+    for (const search of ["", "?boss=", "?boss=toString", "?boss=TAOTIE", "?boss=wolf", "?bossOnly=1"]) expect(optionsFromUrl(search, true).boss).toBeUndefined();
   });
 });

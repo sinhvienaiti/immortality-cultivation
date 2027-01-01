@@ -88,7 +88,7 @@ describe("match runner: commands at once, replays exact", () => {
     // Same header and log: the same match.
     const b = play(header(7), 9000);
     expect(b.tail).toEqual(a.tail.slice(0, b.tail.length));
-  }, 120_000);
+  });
 
   it("logs the local layer's own commands, which a rebuild makes again; a changed log changes the hashes", () => {
     // A slow typist: beasts come within đánh nền's 10 m.
@@ -101,7 +101,7 @@ describe("match runner: commands at once, replays exact", () => {
     expect(keys.length).toBeGreaterThan(50);
     const dropped = a.log.filter((entry) => entry !== keys[25]);
     expect(rebuild(a.header, dropped, a.world.tick, a.localStepped).hashes().world).not.toBe(a.hashes().world);
-  }, 60_000);
+  });
 
   it("a hash every 600 ticks and one at the end; nothing goes in after the end or a retreat", () => {
     const a = play(header(5), 1300);

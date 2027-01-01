@@ -12,7 +12,9 @@ export const WORD_FX_CSS = `
 /* Cache the painted glyphs and masks; their motion must not re-raster the viewport over WebGL. */
 .ic-bq__cell, .ic-bq__word-float, .ic-bq__letter, .ic-typing-idle, .ic-typing-fx { will-change: transform, opacity; }
 .ic-word-flight { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 46; }
-.ic-quyet.is-hushed .ic-word-flight { visibility: hidden; }
+/* Same level as the bar and earlier in the page: under every letter, over the field. */
+.ic-letter-strike { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 45; will-change: transform; }
+.ic-quyet.is-hushed :is(.ic-word-flight, .ic-letter-strike) { visibility: hidden; }
 .ic-bq__word { position: relative; font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; }
 .ic-bq__word-float { position: relative; display: inline-block; }
 .ic-bq__word-float .ic-bq__word { display: inline-block; }
@@ -24,9 +26,7 @@ export const WORD_FX_CSS = `
 .ic-typing-idle--sweep { left: 0; top: 0; width: 32px; height: 100%; background: var(--gold-radiance); mask: url("${TYPING_FX_ART.glint}") center / contain no-repeat; mix-blend-mode: screen; }
 .ic-bq__letter { display: inline-block; position: relative; transform-origin: 50% 50%; z-index: 1; }
 .ic-bq__letter[hidden] { display: none; }
-.ic-bq__letter.is-done { color: var(--gold-imperial); }
-.ic-bq__letter.is-lead { color: var(--paper-ivory); }
-.ic-bq__letter.is-next { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.ic-bq__letter.is-done { color: var(--hud-ready); }
 .ic-typing-fx { position: absolute; pointer-events: none; opacity: 0; transform-origin: center; z-index: 0; }
 .ic-typing-fx--halo { background: var(--gold-radiance); mask: url("${TYPING_FX_ART.halo}") center / contain no-repeat; }
 .ic-typing-fx--ray { background: var(--gold-imperial); mask: url("${TYPING_FX_ART.ray}") center / contain no-repeat; }
@@ -43,5 +43,4 @@ export const WORD_FX_CSS = `
   pointer-events: none; opacity: 0; background: ${WORD_GLINT_COLOR};
   mask: url("${WORD_GLINT_URL}") center / contain no-repeat;
 }
-.ic-bq__cell.is-preview .ic-bq__letter.is-next { text-decoration: none; }
 `;

@@ -482,7 +482,7 @@ export async function loadVat(url: string): Promise<VatAsset> {
   const metaResponse = await fetch(url);
   if (!metaResponse.ok) throw new Error("vat: " + url + " " + metaResponse.status);
   const meta = (await metaResponse.json()) as VatFileMeta;
-  const binUrl = new URL(meta.bin, new URL(url, globalThis.location?.href ?? "http://localhost/")).href;
+  const binUrl = new URL(meta.bin, new URL(url, globalThis.location?.href ?? "https://game.invalid/")).href;
   const binResponse = await fetch(binUrl);
   if (!binResponse.ok) throw new Error("vat: " + binUrl + " " + binResponse.status);
   const { data, geometry } = parseVatFile(meta, await binResponse.arrayBuffer());

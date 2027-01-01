@@ -11,7 +11,7 @@ export interface SlowUpload extends UploadInfo { ms: number }
 export async function uploadSpread<T>(
   items: Iterable<T>,
   upload: (t: T) => void | Promise<void>,
-  nextFrame: () => Promise<void>,
+  nextFrame: (completed: number) => Promise<void>,
   budgetMs = 6,
   now = () => performance.now(),
   restAfterMs = 40,
@@ -34,8 +34,8 @@ export async function uploadSpread<T>(
     const elapsed = now() - start;
     maxSliceMs = Math.max(maxSliceMs, elapsed);
     if (elapsed >= budgetMs || ms > restAfterMs) {
-      await nextFrame();
-      if (ms > restAfterMs) { await nextFrame(); await nextFrame(); }
+      await nextFrame(count);
+      if (ms > restAfterMs) { await nextFrame(count); await nextFrame(count); }
       start = now();
     }
   }

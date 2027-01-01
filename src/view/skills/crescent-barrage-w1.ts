@@ -707,7 +707,10 @@ export class CrescentBarrageW1 {
       if (this.disposed) { for (const map of [...Object.values(maps), rimStar]) map.dispose(); return; }
       this.kit = { maps, rimStar, shapes: bladeShapes() };
       const casts = Array.from({ length: CRESCENT_W1_CASTS }, (_, i) => new CastView(host, this.kit!, i));
-      for (const cast of casts) await host.warm?.(cast.root, cast === casts[0] ? [...Object.values(maps), rimStar] : []);
+      for (const cast of casts) {
+        if (this.disposed) break;
+        await host.warm?.(cast.root, cast === casts[0] ? [...Object.values(maps), rimStar] : []);
+      }
       if (!this.disposed) this.casts = casts; else for (const cast of casts) cast.dispose();
     });
   }

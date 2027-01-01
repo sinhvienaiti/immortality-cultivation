@@ -211,7 +211,8 @@ function apply(world: World, decision: PaceDecision): void {
     case "elite": {
       let cost = 0;
       const stageW = world.stage.waves.reduce((sum, wave) => sum + waveW100(wave, DATA_WEIGHTS), 0);
-      const candidates = world.spawn.pending.filter((entry) => entry.wave === world.waves.index && !entry.summoned && entry.group.cluster !== true && entry.group.general !== true);
+      // Keep the teaching roster fixed, including the marked wolf.
+      const candidates = world.stage.battle ? [] : world.spawn.pending.filter((entry) => entry.wave === world.waves.index && !entry.summoned && entry.group.cluster !== true && entry.group.general !== true);
       const target = decision.dir > 0 ? candidates.find((entry) => !entry.group.elite) : candidates.find((entry) => entry.group.elite);
       if (target) {
         const beforeW = groupW100(target.group, DATA_WEIGHTS);

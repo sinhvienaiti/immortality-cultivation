@@ -75,23 +75,16 @@ describe("593 single typing motion policy", () => {
     expect(sprites.halo(0, 208, true).opacity).toBe(0);
   });
 
-  it("settles idle float and cursor slide without teleporting, including a reversal", () => {
+  it("settles the cursor slide without teleporting, including a reversal", () => {
     const clock = new TypingHintClock(), idle = new WordIdleHints();
     clock.frame(0, false); idle.sync("river", 0, true, clock); idle.cursor(8, clock, false);
     clock.frame(900, false);
-    const y = idle.idleY(clock, false);
     idle.cursor(24, clock, false);
     clock.frame(920, false);
     const cursor = idle.cursor(24, clock, false);
     expect(idle.cursor(24, clock, true)).toEqual(cursor);
-    const float = idle.idleY(clock, true);
-    expect(float).toBeCloseTo(idle.idleY(clock, false));
-    expect(y).toBeCloseTo(1.5);
-    idle.idleY(clock, true);
     clock.frame(1100, false);
-    expect(idle.idleY(clock, true)).toBe(0);
     expect(idle.cursor(24, clock, true)).toMatchObject({ x: 24, y: 0 });
-    expect(idle.idleY(clock, false)).toBe(0);
   });
 
   it("freezes a departing word at its current pose and fades there instead of returning to its origin", () => {

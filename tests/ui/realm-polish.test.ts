@@ -83,7 +83,7 @@ describe("607: realm geometry and overlay lifecycle", () => {
     const l = layoutCutin(1920, 1080);
     expect(l.badge.x).toBeGreaterThan(960); expect(l.badge.y).toBeGreaterThan(540);
     expect(style(host.find(n => n.dataset.role === "cutin")!).backgroundColor).toBe("var(--th-cutin-veil-long)");
-    expect(THEMES.lacquer["--th-cutin-veil-long"]).toBe("rgba(5, 19, 26, 0.6)");
+    expect(THEMES.moonlight["--th-cutin-veil-long"]).toBe("rgba(5, 19, 26, 0.6)");
     expect(CUTIN_Z).toBeGreaterThan(REALM_Z); expect(CUTIN_Z).toBeGreaterThan(30);
     ui.frame(5000); expect(doc.body.dataset.realm).toBeUndefined();
   });

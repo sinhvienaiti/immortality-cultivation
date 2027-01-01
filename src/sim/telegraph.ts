@@ -174,6 +174,10 @@ function finish(world: World, t: ActiveTelegraph): void {
 export function cancelTelegraph(world: World, id: number): void {
   const t = findTelegraph(world, id);
   if (t === null) return;
+  if (t.committed) {
+    if (world.tick >= t.strikeTick) strikeTelegraph(world, t);
+    return;
+  }
   t.cancelled = true;
   finish(world, t);
   emit(world, eventBody("cancel", t, telegraphDef(t.def)));

@@ -163,15 +163,17 @@ describe("T8 trial hand and unchanged slots", () => {
     expect(rebuild(run.header,run.log!,run.endTick,false).hashes()).toEqual({world:run.checkpoints.at(-1)!.world,local:run.checkpoints.at(-1)!.local});
   });
 
-  it("retains option keys and pins the deliberate xa90 header/results when options are absent", () => {
+  it("retains option keys and pins the deliberate xa90 header/results when options are absent", async () => {
     const saved=JSON.parse(readFileSync(new URL("./fixtures/xa52-slots.json",import.meta.url),"utf8"));
-    expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(matrix(2).filter(o=>o.preset==="balanced").length);
+    const balanced = matrix(2).filter(o => o.preset === "balanced");
+    expect(saved.complete).toBe(true); expect(saved.runs).toHaveLength(balanced.length);
     expect(key(base)).toBe("lac-kiem-tran:balanced:standard:stand:greedy-damage:1");
     expect(key({...base,skillMode:undefined,botAsHuman:undefined,seats:undefined})).toBe(key(base));
     expect(new Set([base,{...base,skillMode:"talisman" as const},{...base,botAsHuman:true},{...base,seats:2 as const}].map(key)).size).toBe(4);
     const signature=createHash("sha256").update(JSON.stringify(matrix().map(survivalHeader))).digest("hex");
     expect(signature).toBe(saved.headerSignature);
-    for(const o of matrix(2).filter(o=>o.preset==="balanced")){
+    for (const o of balanced) {
+      await new Promise<void>(resolve => setImmediate(resolve));
       const expected=saved.runs.find((r:SurvivalRun)=>key(r)===key(o));
       const actual=runSurvival(o);
       for(const field of ["seed","outcome","endTick","damage","checkpoints"] as const) expect(actual[field]).toEqual(expected[field]);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Projector, ScreenPoint } from "../../src/app/contracts";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { chooseSpot, overlapArea, publishZones, quyetBand, screenZones, segmentInside, spotCost, viewInsets, zonesFor, type Rect, type ScreenZones } from "../../src/ui/screen-zones";
+import { uiScale } from "../../src/kit/ui/tokens";
 import { fitCamera, projectPoint } from "../../src/view/renderer";
 import { fieldLandmarks } from "../../src/ui/coverage";
 
@@ -57,7 +58,14 @@ describe("fixed DOM zones", () => {
         // Status stays at the top edge; the shop is a separate right drawer.
         expect(hud!.x).toBeLessThan(width / 4);
         expect(hud!.y + hud!.h).toBeLessThanOrEqual(quyet.y);
-        expect(hud!.y + hud!.h).toBeLessThanOrEqual(144);
+        const factor = Math.max(1, uiScale(width, height));
+        expect(hud!.y + hud!.h).toBeLessThanOrEqual(144 * factor);
+        expect(top!.w).toBe(360 * factor);
+        expect(hud!.w).toBe(top!.w);
+        expect(hud!.y).toBe(64 * factor);
+        expect(shop!.y).toBe(68 * factor);
+        expect(card!.y).toBe(184 * factor);
+        expect(viewInsets(width, height, scale).top).toBe(64);
         expect(shop!.x).toBeGreaterThan(width / 2);
       }
     }
@@ -148,7 +156,7 @@ it.each([[1280,720,100,582,800],[1280,720,150,563,805],[1920,1080,100,910,1258],
       const drawer=rectOf(zones.find(z=>z.id==="shop")!);
       expect(drawer.y+drawer.h).toBeCloseTo(top-8);
       expect(pos.center+112).toBeLessThan(drawer.x);
-      const spots=waveCardSpots(width,top,340*ui,230*ui,[drawer],184);
+      const spots=waveCardSpots(width,top,340*ui,230*ui,[drawer],zones.find(z=>z.id==="owned-cards")!.y);
       expect(spots.length).toBeGreaterThan(0);
       for(const spot of spots) {
         expect(spot.y+spot.h).toBeLessThanOrEqual(top-8);

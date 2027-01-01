@@ -1,4 +1,9 @@
-import { applyDevCommand } from "./dev-commands";
+import { stepFilms } from "./skill-films";
+import { stepHabits } from "./habits";
+import { createRunEvents, chooseRunEvent, stepRunEvents, eventKill } from "./run-events";
+import { checkActivity } from "../content/match-rules";
+import { createFeel, stepQuiet, campPick } from "./feel";
+import { applyDevCommand, scenarios } from "./dev-commands";
 // Source: games/dragon-hold/src/sim/world.ts @06cd4e6 (adapted: canon §23 world with every lane's state, M0A_PLAN §3.2 step order, the local layer and runLog from the replay header)
 /**
  * The Tu Tiên Thủ Ải world and its fixed 60 Hz step (canon §23, M0A_PLAN §3.2).
@@ -23,6 +28,7 @@ import { applyDevCommand } from "./dev-commands";
  * Owner: Lane 2.
  */
 import { STAGES } from "../content/data/stage-m0a";
+import { checkSkillSet } from "../content/data/skill-registry";
 import { DEATH_TIER, PLAYER, SURVIVAL, gPm as gPmOf, matchMode } from "../content/rules";
 import type { BeastRef, BeastState, LocalInput, LocalState, Phase, PointU, ReplayEntry, ReplayHeader, SeatState, SimCommand, StageDef, World, WorldInit } from "../content/types";
 import { createRng } from "../kit/platform/rng";
@@ -33,6 +39,7 @@ import { initStillMind, stepStillMind } from "./still-mind";
 import { createBossState, stepBoss } from "./boss";
 import { OPEN_FRONT_BOSS } from "../content/data/boss";
 import { applyCard, createCardsState } from "./cards";
+import { clearPattern, createProgress, pathSummary } from "./cultivation";
 import { clearUltimate, createCastsState, releaseUltimate, stepCasts } from "./cast";
 import { applyAuto, onBeastKilled as combatOnKill, stepAutoHits } from "./combat";
 import { createConsumablesState, stepConsumables, useConsumable } from "./consumables";
@@ -47,17 +54,26 @@ import { applyPaceUpdate } from "./pace";
 import { stepPosture } from "./posture";
 import { stepBeastAttacks } from "./pressure";
 import { createShareLedger } from "./shares";
+import { stockCommand } from "./shop-ranks";
 import { buy, createShopState, place, sell, upgrade } from "./shop";
 import { createSkillsState, stepSkills } from "./skills";
+import { stepFoes } from "./foes";
 import { createSpawnState, stepSpawn } from "./spawn";
 import { createTelegraphsState } from "./telegraph";
 import { cancelCrescents } from "./crescent-barrage";
 import { cancelFrostLances } from "./frost-lance";
+import { cancelForge, stepForgePressure } from "./forge";
+import { cancelMirrors } from "./mirror";
+import { cancelVanKiem } from "./van-kiem";
 import { cancelAegis } from "./sword-aegis";
 import { createTalismansState, onTalismanKill, stepTalismans } from "./talismans";
 import { acceptTrialResult, closeRealm, copyTrialResult, isClosingTick, openPendingRealms } from "./realm";
+import { stepBellWalls, strikeBell } from "./bell-wall";
 import { createWardsState, stepWards, useWard } from "./wards";
 import { checkWaves, continueBreak, createWaveState, onBeastGone as wavesOnGone, openPrep, startMatch, stepWaves } from "./waves";
+import { editGolden, typeGolden, startGoldenClock } from "./golden";
+import { createSoulSeat, groundSouls } from "./souls";
+import { castTestSkill, castSoul } from "./cast";
 import { setLearnMeaning, createWordsState, onBeastGone as wordsOnGone, onLearnAhead, onSeatDown, releaseLock, stepWords, typeBackspace, typeKey } from "./words";
 
 /** Keys hashWorld skips: static config, wall clock, events (M0A_PLAN §3.1). */
@@ -67,14 +83,26 @@ const SLOT4_IDS: ReadonlySet<string> = new Set(["lac-kiem-tran", "nguyet-nhan-li
 
 /** A new world at tick 0 from the stage, the seed and the replay header (canon §23.2), in prep. */
 export function createWorld(stage: StageDef, seed: number, header: ReplayHeader): World {
+  checkActivity(header);
   if (header.arena && header.mode !== "survival") throw new Error("match: arena " + header.arena + " needs survival");
   if (header.arena && stage.arena !== header.arena) stage = { ...stage, arena: header.arena };
   // The open-field front assault ends on its own boss (OPEN_FRONT_BOSS); world.stage carries it for every reader.
-  if (header.mode === "survival" && header.arena === "open" && header.spawn !== "ring" && stage.boss !== null && stage.boss !== OPEN_FRONT_BOSS.boss) {
+  if (header.mode === "survival" && header.arena === "open" && header.spawn !== "ring" && !stage.battle && stage.boss !== null && stage.boss !== OPEN_FRONT_BOSS.boss) {
     stage = { ...stage, boss: OPEN_FRONT_BOSS.boss };
   }
+  if (header.activity?.id === "king-hunt" && stage.boss !== STAGES[header.stageId]!.boss) throw new Error("hunt: wrong king");
   if (header.stageId !== stage.id) throw new Error("world: header names stage " + header.stageId + ", got " + stage.id);
   if (header.seats.length === 0) throw new Error("world: the header has no seat");
+  if (header.path !== undefined && (header.skillMode === "talisman" || (header.path !== "sword" && header.path !== "sigil"))) {
+    throw new Error("world: sword and sigil require a slot match");
+  }
+  const skills = header.loadout.skills;
+  if (skills !== undefined) {
+    if (!checkSkillSet(skills)) throw new Error("world: loadout.skills needs four different skills, got " + JSON.stringify(skills));
+    if (header.loadout.slot4 !== undefined) throw new Error("world: loadout has both skills and slot4");
+    if (header.skillMode === "talisman") throw new Error("world: loadout.skills does not go with talismans");
+    if (header.swordKey2 !== undefined) throw new Error("world: loadout.skills does not go with swordKey2");
+  }
   const realm = stage.realm;
   const g = gPmOf(realm);
   const rng = createRng(seed >>> 0);
@@ -85,9 +113,11 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     profile: { e: row.profile.e, a: row.profile.a, cv: row.profile.cv },
     kPm: row.kPm,
     loadout: {
+      ...(header.souls ? { auto: "phi-kiem" as const } : {}),
       guard: header.loadout.guard,
       tamPhap: header.loadout.tamPhap,
       ...(header.loadout.slot4 !== undefined ? { slot4: header.loadout.slot4 } : {}),
+      ...(skills !== undefined ? { skills: [skills[0], skills[1], skills[2], skills[3]] as const } : {}),
     },
     chanNguyenPm: 0,
     downUntil: -1,
@@ -95,6 +125,9 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     lastResolvedTick: -1,
   }));
   const world: World = {
+    ...(header.souls ? { souls: seats.map(s => createSoulSeat(s.profile.e, header.wordChain)) } : {}),
+    ...(header.runEvents ? { runEvents: createRunEvents(header.runEvents) } : {}),
+    ...(header.feel && skills && seats.length === 1 ? { feel: createFeel(header.feel) } : {}),
     stage,
     header,
     ...(header.arena ? { arena: header.arena } : {}),
@@ -116,6 +149,7 @@ export function createWorld(stage: StageDef, seed: number, header: ReplayHeader)
     director: createDirectorState(init),
     words: createWordsState(init),
     casts: createCastsState(init),
+    ...(header.path ? { cultivation: seats.map(createProgress) } : {}),
     skills: createSkillsState(init),
     wards: createWardsState(init),
     formation: createFormationState(init),
@@ -171,7 +205,7 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
       closeRealm(world);
       for (const command of commands) {
         if (command.type === "trial-result") continue;
-        if (command.type === "card-shield" || command.type === "hero-hp-band" || command.type === "auto" || command.type === "down" || command.type === "ward-use") applyCommand(world, command);
+        if (command.type === "card-shield" || command.type === "hero-hp-band" || command.type === "auto" || command.type === "down" || command.type === "ward-use" || command.type === "bell-hit") applyCommand(world, command);
         else rejected(world, command, "realm");
       }
     } else for (const command of commands) applyCommand(world, command);
@@ -179,6 +213,8 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
     if (!world.cardOffer) stepWords(world);
     stepWaves(world);
     stepSpawn(world);
+    if (world.skills.forge?.length) stepForgePressure(world);
+    if (world.header.foes === 2) stepFoes(world);
     stepDirector(world);
     stepBeasts(world);
     stepCasts(world);
@@ -190,41 +226,58 @@ export function step(world: World, commands: readonly SimCommand[] = []): void {
     stepMechanisms(world);
     stepBeastAttacks(world);
     stepBoss(world);
+    stepBellWalls(world);
     stepPosture(world);
     stepFormation(world);
     stepEconomy(world);
     const endedBefore = world.waves.endedThrough;
     stepTalismans(world);
     cleanup(world);
+    if (world.runEvents) stepRunEvents(world);
+    if (world.header.habits === 1) stepHabits(world);
+    if (world.feel) stepQuiet(world);
     if (finished(world.phase)) {
       cancelCrescents(world);
       cancelAegis(world);
       cancelFrostLances(world);
+      cancelVanKiem(world);
+      cancelForge(world);
+      cancelMirrors(world);
       world.skills.zones.length = 0;
       const strikes = world.skills.strikes;
       for (let i = strikes.length - 1; i >= 0; i--) if (strikes[i]!.kind === "line") strikes.splice(i, 1);
     }
     if (world.talismans) world.talismans.strikeSnapshot = {};
     if (world.waves.endedThrough !== endedBefore || finished(world.phase)) {
-      for (let seat = 0; seat < world.seats.length; seat += 1) clearUltimate(world, seat);
+      for (let seat = 0; seat < world.seats.length; seat += 1) {
+        clearPattern(world, seat, "phase");
+        clearUltimate(world, seat);
+        const summary = finished(world.phase) && pathSummary(world, seat);
+        if (summary) emit(world, { type: "path-summary", seat, summary });
+      }
     }
   }
   if (!finished(world.phase)) openPendingRealms(world);
   world.events.endTick?.();
+  stepFilms(world);
   world.tick += 1;
 }
 
 /** Kill consequences in a fixed order, frees slots, then defeat, wave end, lull and victory. */
 function cleanup(world: World): void {
+  let drops: BeastState[] | undefined;
   const store = world.beasts;
   for (const beast of store.list) {
     if (beast.alive || beast.freed) continue;
     beast.freed = true;
     const killed = beast.killedBy !== null;
-    wordsOnGone(world, beast);
+    if (world.souls) drops ??= [];
+    wordsOnGone(world, beast, drops);
     if (killed) {
       combatOnKill(world, beast);
+      const before = world.stats.linhSaEarned;
       economyOnKill(world, beast);
+      if (world.runEvents?.active) eventKill(world, beast, world.stats.linhSaEarned - before);
       onTalismanKill(world, beast);
       directorOnKill(world, beast);
     }
@@ -246,6 +299,8 @@ function cleanup(world: World): void {
     store.free.push(beast.slot);
     store.live -= 1;
   }
+  // Resolve all freed Seal places first. Pool slot order is unrelated to spawn serial.
+  if (drops) for (const beast of drops.sort((a, b) => b.serial - a.serial)) groundSouls(world, beast);
   if (world.survival?.heroDown) {
     world.phase = "defeat";
     world.phaseEndsAt = -1;
@@ -282,7 +337,7 @@ export function applyCommand(world: World, command: SimCommand): void {
     setLearnMeaning(world, command.seat, command.enabled);
     return;
   }
-  if (applyDevCommand(world, command)) return;
+  if (scenarios && applyDevCommand(world, command)) return;
   if (command.type === "talisman-open") {
     if (world.talismans) rejected(world, command, "internal-only");
     return;
@@ -299,13 +354,21 @@ export function applyCommand(world: World, command: SimCommand): void {
     rejected(world, command, "seat");
     return;
   }
+  if (scenarios && command.type === "test-cast") {
+    if (world.cardOffer) return rejected(world, command, "card-offer");
+    return castTestSkill(world, command.seat);
+  }
   if (world.cardOffer) {
     switch (command.type) {
       case "key":
+      case "golden-space":
       case "backspace":
       case "release":
       case "ultimate":
+      case "soul-cast":
       case "continue":
+      case "shop-hold":
+      case "shop-roll":
       case "buy":
       case "place":
       case "upgrade":
@@ -315,14 +378,28 @@ export function applyCommand(world: World, command: SimCommand): void {
     }
   }
   switch (command.type) {
+    case "run-event":
+      if (!chooseRunEvent(world, command)) rejected(world, command, "event-choice");
+      return;
     case "hero-hp-band":
+      if (world.runEvents && (command.band === 0 || command.band === 1 || command.band === 2)) world.runEvents.hpBand = command.band;
       if (world.talismans && (command.band === 0 || command.band === 1 || command.band === 2)) world.talismans.hpBand[command.seat] = command.band;
       return;
     case "card-shield":
       if (world.cards && command.seat === 0) world.cards.counters.shield = command.active ? 1 : 0;
       return;
-    case "card":
-      return applyCard(world, command);
+    case "camp":
+      if (!campPick(world, command)) rejected(world, command, "phase");
+      return;
+    case "card": {
+      const hadOffer = !!world.cardOffer;
+      applyCard(world, command);
+      if (world.runEvents && hadOffer && !world.cardOffer && world.phase === "break") {
+        world.runEvents.cardWave = world.waves.index;
+        stepRunEvents(world);
+      }
+      return;
+    }
     case "key":
       world.wall.lastKeyMs[command.seat] = command.ms;
       if (world.talismans) {
@@ -333,14 +410,29 @@ export function applyCommand(world: World, command: SimCommand): void {
         if (index >= 0 && slot?.state === "held" && world.stats.words > before && !world.talismans.slot1Seen.includes(index)) world.talismans.slot1Seen.push(index);
         return;
       }
-      return typeKey(world, command);
+      if (world.souls && typeGolden(world, command.seat, command.letter)) return;
+      typeKey(world, command);
+      if (world.souls) startGoldenClock(world, command.seat);
+      return;
+    case "golden-space":
+      if (world.souls) typeGolden(world, command.seat, " ");
+      return;
+    case "soul-cast":
+      return castSoul(world, command);
     case "ultimate":
       return releaseUltimate(world, command);
     case "backspace":
-      return typeBackspace(world, command.seat);
+      if (world.souls && editGolden(world, command.seat, false)) return;
+      typeBackspace(world, command.seat, command.ms);
+      if (world.souls) startGoldenClock(world, command.seat);
+      return;
     case "release":
-      directorOnRelease(world);
-      return releaseLock(world, command.seat);
+      if (world.souls && editGolden(world, command.seat, true)) return;
+      // Escape can also just cancel pending carry before opening the pause menu.
+      if (!world.words.carry || world.words.seats[command.seat]!.locked >= 0) directorOnRelease(world);
+      releaseLock(world, command.seat, true);
+      if (world.souls) startGoldenClock(world, command.seat);
+      return;
     case "soft-target": {
       // Left click on a beast keeps it as the soft target until it dies or a click on the ground (canon §5.1).
       const seat = world.seats[command.seat]!;
@@ -356,14 +448,23 @@ export function applyCommand(world: World, command: SimCommand): void {
       }
       const seat = world.seats[command.seat]!;
       if (seat.downUntil > world.tick) return rejected(world, command, "down");
-      seat.downUntil = world.tick + msToTicks(PLAYER.downMs);
+      // Survival locals never get up (local/down.ts). Keep their seats down too,
+      // even when the second hero outlives the first by more than PLAYER.downMs.
+      seat.downUntil = world.survival ? Number.MAX_SAFE_INTEGER : world.tick + msToTicks(PLAYER.downMs);
+      if (world.survival && world.seats.every(s => s.downUntil > world.tick)) world.survival.heroDown = true;
       onSeatDown(world, command.seat);
       return applyDown(world, command);
     }
     case "ward-use":
       return useWard(world, command);
+    case "bell-hit":
+      strikeBell(world, command.seat, command.hp);
+      return;
     case "consumable":
       return useConsumable(world, command);
+    case "shop-hold":
+    case "shop-roll":
+      return stockCommand(world, command);
     case "buy":
       return buy(world, command);
     case "place":
@@ -373,12 +474,20 @@ export function applyCommand(world: World, command: SimCommand): void {
     case "sell":
       return sell(world, command);
     case "loadout": {
+      if (world.header.activity?.id === "hidden-paths" || world.header.activity?.id === "daily-trial" || world.header.activity?.id === "king-hunt") return rejected(world, command, "skills");
       if (world.phase !== "prep") return rejected(world, command, "phase");
+      // Four-slot matches change `skills`, older ones `slot4`; the header says which, so a replay never mixes them.
+      if (command.auto !== undefined && (!world.souls || command.auto !== "phi-kiem")) return rejected(world, command, "auto");
+      const fourSkills = world.header.loadout.skills !== undefined;
+      if (command.skills !== undefined && (!fourSkills || !checkSkillSet(command.skills))) return rejected(world, command, "skills");
+      if (command.slot4 !== undefined && fourSkills) return rejected(world, command, "skills");
       if (command.slot4 !== undefined && !SLOT4_IDS.has(command.slot4)) return rejected(world, command, "slot4");
       const seat = world.seats[command.seat]!;
       // Guard/tamPhap-only commands keep the prep choice without adding a default key.
       const slot4 = command.slot4 !== undefined ? command.slot4 : seat.loadout.slot4;
-      seat.loadout = { guard: command.guard, tamPhap: command.tamPhap, ...(slot4 !== undefined ? { slot4 } : {}) };
+      const skills = command.skills ?? seat.loadout.skills;
+      seat.loadout = { ...(world.souls ? { auto: "phi-kiem" as const } : {}), guard: command.guard, tamPhap: command.tamPhap, ...(slot4 !== undefined ? { slot4 } : {}),
+        ...(skills !== undefined ? { skills: [skills[0], skills[1], skills[2], skills[3]] as const } : {}) };
       return;
     }
     case "start":

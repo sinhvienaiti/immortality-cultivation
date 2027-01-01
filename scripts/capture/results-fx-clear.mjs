@@ -52,7 +52,7 @@ const wait = async expression => {
 
 const input = process.env.XA144_AUTO === "1" ? {
   async *[Symbol.asyncIterator]() {
-    yield JSON.stringify({ method: "Page.navigate", params: { url: "http://127.0.0.1:3198/?debug=1&q=medium&wpm=60&seed=116&review=0&speech=0" } });
+    yield JSON.stringify({ method: "Page.navigate", params: { url: "http://127.0.0.1:3198/?mode=heart&debug=1&q=medium&wpm=60&seed=116&review=0&speech=0" } });
     yield JSON.stringify({ measureXa144: true });
     yield JSON.stringify({ close: true });
   },
@@ -100,7 +100,7 @@ try {
           console.log(JSON.stringify({ progress: { cast, index, draw: [row.drawBefore, row.drawHalf, row.drawTwo], presence: row.active.presence, liveHalf: Object.values(row.half).map(p => p.live) } }));
           if (cast && (row.drawHalf !== rows[0].drawHalf || row.drawTwo !== rows[0].drawTwo)) throw Error("xa145 draw mismatch: stop and inspect draw owners in this browser");
         }
-        await send("Page.navigate", { url: "http://127.0.0.1:3198/?debug=1&q=medium&wpm=60&seed=116&review=0&speech=0&boss=taotie" });
+        await send("Page.navigate", { url: "http://127.0.0.1:3198/?mode=heart&debug=1&q=medium&wpm=60&seed=116&review=0&speech=0&boss=taotie" });
         await sleep(1000); await wait("window.__ic?.ready");
         await evaluate(fixture.source.replaceAll('"vuong-vo"', '"taotie"').replace('await sleep(250)', 'await sleep(5000)'));
         await evaluate("setupCase(true)"); await wait("runs.at(-1).two");
@@ -136,7 +136,7 @@ try {
         await writeFile(join(out, "pool-counts.json"), JSON.stringify({ ticket, runs, clean: rows.filter(r => !r.cast) }, null, 2));
         await writeFile(join(out, "replays.json"), JSON.stringify({ ticket, idle: rows.filter(r => !r.cast).map(r => r.drawTwo), runs: runs.map(r => ({ replay:r.index, drawCalls:[r.drawBefore,r.drawHalf,r.drawTwo], before:r.before, after:r.two })) }, null, 2));
         if (cmd.measureXa144) {
-          await send("Page.navigate", { url: "http://127.0.0.1:3198/?debug=1&q=medium&wpm=60&seed=116&review=0&speech=0&boss=taotie" });
+          await send("Page.navigate", { url: "http://127.0.0.1:3198/?mode=heart&debug=1&q=medium&wpm=60&seed=116&review=0&speech=0&boss=taotie" });
           await sleep(1000); await wait("window.__ic?.ready");
           const source = fixture.source.replaceAll('"vuong-vo"', '"taotie"').replace('await sleep(250)', 'await sleep(5000)');
           await evaluate(source); await evaluate("setupCase(true)"); await wait("runs.at(-1).two");

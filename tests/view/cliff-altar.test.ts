@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { OPEN_CLOUD_BACKGROUND } from "../../src/view/cliff-altar";
+import { OPEN_ENCLOSURE_ENABLED } from "../../src/view/open-ground";
 import { createGround } from "../../src/view/ground";
 import { createStageView } from "../../src/view/stage";
 import { type Renderer3D } from "../../src/view/renderer";
@@ -17,7 +18,8 @@ describe("647 disabled cliff altar", () => {
       expect(ground.getObjectByName(name)).toBeUndefined();
     }
     expect(ground.getObjectByName("open-scatter")).toBeDefined();
-    expect(readFileSync("src/view/open-ground.ts", "utf8")).toContain("if (OPEN_ENCLOSURE_ENABLED) group.add(createCliffAltar(seed, loader))");
+    expect(OPEN_ENCLOSURE_ENABLED).toBe(false);
+    expect(readFileSync("src/view/open-ground.ts", "utf8")).toContain("if (OPEN_ENCLOSURE_ENABLED) group.add(createCliffAltar(seed,");
   });
 
   it("limits atmosphere to the open scene, including first-frame resolution, and restores it on disposal", () => {

@@ -174,7 +174,6 @@ export class KeyboardSoundChoices {
       button.setAttribute("role", "option");
       button.dataset.value = choice.value;
       button.textContent = choice.label;
-      button.title = choice.label;
       button.disabled = choice.disabled === true;
       button.tabIndex = -1;
       const note = choice.note ?? (choice.disabled ? "pending" : "");
@@ -184,6 +183,7 @@ export class KeyboardSoundChoices {
         small.textContent = note;
         button.append(" ", small);
       }
+      button.setAttribute("aria-label", button.textContent ?? choice.label);
       button.addEventListener("pointerdown", () => { this.pointerFocus = true; });
       button.addEventListener("pointerenter", (event) => {
         if (event.pointerType !== "mouse" || this.still(event)) return;
@@ -234,7 +234,6 @@ export class KeyboardSoundChoices {
         listen.dataset.listen = choice.value;
         listen.setAttribute("aria-label", `Listen to ${choice.label}`);
         listen.tabIndex = -1;
-        listen.title = `Listen to ${choice.label}`;
         // Touch must not start a focus/hover preview as well as the explicit one.
         listen.addEventListener("click", () => config.onPreview(choice, 0));
         listen.addEventListener("blur", () => { if (!this.destroyed) config.onStop(); });

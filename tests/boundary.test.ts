@@ -136,8 +136,17 @@ function isNameSlot(node: ts.Identifier): boolean {
   return ts.isQualifiedName(parent) && parent.right === node;
 }
 
+// Without escapes, a matching token must occur literally. Let TypeScript
+// handle all backslashes (including escaped identifiers and string keys).
+function mayMention(source: Source, names: ReadonlySet<string>): boolean {
+  if (source.text.includes("\\")) return true;
+  for (const name of names) if (source.text.includes(name)) return true;
+  return false;
+}
+
 /** Identifier uses (and `x.name` property accesses when `members` is set) whose text is in `names`; comments and strings never count. */
 function namesUsed(source: Source, names: ReadonlySet<string>, members = false): string[] {
+  if (!mayMention(source, names)) return [];
   const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const at = (node: ts.Node) => source.path + ":" + (file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
@@ -197,6 +206,7 @@ function declared(source: Source): Set<string> {
  * strings, object keys and declarations never count.
  */
 function storageUses(source: Source): string[] {
+  if (!mayMention(source, STORAGE_NAMES)) return [];
   const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const at = (node: ts.Node) => source.path + ":" + (file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
@@ -240,6 +250,9 @@ function viewLabImports(list: readonly Source[]): string[] {
 /** For each root, the synthesized-sound kit files its import chain reaches. */
 function soundSynthReached(roots: readonly Source[]): string[] {
   const bad: string[] = [];
+  // A clean union proves every root clean, even for cyclic imports.
+  // On violations keep the original per-root diagnostics.
+  if (![...reach(roots).values()].some(source => SOUND_SYNTH.includes(source.path))) return bad;
   for (const root of roots) {
     const reached = [...reach([root]).values()].map((source) => source.path).filter((path) => SOUND_SYNTH.includes(path));
     for (const path of reached) bad.push(root.path + " → " + path);

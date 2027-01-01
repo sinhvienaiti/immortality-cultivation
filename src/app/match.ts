@@ -16,6 +16,8 @@
  * `officialCheck` replays the last tail entry with Lane 2's runLog.
  * Owner: integration (LANES.md).
  */
+import { scenarios } from "../sim/dev-commands";
+import { createShortScore, createWaveScore } from "./short-score";
 import { STAGES } from "../content/data/stage-m0a";
 import { SIM, matchMode } from "../content/rules";
 import type { LocalInput, LocalState, Replay, ReplayEntry, ReplayHashes, ReplayHeader, SimCommand, SimCommandType, SimEvent, StageDef, TrialKeyRecord, World } from "../content/types";
@@ -25,7 +27,7 @@ import { applyCommand, createWorld, runLog, step } from "../sim/world";
 import { acceptTrialResult, copyTrialResult, isClosingTick } from "../sim/realm";
 
 /** Commands only the local layer makes; a rebuild lets its own local layer make them again. */
-export const LOCAL_COMMANDS: ReadonlySet<SimCommandType> = new Set<SimCommandType>(["auto", "down", "ward-use"]);
+export const LOCAL_COMMANDS: ReadonlySet<SimCommandType> = new Set<SimCommandType>(["auto", "down", "ward-use", "bell-hit"]);
 
 export interface MatchHashes {
   readonly world: string;
@@ -34,6 +36,8 @@ export interface MatchHashes {
 
 export interface MatchRunner {
   readonly header: ReplayHeader;
+  readonly pathScore?: ReturnType<typeof createWaveScore>;
+  readonly score?: ReturnType<typeof createShortScore>;
   readonly stage: StageDef;
   readonly world: World;
   readonly local: LocalState;
@@ -78,6 +82,8 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
   if (header.arena && stage.arena !== header.arena) stage = { ...stage, arena: header.arena };
   if (header.skillMode === "talisman" && header.mode !== "survival") throw new Error("match: skillMode talisman needs survival");
   const world = createWorld(stage, header.seed, header);
+  const pathScore = header.activity?.id === "hidden-paths" ? createWaveScore(stage.waves.length, header.seats[0]!.seat) : undefined;
+  const score = header.activity && header.activity.id !== "hidden-paths" && header.activity.id !== "king-hunt" ? createShortScore(header.activity, header.seats[0]!.seat) : undefined;
   const local = createLocal(header.seats[0]!.seat, stage, world.gPm, matchMode(header));
   const log: ReplayEntry[] = [];
   const tail: ReplayHashes[] = [];
@@ -113,6 +119,7 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
 
   return {
     header,
+    score, pathScore,
     stage,
     world,
     local,
@@ -135,7 +142,7 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
         log.push({ tick: world.tick, command: result });
         return true;
       }
-      const devCommand = command.type === "dev-grant-talisman" || command.type === "dev-next-trial" || command.type === "dev-summon-boss" || command.type === "dev-damage-boss";
+      const devCommand = scenarios && (command.type === "dev-grant-talisman" || command.type === "dev-next-trial" || command.type === "dev-summon-boss" || command.type === "dev-damage-boss");
       if (!devCommand && command.type !== "learn-meaning" && (world.talismans?.realm || (world.talismans && command.type === "talisman-open"))) return false;
       ensureLocal();
       applyCommand(world, command);
@@ -154,6 +161,8 @@ export function createMatchRunner(header: ReplayHeader, stage: StageDef = stageO
       const own = closing ? [...fresh.filter(c => c.type === "card-shield"), ...fresh.filter(c => c.type !== "card-shield")] : fresh;
       for (const command of own) log.push({ tick: at, command });
       step(world, closing ? [...held, ...own] : own);
+      score?.afterStep(world);
+      pathScore?.afterStep(world);
       held.length = 0;
       if (world.tick % SIM.hashEveryTicks === 0 || over()) mark();
     },
@@ -190,7 +199,9 @@ export function rebuild(header: ReplayHeader, log: readonly ReplayEntry[], until
     while (runner.world.tick < entry.tick && !runner.finished && !runner.paused) runner.tick();
     if (runner.world.tick < entry.tick) break;
     if ("local" in entry) runner.input(entry.local);
-    else if (!LOCAL_COMMANDS.has(entry.command.type) && !(runner.world.talismans && (entry.command.type === "card-shield" || entry.command.type === "hero-hp-band"))) runner.send(entry.command);
+    else if (!LOCAL_COMMANDS.has(entry.command.type)
+      && !(runner.world.runEvents && entry.command.type === "hero-hp-band")
+      && !(runner.world.talismans && (entry.command.type === "card-shield" || entry.command.type === "hero-hp-band"))) runner.send(entry.command);
   }
   while (runner.world.tick < untilTick && !runner.finished && !runner.paused) runner.tick();
   if (localStepped) runner.stepLocalNow();

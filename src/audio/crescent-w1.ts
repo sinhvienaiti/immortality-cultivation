@@ -36,8 +36,9 @@ const cue = (take: CrescentTake, gain: number, rate = 1, major = false): Crescen
 const take = (kind: "whoosh" | "qislash" | "flyby" | "flesh", n: number): CrescentTake => `${kind}-${n}` as CrescentTake;
 
 /** Seconds after the cast, the sweep they belong to, the sounds. Sweep k leaves at 0.85 (k + 1). */
+type CrescentMark = { readonly at: number; readonly shot: number; readonly cues: readonly CrescentCue[] };
 const GIANT = 5, launchAt = (shot: number): number => .85 * (shot + 1);
-export const CRESCENT_MARKS: readonly { readonly at: number; readonly shot: number; readonly cues: readonly CrescentCue[] }[] = [
+export const CRESCENT_MARKS: readonly CrescentMark[] = [
   ...[0, 1, 2, 3, 4].map(shot => ({ at: launchAt(shot) + .1, shot, cues: [cue(take("flyby", shot % 3 + 2), .42)] })),
   { at: launchAt(GIANT) - .5, shot: GIANT, cues: [cue("hum", .72, .92), cue("preverb", .63, 1.24)] },
   { at: launchAt(GIANT) + .1, shot: GIANT, cues: [cue("flyby-4", .76, .81)] },
@@ -47,6 +48,15 @@ export const CRESCENT_MARKS: readonly { readonly at: number; readonly shot: numb
   { at: 6.2, shot: GIANT, cues: [cue("shimmer", .3)] },
   { at: launchAt(GIANT) + 1.35, shot: GIANT, cues: [cue("fire-breath", .34, .7)] },
   { at: 6.7, shot: GIANT, cues: [cue("close-tail", .5)] },
+].sort((a, b) => a.at - b.at);
+
+/** x1 (23/12/2026): the giant comes .75 s later and its moon swells three times first. */
+const LATE = .75, SWELL = 1.35;
+export const FULLMOON_MARKS: readonly CrescentMark[] = [
+  ...CRESCENT_MARKS.filter(m => m.at !== launchAt(GIANT) - .5).map(m => m.shot === GIANT ? { ...m, at: m.at + LATE } : m),
+  { at: launchAt(GIANT) + LATE - SWELL, shot: GIANT, cues: [cue("hum", .72, .92), cue("preverb", .63, .86), cue("fire-breath", .7, .8)] },
+  ...[.30, .58, .84].map((k, i) => ({ at: launchAt(GIANT) + LATE - SWELL + k * (SWELL - 8 / 60), shot: GIANT, cues: [cue("fire-whoosh", .42 + .12 * i, .92 + .16 * i)] })),
+  { at: launchAt(GIANT) + LATE, shot: GIANT, cues: [cue("whoosh-4", .95, .62)] },
 ].sort((a, b) => a.at - b.at);
 
 const CHARGE = [cue("preverb", .45), cue("hum", .5, 1.15)];
@@ -61,6 +71,7 @@ interface CastSound { readonly castId: number; readonly castTick: number; next: 
 /** Follows this seat's casts and says what to play; the hooks own the mixer and the stops. */
 export class CrescentCues {
   private casts: CastSound[] = [];
+  constructor(private readonly marks: readonly CrescentMark[] = CRESCENT_MARKS) {}
   onEvent(e: Extract<SimEvent, { type: "skill-fx" }>): readonly CrescentCue[] {
     const c = e.crescent;
     if (!c) return [];
@@ -84,10 +95,10 @@ export class CrescentCues {
     const due: CrescentCue[] = [];
     for (const cast of this.casts) {
       const t = (tick - cast.castTick) / 60;
-      for (let mark = CRESCENT_MARKS[cast.next]; mark !== undefined && t >= mark.at; mark = CRESCENT_MARKS[++cast.next])
+      for (let mark = this.marks[cast.next]; mark !== undefined && t >= mark.at; mark = this.marks[++cast.next])
         if (!cast.cancelled.has(mark.shot)) due.push(...mark.cues);
     }
-    this.casts = this.casts.filter(cast => cast.next < CRESCENT_MARKS.length && tick >= cast.castTick);
+    this.casts = this.casts.filter(cast => cast.next < this.marks.length && tick >= cast.castTick);
     return due;
   }
   clear(): void { this.casts = []; }

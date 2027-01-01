@@ -8,7 +8,10 @@ const policy = () => ({
 
 export const REDUCED_VFX = {
   /** Ice Meteor Rain v13: its own `reduced` look (gain 0.6, 280 flakes); no shake, zoom or dimming, one short stop. */
-  iceMeteor: policy(), frostLance: policy(), formation: policy(), heroFormation: policy(), xiangliu: policy(),
+  iceMeteor: policy(),
+  /** Sword Ward v17 and Myriad Swords v13: their own `reduced` look (soft dimming kept, no shake, blur, refraction or camera move; stops <= 30 ms). */
+  swordGuard: policy(), vanKiem: policy(),
+  frostLance: policy(), formation: policy(), heroFormation: policy(), xiangliu: policy(),
   groundTalisman: policy(), hudPouch: policy(), snow: policy(),
 } as const;
 export type ReducedVfxSystem = keyof typeof REDUCED_VFX;

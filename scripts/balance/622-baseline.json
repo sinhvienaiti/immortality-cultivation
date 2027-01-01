@@ -1,0 +1,254 @@
+{
+  "rules": {
+    "beastHpPm": 1000,
+    "stillMind": {
+      "reductionPm": {
+        "balanced": [
+          0,
+          100,
+          200,
+          300
+        ],
+        "challenge": [
+          0,
+          250,
+          450,
+          600
+        ]
+      },
+      "firstTicks": 60,
+      "layerTicks": 90,
+      "typingTicks": 90,
+      "moveTicks": 18,
+      "graceTicks": 30,
+      "pulseTicks": {
+        "balanced": 360,
+        "challenge": 240
+      },
+      "pushRadiusMm": 2500,
+      "pushMm": 1500,
+      "dashJumpMm": 1500,
+      "dashTicks": 18,
+      "combinedReductionCapPm": 750
+    },
+    "slotCooldownPm": {
+      "2": 900,
+      "3": 900,
+      "4": 900
+    },
+    "tierSlot": {
+      "mortal": 2,
+      "spirit": 3,
+      "heaven": 4
+    },
+    "slotUpgrade": {
+      "heaven-sent": {
+        "damagePm": 250,
+        "sizePm": 150,
+        "cooldownPm": -120
+      },
+      "mastery": {
+        "damagePm": 180,
+        "sizePm": 100,
+        "cooldownPm": -80
+      },
+      "adept": {
+        "damagePm": 120,
+        "sizePm": 60,
+        "cooldownPm": -50
+      },
+      "novice": {
+        "damagePm": 60,
+        "sizePm": 30,
+        "cooldownPm": -25
+      }
+    },
+    "slotUpgradeCap": {
+      "damagePm": 600,
+      "sizePm": 350,
+      "cooldownPm": 300
+    },
+    "drop": {
+      "swarm": {
+        "chanceBps": 24,
+        "tierWeightsBps": {
+          "mortal": 8000,
+          "spirit": 2000,
+          "heaven": 0
+        }
+      },
+      "small": {
+        "chanceBps": 120,
+        "tierWeightsBps": {
+          "mortal": 7000,
+          "spirit": 2700,
+          "heaven": 300
+        }
+      },
+      "medium": {
+        "chanceBps": 320,
+        "tierWeightsBps": {
+          "mortal": 5500,
+          "spirit": 3800,
+          "heaven": 700
+        }
+      },
+      "elite": {
+        "chanceBps": 10000,
+        "tierWeightsBps": {
+          "mortal": 4000,
+          "spirit": 5000,
+          "heaven": 1000
+        }
+      },
+      "general": {
+        "chanceBps": 10000,
+        "tierWeightsBps": {
+          "mortal": 0,
+          "spirit": 7000,
+          "heaven": 3000
+        }
+      }
+    },
+    "bossDrops": [
+      {
+        "hpPm": 660,
+        "tier": "spirit"
+      },
+      {
+        "hpPm": 330,
+        "tier": "heaven"
+      }
+    ],
+    "pity": {
+      "maxHalfPoints": 400,
+      "cleanWordHalfPoints": 2,
+      "killHalfPoints": 1,
+      "resetOnDrop": "random-or-pity"
+    },
+    "lowHp": {
+      "guardBelowPm": 400,
+      "guardWeightMultiplier": 3,
+      "guaranteedGuardBelowPm": 250,
+      "guaranteedGuardsPerWave": 1
+    },
+    "ground": {
+      "max": 3,
+      "lifetimeMs": {
+        "mortal": 30000,
+        "spirit": 30000,
+        "heaven": 45000
+      },
+      "blinkMs": 5000
+    },
+    "pickup": {
+      "rangeMm": 2200,
+      "attractMm": 3500,
+      "attractMs": 250,
+      "autoMagnetMs": 1500,
+      "swapMinLifetimeMs": 10000
+    },
+    "pouch": {
+      "max": 3,
+      "heavenMax": 1,
+      "wordMinLetters": 3,
+      "wordMaxLetters": 5
+    },
+    "cooldown": {
+      "realmMs": 36000,
+      "quickMs": 12000
+    },
+    "trial": {
+      "scriptureWords": {
+        "mortal": [
+          5,
+          6
+        ],
+        "spirit": [
+          7,
+          8
+        ],
+        "heaven": [
+          9,
+          10
+        ]
+      },
+      "charsPerScriptureWord": 6,
+      "learnKindMultiplier": 2,
+      "readMs": 2000,
+      "thinkMsPerItem": 1500,
+      "limitPm": 1600,
+      "maxMs": 28000,
+      "slowBelowWpm": 25,
+      "slowScriptureCountPm": 600,
+      "minScriptureWords": 4,
+      "extraSlips": 1,
+      "truthAnchorFromLetters": 7,
+      "words": {
+        "sourceWeightsBps": {
+          "due": 5000,
+          "learning": 3500,
+          "known": 1500
+        },
+        "maxRepeats": 2,
+        "minRelationPairs": 20
+      }
+    },
+    "quick": {
+      "kinds": [
+        "question",
+        "truth"
+      ],
+      "count": 1,
+      "maxMs": 12000
+    },
+    "guard": {
+      "swordWardBlocks": {
+        "heaven-sent": 6,
+        "mastery": 5,
+        "adept": 4,
+        "novice": 3,
+        "backlash": 0
+      },
+      "radiantStepMm": {
+        "heaven-sent": 7000,
+        "mastery": 6000,
+        "adept": 5000,
+        "novice": 4000,
+        "backlash": 0
+      }
+    },
+    "damagePm": {
+      "cloudpiercer": 4000,
+      "sword-ward": 1000,
+      "radiant-step": 1000,
+      "swordfall-formation": 4000,
+      "crescent-barrage": 4000,
+      "celestial-sword-rain": 4000
+    },
+    "swordfallCapW100": 2000,
+    "celestialCapW100": 1400,
+    "aftermath": {
+      "invulnerableMs": 600,
+      "backlashSlowPm": 300,
+      "backlashSlowMs": 1500,
+      "backlashesBeforeDissolve": 2
+    },
+    "team": {
+      "waitExtraMs": 2000,
+      "backlashShareNumerator": 1,
+      "backlashShareDenominator": 2,
+      "backlashStrictMajority": true
+    }
+  },
+  "talisman": {
+    "headerSha256": "f3d64f581f841320c3b94dfc77fce9ccbd519a7c307c5b08a98b6a94f089212a",
+    "rulesHash": "a8ae78f4",
+    "tick600": {
+      "world": "779f3c28",
+      "local": "05039150"
+    }
+  },
+  "challengeResultSha256": "6e0ac0480be01863bb149a1716b7487c6513698c60b793d7b133a8bad4de56ff",
+  "challengeBaseline": "614b-baseline.json"
+}

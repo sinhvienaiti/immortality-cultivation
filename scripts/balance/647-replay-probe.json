@@ -1,0 +1,56 @@
+[
+  {
+    "seed": 10,
+    "general": true,
+    "boss": true,
+    "formation": false,
+    "outcome": "victory",
+    "endTick": 44514,
+    "slotUnlocks": [
+      {
+        "seat": 0,
+        "slot": 3,
+        "tick": 16892,
+        "wave": 3
+      }
+    ],
+    "typedBySlot": [
+      0,
+      18684,
+      12859,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "seed": 1,
+    "general": true,
+    "boss": true,
+    "formation": true,
+    "outcome": "victory",
+    "endTick": 42944,
+    "slotUnlocks": [
+      {
+        "seat": 0,
+        "slot": 4,
+        "tick": 23197,
+        "wave": 4
+      },
+      {
+        "seat": 0,
+        "slot": 3,
+        "tick": 32118,
+        "wave": 5
+      }
+    ],
+    "typedBySlot": [
+      0,
+      17774,
+      9729,
+      0,
+      4861,
+      0
+    ]
+  }
+]

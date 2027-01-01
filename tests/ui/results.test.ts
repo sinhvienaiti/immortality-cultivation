@@ -39,7 +39,7 @@ describe("Results", () => {
     const view = harvestView(endWorld(), 0, "victory", 3, { words: [word("lantern", { isNew: true }), word("stone", { errors: 1 }), word("moon")], book: [] });
     expect(view.title).toContain("Pass defended");
     expect(view.stars).toBe(3);
-    expect(view.rpg.map((line) => line.label)).toEqual(["Core remaining", "Waves held", "Beasts slain", "Beast Cores", "Gold left"]);
+    expect(view.rpg.map((line) => line.label)).toEqual(["Core remaining", "Waves won", "Beasts killed", "Beast Cores", "Gold left"]);
     expect(view.rpg.map((line) => line.value)).toEqual(["71%", "6 / 6", "451", "11", "230"]);
     expect(view.learning.map((line) => line.label)).toEqual(["Words typed", "Flash", "Perfect", "Good", "Fair", "Sloppy", "New words seen", "Mistyped words"]);
     expect(view.learning.map((line) => line.value)).toEqual(["128", "20", "61", "18", "22", "7", "1", "1"]);
@@ -67,7 +67,7 @@ describe("Results", () => {
       const view = harvestView(endWorld({ formation: { heart: 0, heartMax: 1000 }, waves: { endedThrough: 3 } }), 0, outcome, 0, null);
       expect(view.stars).toBe(0);
       expect(harvestView(endWorld({ phase: "defeat" }), 0, outcome, 0, null).rpg[3]).toEqual(view.rpg[3]);
-      expect(view.rpg[3]).toEqual({ key: "cores", label: "Beast Cores (keep " + THU_HACH.defeatKeepPct + "%)", value: "5" });
+      expect(view.rpg[3]).toEqual({ key: "cores", label: "Beast Cores (" + THU_HACH.defeatKeepPct + "%)", value: "5" });
       expect(view.rpg[1]!.value).toBe("3 / 6");
       expect(view.learning[0]).toEqual({ label: "Words typed", value: "128" });
     }
@@ -77,6 +77,7 @@ describe("Results", () => {
 
 /** Reuses the presenter DOM port, adding native-style event delivery for buttons. */
 class ButtonNode extends TestNode {
+  prepend(child: TestNode): void { this.insertBefore(child, this.children[0]!); }
   focused = false;
   focus(): void { this.focused = true; }
   animation?: { keys: Keyframe[]; options: KeyframeAnimationOptions; startTime: number; finish: () => void; cancel: () => void };
@@ -113,7 +114,7 @@ describe("Save replay", () => {
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(ButtonNode.prototype, "click");
     try {
-      const button = host.find(node => node.tag === "button" && node.textContent === "1 · Save replay") as ButtonNode;
+      const button = host.find(node => node.tag === "button" && node.getAttribute("aria-label") === "1 · Save replay") as ButtonNode;
       button.click();
       expect(create).toHaveBeenCalledTimes(1);
       expect(results.handleAction("item-1")).toBe(true);
@@ -163,8 +164,8 @@ it("offers two English footer buttons with the same replay and Menu callbacks", 
   const { host, results, onAgain, onMenu } = resultsFixture();
   try {
     const buttons = host.find(node => node.className === "ic-results__foot")!.children as ButtonNode[];
-    expect(buttons.map(button => [button.tag, button.textContent])).toEqual([
-      ["button", "Enter · Retry"], ["button", "Esc · Menu"],
+    expect(buttons.map(button => [button.tag, button.getAttribute("aria-label")])).toEqual([
+      ["button", "Enter · Play again"], ["button", "Esc · Menu"],
     ]);
     buttons[0]!.click();
     expect(onAgain).toHaveBeenCalledTimes(1);
@@ -241,10 +242,40 @@ function artFixture(search: string, outcome: "victory" | "defeat" | "retreat") {
   return { host, results, onAgain, onMenu };
 }
 
+it.each([1, 2, 3] as const)("renders %i full lotuses and clears them on defeat and retreat", stars => {
+  const { host, results } = resultsFixture({ reduced: () => true });
+  const rank = host.find(n => n.className === "ic-results__stars")!;
+  try {
+    for (const outcome of ["defeat", "retreat"] as const) {
+      results.onEvents!([{ tick: 1, type: "victory", stars }], endWorld());
+      results.frame(endWorld(), {} as FrameInfo);
+      expect(rank.getAttribute("role")).toBe("img");
+      expect(rank.getAttribute("aria-label")).toBe(`Stars: ${stars} of 3`);
+      expect(rank.children).toHaveLength(3);
+      rank.children.forEach((img, i) => {
+        const path = "/scenes/lotus-" + (i < stars ? "full" : "empty");
+        expect(img.tag).toBe("span");
+        expect(img.dataset.earned).toBe(String(i < stars));
+        expect(img.getAttribute("aria-hidden")).toBe("true");
+        expect(img.style.getPropertyValue("--mark")).toContain(path + ".webp");
+      });
+      expect(host.textContent).not.toMatch(/[★☆]/);
+      results.show(outcome);
+      results.frame(endWorld(), {} as FrameInfo);
+      expect(rank.hidden).toBe(true);
+      expect(rank.children).toHaveLength(0);
+      expect(host.textContent).not.toMatch(/[★☆]/);
+    }
+  } finally { results.dispose(); }
+});
+
 it.each(["", "?resultsArt=0"])("preserves the original DOM without the art flag (%s)", search => {
   const { host, results } = artFixture(search, "victory");
   try {
-    expect(host.all(node => node.tag === "img")).toHaveLength(2);
+    expect(host.all(node => node.className === "ic-results__icon")).toHaveLength(2);
+    expect(host.all(node => node.className === "ic-results__icon").map(icon => icon.style.getPropertyValue("--mark")))
+      .toEqual([expect.stringContaining("/scenes/beast-core.webp"), expect.stringContaining("/scenes/spirit-sand.webp")]);
+    expect(host.find(n => n.dataset.score === "true")?.textContent).toContain("Words typed");
     expect(host.find(node => node.classList.contains("ic-results--art"))).toBeUndefined();
     expect(host.find(node => node.tag === "h2")!.className).toBe("ic-results__title");
   } finally { results.dispose(); }
@@ -254,6 +285,7 @@ it.each(["victory", "defeat", "retreat"] as const)("wires gated %s artwork and r
   const { host, results, onAgain, onMenu } = artFixture("?debug=1&resultsArt=1", outcome);
   try {
     expect(host.find(node => node.classList.contains("ic-results--art"))).toBeDefined();
+    expect(host.find(n => n.className === "ic-results__stars")!.children).toHaveLength(outcome === "victory" ? 3 : 0);
     const look = outcome === "victory" ? "victory" : "defeat";
     expect(host.find(node => node.className === "ic-results__background")!.getAttribute("src")).toContain(`results-bg.v1-${look}.webp`);
     const banner = host.find(node => node.className === "ic-results__banner")!;
@@ -275,7 +307,7 @@ it.each(["victory", "defeat", "retreat"] as const)("wires gated %s artwork and r
   } finally { results.dispose(); }
 });
 
-/** xa134: Beasts slain, Beast Cores and Gold left count up over 900 ms with reward-tally-tick. */
+/** xa134: Beasts killed, Beast Cores and Gold left count up over 900 ms with reward-tally-tick. */
 describe("Results tally", () => {
   afterEach(() => { vi.useRealTimers(); });
 
@@ -365,13 +397,13 @@ describe("Results tally", () => {
 it("reads the current play and save keys on each result, keeping Esc fixed", () => {
   let map: Record<string, string> = {};
   const { host, results } = resultsFixture({ keymap: () => map, replay: () => null });
-  const labels = () => host.find(n => n.className === "ic-results__foot")!.children.map(n => n.textContent);
-  expect(labels()).toEqual(["Enter · Retry", "Esc · Menu", "1 · Save replay"]);
+  const labels = () => host.find(n => n.className === "ic-results__foot")!.children.map(n => n.getAttribute("aria-label"));
+  expect(labels()).toEqual(["Enter · Play again", "Esc · Menu", "1 · Save replay"]);
   results.hide();
   map = { enter: "Slash", "item-1": "Digit4" };
   results.show("defeat");
   results.frame(endWorld(), { local: { hp: 0, hpMax: 600 } } as FrameInfo);
-  expect(labels()).toEqual(["/ · Retry", "Esc · Menu", "4 · Save replay"]);
+  expect(labels()).toEqual(["/ · Play again", "Esc · Menu", "4 · Save replay"]);
   results.dispose();
 });
 
@@ -394,8 +426,8 @@ describe("Difficulty suggestion", () => {
   it.each([["relax", "Relax"], ["balanced", "Balanced"]] as const)("offers %s by button and Digit2", (preset, label) => {
     const onLower = vi.fn();
     const { host, results, onAgain } = resultsFixture({ suggestLower: () => preset, onLower });
-    expect(host.textContent).toContain(`Two defeats in a row. Try ${label}? (Difficulty in the pause menu)`);
-    const button = host.find(node => node.tag === "button" && node.textContent === `2 · Try ${label}`) as ButtonNode;
+    expect(host.textContent).toContain(`Lost twice? Try ${label} for an easier run.`);
+    const button = host.find(node => node.tag === "button" && node.getAttribute("aria-label") === `2 · Try ${label}`) as ButtonNode;
     expect(onLower).not.toHaveBeenCalled();
     button.click();
     expect(results.handleAction("item-2")).toBe(true);
@@ -413,7 +445,7 @@ describe("Difficulty suggestion", () => {
       results.show(outcome);
       results.frame(endWorld(), { local: { hp: 0, hpMax: 600 } } as FrameInfo);
       expect(host.textContent).not.toContain("Two defeats");
-      expect(host.textContent).not.toContain("2 · Try");
+      expect(host.all(n => n.getAttribute("aria-label")?.startsWith("2 · Try") ?? false)).toHaveLength(0);
       results.handleAction("item-2");
       expect(onLower).not.toHaveBeenCalled();
     }
@@ -433,7 +465,7 @@ describe("Results reveal", () => {
     const first=host.find(n=>n.className==="ic-results__foot")!.children[0] as ButtonNode;
     expect(host.all(n=>n.dataset.tier==="primary")).toEqual([first]);
     expect(first.focused).toBe(true);
-    expect(first.textContent.endsWith(kind==="victory"?"Play again":"Retry")).toBe(true);
+    expect(first.textContent.endsWith(kind==="retreat"?"Retry":"Play again")).toBe(true);
     results.skipReveal(); results.handleAction("enter");
     expect(onAgain).toHaveBeenCalledTimes(1);
     expect(onSound.mock.calls).toEqual([["ui-confirm"]]);
@@ -475,18 +507,30 @@ describe("Results reveal", () => {
     expect(vi.getTimerCount()).toBe(0);
     ui.dispose();
   });
-  it.each(["enter","escape","item-1","item-2",null] as const)("swallows only the first mapped press %s", action=>{
+  it.each(["enter","escape","item-1","item-2",null] as const)("accepts %s immediately after retreat and defeat", action=>{
     const replay=vi.fn(()=>null),onLower=vi.fn();
     const {results,host,onAgain,onMenu}=resultsFixture({replay,onLower,suggestLower:()=>"relax"});
+    expect(results.revealing).toBe(false);
+    expect(host.all(n=>n.classList.contains("is-waiting"))).toHaveLength(0);
+    // The lake fade is decorative. Shortcuts must reach the router.
+    results.show("retreat");
+    results.frame(endWorld(),{} as FrameInfo);
     for(const e of [{key:"Shift"},{key:"Control"},{key:"Alt"},{key:"Meta"},{key:"a",isComposing:true}]){
       expect(interceptReveal(results,e as KeyboardEvent,null,null)).toBe(false);
-      expect(results.revealing).toBe(true);
+      expect(results.revealing).toBe(false);
     }
-    expect(interceptReveal(results,{key:action??"F2"} as KeyboardEvent,action,null)).toBe(action!==null);
+    expect(results.revealing && interceptReveal(results,{key:action??"F2"} as KeyboardEvent,action,null)).toBe(false);
     expect(results.revealing).toBe(false);
     expect(host.all(n=>n.classList.contains("is-waiting"))).toHaveLength(0);
     const effects={enter:onAgain,escape:onMenu,"item-1":replay,"item-2":onLower};
     for(const fn of Object.values(effects))expect(fn).not.toHaveBeenCalled();
+    if (action) {
+      expect(results.handleAction(action)).toBe(true);
+      expect(effects[action]).toHaveBeenCalledTimes(action === "item-2" ? 0 : 1);
+      effects[action].mockClear();
+    }
+    results.show("defeat");
+    results.frame(endWorld(),{} as FrameInfo);
     if(action){ results.handleAction(action);expect(effects[action]).toHaveBeenCalledTimes(1); }
     results.dispose();
   });
@@ -514,10 +558,11 @@ it("finishes every pending card and tally on a mid-reveal click, with a single c
   } finally {results.dispose();vi.useRealTimers();}
 });
 
-it("cancels outstanding animations when hidden or disposed",()=>{
-  const {results,host}=resultsFixture();
+it.each(["victory", "defeat"] as const)("cancels %s animations when hidden or disposed",outcome=>{
+  const doc = new ButtonDocument(), host = doc.createElement("main");
+  const results = createResults(host as unknown as HTMLElement);
   for(const action of ["hide","dispose"] as const){
-    results.show("victory");
+    results.show(outcome);
     results.frame(endWorld(),{} as FrameInfo);
     const nodes=host.all(n=>!!(n as ButtonNode).animation) as ButtonNode[];
     results[action]();
@@ -525,4 +570,35 @@ it("cancels outstanding animations when hidden or disposed",()=>{
     expect(nodes.length).toBeGreaterThan(0);
     for(const n of nodes)expect(n.animation!.cancel).toHaveBeenCalledOnce();
   }
+});
+
+it.each(["victory", "defeat", "retreat"] as const)("shows Classic rewards and the longest chain in soul %s", outcome => {
+  const doc = new ButtonDocument(), host = doc.createElement("main");
+  const results = createResults(host as unknown as HTMLElement);
+  const w = endWorld({ header: { mode: "survival", souls: 1 }, souls: [{ chain: { longest: 12 } }] });
+  results.show(outcome);
+  results.frame(w, { local: { hp: 600, hpMax: 600 } } as FrameInfo);
+  expect(results.view?.stars).toBe(outcome === "victory" ? 3 : 0);
+  expect(results.view?.rpg.map(row => row.label)).toEqual(["Health remaining", "Waves won", "Beasts killed", expect.stringContaining("Beast Cores"), "Gold left"]);
+  expect(host.textContent).toContain("Beast Cores");
+  expect(host.find(node => node.className === "ic-results__stars")!.children).toHaveLength(outcome === "victory" ? 3 : 0);
+  expect(results.view?.longestChain).toBe(12);
+  results.dispose();
+});
+
+it("hides remapped caps without disabling actions or changing the results button order", () => {
+  const { host, results, onAgain } = resultsFixture({ keymap: () => ({ enter: "Slash" }), replay: () => null });
+  try {
+    const buttons = () => host.find(n => n.className === "ic-results__foot")!.children;
+    expect(buttons()[0]!.children.map(n => [n.tag,n.textContent])).toEqual([["kbd","/"],["span","Play again"]]);
+    host.ownerDocument.documentElement.dataset.keyHints = "off";
+    for (const outcome of ["victory","defeat","retreat"] as const) {
+      results.show(outcome);
+      results.frame(endWorld(), {} as FrameInfo);
+      expect(buttons().map(b => b.textContent)).toEqual([outcome === "retreat" ? "Retry" : "Play again", "Menu", "Save replay"]);
+      expect(host.all(n => n.tag === "kbd")).toHaveLength(0);
+      results.handleAction("enter");
+    }
+    expect(onAgain).toHaveBeenCalledTimes(3);
+  } finally { results.dispose(); }
 });

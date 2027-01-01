@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 import type { Grade, Preset } from "../../src/content/types";
 import { damageBeast, splitWord, wordDamage } from "../../src/sim/combat";
 import { resolveCast, stepSkills } from "../../src/sim/skills";
-import { addBeast, advance, castOf, makeWorld, setTamNhan } from "./combat-fixture";
+import { addBeast, advance, castOf, makeWorld, setTamNhan, THANH_THACH_AI } from "./combat-fixture";
 
 const PRESETS: readonly Preset[] = ["relax", "balanced", "challenge", "learn"];
+// Reuse the field cache across grades without sharing mutable match state.
+const stages = [THANH_THACH_AI, { ...THANH_THACH_AI, realm: 1 }] as const;
 const REALMS = [0, 1] as const;
 const NOT_SLOPPY: readonly Grade[] = ["flash", "perfect", "good", "ok"];
 
@@ -18,7 +20,7 @@ describe("kill invariants of ô 1 (canon §10.2)", () => {
       for (const lit of [false, true]) {
         it(`${preset} K${realm}, Tâm nhãn ${lit ? "lit" : "out"}: two smallest swords kill a Thạch Thử, a whole word a Phong Lang`, () => {
           for (const grade of NOT_SLOPPY) {
-            const { world } = makeWorld({ preset, realm, tamPhap: "kiem-tam" });
+            const { world } = makeWorld({ preset, stage: stages[realm], tamPhap: "kiem-tam" });
             setTamNhan(world, lit);
             const word = wordDamage(world, 0, grade);
             const swords = splitWord(word, 5);
@@ -51,7 +53,7 @@ describe("kill invariants of ô 1 (canon §10.2)", () => {
   it("through the real ô 1 Cast: two swords (+15/+16) kill a Thạch Thử; five (+15…+19) kill a Phong Lang", () => {
     for (const realm of REALMS) {
       for (const preset of PRESETS) {
-        const { world, of } = makeWorld({ preset, realm });
+        const { world, of } = makeWorld({ preset, stage: stages[realm] });
         setTamNhan(world, false);
         const rat = addBeast(world, "thach-thu", { z: -6 });
         expect(resolveCast(world, castOf(world, 1, { quality: "ok" }))).toBe(true);
@@ -62,7 +64,7 @@ describe("kill invariants of ô 1 (canon §10.2)", () => {
         expect(rat.alive).toBe(false);
         expect(of("hit").filter((hit) => hit.source === "slot1").map((hit) => hit.tick)).toEqual([start + 15, start + 16]);
 
-        const next = makeWorld({ preset, realm });
+        const next = makeWorld({ preset, stage: stages[realm] });
         setTamNhan(next.world, false);
         const wolf = addBeast(next.world, "phong-lang", { z: -6 });
         expect(resolveCast(next.world, castOf(next.world, 1, { quality: "ok" }))).toBe(true);

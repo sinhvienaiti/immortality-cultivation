@@ -1,0 +1,623 @@
+[
+  {
+    "seed": 1,
+    "seats": 1,
+    "rulesHash": "5238d28e",
+    "outcome": "victory",
+    "checkpoints": [
+      {
+        "tick": 600,
+        "world": "0ca1d75d",
+        "local": "04ef8b35"
+      },
+      {
+        "tick": 1200,
+        "world": "ab169828",
+        "local": "f2554ac5"
+      },
+      {
+        "tick": 1800,
+        "world": "0175309c",
+        "local": "5cb798a3"
+      },
+      {
+        "tick": 2400,
+        "world": "7c7245ba",
+        "local": "7de01593"
+      },
+      {
+        "tick": 3000,
+        "world": "10e41bfb",
+        "local": "9b9750eb"
+      },
+      {
+        "tick": 3600,
+        "world": "3ebbc0d5",
+        "local": "cce4e3cb"
+      },
+      {
+        "tick": 4200,
+        "world": "0a1a6505",
+        "local": "11c78e8b"
+      },
+      {
+        "tick": 4800,
+        "world": "3d0463bc",
+        "local": "b0354c18"
+      },
+      {
+        "tick": 5400,
+        "world": "f9c1e0cb",
+        "local": "5c86b518"
+      },
+      {
+        "tick": 6000,
+        "world": "7cdc4ef5",
+        "local": "42dae138"
+      },
+      {
+        "tick": 6600,
+        "world": "25f3cbea",
+        "local": "44cd52a6"
+      },
+      {
+        "tick": 7200,
+        "world": "f6e01227",
+        "local": "390961d6"
+      },
+      {
+        "tick": 7800,
+        "world": "1e062ddb",
+        "local": "b5dfe6a6"
+      },
+      {
+        "tick": 8400,
+        "world": "3fe125cb",
+        "local": "a7e9def6"
+      },
+      {
+        "tick": 9000,
+        "world": "e798fe5b",
+        "local": "eb322be6"
+      },
+      {
+        "tick": 9600,
+        "world": "9153e863",
+        "local": "65ad1797"
+      },
+      {
+        "tick": 10200,
+        "world": "57699d14",
+        "local": "bf95b981"
+      },
+      {
+        "tick": 10800,
+        "world": "77b83d40",
+        "local": "962684a1"
+      },
+      {
+        "tick": 11400,
+        "world": "cf2583a5",
+        "local": "89863de1"
+      },
+      {
+        "tick": 12000,
+        "world": "fe095cca",
+        "local": "b7201f81"
+      },
+      {
+        "tick": 12600,
+        "world": "52902519",
+        "local": "06befddc"
+      },
+      {
+        "tick": 13200,
+        "world": "1ea4cdbf",
+        "local": "eeaedf6c"
+      },
+      {
+        "tick": 13800,
+        "world": "88c20e9f",
+        "local": "47b568bc"
+      },
+      {
+        "tick": 14400,
+        "world": "1523e4bb",
+        "local": "dd61733b"
+      },
+      {
+        "tick": 15000,
+        "world": "bcdd57e7",
+        "local": "e6c4abeb"
+      },
+      {
+        "tick": 15600,
+        "world": "f0a3e215",
+        "local": "4bc1508c"
+      },
+      {
+        "tick": 16200,
+        "world": "c4708555",
+        "local": "b343388b"
+      },
+      {
+        "tick": 16800,
+        "world": "b9eb066b",
+        "local": "48b0f61b"
+      },
+      {
+        "tick": 17400,
+        "world": "0e619845",
+        "local": "203c9d13"
+      },
+      {
+        "tick": 18000,
+        "world": "742b6baf",
+        "local": "36a43869"
+      },
+      {
+        "tick": 18600,
+        "world": "d4f6c816",
+        "local": "ffd2b381"
+      },
+      {
+        "tick": 19200,
+        "world": "308205f6",
+        "local": "bb84f481"
+      },
+      {
+        "tick": 19800,
+        "world": "8b0ea87c",
+        "local": "b541e7d8"
+      },
+      {
+        "tick": 20400,
+        "world": "834c4d02",
+        "local": "59b90398"
+      },
+      {
+        "tick": 21000,
+        "world": "3fb60f80",
+        "local": "6416fee8"
+      },
+      {
+        "tick": 21600,
+        "world": "a0bddd41",
+        "local": "80e24594"
+      },
+      {
+        "tick": 22200,
+        "world": "1e391a08",
+        "local": "455980e4"
+      },
+      {
+        "tick": 22800,
+        "world": "fd518509",
+        "local": "a0050b1f"
+      },
+      {
+        "tick": 23400,
+        "world": "e03ae622",
+        "local": "1e34e86f"
+      },
+      {
+        "tick": 24000,
+        "world": "fdd01b72",
+        "local": "a840fd3f"
+      },
+      {
+        "tick": 24600,
+        "world": "37329fa2",
+        "local": "18e3d9af"
+      },
+      {
+        "tick": 25200,
+        "world": "581a0038",
+        "local": "373ab48d"
+      },
+      {
+        "tick": 25800,
+        "world": "3251420d",
+        "local": "8117f54d"
+      },
+      {
+        "tick": 26400,
+        "world": "0c6cb450",
+        "local": "85f72035"
+      },
+      {
+        "tick": 27000,
+        "world": "38e5f481",
+        "local": "96edcc5a"
+      },
+      {
+        "tick": 27600,
+        "world": "01001f8a",
+        "local": "b33fa952"
+      },
+      {
+        "tick": 28200,
+        "world": "5646d7a3",
+        "local": "325a3df2"
+      },
+      {
+        "tick": 28800,
+        "world": "bcee2b35",
+        "local": "6f52cedc"
+      },
+      {
+        "tick": 29400,
+        "world": "80c436d7",
+        "local": "0c0d02c5"
+      },
+      {
+        "tick": 30000,
+        "world": "5c964c28",
+        "local": "83a49e8c"
+      },
+      {
+        "tick": 30600,
+        "world": "1105c1a5",
+        "local": "8249b402"
+      },
+      {
+        "tick": 31200,
+        "world": "be7ec5fa",
+        "local": "b8919719"
+      },
+      {
+        "tick": 31800,
+        "world": "0e3d7a5b",
+        "local": "fffea5b9"
+      },
+      {
+        "tick": 32400,
+        "world": "0c7ec6c0",
+        "local": "e711ba62"
+      },
+      {
+        "tick": 33000,
+        "world": "82f81466",
+        "local": "05b90d77"
+      },
+      {
+        "tick": 33600,
+        "world": "9398d914",
+        "local": "89517781"
+      },
+      {
+        "tick": 33683,
+        "world": "cd750ec0",
+        "local": "1318a5a4"
+      }
+    ]
+  },
+  {
+    "seed": 10,
+    "seats": 2,
+    "rulesHash": "5238d28e",
+    "outcome": "victory",
+    "checkpoints": [
+      {
+        "tick": 600,
+        "world": "20aa1697",
+        "local": "04ef8b35"
+      },
+      {
+        "tick": 1200,
+        "world": "bf74c8ea",
+        "local": "f2554ac5"
+      },
+      {
+        "tick": 1800,
+        "world": "bc924aef",
+        "local": "4171b4d5"
+      },
+      {
+        "tick": 2400,
+        "world": "93d7519a",
+        "local": "9ea423c5"
+      },
+      {
+        "tick": 3000,
+        "world": "41b2bfbd",
+        "local": "45085175"
+      },
+      {
+        "tick": 3600,
+        "world": "b49eb84d",
+        "local": "49f9a8c5"
+      },
+      {
+        "tick": 4200,
+        "world": "c0a54a11",
+        "local": "e154c234"
+      },
+      {
+        "tick": 4800,
+        "world": "e930f683",
+        "local": "f0de35a4"
+      },
+      {
+        "tick": 5400,
+        "world": "4b882cec",
+        "local": "e0c12f14"
+      },
+      {
+        "tick": 6000,
+        "world": "fe804d49",
+        "local": "41099224"
+      },
+      {
+        "tick": 6600,
+        "world": "9234af8c",
+        "local": "dae28d34"
+      },
+      {
+        "tick": 7200,
+        "world": "6f66525b",
+        "local": "1af6c424"
+      },
+      {
+        "tick": 7800,
+        "world": "920cd17e",
+        "local": "ebad8d8c"
+      },
+      {
+        "tick": 8400,
+        "world": "359828de",
+        "local": "e3fa7e1c"
+      },
+      {
+        "tick": 9000,
+        "world": "d1b6c85e",
+        "local": "72fc31ac"
+      },
+      {
+        "tick": 9600,
+        "world": "edbaa179",
+        "local": "279dbf75"
+      },
+      {
+        "tick": 10200,
+        "world": "34d80625",
+        "local": "e6812ba5"
+      },
+      {
+        "tick": 10800,
+        "world": "62ecbbb7",
+        "local": "6728f1f5"
+      },
+      {
+        "tick": 11400,
+        "world": "5b78efc9",
+        "local": "517e7a85"
+      },
+      {
+        "tick": 12000,
+        "world": "b599242b",
+        "local": "cba116f5"
+      },
+      {
+        "tick": 12600,
+        "world": "c15d9555",
+        "local": "d4344565"
+      },
+      {
+        "tick": 13200,
+        "world": "1ef6a9f7",
+        "local": "6b5073f5"
+      },
+      {
+        "tick": 13800,
+        "world": "e4cc4845",
+        "local": "f03c5485"
+      },
+      {
+        "tick": 14400,
+        "world": "551b2961",
+        "local": "a5ed6475"
+      },
+      {
+        "tick": 15000,
+        "world": "4a1a1f01",
+        "local": "662223a5"
+      },
+      {
+        "tick": 15600,
+        "world": "65814da9",
+        "local": "3addce3a"
+      },
+      {
+        "tick": 16200,
+        "world": "51afe155",
+        "local": "58804b8a"
+      },
+      {
+        "tick": 16800,
+        "world": "4d665aa1",
+        "local": "059047b5"
+      },
+      {
+        "tick": 17400,
+        "world": "5c934693",
+        "local": "b5e5f0d5"
+      },
+      {
+        "tick": 18000,
+        "world": "936a67ca",
+        "local": "fa6c814d"
+      },
+      {
+        "tick": 18600,
+        "world": "3cfe22d7",
+        "local": "8d8c5909"
+      },
+      {
+        "tick": 19200,
+        "world": "56e22a93",
+        "local": "c85ad9a9"
+      },
+      {
+        "tick": 19800,
+        "world": "a9c3f38c",
+        "local": "70398489"
+      },
+      {
+        "tick": 20400,
+        "world": "aad31793",
+        "local": "8a7f32e9"
+      },
+      {
+        "tick": 21000,
+        "world": "fb3c1983",
+        "local": "4df2e349"
+      },
+      {
+        "tick": 21600,
+        "world": "38889a4b",
+        "local": "568e3a60"
+      },
+      {
+        "tick": 22200,
+        "world": "587e2768",
+        "local": "612cbd00"
+      },
+      {
+        "tick": 22800,
+        "world": "79732855",
+        "local": "125c0c20"
+      },
+      {
+        "tick": 23400,
+        "world": "8f3e578e",
+        "local": "616ba540"
+      },
+      {
+        "tick": 24000,
+        "world": "4ac8b226",
+        "local": "b720eae0"
+      },
+      {
+        "tick": 24600,
+        "world": "65a36b8d",
+        "local": "fabe9bc0"
+      },
+      {
+        "tick": 25200,
+        "world": "12e673e7",
+        "local": "1e6929a0"
+      },
+      {
+        "tick": 25800,
+        "world": "3762cdda",
+        "local": "654c4c00"
+      },
+      {
+        "tick": 26400,
+        "world": "a61e10c1",
+        "local": "b90b30e0"
+      },
+      {
+        "tick": 27000,
+        "world": "60221041",
+        "local": "8c599800"
+      },
+      {
+        "tick": 27600,
+        "world": "f43f2861",
+        "local": "30651220"
+      },
+      {
+        "tick": 28200,
+        "world": "b239ec0c",
+        "local": "569a3d13"
+      },
+      {
+        "tick": 28800,
+        "world": "c1fbcea6",
+        "local": "a3dd5333"
+      },
+      {
+        "tick": 29400,
+        "world": "d34c6b56",
+        "local": "29c75e30"
+      },
+      {
+        "tick": 30000,
+        "world": "94f46bdd",
+        "local": "0911a2a0"
+      },
+      {
+        "tick": 30600,
+        "world": "dcfb9a8d",
+        "local": "e8b944d0"
+      },
+      {
+        "tick": 31200,
+        "world": "3b2b8093",
+        "local": "a10ba5a0"
+      },
+      {
+        "tick": 31800,
+        "world": "0e4c8e0f",
+        "local": "cdb4e930"
+      },
+      {
+        "tick": 32400,
+        "world": "a1337164",
+        "local": "37966ef5"
+      },
+      {
+        "tick": 33000,
+        "world": "669f6d7d",
+        "local": "f8b692b5"
+      },
+      {
+        "tick": 33600,
+        "world": "b9b9be17",
+        "local": "f2e2948c"
+      },
+      {
+        "tick": 34200,
+        "world": "777ab0fb",
+        "local": "877765d5"
+      },
+      {
+        "tick": 34800,
+        "world": "0202343d",
+        "local": "09ccd1a7"
+      },
+      {
+        "tick": 35400,
+        "world": "f5b211b6",
+        "local": "4b230830"
+      },
+      {
+        "tick": 36000,
+        "world": "43a62f54",
+        "local": "7ae43693"
+      },
+      {
+        "tick": 36600,
+        "world": "958cbb1c",
+        "local": "f4d2fdbc"
+      },
+      {
+        "tick": 37200,
+        "world": "0d570fa3",
+        "local": "1aa18659"
+      },
+      {
+        "tick": 37800,
+        "world": "11c28887",
+        "local": "ff83f0f7"
+      },
+      {
+        "tick": 37801,
+        "world": "7352c395",
+        "local": "03cde339"
+      }
+    ]
+  }
+]

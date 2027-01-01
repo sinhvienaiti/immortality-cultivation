@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { screenShot } from "./skill-camera";
 import { uploadLivePrefix } from "./buffer-upload";
 import type { BeastState, World } from "../content/types";
 import type { ActorsView, Point3 } from "./actors";
@@ -47,15 +48,22 @@ export function createHealthBars(host: THREE.Group, capacity = 2048) {
   mesh.visible = false;
   mesh.renderOrder = 8;
   host.add(mesh);
-  const matrix = new THREE.Matrix4();
+  const matrix = new THREE.Matrix4(), lower = new THREE.Vector3();
   const at: Point3 = { x: 0, y: 0, z: 0 };
   return {
     mesh,
-    update(world: World, locate: ActorsView["locate"]): void {
+    update(world: World, locate: ActorsView["locate"], camera?: THREE.Camera): void {
+      const shot = camera && screenShot(camera);
       let count = 0;
       for (const beast of world.beasts.list) {
         const health = damagedHealth(beast);
         if (health === null || count >= capacity || !locate(beast.slot, beast.serial, "top", at)) continue;
+        if (shot && camera) {
+          lower.set(at.x, at.y + .18, at.z).applyMatrix4(camera.matrixWorldInverse);
+          if (lower.z >= 0) continue;
+          lower.y -= .065;
+          if ((1 - lower.applyMatrix4(camera.projectionMatrix).y) * shot.height / 2 >= shot.bottom) continue;
+        }
         matrix.makeTranslation(at.x, at.y + .18, at.z);
         mesh.setMatrixAt(count, matrix);
         fractions.setX(count, health);

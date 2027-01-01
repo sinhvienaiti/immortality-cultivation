@@ -45,9 +45,10 @@ describe("survival HUD", () => {
     expect(panels[1]!.hidden).toBe(false);
     const life = panels[1]!.children[0]!;
     expect(life.textContent).toContain("Health");
-    expect(life.style.getPropertyValue("font-size")).toBe("14px");
+    // The moved row inherits the same scaled plaque styles as Core.
+    expect(life.style.getPropertyValue("font-size")).toBe("");
     const track = life.children.find(node => node.className === "ic-bar")!;
-    expect(track.style.getPropertyValue("height")).toBe("10px");
+    expect(track.style.getPropertyValue("height")).toBe("");
     const fill = track.children[0]!;
     const firstOpacity = Number(fill.style.getPropertyValue("opacity"));
     hud.frame(world, { ...info, now: 1016 });

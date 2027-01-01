@@ -56,19 +56,6 @@ function pauseSignal(reason: string) {
 }
 
 describe("592 idle life and T1 hints", () => {
-  it("floats the block at ±1.5 px / 3600 ms, fades for 180 ms and waits 1200 ms before restarting", () => {
-    const { clock, idle, at } = state();
-    at(900); expect(idle.idleY(clock, false)).toBeCloseTo(1.5);
-    idle.sync("one", 1, true, clock);
-    expect(idle.idleY(clock, false)).toBeCloseTo(1.5);
-    at(990); expect(idle.idleY(clock, false)).toBeCloseTo(.75);
-    at(1080); expect(idle.idleY(clock, false)).toBe(0);
-    at(2099); expect(idle.idleY(clock, false)).toBe(0);
-    at(2100); expect(idle.idleY(clock, false)).toBe(0);
-    at(3000); expect(idle.idleY(clock, false)).toBeCloseTo(1.5);
-    at(4800); expect(idle.idleY(clock, false)).toBeCloseTo(-1.5);
-  });
-
   it("slides the cursor for 65 ms using (0.22,1,0.36,1), including an interrupted slide", () => {
     const { clock, idle, at } = state();
     expect(idle.cursor(8, clock, false).x).toBe(8);
@@ -99,14 +86,11 @@ describe("592 idle life and T1 hints", () => {
     expect(idle.sweep(clock, false).alpha).toBe(0);
   });
 
-  it("reduces idle to alpha breathing, including cursor movement and an active sweep", () => {
+  it("reduces the hints to alpha breathing, including cursor movement and an active sweep", () => {
     const { clock, idle, at } = state(); idle.cursor(8, clock, false);
     at(4525);
-    const before = idle.idleY(clock, false);
-    expect(idle.idleY(clock, true)).toBe(before);
     idle.cursor(24, clock, true);
     at(4705);
-    expect(idle.idleY(clock, true)).toBe(0);
     expect(idle.sweep(clock, true).alpha).toBe(0);
     const a = idle.cursor(24, clock, true);
     expect(a).toMatchObject({ x: 24, y: 0 });

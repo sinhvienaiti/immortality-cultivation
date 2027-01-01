@@ -3,20 +3,25 @@ import { describe, expect, it } from "vitest";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { CAMERA, FIELD, TT_BUDGETS, TT_DYNAMIC_RES, TT_LIMITS, TT_MSAA, TT_TIERS } from "../../src/content/rules";
 import type { ScreenPoint } from "../../src/app/contracts";
-import { FIELD_M, VIEW, fitCamera, placeCamera, projectPoint } from "../../src/view/renderer";
+import { msaaSamples, FIELD_M, VIEW, fitCamera, placeCamera, projectPoint } from "../../src/view/renderer";
 
 const QUALITIES = ["low", "medium", "high", "ultra"] as const;
 
 describe("tier table (canon §20.2, PB-35)", () => {
-  it("TT_TIERS has the 4 keys in StageTier shape, ultra = high at MVP", () => {
+  it("TT_TIERS has the 4 keys in StageTier shape with the original unflagged Low, Medium and High", () => {
     expect(Object.keys(TT_TIERS).sort()).toEqual([...QUALITIES].sort());
     for (const q of QUALITIES) expect(Object.keys(TT_TIERS[q]).sort()).toEqual(["bloom", "dpr", "particles", "tipsPerSide", "trail"]);
     expect(TT_TIERS.ultra).toEqual(TT_TIERS.high);
-    // canon D57 (03/11/2026): High and Ultra up to the display's pixel ratio (2), dynamic from DPR 1 on the frame pacing;
-    // MSAA 4 only on Ultra (about 3 ms at DPR 1 on the M4).
+    expect([TT_TIERS.low, TT_TIERS.medium, TT_TIERS.high]).toEqual([
+      { dpr: 1, particles: 600, bloom: false, tipsPerSide: 1, trail: 12 },
+      { dpr: 1, particles: 1500, bloom: true, tipsPerSide: 2, trail: 18 },
+      { dpr: 2, particles: 3000, bloom: true, tipsPerSide: 3, trail: 30 },
+    ]);
+    expect(QUALITIES.map(q => msaaSamples(q))).toEqual([0, 0, 0, 0]);
+    expect(QUALITIES.map(q => msaaSamples(q, 2))).toEqual([0, 0, 2, 0]);
     expect(QUALITIES.map((q) => TT_TIERS[q].dpr)).toEqual([1, 1, 2, 2]);
-    expect(QUALITIES.map((q) => TT_MSAA[q])).toEqual([0, 0, 0, 4]);
-    expect(QUALITIES.map((q) => TT_DYNAMIC_RES[q]?.minDpr ?? null)).toEqual([null, null, 1, 1]);
+    expect(QUALITIES.map((q) => TT_MSAA[q])).toEqual([0, 0, 0, 0]);
+    expect(QUALITIES.map((q) => TT_DYNAMIC_RES[q]?.minDpr ?? null)).toEqual([null, null, 1.25, 1.5]);
   });
 
   it("particles of the StageTier row match the budget table", () => {

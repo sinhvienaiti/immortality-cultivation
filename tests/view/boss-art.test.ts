@@ -66,3 +66,15 @@ it("keeps all three sword sigils until both ground and caster leave", async () =
     reload.dispose();
   } finally { loader.mockRestore(); }
 });
+
+it("xg54 lets the same boss retry a failed map and join the new owner", async () => {
+  const load = vi.fn(async () => new THREE.Texture()).mockRejectedValueOnce(Error("offline"));
+  const first = new BossArt(load), next = new BossArt(load);
+  try {
+    await expect(first.acquire("xg54-map")).rejects.toThrow("offline");
+    const fresh = await next.acquire("xg54-map");
+    const retry = await first.acquire("xg54-map");
+    expect(retry.source).toBe(fresh.source);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally { first.dispose(); next.dispose(); }
+});

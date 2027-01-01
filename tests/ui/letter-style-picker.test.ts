@@ -10,6 +10,7 @@ import { stepWords, slotEntry, typeBackspace, typeKey } from "../../src/sim/word
 import { key, makeWorld } from "../typing/world-fixture";
 import { TestDocument } from "./word-fx-dom";
 import type { FrameInfo } from "../../src/app/contracts";
+import { isStrike } from "../../src/ui/letter-strike";
 import { LETTER_EFFECT_MODULES } from "../../src/ui/word-fx-effect";
 import { WORD_STYLE_CSS, WORD_STYLE_RECIPES } from "../../src/ui/word-style";
 import { WORD_FX_CSS } from "../../src/ui/styles/word-fx-css";
@@ -17,6 +18,8 @@ import { createWordFlight } from "../../src/ui/word-flight";
 import { keyEmberPixels } from "../../src/ui/word-fx-images";
 
 
+/** The six effects whose letter leaves the word; the strikes that keep it have tests/ui/letter-strike.test.ts. */
+const FLIGHTS=LETTER_EFFECTS.filter(effect=>!isStrike(effect));
 beforeEach(()=>vi.mocked(resolveCast).mockReset().mockReturnValue(true));
 function fixture(){
   const {world}=makeWorld({phase:"wave"}); const doc=new TestDocument();
@@ -67,7 +70,7 @@ describe("xa55 letter handoff and choices",()=>{
     const f=fixture(),entry=slotEntry(f.world,0,1)!;
     typeKey(f.world,key(f.world,entry.text[0]!));f.frame(400);
     const created=f.doc.created,letters=[...f.word().children];
-    for(const style of WORD_STYLES) for(const effect of LETTER_EFFECTS){
+    for(const style of WORD_STYLES) for(const effect of FLIGHTS){
       f.choose(style,effect);f.frame(420);
       expect(f.word().dataset.wordStyle).toBe(style);expect(entry.typed).toBe(1);
       expect(f.word().children).toEqual(letters);expect(letters[0]!.style.getPropertyValue("visibility")).toBe("hidden");
@@ -89,10 +92,10 @@ describe("xa55 letter handoff and choices",()=>{
       const row=rows.typing.find(r=>r.id===id)!;
       expect(cycle(row,values[0],-1)).toBe(values.at(-1));
       expect(cycle(row,values.at(-1)!,1)).toBe(values[0]);
-      expect(row.choices![values[0]]).toBe(id==="wordStyle"?"Classic":"Fly Up");
+      expect(row.choices![values[0]]).toBe(id==="wordStyle"?"Classic":"Fly up");
     }
   });
-  it.each(LETTER_EFFECTS)("uses a stationary 120 ms fade in reduced motion for %s",effect=>{
+  it.each(FLIGHTS)("uses a stationary 120 ms fade in reduced motion for %s",effect=>{
     const f=fixture(),host=f.doc.createElement("main"),word=f.doc.createElement("span"),glyph=f.doc.createElement("span");glyph.textContent="a";
     const flight=createWordFlight(host as unknown as HTMLElement,()=>"full",()=>effect);
     flight.capture({seat:0,key:"letter",generation:1,actionId:1,text:"a",direction:"attack"},word as unknown as HTMLElement,[glyph as unknown as HTMLElement],0,true);
@@ -121,7 +124,7 @@ describe("xa56 additional style persistence",()=>{
     expect(migrate("settings",JSON.stringify({...value,wordStyle:wordStyle+"-unknown"}))?.wordStyle).toBe("classic");
   });
   it.each(["dragon-pearl","blood-moon","sakura-dawn","frost-crystal"] as const)("hands each correct letter to every effect for %s",style=>{
-    for(const effect of LETTER_EFFECTS){
+    for(const effect of FLIGHTS){
       const f=fixture();f.choose(style,effect);f.frame(350);
       const entry=slotEntry(f.world,0,1)!,letters=[...f.word().children];
       typeKey(f.world,key(f.world,entry.text[0]!));f.frame(400);

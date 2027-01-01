@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import * as THREE from "three";
 import { createFx } from "../../src/view/fx";
 import type { GreyBoxView } from "../../src/view/stage";
@@ -23,7 +24,7 @@ vi.mock("../../src/app/loop", () => ({
 vi.mock("../../src/view/renderer", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/view/renderer")>(),
   createRenderer: () => ({
-    quality: "medium", info: () => ({ gpu: "test" }), setViewInsets() {},
+    quality: "medium", info: () => ({ gpu: "test" }), setViewInsets() {}, resetMatchResolution() {},
     camera: new THREE.PerspectiveCamera(), stage: { size: { width: 1280, height: 720 } },
     layers: { ground: new THREE.Group(), actors: new THREE.Group(), fx: new THREE.Group() },
     project() {}, addOverlay() { return () => {}; }, updateCamera() {}, render() {}, dispose() {},
@@ -45,23 +46,28 @@ vi.mock("../../src/app/learning", () => ({
   loadDeckSource: async () => ({ records: [], gloss: new Map(), dueCount: 0, fallback: true }),
   createLearning: () => ({ onEvents() {}, dispose() {}, flush() {}, matchWords: () => [], queue: { sent: 0, blocked: 0 } }),
 }));
-vi.mock("../../src/app/input-router", () => ({
+vi.mock("../../src/app/input-router", async original => ({
+  ...await original<typeof import("../../src/app/input-router")>(),
   createInputRouter: () => ({ stats: {}, dispose() {} }),
 }));
 vi.mock("../../src/ui/ime-banner", () => ({ createImeBanner: () => ({ dispose() {} }) }));
 vi.mock("../../src/app/quick", () => ({ createQuickSettings: () => ({ blocking: false, panel: null, destroy() {} }) }));
 vi.mock("../../src/ui/menu", () => ({ createMenu: () => harness.ui() }));
 vi.mock("../../src/ui/ban-quyet", () => ({ createBanQuyet: () => harness.ui() }));
-vi.mock("../../src/ui/hud", () => ({ createHud: () => harness.ui() }));
+vi.mock("../../src/ui/hud", () => ({ createHud: () => ({ ...harness.ui(), notify() {} }) }));
 vi.mock("../../src/ui/foe-badges", () => ({ createFoeBadges: () => harness.ui() }));
 vi.mock("../../src/ui/wave-card", () => ({ createWaveCard: () => harness.ui() }));
 vi.mock("../../src/ui/shop-mode", () => ({ createShopMode: () => harness.ui() }));
 vi.mock("../../src/ui/shop-strip", () => ({ createShopStrip: () => harness.ui() }));
 vi.mock("../../src/ui/review-card", () => ({ createReviewCard: () => harness.ui() }));
 vi.mock("../../src/ui/results", () => ({ createResults: () => ({ ...harness.ui(), onEvents(events: { type: string }[]) { if (events.some(e => e.type === "defeat" || e.type === "victory")) this.isOpen = true; } }) }));
-vi.mock("../../src/audio/hooks", () => ({ createSoundHooks: () => harness.ui() }));
+vi.mock("../../src/audio/hooks", async importOriginal => ({ ...await importOriginal<typeof import("../../src/audio/hooks")>(), createUiAudio: () => ({ mixer: {}, screenAmbience() {}, playUi() {}, preview() {}, setLevels() {}, setKeySounds() {}, pause() {}, resume() {}, dispose() {} }), createSoundHooks: () => harness.ui() }));
 
 class AppNode extends TestNode {
+  querySelectorAll(selector: string): TestNode[] {
+    if (selector !== ".pi-nav") throw new Error("Unsupported selector: " + selector);
+    return this.children.flatMap(child => child.all(node => node.classList.contains("pi-nav")));
+  }
   private clickHandler: (() => void) | undefined;
   addEventListener(type: string, callback: () => void): void { if (type === "click") this.clickHandler = callback; }
   removeEventListener(): void {}
@@ -123,7 +129,7 @@ it("runs app finish and restart with a fresh real GreyBoxView for three matches"
   let baseline: Record<string, number> | undefined;
   try {
     for (let replay = 0; replay < 3; replay++) {
-      await vi.waitFor(() => expect(handle.ready).toBe(true));
+      await waitForReady(() => expect(handle.ready).toBe(true));
       expect(harness.scenes).toHaveLength(replay + 1);
       const scene = harness.scenes[replay]!;
       const capacity = () => Object.fromEntries(Object.entries(handle.debugFxPoolCounts()).map(([name, c]) => [name, c.capacity]));
@@ -158,7 +164,7 @@ it("a win tells the scene so, and the app keeps an ice rain's aftermath moving b
   const app = startApp(doc as unknown as Document, { seed: 7, quality: "medium", debug: true, review: false });
   const handle = (doc.defaultView as unknown as { __ic: IcHandle }).__ic;
   try {
-    await vi.waitFor(() => expect(handle.ready).toBe(true));
+    await waitForReady(() => expect(handle.ready).toBe(true));
     const scene = harness.scenes[0]!, clear = vi.spyOn(scene, "clear"), playOut = vi.spyOn(scene.fx, "playOut").mockImplementation(() => {}), frame = vi.spyOn(scene.fx, "frame");
     let live = true;
     vi.spyOn(scene.fx, "playingOut", "get").mockImplementation(() => live);

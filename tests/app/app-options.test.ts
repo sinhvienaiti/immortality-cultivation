@@ -1,6 +1,6 @@
 // The page's flags, first tier, header Chớp floor and frame loop (M0A_PLAN §6.9, canon §20.1, §6.5, §23.2).
 import { describe, expect, it } from "vitest";
-import { createReplayHeader, optionsFromUrl, resolvePreset, overBudget, tierForGpu, type MatchRequest } from "../../src/app/app";
+import { createReplayHeader, optionsFromUrl, resolvePreset, lowerTier, overBudget, tierForGpu, type MatchRequest } from "../../src/app/app";
 import { createLoop, MAX_STEPS, TICK_S } from "../../src/app/loop";
 import { saveNewWords } from "../../src/app/save";
 import { loadKey, type KeyStore } from "../../src/app/storage";
@@ -15,15 +15,38 @@ describe("URL flags (M0A_PLAN §6.9)", () => {
 
   it("reads ?q ?seed ?preset ?prelearn ?review ?speech ?guard ?tam ?debug; unknown values are ignored", () => {
     const options = optionsFromUrl("?q=medium&seed=1234&preset=relax&prelearn=0&review=0&speech=0&guard=ward&tam=tich-kiem&debug=1", false);
-    expect(options).toMatchObject({ quality: "medium", seed: 1234, preset: "relax", review: false, speech: false, guard: "ward", tamPhap: "tich-kiem", debug: true });
+    expect(options).toMatchObject({ quality: "medium", seed: 1234, preset: "relax", review: false, speech: false, guard: "ward", tamPhap: "tich-kiem", debug: false });
     const plain = optionsFromUrl("?q=ultra&seed=-4&preset=hard&guard=x", false);
-    expect(plain).toMatchObject({ quality: undefined, seed: undefined, preset: undefined, review: true, speech: true, guard: undefined, debug: false });
+    expect(plain).toMatchObject({ quality: "ultra", seed: undefined, preset: undefined, review: true, speech: true, guard: undefined, debug: false });
+  });
+
+  it("keeps the two measurement flags independent and off by default", () => {
+    for (const dev of [true, false]) {
+      expect(optionsFromUrl("?q=bad", dev).quality).toBeUndefined();
+      for (const search of ["", "?msaa=4&macHigh=1"]) {
+        expect(optionsFromUrl(search, dev).msaa).toBeUndefined();
+        expect(optionsFromUrl(search, dev).macHigh).toBeUndefined();
+      }
+      const options = optionsFromUrl("?q=high&msaa=2&macHigh=0", dev);
+      expect(options.quality).toBe("high");
+      expect(options.msaa).toBe(dev ? 2 : undefined);
+      expect(options.macHigh).toBe(dev ? false : undefined);
+    }
   });
 
   it("xa136: the slot-4 panel art is on by default; ?slot4Art=0 turns it off, ?slot4Art=1 keeps it on", () => {
     expect(optionsFromUrl("", false).slot4Art).toBe(true);
     expect(optionsFromUrl("?slot4Art=1", true).slot4Art).toBe(true);
-    expect(optionsFromUrl("?slot4Art=0", false).slot4Art).toBe(false);
+    expect(optionsFromUrl("?slot4Art=0", false).slot4Art).toBe(true);
+    expect(optionsFromUrl("?slot4Art=0", true).slot4Art).toBe(false);
+  });
+
+  it("ignores development overrides without changing the selected match", () => {
+    const normal = "?mode=survival&arena=open&q=high&seed=42";
+    const overrides = "&debug=1&liveCap=123&shop=2&stock=2&macHigh=0&msaa=2&slot4Art=0&pauseArt=1&btnArt=1&boss=taotie";
+    expect(optionsFromUrl(normal + overrides, false)).toEqual(optionsFromUrl(normal, false));
+    expect(optionsFromUrl(normal + overrides, true)).toMatchObject({ debug: true, liveCap: 123,
+      shop: 2, stock: 2, macHigh: false, msaa: 2, slot4Art: false, pauseArt: true, btnArt: true });
   });
 
   it("?speed=N only in dev builds, held in 0.25–16 (rules unchanged)", () => {
@@ -34,9 +57,11 @@ describe("URL flags (M0A_PLAN §6.9)", () => {
     expect(optionsFromUrl("?speed=abc", true).speed).toBeUndefined();
   });
 
-  it.each([false, true])("liveCap is opt-in behind debug=1, including built previews (dev=%s)", dev => {
+  it.each([false, true])("liveCap requires both scenario tools and debug=1 (dev=%s)", dev => {
     for (const cap of [90, 150, 200, 300, 400, 500, 1, 2000]) {
-      expect(optionsFromUrl(`?debug=1&liveCap=${cap}`, dev).liveCap).toBe(cap);
+      const options = optionsFromUrl(`?debug=1&liveCap=${cap}`, dev);
+      expect(options.debug).toBe(dev);
+      expect(options.liveCap).toBe(dev ? cap : undefined);
       expect(optionsFromUrl(`?liveCap=${cap}`, dev)).not.toHaveProperty("liveCap");
       expect(optionsFromUrl(`?debug=0&liveCap=${cap}`, dev)).not.toHaveProperty("liveCap");
     }
@@ -78,11 +103,20 @@ describe("first tier by GPU (canon §20.1)", () => {
   it("High on a discrete GPU, Medium on Apple, Low otherwise and on software renderers", () => {
     expect(tierForGpu("ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Ti Laptop GPU (0x000025A0) Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe("high");
     expect(tierForGpu("ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0)")).toBe("high");
-    expect(tierForGpu("ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)")).toBe("medium");
+    expect(tierForGpu("ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)")).toBe("high");
     expect(tierForGpu("ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0)")).toBe("low");
     expect(tierForGpu("ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0)")).toBe("low");
     expect(tierForGpu("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)")).toBe("low");
     expect(tierForGpu("")).toBe("low");
+  });
+
+  it("promotes M2+ and M1 Pro/Max/Ultra unless macHigh is off", () => {
+    for (const chip of ["Apple M2", "Apple M4", "APPLE M10", "Apple M1 Pro", "Apple M1 Max", "Apple M1 Ultra"]) {
+      expect(tierForGpu(chip, false)).toBe("medium");
+      expect(tierForGpu("ANGLE (Apple, ANGLE Metal Renderer: " + chip + ", Unspecified Version)")).toBe("high");
+    }
+    for (const chip of ["Apple M1", "Apple GPU", "Apple A17 Pro"]) expect(tierForGpu(chip)).toBe("medium");
+    expect(tierForGpu("Intel UHD")).toBe("low");
   });
 
   it("only suggests a lower tier once frames drop regularly or the CPU part runs over the tier's p95 budget", () => {
@@ -92,6 +126,13 @@ describe("first tier by GPU (canon §20.1)", () => {
     expect(overBudget("high", smooth.slice(0, 30), cpuOk)).toBe(false);
     const dropping = smooth.map((value, index) => (index % 10 === 0 ? 33.4 : value));
     expect(overBudget("high", dropping, cpuOk)).toBe(true);
+    expect(lowerTier("high")).toBe("medium");
+    expect(lowerTier("medium")).toBe("low");
+    expect(lowerTier("ultra")).toBe("high");
+    expect(overBudget("ultra", dropping, cpuOk)).toBe(false);
+    expect(overBudget("ultra", dropping, cpuOk, 9999)).toBe(false);
+    expect(overBudget("ultra", dropping, cpuOk, 10000)).toBe(true);
+    expect(overBudget("ultra", smooth, cpuOk, 10000)).toBe(false);
     expect(overBudget("high", smooth, cpuOk.map(() => 9))).toBe(true);
   });
 });

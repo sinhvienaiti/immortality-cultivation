@@ -7,6 +7,7 @@
  * strongest). Not while down.
  * Owner: Lane 2.
  */
+import { doseBonus } from "./shop-effects";
 import { CONSUMABLE_DEFS } from "../content/data/consumables";
 import type { ConsumableDef, ConsumableId, EventOf, LocalState } from "../content/types";
 import { msToTicks, mulDiv, pct } from "../sim/fixed";
@@ -29,6 +30,7 @@ export function onConsumable(local: LocalState, event: EventOf<"consumable">): v
     local.shield = cards + Math.max(local.shield - cards, amount);
     local.shieldUntil = local.tick + msToTicks(effect.durationMs);
   }
+  if (event.rank) doseBonus(local, event);
 }
 
 /** Heal over time (by the end of tick t, total × (t − from + 1) / span has been given) and the shield's end. */

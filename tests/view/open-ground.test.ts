@@ -8,6 +8,7 @@ import type { StageDef } from "../../src/content/types";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createGround } from "../../src/view/ground";
 import { createStageView } from "../../src/view/stage";
+import { outline } from "../../src/view/open-rim";
 import { OPEN_PROP_URLS, OPEN_LIGHTING, openGroundBrightness, OPEN_DISC_M, OPEN_GROUND_EXTENT, OPEN_GROUND_URLS, OPEN_TILE_M, openFormationPulse, updateOpenGround } from "../../src/view/open-ground";
 import { placeOpenArenaCamera, type Renderer3D } from "../../src/view/renderer";
 import { makeWorld } from "../sim/combat-fixture";
@@ -21,12 +22,36 @@ describe("615 open-field kit", () => {
     const ground = createGround(stage, { textureLoader: { load } });
     expect(load.mock.calls.flat()).toEqual([...Object.values(OPEN_GROUND_URLS), ...Object.values(OPEN_PROP_URLS)]);
     for (const url of [...Object.values(OPEN_GROUND_URLS), ...Object.values(OPEN_PROP_URLS)]) expect(existsSync(resolve("public", url.slice(1))), url).toBe(true);
-    const floor = ground.getObjectByName("ground-field") as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+    const floor = ground.getObjectByName("ground-field") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
     expect(floor.material).toBeInstanceOf(THREE.MeshStandardMaterial);
     expect(floor.material.normalMap!.colorSpace).toBe(THREE.NoColorSpace);
     expect(floor.material.roughnessMap!.colorSpace).toBe(THREE.NoColorSpace);
     expect(floor.material.map!.colorSpace).toBe(THREE.SRGBColorSpace);
     expect(OPEN_TILE_M).toBe(8);
+    const pos = floor.geometry.getAttribute("position"), ids = floor.geometry.index!;
+    expect(ids.count/3).toBeLessThan(24000);
+    // No folded faces, no distant apron, no lost corner between strips.
+    let area = 0, sides = 0;
+    for (let i=0; i<ids.count; i+=3) {
+      const a = ids.getX(i), b = ids.getX(i+1), c = ids.getX(i+2);
+      if (pos.getY(a) || pos.getY(b) || pos.getY(c)) {
+        sides++;
+        continue;
+      }
+      const face = (pos.getZ(b)-pos.getZ(a))*(pos.getX(c)-pos.getX(a)) -
+        (pos.getX(b)-pos.getX(a))*(pos.getZ(c)-pos.getZ(a));
+      if (face <= 0) throw Error("Folded ground at triangle " + i/3);
+      for (const [from,to] of [[a,b], [b,c], [c,a]] as const) {
+        if (Math.hypot(pos.getX(from)-pos.getX(to),pos.getZ(from)-pos.getZ(to)) > 5)
+          throw Error("Stretched slab UV at triangle " + i/3);
+      }
+      area += face/2;
+    }
+    const expected = THREE.ShapeUtils.area(outline.map(([x,z]) => new THREE.Vector2(x,z)));
+    expect(area).toBeCloseTo(expected, 2);
+    expect(sides).toBe(2*outline.length);
+    floor.geometry.computeBoundingBox();
+    expect(floor.geometry.boundingBox!.min.y).toBeCloseTo(-1.65);
     for (const vertex of OPEN_ARENA.play.vertices) {
       expect(vertex.xMm / 1000 - OPEN_GROUND_EXTENT.minX).toBeGreaterThanOrEqual(4);
       expect(OPEN_GROUND_EXTENT.maxX - vertex.xMm / 1000).toBeGreaterThanOrEqual(4);
@@ -62,14 +87,14 @@ describe("615 open-field kit", () => {
     updateOpenGround(ground, 1.5, true); expect(disc.material.emissiveIntensity).toBeCloseTo(0.8 * 0.9);
     const camera = new THREE.PerspectiveCamera(28, 1920/1080); placeOpenArenaCamera(camera);
     const left = new THREE.Vector3(-5.5, 0, -18).project(camera), right = new THREE.Vector3(5.5, 0, -18).project(camera);
-    // 647p: preserve the disc's 11 m world size while exposing an 8 s approach.
-    expect((right.x - left.x) * 1920 / 2).toBeCloseTo(341.52, 2);
+    // The 11 m disc at the lab's angle and distance (owner, 27/12/2026).
+    expect((right.x - left.x) * 1920 / 2).toBeCloseTo(504.86, 2);
   });
 
   it("compiles broad stone variation, polygon vignette and the existing emissive art's ring mask", () => {
     const ground = createGround(stage);
     const compile = (name: string) => {
-      const material = (ground.getObjectByName(name) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>).material;
+      const material = (ground.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>).material;
       const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} };
       material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
       return shader;
@@ -78,7 +103,7 @@ describe("615 open-field kit", () => {
     const uniforms = floor.uniforms as { openEdges: { value: THREE.Vector3[] }; openCentreDistance: { value: number } };
     expect(uniforms.openEdges.value).toHaveLength(4);
     expect(floor.fragmentShader).toContain("vOpenGround / 16.0");
-    expect(floor.fragmentShader).toContain("if (openNearest < 0.0) discard;");
+    expect(floor.fragmentShader).not.toContain("if (openNearest < 0.0) discard;");
     expect(floor.fragmentShader).toContain("vOpenGround / 20.0");
     expect(floor.fragmentShader).toContain("mix(0.85, 1.0, smoothstep(0.0, openCentreDistance, openNearest))");
     const hero = OPEN_ARENA.hero;

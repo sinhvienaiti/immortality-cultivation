@@ -1768,7 +1768,12 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
 
  // claude r4: the crystal shapes swap in once loaded (an empty geometry draws nothing before that).
  const meteorGeos: THREE.BufferGeometry[] = [];
+ const controller = new AbortController();
  const crystalsReady = crystalSrc.ready.then(() => {
+   if (controller.signal.aborted) {
+     for (const g of crystalSrc.geos) g?.dispose();
+     return;
+   }
    const [a, b, c] = crystalSrc.geos, single = c ?? b ?? a ?? null;
    for (const g of crystalSrc.geos) if (g) geometrySet.add(g);
    lances.forEach((L, k) => { const g = (k % 2 ? b : c) ?? single; if (g) { L.crystal.geometry = g; for (const G of L.ghosts) G.mesh.geometry = g; } });
@@ -1890,11 +1895,11 @@ function evaluate(t: number, victims: readonly RainVictim[], writeLights: boolea
    },
    async warm():Promise<void> {
      const gl=view.stage.renderer; if(!gl) return;
-     await warmRainTextures(gl); await formation.warm(gl);
+     await warmRainTextures(gl, controller.signal); await formation.warm(gl);
      // The battle gate warms these meshes with the real HDR target, lights and instance buffers.
    },
    get latestImpact():number {return latestImpact;},
    get tip():THREE.Vector3 {return lanceTip;},
-   dispose():void {formation.dispose();for(const g of geometrySet)g.dispose();for(const m of materialSet)m.dispose();releaseRainTextures();fx.clear();if(!sharedLights)lights.group.removeFromParent();}
+   dispose():void {controller.abort();formation.dispose();for(const g of geometrySet)g.dispose();for(const m of materialSet)m.dispose();releaseRainTextures();fx.clear();if(!sharedLights)lights.group.removeFromParent();}
  };
 }

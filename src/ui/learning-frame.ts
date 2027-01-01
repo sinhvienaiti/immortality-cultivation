@@ -256,7 +256,7 @@ export function createLearningFrame(host: HTMLElement, options: LearningFrameOpt
           const typed = node(doc, "span", c.typed, view.text.slice(0, view.typed));
           word.replaceChildren(typed, doc.createTextNode(view.text.slice(view.typed)));
           if (view.done) word.append(doc.createTextNode(" "), node(doc, "span", "ic-learn__check", "✓"));
-          if (view.isNew) word.append(doc.createTextNode(" "), node(doc, "span", "ic-learn__badge", "NEW"));
+          if (view.isNew) word.append(doc.createTextNode(" "), node(doc, "span", "ic-learn__badge", "New"));
           ipa.textContent = view.ipa;
           meaning.textContent = view.meaning;
         }

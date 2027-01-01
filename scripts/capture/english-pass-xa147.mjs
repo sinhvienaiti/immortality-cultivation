@@ -92,7 +92,7 @@ const wait = async expression => {
     await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
     await send('Emulation.setFocusEmulationEnabled',{enabled:true});
-    await send('Page.navigate',{url:'http://127.0.0.1:3199/?debug=1&q=medium&seed=147'});
+    await send('Page.navigate',{url:'http://127.0.0.1:3199/?mode=heart&debug=1&q=medium&seed=147'});
     console.log('READY');
     // Interactive JSON-line commands keep all four checks in the same browser.
     for await (const line of input) {

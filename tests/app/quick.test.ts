@@ -2,7 +2,8 @@ import { rows, cycle } from "../../src/ui/settings/rows";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
-import { defaultValue, migrate, type KeyStore } from "../../src/app/storage";
+import { interfaceSettings } from "../../src/app/interface-settings";
+import { defaultValue, migrate, storageKey, type KeyStore } from "../../src/app/storage";
 import { loadSettings, saveSettings } from "../../src/app/save";
 import { startApp, optionsFromUrl } from "../../src/app/app";
 import { createQuickSettings, quickIcons, quickPatch, settingsRows, KEYBOARD_CHOICES } from "../../src/app/quick";
@@ -34,11 +35,18 @@ vi.mock("../../src/ui/skin", async original => ({
 }));
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe("xn11 typing effects", () => {
+  it("defaults old and unknown word elements to Random without resetting the profile", () => {
+    expect(defaultValue("settings").wordElement).toBe("random");
+    for (const wordElement of [undefined, null, "jade", "constructor", "Fire", 1]) {
+      expect(migrate("settings", JSON.stringify({ v:1, wordElement, textScale:150 })))
+        .toMatchObject({ wordElement:"random", textScale:150 });
+    }
+  });
   it("mounts only the game shell and groups typing choices together",()=>{
     expect(settingsRows(()=>{}).map(r=>r.id)).toEqual(["shell"]);
-    expect(rows.typing.map(r=>r.label)).toEqual(["Word style","Letter effect","Letter tattoo","Effect strength","Typing speed"]);
+    expect(rows.typing.map(r=>r.label)).toEqual(["Word style","Letter effect","Word element","Living text","Letter tattoo","Effect strength","Typing speed"]);
   });
-  it.each(["wordStyle", "letterEffect", "letterTattoo", "typingFx", "textScale"] as const)(
+  it.each(["wordStyle", "letterEffect", "wordElement", "livingText", "letterTattoo", "typingFx", "textScale"] as const)(
     "round trips every %s choice through saved settings and rejects invalid values", id => {
       const choices = Object.values(rows).flat().find(r=>r.id===id)!.choices!;
       expect(Object.keys(choices).length).toBeGreaterThan(0);
@@ -90,7 +98,7 @@ describe("xa98 quick settings", () => {
   });
   it("offers only implemented quality and keyboard choices, and menu entry points", () => {
     expect(KEYBOARD_CHOICES.map(row => row.value)).toEqual(["off", "cultivation"]);
-    expect(Object.keys(rows.display[1]!.choices!)).toEqual(["low","medium","high"]);
+    expect(Object.keys(rows.display[1]!.choices!)).toEqual(["low","medium","high","ultra"]);
     const onQuick = vi.fn(); const menu = new MenuModel({ onQuick });
     for (const panel of ["settings"] as const) {
       menu.open(); menu.cursor = MENU_ITEMS.findIndex(row => row.id === panel); menu.handleAction("enter", 0);
@@ -108,22 +116,28 @@ describe("xa98 quick settings", () => {
 });
 
 
-it("persists Low chosen in Display and keeps URL quality precedence", () => {
+it("persists Ultra chosen in Display, wraps to Low and keeps URL precedence", () => {
   const data = new Map<string, string>();
   const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); return true; } };
   let settings = { ...defaultValue("settings"), quality: "high" as const } as ReturnType<typeof loadSettings>;
   settings={...settings,...quickPatch("quality",cycle(rows.display[1]!,settings.quality!,1))};
   saveSettings(settings,store);
-  expect(loadSettings(store).quality).toBe("low");
+  expect(loadSettings(store).quality).toBe("ultra");
+  expect(cycle(rows.display[1]!, "ultra", 1)).toBe("low");
+  expect(quickPatch("quality", "unknown")).toEqual({});
   expect(optionsFromUrl("", false).quality).toBeUndefined();
   expect(optionsFromUrl("?q=high", false).quality).toBe("high");
 });
 
 
-it.each([["", "low"], ["?q=high", "high"]])("boots the renderer from saved Low with URL %s", (search, expected) => {
+it.each([
+  ["", "low", "low"], ["?q=high", "low", "high"], ["?q=ultra", "low", "ultra"],
+  ["", "low", "low"], ["", "ultra", "ultra"],
+  ["", null, "high"], ["?macHigh=0", null, "medium"],
+] as const)("boots on M4 with URL %s and save %s", (search, quality, expected) => {
   const data = new Map<string, string>();
   const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); return true; } };
-  saveSettings({ ...defaultValue("settings"), quality: "low" }, store);
+  saveSettings({ ...defaultValue("settings"), quality }, store);
   vi.spyOn(safeLocalStorage, "getItem").mockImplementation(store.getItem);
   const doc = new TestDocument();
   Object.assign(doc.defaultView, { location: { search } });
@@ -171,18 +185,41 @@ describe("xa136 corner icons", () => {
 
 describe("UI-06", () => {
   it.each([undefined, "other", "lacquer", "moon", "scroll"])("migrates and reloads %s in v1", theme => {
-    const expected = theme === "moon" || theme === "scroll" ? theme : "lacquer";
-    const settings = migrate("settings", JSON.stringify({ v: 1, theme }))!;
-    expect(settings).toMatchObject({ v: 1, theme: expected });
+    const settings = migrate("settings", JSON.stringify({ v: 1, theme, textScale:150, master:42 }))!;
+    expect(settings).toMatchObject({ v: 1, skin:"path", textScale:150, master:42 });
+    expect(settings).not.toHaveProperty("theme");
     const data = new Map<string,string>();
     const store: KeyStore = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); return true; } };
     saveSettings(settings, store);
-    expect(loadSettings(store).theme).toBe(expected);
+    expect(loadSettings(store).skin).toBe("path");
+    saveSettings({...settings,skin:"blossom"},store);
+    expect(loadSettings(store)).toMatchObject({skin:"blossom",master:42});
   });
 
-  it("starts with lacquer when safe storage refuses reads", () => {
+  it("follows the path when safe storage refuses reads", () => {
     vi.spyOn(safeLocalStorage, "getItem").mockReturnValue(null);
-    expect(loadSettings().theme).toBe("lacquer");
+    expect(loadSettings().skin).toBe("path");
+  });
+
+  it.each(["title","play"] as const)("saves a fixed element in %s outside Classic", context => {
+    const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+    const { window } = new JSDOM("<main></main>", { url:"http://localhost/" });
+    const host = window.document.querySelector("main") as HTMLElement;
+    for (const name of ["window","document","Event","CustomEvent","HTMLElement","Node","getComputedStyle","localStorage"])
+      vi.stubGlobal(name,window[name]);
+    const quick = createQuickSettings({ host, context, souls: () => false,
+      getValues: () => ({ wordElement:loadSettings().wordElement }),
+      onChange: (id, value) => saveSettings({ ...loadSettings(), ...quickPatch(id, value) }) });
+    try {
+      quick.open("settings");
+      host.querySelector<HTMLButtonElement>("#ic-tab-typing")!.click();
+      host.querySelector<HTMLButtonElement>('[data-setting="wordElement"]')!.click();
+      expect(host.querySelector('[aria-pressed="true"][data-choice]')?.textContent).toBe("Random");
+      expect(host.querySelector(".ic-preview")?.textContent).not.toContain("Starts next battle.");
+      host.querySelector<HTMLButtonElement>('[data-choice="fire"]')!.click();
+      expect(loadSettings().wordElement).toBe("fire");
+      expect(host.querySelector('[data-setting="wordElement"] strong')?.textContent).toBe("Fire");
+    } finally { quick.destroy(); window.close(); }
   });
 
   it.each(["title","play"] as const)("mounts the %s theme slot", context => {
@@ -191,23 +228,64 @@ describe("UI-06", () => {
     const host = dom.window.document.querySelector("main") as HTMLElement;
     for (const name of ["window","document","Event","CustomEvent","HTMLElement","Node","getComputedStyle"]) vi.stubGlobal(name,dom.window[name]);
     const onChange = vi.fn();
-    const quick = createQuickSettings({ host, context, onChange, getValues: () => ({theme:"moon"}) });
+    const onPace = vi.fn();
+    const quick = createQuickSettings({ host, context, onPace, onChange, paceWpm: () => context === "play" ? 45 : undefined, getValues: () => ({skin:"moonlight"}) });
     try {
       quick.open("settings");
       host.querySelector<HTMLButtonElement>("#ic-tab-display")!.click();
       expect(host.querySelectorAll("[data-panel=settings] .kit-qs__btn--primary").length).toBeLessThanOrEqual(1);
       const radios = [...host.querySelectorAll<HTMLInputElement>(".ic-themes input")];
-      expect(radios.map(r => r.disabled)).toEqual([context === "play",true,true]);
+      expect(radios).toHaveLength(11);
+      expect(radios[0]!.getAttribute("aria-label")).toBe("Follow my path");
+      expect(radios[1]!.checked).toBe(true);
+      expect(radios.every(r => r.disabled === (context === "play"))).toBe(true);
       expect(host.textContent?.includes("Change on the home screen")).toBe(context === "play");
-      for (const radio of radios.slice(1)) {
-        expect(radio.getAttribute("aria-disabled")).toBe("true");
-        radio.click();
-        radio.dispatchEvent(new dom.window.KeyboardEvent("keydown",{ key: "Enter" }));
-      }
-      expect(onChange).not.toHaveBeenCalled();
       radios[0]!.click();
       if (context === "play") expect(onChange).not.toHaveBeenCalled();
-      else expect(onChange).toHaveBeenCalledWith("theme","lacquer");
+      else expect(onChange).toHaveBeenCalledWith("skin","path");
+      host.querySelector<HTMLButtonElement>("#ic-tab-typing")!.click();
+      expect(host.querySelector('[data-setting="pace"] strong')?.textContent).toBe(context === "play" ? "45 WPM" : "Not set");
+      expect(host.querySelector(".kit-qs__close")?.getAttribute("aria-label")).toBe("Close (Esc)");
+      expect(host.querySelector(".kit-qs__close[title]")).toBeNull();
+      host.querySelector<HTMLButtonElement>('[data-setting="pace"]')!.click();
+      expect(onPace).toHaveBeenCalledOnce();
     } finally { quick.destroy(); dom.window.close(); }
   });
+});
+
+it.each(["music", "wordElement"] as const)("xg301 keeps both choices on cold open when %s is last", last => {
+  const { JSDOM } = createRequire(new URL("../../../monkeytype/frontend/package.json", import.meta.url))("jsdom");
+  const disk = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => disk.get(key) ?? null,
+    setItem: (key: string, text: string) => disk.set(key, text),
+  });
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no media"); }));
+  const a = loadSettings(), b = loadSettings();
+  function edit(snapshot: typeof a, id: typeof last) {
+    const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
+    const patch = quickPatch(id, id === "music" ? 90 : "ice");
+    const settings = { ...snapshot, ...patch };
+    const ui = interfaceSettings(dom.window.document, () => settings, { reduced: true, set() {}, dispose() {} });
+    try { ui.apply(patch); } finally { ui.dispose(); dom.window.close(); }
+  }
+  if (last === "music") { edit(b, "wordElement"); edit(a, "music"); }
+  else { edit(a, "music"); edit(b, "wordElement"); }
+
+  const { window } = new JSDOM("<main></main>", { url: "http://localhost/" });
+  for (const name of ["window", "document", "Event", "CustomEvent", "HTMLElement", "Node", "getComputedStyle"])
+    vi.stubGlobal(name, window[name]);
+  const host = window.document.querySelector("main") as HTMLElement;
+  const cold = loadSettings();
+  const quick = createQuickSettings({ host, context: "title",
+    getValues: () => ({ wordElement: cold.wordElement, music: cold.music }), onChange: vi.fn() });
+  try {
+    quick.open("settings");
+    host.querySelector<HTMLButtonElement>("#ic-tab-typing")!.click();
+    const keyboard = host.querySelector('[data-setting="wordElement"] strong')?.textContent;
+    host.querySelector<HTMLButtonElement>("#ic-tab-audio")!.click();
+    const music = host.querySelector<HTMLInputElement>('[data-setting="music"] input')!.value;
+    const saved = JSON.parse(disk.get(storageKey("settings"))!);
+    expect({ saved, keyboard, music }).toEqual({ saved: { ...a, wordElement: "ice", music: 90 }, keyboard: "Ice", music: "90" });
+  } finally { quick.destroy(); window.close(); }
 });

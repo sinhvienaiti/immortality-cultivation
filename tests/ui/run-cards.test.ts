@@ -1,11 +1,14 @@
+import { waitForReady } from "../limits";
 import { describe, expect, it, vi } from "vitest";
 import { createInputRouter, type KeyPanel } from "../../src/app/input-router";
 import { createMatchRunner } from "../../src/app/match";
 import { CARDS } from "../../src/content/data/cards";
+import { SIM } from "../../src/content/rules";
+import { BATTLE_HUD_CSS } from "../../src/ui/styles/battle-hud";
 import { THANH_THACH_AI as stage } from "../../src/content/data/stage-m0a";
 import type { CardOffer, SimCommand } from "../../src/content/types";
 import { checkWaves } from "../../src/sim/waves";
-import { CARD_DESCRIPTION, CARD_REVEAL, CARD_REVEAL_TICKS, RunCardsInput, cardRenewState, cardRevealAt, createRunCards, runCardsLayout, type CardArtManifest } from "../../src/ui/run-cards";
+import { CARD_DESCRIPTION, CARD_EXIT, CARD_REVEAL, CARD_REVEAL_TICKS, RunCardsInput, cardRenewState, cardRevealAt, createRunCards, runCardsLayout, type CardArtManifest } from "../../src/ui/run-cards";
 import type { FrameInfo } from "../../src/app/contracts";
 import { TestDocument, TestNode } from "./word-fx-dom";
 import { testHeader } from "../local/fakes";
@@ -21,34 +24,55 @@ function type(input: RunCardsInput, text: string, tick: number, renew = true) {
 }
 
 describe("wave card layout and art (557)", () => {
-  it.each([[1280, 720], [1920, 1080], [800, 600]])("fits three 2:3 cards at %i × %i", (width, height) => {
-    const layout = runCardsLayout(width, height);
-    expect(layout.cardWidth / layout.cardHeight).toBeCloseTo(2 / 3);
-    expect(layout.positions).toHaveLength(3);
-    for (const p of layout.positions) {
-      expect(p.x).toBeGreaterThanOrEqual(0);
-      expect(p.x + layout.cardWidth).toBeLessThanOrEqual(width);
-      expect(p.y).toBeGreaterThanOrEqual(88);
-      expect(p.y + layout.cardHeight + 65).toBeLessThanOrEqual(height);
-    }
-    expect(layout.positions[0]!.x + layout.cardWidth).toBeLessThan(layout.positions[1]!.x);
+  const cardCss = readFileSync("src/ui/run-cards.css", "utf8");
+
+  it("keeps the card dialog above the bar and uses Cloud Glass focus and motion", () => {
+    const bar = readFileSync("src/ui/ban-quyet.ts", "utf8");
+    const skillLayer = Number(bar.match(/\.ic-bq\s*\{[^}]*z-index:\s*(\d+)/)?.[1]);
+    const offerLayer = Number(cardCss.match(/\.ic-overlay:has\(\.ic-run-cards:not\(\[hidden\]\)\)\s*\{\s*z-index:\s*(\d+)/)?.[1]);
+    expect(offerLayer).toBeGreaterThan(skillLayer);
+    expect(cardCss).toContain("var(--cg-focus)");
+    expect(cardCss).toContain("var(--cg-card-shade)");
+    expect(cardCss).toContain("overflow-wrap:anywhere");
+    expect(cardCss).toContain("data-reduced=true");
   });
 
-  it("uses 39 base icons plus two dedicated talisman icons and actual frames/atlases", () => {
+  it.each([[1280,720],[1366,768],[1920,1080],[2560,1080],[800,600]])("fits the intro and three cards at %i × %i", (width,height) => {
+    const maxTop = Number(BATTLE_HUD_CSS.match(/--top-edge:clamp\([^)]*,\s*(\d+)px\)/)?.[1]);
+    const button = Number(BATTLE_HUD_CSS.match(/\.kit-qs__bar \.kit-qs__corner\s*\{[^}]*height:(\d+)px/)?.[1]);
+    for (const zoom of [1,1.5]) {
+      const layout = runCardsLayout(width,height,zoom);
+      expect(layout.positions).toHaveLength(3);
+      expect(layout.positions[0]!.x).toBeGreaterThan(width * .26);
+      for (const p of layout.positions) {
+        expect(p.x + layout.cardWidth * 1.02).toBeLessThan(width);
+        expect(p.y).toBeGreaterThan(maxTop + button);
+        expect(p.y + layout.cardHeight + 65).toBeLessThan(height);
+      }
+      expect(layout.gap).toBeGreaterThan(layout.cardWidth * .04);
+    }
+  });
+
+  it("uses 39 base icons plus five dedicated talisman icons without legacy frames", () => {
     const CARD_ART = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8")) as CardArtManifest;
-    expect(Object.keys(CARD_ART.icons).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker"].sort());
+    expect(Object.keys(CARD_ART.icons).sort()).toEqual([...Object.keys(CARDS), "talisman-pouch", "talisman-seeker", "scribes-blessing", "afterglow-blades", "insight-resonance"].sort());
     for (const def of Object.values(CARDS)) {
       expect(existsSync(resolve("public" + CARD_ART.icons[def.id as keyof typeof CARDS]))).toBe(true);
       expect(CARD_DESCRIPTION[def.id as keyof typeof CARDS]).toBeTruthy();
       expect(CARD_ART.sources[def.id]).toBeTruthy();
     }
-    for (const src of [...Object.values(CARD_ART.frames), CARD_ART.back, ...Object.values(CARD_ART.auras).map(a => a.image)]) expect(existsSync(resolve("public" + src))).toBe(true);
-    expect(CARD_ART.sources["frame-common"]).toContain("common.v2-try3");
-    expect(CARD_ART.sources["frame-legendary"]).toContain("legendary.v2-try5");
+    const presenter = readFileSync("src/ui/run-cards.ts","utf8");
+    expect(presenter).not.toMatch(/\.(frames|auras|back)\b/);
   });
 
-  it.each(["tide-crescent", "glass-meridian", "talisman-pouch", "scholars-echo", "heaven-seal", "talisman-seeker"])("ships approved 629i bytes and matching manifest paths for %s", id => {
+  it.each(["tide-crescent", "glass-meridian", "talisman-pouch", "scholars-echo", "heaven-seal", "talisman-seeker"])("ships crystal art or the approved 629i bytes for %s", id => {
     const art = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8"));
+    if (art.icons[id].includes("/crystal/")) {
+      expect(art.icons[id]).toBe(`/assets/immortality-cultivation/ui/cards/crystal/${id}.webp`);
+      expect(art.sources[id]).toBe(`art-src/ui/icons-crystal-v1/cards/${id}.v1-try1.png`);
+      expect(readFileSync("public" + art.icons[id]).toString("ascii", 8, 12)).toBe("WEBP");
+      return;
+    }
     expect(art.icons[id]).toBe(`/assets/immortality-cultivation/ui/cards/${id}.webp`);
     expect(art.sources[id]).toBe(`art-src/ui/card-icons-v2/${id}.final.webp`);
     const shipped = readFileSync("public" + art.icons[id]);
@@ -64,14 +88,14 @@ describe("wave card layout and art (557)", () => {
     expect(readFileSync(path.replace(/\.png$/, ".prompt.txt"), "utf8")).toContain("art-src/ui/talismans-v8-mortal-hud/mortal-hud-b.v1-alpha.png");
   });
 
-  it("flies for 0.35 s, staggers flips by 0.12 s, and grows aura for 0.4 s without a pulse", () => {
-    expect(cardRevealAt(0, 0)).toEqual({ rise: 110, turn: 180, aura: 0 });
-    expect(cardRevealAt(350, 0).rise).toBe(0);
-    expect(cardRevealAt(470, 0).turn).toBeCloseTo(90);
-    expect(cardRevealAt(470, 1).turn).toBe(180);
-    expect(cardRevealAt(590 + 200, 0).aura).toBeCloseTo(.5);
-    expect(cardRevealAt(590 + 400, 0).aura).toBe(1);
-    expect(cardRevealAt(9000, 0).aura).toBe(1);
+  it("preserves the input window with 420 ms flips staggered by 80 ms", () => {
+    expect(runCardsLayout(1920,1080)).toMatchObject({cardWidth:392,cardHeight:574,gap:52,top:256});
+    expect(CARD_REVEAL_TICKS).toBe(50);
+    expect(cardRevealAt(0,0)).toEqual({ rise:14, turn:180 });
+    expect(cardRevealAt(250,0).rise).toBe(0);
+    expect(cardRevealAt(460,0).turn).toBeCloseTo(90);
+    expect(cardRevealAt(330,1).turn).toBe(180);
+    expect(cardRevealAt(830,2).turn).toBe(0);
     expect(cardRevealAt(0, 0, true)).toMatchObject({ rise: 0, turn: 0 });
   });
 });
@@ -91,6 +115,7 @@ describe("view-owned typing (557)", () => {
     }
     class CardDocument extends TestDocument {
       override createElement(tag: string) { return new CardNode(this, tag); }
+      querySelector() { return null; }
     }
     const manifest = JSON.parse(readFileSync("public/assets/immortality-cultivation/ui/cards/manifest.json", "utf8")) as CardArtManifest;
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => manifest })));
@@ -101,16 +126,63 @@ describe("view-owned typing (557)", () => {
     const frame = () => panel.frame(world, { alpha: 0 } as FrameInfo);
     const cards = () => host.all(node => node.className === "ic-run-cards__card");
     try {
-      await vi.waitFor(() => { frame(); expect(cards()).toHaveLength(3); });
+      await waitForReady(() => { frame(); expect(cards()).toHaveLength(3); });
+      expect(host.find(n => n.classList.contains("ic-run-cards__buffer"))!.textContent).toBe("Opening…");
+      expect(cards()[0]!.getAttribute("aria-label")).toContain("Defense");
+      expect(cards()[0]!.find(n => n.classList.contains("ic-run-cards__value"))!.textContent).toBe("12%");
       world.tick += CARD_REVEAL_TICKS + CARD_REVEAL.lockTicks;
       panel.handleLetter("n"); panel.handleLetter("e"); frame();
       expect(cards().map(node => node.dataset.highlight)).toEqual(["true", "true", "true"]);
       panel.handleLetter("x"); frame();
       expect(cards().map(node => node.dataset.highlight)).toEqual(["true", "true", "true"]);
-      expect(host.find(node => node.classList.contains("ic-run-cards__buffer"))!.textContent).toBe("ne");
+      const status = host.find(node => node.classList.contains("ic-run-cards__buffer"))!;
+      expect(status.textContent).toBe("Backspace to erase · Esc to clear");
+      expect(status.getAttribute("aria-live")).toBe("polite");
+      const spoken = host.find(n => n.classList.contains("ic-run-cards__spoken"))!;
+      expect(spoken.textContent).toBe("ne");
+      expect(spoken.getAttribute("aria-live")).toBe("polite");
+      const letters = (n: TestNode, cls: string) => n.all(l => l.classList.contains(cls)).map(l => l.textContent).join("");
+      expect(cards().map(n => letters(n, "is-done"))).toEqual(["ne","ne","ne"]);
+      expect(cards().map(n => letters(n, "is-error"))).toEqual(["w","e","r"]);
+      expect(letters(host,"is-next")).toBe("wer");
+      panel.handleAction("escape"); frame();
+      expect(letters(host,"is-error")).toBe("");
+      panel.handleLetter("x"); frame();
+      expect(letters(host,"is-error")).toBe("nnn");
+      for (const [prefix, next] of [["pa","s"],["re","n"]] as const) {
+        panel.handleAction("escape");
+        for (const ch of prefix) panel.handleLetter(ch);
+        frame();
+        expect(letters(host,"is-done")).toBe(prefix);
+        expect(letters(host,"is-next")).toBe(next);
+        expect(cards().every(c => c.dataset.muted === "true")).toBe(true);
+        panel.handleLetter("x"); frame();
+        expect(letters(host,"is-error")).toBe("");
+        panel.handleAction("backspace"); frame();
+        expect(letters(host,"is-done")).toBe(prefix[0]);
+      }
+      panel.handleAction("escape");
+      panel.handleLetter("n"); panel.handleLetter("e"); frame();
       expect(send).not.toHaveBeenCalled();
+      panel.handleLetter("r"); frame();
+      expect(cards().map(n => n.dataset.muted)).toEqual(["true","true","false"]);
+      expect(cards().map(n => n.dataset.highlight)).toEqual(["false","false","true"]);
+      expect(cards().map(n => letters(n,"is-next"))).toEqual(["","","v"]);
+      panel.handleLetter("x"); frame();
+      expect(cards().map(n => letters(n,"is-error"))).toEqual(["","","v"]);
+      panel.handleAction("backspace");
       panel.handleLetter("w");
       expect(send).toHaveBeenCalledExactlyOnceWith({ type: "card", seat: 0, pick: 1, choice: "jade-dew" });
+      const intro = host.find(n => n.classList.contains("ic-run-cards__intro"))!;
+      expect(intro.hidden).toBe(false);
+      world.cardOffer = undefined;
+      panel.onEvents([{ type: "card-pick", tick: world.tick, seat: 0, pick: 1, id: "jade-dew", wordId: "new" }], world);
+      frame();
+      expect(intro.hidden).toBe(true);
+      expect(CARD_EXIT.pickTicks * 1000 / SIM.tickHz).toBeLessThanOrEqual(500);
+      world.tick += CARD_EXIT.pickTicks;
+      frame();
+      expect(cards()).toHaveLength(0);
     } finally { panel.dispose(); vi.unstubAllGlobals(); }
   });
 

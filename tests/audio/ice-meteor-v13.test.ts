@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
 import { createSoundHooks, type AudioPlayback, type AudioPlayOptions, type CardAudio } from "../../src/audio/hooks";
 import { ICE_METEOR_SOUNDS, iceMeteorCues } from "../../src/audio/ice-meteor-v13";
-import { FROST_LANCE } from "../../src/content/data/frost-lance";
+import { FROST_LANCE, LOTUS_RAIN } from "../../src/content/data/frost-lance";
 import type { FrostFx, FrostStrikeFx, SimEvent, World } from "../../src/content/types";
 import { IceMeteorRainAudio } from "../../src/view/skills/ice-meteor-rain-audio";
 
@@ -140,5 +140,50 @@ describe("Ice Meteor Rain v13 sound", () => {
       expect(log.every(t => t.to <= 520 / 60 + 1e-6)).toBe(true);
     }
     expect(at(run(300, "victory"), "contact").at(-1)).toBeLessThanOrEqual(300);
+  });
+
+  describe("under the slower lotus rain", () => {
+    const place = strikes().find(s => s.k === 5)!, slow: FrostStrikeFx[] = [...LOTUS_RAIN.rain.map(([launch, flower, , , k]) => ({ ...place, k, flower, launchTick: launch, hitTick: launch + LOTUS_RAIN.fallTicks })), { ...place, launchTick: LOTUS_RAIN.finishLaunch, hitTick: LOTUS_RAIN.finishTick }];
+    /** The approved class again, set as the lab sets it: the rush 0.2467 s later, the wind 70 ticks longer. */
+    const approved = () => {
+      const audio = new IceMeteorRainAudio(), rain = slow.slice(0, 40), lead = [0, 8, 17, 29, 39].map(i => rain[i]!.launchTick / 60), cue = LOTUS_RAIN.finishCue / 60;
+      audio.dive = 10 / 60 + .08; audio.hold = 70 / 60; audio.record(); audio.begin();
+      for (let f = 1; f <= 760; f++) {
+        audio.advance(1 / 60);
+        for (const s of slow) if (s.hitTick === f) audio.impact(s.k, 0);
+        const t = f / 60; let i = 4; while (i > 0 && t < lead[i]!) i--;
+        audio.update(t < 1.15 ? t : t >= cue ? 1.15 + .36 * 5 + (t - cue) : 1.15 + .36 * i);
+      }
+      return audio.takes();
+    };
+
+    it("follows the approved sound: launches, rushes, contacts, sweeteners and the longer wind", () => {
+      const takes = approved(), cues = iceMeteorCues(slow), mine = (pattern: RegExp) => cues.filter(c => pattern.test(c.id)), role = (r: string) => takes.filter(t => t.role === r);
+      const near = (a: readonly number[], b: readonly number[], by: number) => { expect(a).toHaveLength(b.length); a.forEach((v, i) => expect(Math.abs(v - b[i]!)).toBeLessThanOrEqual(by)); };
+      const start = (c: { atTick: number; delaySeconds?: number }) => c.atTick / 60 + (c.delaySeconds ?? 0);
+      near(mine(/:(release|release-rain)$/).map(start), role("release").map(t => t.at), 1e-6);
+      near(mine(/:travel$/).map(start), role("travel").map(t => t.at), .001);
+      near(mine(/:(contact|finish)$/).map(start), role("head").map(t => t.at), 1e-6);
+      near(mine(/:(tail|tail-open)$/).map(start), role("tail").map(t => t.at), 1e-6);
+      near(mine(/:sweetener$/).map(start), role("sweetener").map(t => t.at), 1.1 / 60);
+      expect(mine(/:finish$/).map(c => c.atTick)).toEqual([564]);
+      expect(mine(/:wind$/)).toHaveLength(0); expect(mine(/:wind-long$/).map(c => c.atTick)).toEqual([0]);
+      expect(ICE_METEOR_SOUNDS.find(c => c.id === NAME + "wind-long")!.lengthMs / 1000).toBeCloseTo(role("wind")[0]!.duration, 2);
+    });
+
+    it("is silent before the picture ends, also when the finish wins, and drops nothing", () => {
+      const e = event(0, "frost-charge", { x: 0, z: 0, centreX: 0, centreZ: 0, strikes: slow });
+      for (const voices of [32, 16]) {
+        const { log, stats } = play([e], { voices }); expect(stats.dropped).toBe(0); expect(log).toHaveLength(iceMeteorCues(slow).length);
+        expect(Math.max(...log.map(t => t.to))).toBeLessThan(LOTUS_RAIN.endTick / 60); expect(most(log.filter(t => t.id === "contact" || t.id === "finish"))).toBeLessThanOrEqual(3);
+      }
+      const won = play([e, { type: "phase", phase: "victory", wave: 6, tick: 564, endsAtTick: -1 } as SimEvent], { appWin: 564, phase: t => t >= 564 ? "victory" : "wave" }).log.filter(t => !/^(world|reward)/.test(t.id));
+      expect(Math.max(...won.map(t => t.to))).toBeLessThan(LOTUS_RAIN.endTick / 60); expect(won.filter(t => t.stopped >= 0)).toEqual([]);
+    });
+
+    it("leaves the older rain its own wind and rush", () => {
+      const cues = iceMeteorCues(strikes()); expect(cues.some(c => c.id === NAME + "wind")).toBe(true); expect(cues.some(c => c.id === NAME + "wind-long")).toBe(false);
+      expect(cues.filter(c => c.id === NAME + "travel").every(c => c.delaySeconds === .008)).toBe(true);
+    });
   });
 });

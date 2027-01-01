@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSoundHooks, RecordedCardAudio } from "../../src/audio/hooks";
 import { soundCard } from "../../src/audio/catalog";
@@ -21,7 +22,7 @@ describe("593 Key sounds typing bus", () => {
     const ctx = new Context();
     const audio = new RecordedCardAudio(() => ctx as unknown as AudioContext);
     audio.setBusMuted("typing", true);
-    audio.preload(); await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalled());
+    audio.preload(); await waitForReady(() => expect(ctx.decodeAudioData).toHaveBeenCalled());
     ctx.state = "running";
     audio.play(soundCard("key-letter")!);
     const typing = ctx.buses.at(-1)!;

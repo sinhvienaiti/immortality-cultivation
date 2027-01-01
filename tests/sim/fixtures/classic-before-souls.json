@@ -1,0 +1,208 @@
+{
+  "header": {
+    "v": 1,
+    "gameId": "immortality-cultivation",
+    "rulesHash": "23a1b31e",
+    "seed": 56,
+    "stageId": "m0a-thanh-thach-ai",
+    "preset": "balanced",
+    "pacing": true,
+    "seats": [
+      {
+        "seat": 0,
+        "profile": {
+          "e": 35,
+          "a": 950,
+          "cv": 250
+        },
+        "kPm": 1000
+      }
+    ],
+    "deck": [
+      {
+        "wordId": "cough",
+        "text": "cough",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bottle",
+        "text": "bottle",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "excuse",
+        "text": "excuse",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "bedroom",
+        "text": "bedroom",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "agenda",
+        "text": "agenda",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "coffee",
+        "text": "coffee",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "employee",
+        "text": "employee",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "analyze",
+        "text": "analyze",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "arm",
+        "text": "arm",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "headache",
+        "text": "headache",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "emotion",
+        "text": "emotion",
+        "group": "due",
+        "mastery": 45,
+        "recalls": 0,
+        "assumed": false
+      },
+      {
+        "wordId": "heat",
+        "text": "heat",
+        "group": "known",
+        "mastery": 80,
+        "recalls": 0,
+        "assumed": false
+      }
+    ],
+    "newWordAllowance": 8,
+    "loadout": {
+      "guard": "ward",
+      "tamPhap": "kiem-tam",
+      "skills": [
+        "nguyet-nhan-lien-hoan",
+        "hoi-kiem-ho-than",
+        "frost-lance",
+        "van-kiem"
+      ]
+    },
+    "mode": "survival",
+    "arena": "open",
+    "evenHits": 1,
+    "hitArea": 1,
+    "iceRain": "lotus",
+    "spacedPractice": [],
+    "spawn": "front"
+  },
+  "body": [
+    {
+      "tick": 0,
+      "command": {
+        "type": "start"
+      }
+    },
+    {
+      "tick": 420,
+      "command": {
+        "type": "pace-update",
+        "seat": 0,
+        "kPm": 900
+      }
+    },
+    {
+      "tick": 500,
+      "command": {
+        "type": "key",
+        "letter": 0,
+        "seat": 0,
+        "origin": {
+          "x": 0,
+          "z": 0
+        },
+        "aim": null,
+        "ms": 0
+      }
+    },
+    {
+      "tick": 500,
+      "command": {
+        "type": "key",
+        "letter": 17,
+        "seat": 0,
+        "origin": {
+          "x": 0,
+          "z": 0
+        },
+        "aim": null,
+        "ms": 0
+      }
+    },
+    {
+      "tick": 500,
+      "command": {
+        "type": "key",
+        "letter": 12,
+        "seat": 0,
+        "origin": {
+          "x": 0,
+          "z": 0
+        },
+        "aim": null,
+        "ms": 0
+      }
+    }
+  ],
+  "tail": [
+    {
+      "tick": 600,
+      "world": "2b54b778",
+      "local": "04ef8b35"
+    },
+    {
+      "tick": 750,
+      "world": "b6ee002f",
+      "local": "269c3f6d"
+    }
+  ]
+}

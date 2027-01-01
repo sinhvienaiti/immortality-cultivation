@@ -304,5 +304,5 @@ describe("T4 real replay", () => {
     expect(hashedFloats(w, HASH_SKIP, "world")).toEqual([]); expect(hashedFloats(local, LOCAL_HASH_SKIP, "local")).toEqual([]);
     console.log("T4 replay", { tick: runner.world.tick, opens: opened, entries: runner.log.length, ...runner.hashes() });
     runner.stop(); expect(officialCheck(runner)?.same).toBe(true);
-  }, 30000);
+  });
 });

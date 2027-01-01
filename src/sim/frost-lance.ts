@@ -1,13 +1,15 @@
 /**
- * Ice meteor rain (lab v13): 40 meteors on the lab's fixed grid, then the four-way finishing blow at tick 494.
+ * Ice meteor rain (lab v13): 40 meteors on the lab's fixed grid, then the four-way finishing blow at tick 494; with
+ * `header.iceRain: "lotus"` the same rain on lab v16s1's slower ticks, the finish at tick 564 (data/frost-lance.ts LOTUS_RAIN).
  * The grid is planned once at cast time with integer hash jitter and never turns. Every wave front reads the
  * LIVE bodies each tick, like the lab's `reached`, and one blow touches a body at most once.
  */
-import { FROST_LANCE } from "../content/data/frost-lance";
+import { HIT_AREA } from "../content/hit-area";
+import { FROST_LANCE, LOTUS_RAIN } from "../content/data/frost-lance";
 import { SURVIVAL } from "../content/rules";
 import type { BeastState, CardWordEffect, Cast, FrostFx, Grade, PointU, SkillDef, World } from "../content/types";
 import { clampToArena } from "./arena";
-import { addSlow, areaClusterLeft, areaVictims, createAreaHit, damageBeast, scaleHit, wHpOf, type AreaHit } from "./combat";
+import { addSlow, areaClusterLeft, areaVictims, createAreaHit, damageBeast, splitLimit, scaleHit, wHpOf, type AreaHit } from "./combat";
 import { emit } from "./events";
 import { dist2, isqrt, mmToU, msToTicks, mulDiv, mulDivSym, U_PER_MM, uToM } from "./fixed";
 import { holdAllowance } from "./mechanisms";
@@ -23,28 +25,43 @@ const LEAD_TICKS = 228;
 /** A walker stops this far from the caster (as the five-fall rain led it). */
 const STOP_MM = 1500;
 
-interface FrostPlan { readonly k: number; readonly launch: number; readonly hit: number; readonly flower: number; readonly col: number; readonly row: number }
+interface FrostPlan { readonly k: number; readonly launch: number; readonly hit: number; readonly flower: number; readonly col: number; readonly row: number; readonly pushMm: number }
+interface FrostRain {
+  /** plan[k].k === k. */
+  readonly plan: readonly FrostPlan[];
+  /** Same-tick order: hit tick, then k (then distance and serial, from areaVictims). */
+  readonly order: readonly number[];
+  readonly endTick: number;
+  readonly leadTicks: number;
+}
+const rainOf = (strikes: readonly FrostPlan[], endTick: number, leadTicks: number): FrostRain => {
+  const plan = [...strikes].sort((a, b) => a.k - b.k);
+  return { plan, order: plan.map(p => p.k).sort((a, b) => plan[a]!.hit - plan[b]!.hit || a - b), endTick, leadTicks };
+};
+const finishPlan = (launch: number, hit: number): FrostPlan => ({ k: FROST_FINISH_K, launch, hit, flower: 0, col: 0, row: 0, pushMm: EFFECT.pushFinishMm });
 /** The lab's own numbering: every fourth row of the table leads a volley (k 0–4), the rest count on from 6. */
-const PLAN: readonly FrostPlan[] = (() => {
-  const plan: FrostPlan[] = [];
+const METEORS: FrostRain = (() => {
   let extra = FROST_FINISH_K + 1;
-  EFFECT.rain.forEach(([launch, flower, col, row], i) => {
+  return rainOf([...EFFECT.rain.map(([launch, flower, col, row], i) => {
     const volley = Math.floor(i / 4), k = i % 4 === 0 && volley < FROST_FINISH_K ? volley : extra++;
-    plan[k] = { k, launch, hit: launch + EFFECT.fallTicks, flower, col, row };
-  });
-  plan[FROST_FINISH_K] = { k: FROST_FINISH_K, launch: EFFECT.finishLaunch, hit: EFFECT.finishTick, flower: 0, col: 0, row: 0 };
-  return plan;
+    return { k, launch, hit: launch + EFFECT.fallTicks, flower, col, row, pushMm: k < FROST_FINISH_K ? EFFECT.pushLeadMm : EFFECT.pushRainMm };
+  }), finishPlan(EFFECT.finishLaunch, EFFECT.finishTick)], EFFECT.endTick, LEAD_TICKS);
 })();
-/** Same-tick order: hit tick, then k (then distance and serial, from areaVictims). */
-const ORDER: readonly number[] = PLAN.map(p => p.k).sort((a, b) => PLAN[a]!.hit - PLAN[b]!.hit || a - b);
+const LOTUSES: FrostRain = rainOf([...LOTUS_RAIN.rain.map(([launch, flower, col, row, k], i) => ({ k, launch, hit: launch + LOTUS_RAIN.fallTicks, flower, col, row,
+  pushMm: k < FROST_FINISH_K ? LOTUS_RAIN.pushLeadMm : LOTUS_RAIN.pushRainMm[i % 4 === 0 ? 2 : i % 4 === 2 ? 1 : 0]! })),
+  finishPlan(LOTUS_RAIN.finishLaunch, LOTUS_RAIN.finishTick)], LOTUS_RAIN.endTick, LOTUS_RAIN.leadTicks);
+/** The match's rain, from its header: a replay always falls as it was played. */
+const rainIn = (world: World): FrostRain => world.header?.iceRain === "lotus" ? LOTUSES : METEORS;
 
 export interface FrostStrike {
   readonly k: number;
+  readonly hitRadiusMm?: number;
   readonly at: PointU;
   /** Serials this blow has already touched. */
   readonly struck: number[];
 }
 export interface FrostCast {
+  legacy?: { rain: number; finish: number; bySerial: Record<number, number> };
   readonly id: number;
   readonly castTick: number;
   readonly origin: PointU;
@@ -87,7 +104,7 @@ const clampCentre = (world: World, p: PointU): PointU => world.arena ? clampToAr
 function lead(world: World, beast: BeastState, origin: PointU): PointU {
   if (!world.survival) return { x: beast.x, z: beast.z };
   const d = isqrt(dist2(beast.x, beast.z, origin.x, origin.z));
-  const move = Math.min(d - mmToU(STOP_MM), Math.round(beast.speedPm / 1000) * LEAD_TICKS);
+  const move = Math.min(d - mmToU(STOP_MM), Math.round(beast.speedPm / 1000) * rainIn(world).leadTicks);
   return move <= 0 || d <= 0 ? { x: beast.x, z: beast.z }
     : { x: beast.x + mulDivSym(origin.x - beast.x, move, d), z: beast.z + mulDivSym(origin.z - beast.z, move, d) };
 }
@@ -138,15 +155,19 @@ export function resolveFrostLance(world: World, cast: Cast, def: SkillDef): bool
   const range = world.survival ? Math.max(EFFECT.rangeMm, SURVIVAL.pushes.slot4.clusterRangeMm) : EFFECT.rangeMm;
   const at = frostCentre(world, cast, mmToU(range));
   if (at === null) return false;
-  const id = world.skills.nextId++;
+  const id = world.skills.nextId++, { plan } = rainIn(world);
   const jitter = (k: number, channel: number, mm: number): number => frostScatterHash(world.seed, id, world.tick, k, 0, channel) % (2 * mm + 1) - mm;
+  const radii: Readonly<Partial<Record<number, number>>> | undefined = world.header.hitArea === 1
+    ? (world.header.iceRain === "lotus" ? HIT_AREA.lotusMm : HIT_AREA.classicMm) : undefined;
   const state: FrostCast = {
     id, castTick: world.tick, origin: { ...cast.origin }, at, seat: cast.seat, grade: cast.quality,
     ...(cast.slotDamagePm !== undefined ? { slotDamagePm: cast.slotDamagePm } : {}),
     ...(graded ? { gradeDamagePm: cast.gradeDamagePm } : {}), ...(cast.card ? { card: cast.card } : {}),
     rainArea: createAreaHit(), finishArea: createAreaHit(),
     // A meteor may fall outside the arena: it still flies and bursts, it only finds nobody there.
-    strikes: PLAN.map(({ k, col, row }) => ({ k, struck: [], at: k === FROST_FINISH_K
+    strikes: plan.map(({ k, col, row }) => ({ k, struck: [],
+      ...(radii?.[k] !== undefined ? { hitRadiusMm: radii[k] } : {}),
+      at: k === FROST_FINISH_K
       ? { x: at.x + mmToU(jitter(k, 1, EFFECT.finishJitterXMm)), z: at.z + mmToU(jitter(k, 2, EFFECT.finishJitterZMm) - EFFECT.finishZMm) }
       : { x: at.x + mmToU((2 * col - 5) * EFFECT.colMm / 2 + jitter(k, 1, EFFECT.jitterXMm)), z: at.z + mmToU((1 - row) * EFFECT.rowMm + jitter(k, 2, EFFECT.jitterZMm)) } })),
     dealtBySerial: {}, dealtRain: 0, dealtFinish: 0, finishShare: 0,
@@ -154,8 +175,8 @@ export function resolveFrostLance(world: World, cast: Cast, def: SkillDef): bool
   (world.skills.frostLances ??= []).push(state);
   frostEvent(world, state, at, {
     stage: "frost-charge", castId: id, castTick: state.castTick, x: uToMm(state.origin.x), z: uToMm(state.origin.z), centreX: uToMm(at.x), centreZ: uToMm(at.z),
-    strikes: state.strikes.map(s => ({ k: s.k, launchTick: state.castTick + PLAN[s.k]!.launch, hitTick: state.castTick + PLAN[s.k]!.hit,
-      flower: PLAN[s.k]!.flower, x: uToMm(s.at.x), z: uToMm(s.at.z), radiusMm: radiusOf(s.k) })),
+    strikes: state.strikes.map(s => ({ k: s.k, launchTick: state.castTick + plan[s.k]!.launch, hitTick: state.castTick + plan[s.k]!.hit,
+      flower: plan[s.k]!.flower, x: uToMm(s.at.x), z: uToMm(s.at.z), radiusMm: radiusOf(s.k) })),
   });
   return true;
 }
@@ -182,23 +203,24 @@ function primeCluster(world: World, state: FrostCast, beast: BeastState): void {
 export function stepFrostLances(world: World): void {
   const casts = world.skills.frostLances;
   if (casts === undefined) return;
+  const { plan, order, endTick } = rainIn(world);
   let keep = 0;
   for (const state of casts) {
     const age = world.tick - state.castTick;
-    for (const k of ORDER) {
+    for (const k of order) {
       const ring = k === FROST_FINISH_K ? EFFECT.finishRingMm : EFFECT.rainRingMm;
-      const wave = age - PLAN[k]!.hit;
-      if (wave < 0) break; // ORDER is sorted by hit tick.
-      if (wave < ring.length) blow(world, state, state.strikes[k]!, wave, ring[wave]!);
+      const wave = age - plan[k]!.hit;
+      if (wave < 0) break; // `order` is sorted by hit tick.
+      if (wave < ring.length) blow(world, state, state.strikes[k]!, wave, ring[wave]!, plan[k]!.pushMm);
     }
-    if (age >= EFFECT.endTick) frostEvent(world, state, state.at, { stage: "frost-end", castId: state.id, castTick: state.castTick });
+    if (age >= endTick) frostEvent(world, state, state.at, { stage: "frost-end", castId: state.id, castTick: state.castTick });
     else casts[keep++] = state;
   }
   casts.length = keep;
 }
 
 /** One tick of one wave front: every live body it has reached and not touched yet. */
-function blow(world: World, state: FrostCast, strike: FrostStrike, wave: number, ringMm: number): void {
+function blow(world: World, state: FrostCast, strike: FrostStrike, wave: number, ringMm: number, throwMm: number): void {
   const { k, at, struck } = strike, finish = k === FROST_FINISH_K;
   const pm = state.gradeDamagePm ?? state.slotDamagePm ?? 1000;
   const hp = (w100: number): number => mulDiv(mulDiv(wHpOf(world, w100), world.survival ? EFFECT.survivalDamagePm : 1000, 1000), pm, 1000);
@@ -206,20 +228,64 @@ function blow(world: World, state: FrostCast, strike: FrostStrike, wave: number,
   const beastCap = hp(EFFECT.beastCastCapW100);
   if (wave === 0) {
     frostEvent(world, state, at, { stage: "frost-impact", castId: state.id, castTick: state.castTick, k, x: uToMm(at.x), z: uToMm(at.z), radiusMm: radiusOf(k) });
-    if (finish) state.finishShare = Math.min(each, Math.floor(pool / Math.max(1, areaVictims(world, at.x, at.z, mmToU(EFFECT.finishRadiusMm)).length)));
+    if (finish) state.finishShare = Math.min(each, Math.floor(pool / Math.max(1, areaVictims(world, at.x, at.z, mmToU(strike.hitRadiusMm ?? EFFECT.finishRadiusMm)).length)));
   }
-  for (const beast of areaVictims(world, at.x, at.z, mmToU(ringMm), b => !struck.includes(b.serial))) {
+  const front = strike.hitRadiusMm === undefined ? ringMm : mulDiv(ringMm, strike.hitRadiusMm, radiusOf(k));
+  const victims = areaVictims(world, at.x, at.z, mmToU(front), b => !struck.includes(b.serial));
+  if (!victims.length) return;
+  const even = world.header.evenHits === 1 && world.beasts.list.filter(b => b.alive).length > 1;
+  let remaining = 0;
+  const clusters = new Map<number, number>();
+  if (even) {
+    const age = world.tick - state.castTick, { plan } = rainIn(world);
+    const duration = (finish ? EFFECT.finishRingMm : EFFECT.rainRingMm).length;
+    // Count unspent fronts against current positions, including late arrivals.
+    for (const next of state.strikes) {
+      if ((next.k === FROST_FINISH_K) !== finish || age >= plan[next.k]!.hit + duration) continue;
+      const radius = mmToU(next.hitRadiusMm ?? radiusOf(next.k));
+      for (const b of world.beasts.list) {
+        if (!b.alive || next.struck.includes(b.serial) || dist2(b.x,b.z,next.at.x,next.at.z) > radius * radius) continue;
+        remaining++;
+        if (b.cluster >= 0) clusters.set(b.cluster, (clusters.get(b.cluster) ?? 0) + 1);
+      }
+    }
+  }
+  for (const beast of victims) {
     if (!beast.alive) continue; // An earlier body in this same front may have taken it down (card effects).
     struck.push(beast.serial);
     const ref = { slot: beast.slot, serial: beast.serial }, from = { x: beast.x, z: beast.z };
+    const old = world.header.evenHits === 1 ? state.legacy ??= { rain: 0, finish: 0, bySerial: {} } : undefined;
+    const phase = finish ? "finish" : "rain";
+    const legacy = old ? { dealt: 0, limit: Math.min(finish ? state.finishShare : each,
+      pool - old[phase], beastCap - (old.bySerial[beast.serial] ?? 0)) } : undefined;
     const taken = state.dealtBySerial[beast.serial] ?? 0;
-    const limit = Math.max(0, Math.min(finish ? state.finishShare : each, pool - (finish ? state.dealtFinish : state.dealtRain), beastCap - taken));
+    const left = pool - (finish ? state.dealtFinish : state.dealtRain);
+    const limit = even ? Math.min(finish ? state.finishShare : each, splitLimit("frost-lance", pool, left, remaining--), Math.max(0, beastCap - taken))
+      : Math.max(0, Math.min(finish ? state.finishShare : each, left, beastCap - taken));
+    const clusterHits = clusters.get(beast.cluster);
+    if (clusterHits) clusters.set(beast.cluster, clusterHits - 1);
     const amount = scaleHit(world, state.seat, each, state.grade, "slot4", speciesDef(beast.species).element, state.card, beast, FROST_LANCE.element);
     primeCluster(world, state, beast);
-    const dealt = damageBeast(world, beast, amount, "typed", { seat: state.seat, source: "slot4", grade: state.grade, scaled: true,
-      area: finish ? state.finishArea : state.rainArea, limit, card: state.card,
+    // The two area caps belong to one cast. Carry the rain's extra
+    // payments into the final front before reserving its remaining floors.
+    if (finish && even && beast.cluster >= 0) {
+      const id = beast.cluster;
+      const room = state.finishArea.floorRoom ??= {};
+      if (room[id] === undefined) {
+        const rain = areaClusterLeft(world, state.rainArea, id);
+        const extra = (state.rainArea.legacyLeft?.[id] ?? rain) - rain;
+        const cap = areaClusterLeft(world, state.finishArea, id);
+        room[id] = Math.max(0, Math.floor(cap * 120 / 100) - Math.max(0, extra));
+      }
+    }
+    const dealt = damageBeast(world, beast, amount, "typed", { seat: state.seat, source: "slot4", skill: "frost-lance", grade: state.grade, scaled: true,
+      area: finish ? state.finishArea : state.rainArea, limit, legacy, clusterHits, card: state.card,
       strikeId: world.talismans ? "frost:" + state.id + ":" + k + ":" + beast.serial : undefined,
       talisman: state.gradeDamagePm !== undefined });
+    if (old && legacy) {
+      old[phase] += legacy.dealt;
+      old.bySerial[beast.serial] = (old.bySerial[beast.serial] ?? 0) + legacy.dealt;
+    }
     if (dealt > 0) {
       state.dealtBySerial[beast.serial] = taken + dealt;
       if (finish) state.dealtFinish += dealt;
@@ -227,7 +293,7 @@ function blow(world: World, state: FrostCast, strike: FrostStrike, wave: number,
     }
     let hold = 0, pushMm = 0;
     if (beast.alive && !beast.boss && beast.tier !== "general") {
-      pushMm = finish ? EFFECT.pushFinishMm : k < FROST_FINISH_K ? EFFECT.pushLeadMm : EFFECT.pushRainMm;
+      pushMm = throwMm;
       pushBeast(world, beast, at, mmToU(pushMm));
       if (finish) {
         // xa10: an ordinary victim stays frozen for the authored time, newly spawned foes included. An elite's freeze shares

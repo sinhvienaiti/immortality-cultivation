@@ -69,3 +69,9 @@ export function arenaBounds(stage: StageDef): Pick<StageDef["field"], "minXMm" |
 export function outsideOpenCell(x0: number, z0: number, x1: number, z1: number): boolean {
   return openEdges.some(([a, b]) => cross(a, b, x0, z0) < 0 && cross(a, b, x1, z0) < 0 && cross(a, b, x0, z1) < 0 && cross(a, b, x1, z1) < 0);
 }
+
+/** Rectangular survival has no arena inset. Keep edge contacts on the actual field. */
+export function clampToField(p: { x: number; z: number }, f: StageDef["field"]): void {
+  p.x = Math.max(mmToU(f.minXMm), Math.min(mmToU(f.maxXMm), p.x));
+  p.z = Math.max(mmToU(f.minZMm), Math.min(mmToU(f.maxZMm), p.z));
+}

@@ -1,0 +1,89 @@
+// Source: games/.wt-ic-lab-void/src/lab/blood-moon-fluid.ts sha256 c8fd6be12c03 @25/12/2026 (r4).
+/** The liquid of Trảm Huyết Nguyệt (Claude, 24/12/2026): the summed weights of blood10-fluid.ts (the judges on r10: "the liquid is right now"), with other ways to go. `threads`: blood drawn straight up out of the foes into the moon. `bridges`: strings between
+ * the two halves as they slide apart; they thin out in the middle and tear. `drops`: what falls. The load of the moon strikes the court and runs OUTWARDS over it and past the rims; rain bursts on the stone and sinks into the joints. Nothing ever comes back.
+ * World metres, seconds. */
+import * as THREE from "three";
+import type { Tone } from "../light-skill-kit";
+export { Vapour } from "./blood10-fluid";
+
+const SPRITE = /* glsl */ `layout(location = 1) out highp vec4 farOut;
+uniform sampler2D uNoise; varying vec2 vP; varying vec4 vK; varying float vZ; // vK: seed, light on it, 0 round … 1 flat, size (m)
+void main() { float r = dot(vP, vP); if (r > 1.) discard; float k = 1. - r, w = k * k * (mix(.74, .10, vK.z) + mix(.54, 1.75, vK.z) * texture2D(uNoise, vP * mix(vec2(.050, .145), vec2(.21, .19), vK.z) + vK.x * vec2(7.3, 3.1)).r); gl_FragColor = vec4(w, w * vK.w, w * vK.y, w * vK.z); farOut = vec4(w * vZ, 0., 0., w); }`;
+const SURFACE = /* glsl */ `
+uniform sampler2D tSum, tFar, uNoise; uniform float uTime, uFall; uniform vec2 uPx; // uFall 0…1: how much of it is falling; its body then runs down in strands
+ uniform mat4 projectionMatrix; uniform float uGain; varying vec2 vUv;
+void main() {
+  vec4 m = texture2D(tSum, vUv), a = texture2D(tSum, vUv + vec2(1.25, 0.) * uPx), b = texture2D(tSum, vUv - vec2(1.25, 0.) * uPx), c1 = texture2D(tSum, vUv + vec2(0., 1.25) * uPx), d = texture2D(tSum, vUv - vec2(0., 1.25) * uPx), s = .36 * m + .16 * (a + b + c1 + d); float F = s.r; if (F < .08) discard;
+  vec4 far = texture2D(tFar, vUv); float z = far.r / max(far.a, 1e-4), size = s.g / F, heat = s.b / F, level = s.a / F, texel = -z * 2. * uPx.y / projectionMatrix[1][1]; vec2 g = vec2(a.r - b.r, c1.r - d.r) / 2.5;
+  float al = clamp((F - .25) / max(length(g) * .9, .03) + .5, 0., 1.); if (al < .01) discard;
+  // Height over the threshold: round at its shore, calm in the middle.
+  float e = max(F - .25, .014) / .75; vec2 slope = g / .75 * .5 / sqrt(e) * size * mix(.80, .26, level) / max(texel, 1e-4); vec3 up9 = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz), n = normalize(mix(vec3(0., 0., 1.), up9, .92 * level) + vec3(-slope, 0.)), key = normalize((viewMatrix * vec4(-.42, .80, .36, 0.)).xyz), back = normalize((viewMatrix * vec4(.55, .42, -.72, 0.)).xyz), hv = normalize(key + vec3(0., 0., 1.)), hb = normalize(back + vec3(0., 0., 1.));
+  float calm = 1., core = 0., seam = 0., mass = smoothstep(.6, 2.2, F) * (1. - level); if (mass > .01) { vec2 q9 = vUv * vec2(1.78, 1.); vec3 r1 = texture2D(uNoise, q9 * vec2(3.4, .85) + vec2(.1, uTime * 1.5)).rgb, r2 = texture2D(uNoise, q9 * vec2(7., 1.7) + .06 * r1.rg + vec2(.4, uTime * 2.3)).rgb; float r3 = texture2D(uNoise, q9 * vec2(21., 4.2) + .05 * r2.rg + vec2(.7, uTime * 3.4)).g, h9 = .50 * r1.r + .30 * r2.r + .20 * r3, hx = .50 * texture2D(uNoise, (q9 + vec2(.0025, 0.)) * vec2(3.4, .85) + vec2(.1, uTime * 1.5)).r + .30 * texture2D(uNoise, (q9 + vec2(.0025, 0.)) * vec2(7., 1.7) + .06 * r1.rg + vec2(.4, uTime * 2.3)).r + .20 * texture2D(uNoise, (q9 + vec2(.0025, 0.)) * vec2(21., 4.2) + .05 * r2.rg + vec2(.7, uTime * 3.4)).g; n = normalize(n + vec3(-(hx - h9) * 44. * mass * uFall, 0., 0.)); core = mass * uFall; seam = pow(smoothstep(.54, .72, h9), 2.); heat *= mix(1., .10 + 1.9 * smoothstep(.46, .66, h9), mass * uFall); calm = 1. - .85 * mass; }
+  float thick = size * min(e, 2.4) * mix(1., 1.15, level), deep = 1. - exp(-thick * 7.), dif = max(0., dot(n, key)), fr = pow(1. - clamp(n.z, 0., 1.), 3.), wet = mix(pow(max(0., dot(n, hv)), 260.) * 1.5, pow(max(0., dot(n, hv)), 60.) * .42, level) + pow(max(0., dot(n, hv)), 26.) * .035 + pow(max(0., dot(n, hb)), 120.) * .35 * (1. - level);
+  vec3 c = mix(vec3(.300, .0085, .0080) * (1. - .62 * level), vec3(.030, .0010, .0020), deep) * (.32 + .95 * dif) + vec3(.050, .016, .052) * fr; c += heat * (1. - .72 * level) * (mix(vec3(1.55, .100, .030), vec3(.34, .013, .008), deep) * (.45 + .8 * dif) + vec3(2.4, .80, .22) * min(heat, 1.4) * (1. - deep) * max(n.z, 0.) * .45);
+  if (core > .01) { float gl = max(0., dot(n, hv)); vec3 heavy = mix(vec3(.0075, .0006, .0014), vec3(.150, .0042, .0050), smoothstep(.0, .6, seam)) * (.22 + 1.25 * dif) + vec3(.36, .0095, .0060) * seam * seam * smoothstep(1.0, 3.5, F) + vec3(1.5, .30, .06) * pow(seam, 9.) * smoothstep(3.5, 7., F) + vec3(.80, .50, .50) * pow(gl, 26.) * .30; c = mix(c, heavy, core * smoothstep(.12, .8, deep)); }
+  float solid = mix(.46, 1., smoothstep(.02, .55, deep)) * al * uGain; gl_FragColor = vec4(c * solid + vec3(1.0, .76, .74) * calm * wet * al * uGain, solid); float z1 = z + .7; gl_FragDepth = clamp(.5 + .5 * (projectionMatrix[2][2] * z1 + projectionMatrix[3][2]) / -z1, 0., 1.);
+}`;
+const SUM = { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor } as const;
+
+/** One set of instanced weights, four numbers three times each. */
+class Weights {
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; private readonly a: THREE.InstancedBufferAttribute[]; n = 0;
+  constructor(readonly cap: number, names: readonly string[], uniforms: Record<string, THREE.IUniform>, vertexShader: string, name: string) {
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.a = names.map(k => { const q = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute(k, q); return q; }); g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...SUM, uniforms, vertexShader, fragmentShader: SPRITE })); this.mesh.frustumCulled = false; this.mesh.name = name;
+  }
+  put(...v: number[]) { if (this.n >= this.cap) return; const i = this.n++; this.a.forEach((q, k) => q.setXYZW(i, v[k * 4]!, v[k * 4 + 1]!, v[k * 4 + 2]!, v[k * 4 + 3]!)); }
+  flush() { for (const q of this.a) q.needsUpdate = true; this.mesh.geometry.instanceCount = this.n; }
+}
+
+export class MoonFluid {
+  readonly scene = new THREE.Scene(); readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; readonly threads: Weights; readonly bridges: Weights; readonly drops: Weights; readonly u;
+  private readonly target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }); private due = false;  private readonly px = new THREE.Vector2(); private readonly was = new THREE.Color();
+  constructor(parent: THREE.Object3D, private readonly camera: THREE.Camera, t: Tone, order: number, threads: number, bridges: number, drops: number, private readonly part = .72) {
+    const v = () => ({ value: new THREE.Vector3() }); this.u = { uNoise: t.grain, uTime: t.time, uMoon: { value: new THREE.Vector4() }, uUpper: v(), uS: v(), uF: v(), uSlide: { value: 0 }, uLamp: { value: new THREE.Vector4() }, uDrain: { value: new THREE.Vector4(0, 0, 0, 99) } };
+    this.threads = new Weights(threads, ["iA", "iB", "iC"], this.u, /* glsl */ `
+      attribute vec4 iA, iB, iC; uniform vec4 uMoon; uniform float uTime; varying vec2 vP; varying vec4 vK; varying float vZ; // iA: from (x, z), birth, life · iB: how long after the head (s), step to the next (s), size (m), seed · iC: where it enters the moon, on a unit disc (x, z), 1 it holds to the next, – · uMoon: middle, radius
+      vec3 way(float s) { vec3 e = uMoon.xyz + uMoon.w * vec3(iC.x * .8, -.62 * sqrt(max(.05, 1. - dot(iC.xy, iC.xy))), iC.y * .8); float k = smoothstep(.30, 1., s); k *= k; return vec3(mix(iA.xy, e.xz, k), 0.).xzy * vec3(1., 0., 1.) + vec3(.10 * sin(s * 9. + iB.w * 6.3), mix(.35, e.y, pow(s, 1.35)), .10 * cos(s * 8. + iB.w * 9.)); }
+      void main() {
+        float q = (uTime - iA.z - iB.x) / iA.w; if (q <= 0. || q >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; } float s = q * (.45 + .55 * q), q1 = min(1., q + iB.y / iA.w), s1 = q1 * (.45 + .55 * q1); vec4 e = viewMatrix * vec4(way(s), 1.), e1 = viewMatrix * vec4(way(max(s1, s + .003)), 1.); vec2 d = e1.xy - e.xy; float l = length(d); d = l > 1e-4 ? d / l : vec2(0., 1.);
+        float size = iB.z * smoothstep(0., .08, q) * smoothstep(1., .94, q) * (1. + .18 * sin(iB.w * 40. + uTime * 8.)), long1 = max(size * 1.2, iC.z * min(.98 * l + .25 * size, 5. * size)); e.xy += d * (position.x * long1 + .5 * l * iC.z) + vec2(-d.y, d.x) * position.y * size; vP = position.xy; vK = vec4(iB.w, .10 + .50 * s * s, 0., iB.z); vZ = e.z; gl_Position = projectionMatrix * e; }`, "bm-threads");
+    this.bridges = new Weights(bridges, ["iA", "iB"], this.u, /* glsl */ `
+      attribute vec4 iA, iB; uniform vec4 uMoon; uniform vec3 uUpper, uS, uF; uniform float uTime, uSlide; varying vec2 vP; varying vec4 vK; varying float vZ; // iA: bearing on the cut (rad), place on the string 0…1, size (m), seed · iB: length at which it tears (m), how far in from the rim, step along it, –
+      void main() {
+        vec3 rim = uMoon.w * iB.y * (cos(iA.x) * uS + sin(iA.x) * uF), a = uMoon.xyz + rim, b = uUpper + rim + uMoon.w * .10 * (sin(iA.x * 3. + iA.w * 6.) * uS + cos(iA.x * 5.) * uF); float len = length(b - a), born = smoothstep(.25, 1.7, len), torn = clamp((len - iB.x) / 1.6, 0., 1.), f = iA.y; f = mix(f, f < .5 ? f * .45 : 1. - (1. - f) * .45, torn); vec3 p = mix(a, b, f); p.y -= 4. * f * (1. - f) * (.10 * len + .5 * torn);
+        vec3 p1 = mix(a, b, min(1., f + iB.z)); vec4 e = viewMatrix * vec4(p, 1.), e1 = viewMatrix * vec4(p1, 1.); vec2 d = e1.xy - e.xy; float l = length(d); d = l > 1e-4 ? d / l : vec2(1., 0.); float mid = 2. * abs(iA.y - .5), size = iA.z * (.55 + .30 * mid * mid) / sqrt(1. + .10 * len) * born * (1. - torn) * (1. - .5 * torn * (1. - mid)), long1 = max(size * 1.2, (1. - torn) * min(.7 * l + .2 * size, 4. * size)); e.xy += d * position.x * long1 + vec2(-d.y, d.x) * position.y * size;
+        vP = position.xy; vK = vec4(iA.w, .30, 0., iA.z * .7); vZ = e.z; gl_Position = projectionMatrix * e; }`, "bm-bridges");
+    this.drops = new Weights(drops, ["iP", "iV", "iS"], this.u, /* glsl */ `
+      attribute vec4 iP, iV, iS; uniform float uTime; uniform vec4 uLamp, uDrain; varying vec2 vP; varying vec4 vK; varying float vZ; // iP: from, birth · iV: speed, how long it lies · iS: size (m), seed, fall (m/s²), 0 it dries where it falls, 2 rain: it spreads on the stone and sinks into the joints, 3 flood: it runs outwards from uDrain
+      void main() {
+        float s = uTime - iP.w; if (s < 0.) { gl_Position = vec4(2., 2., 2., 1.); return; } float g = iS.z, tf = (iV.y + sqrt(iV.y * iV.y + 2. * g * max(.05, iP.y - .05))) / g, f = min(s, tf), rest = s - tf, rain = step(1.5, iS.w), flood = step(2.5, iS.w); if (rest > iV.w) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        vec3 p = iP.xyz + vec3(iV.x, 0., iV.z) * f; p.y = max(.05, iP.y + iV.y * f - .5 * g * f * f); float dry = clamp(rest / max(iV.w, .01), 0., 1.), size = iS.x; vec4 e;
+        if (rest > 0.) { vec2 d = p.xz - uDrain.xz; d = d / max(length(d), .3) + .55 * vec2(sin(iS.y * 40.), cos(iS.y * 57.)); float dl = length(d); d /= dl; float run = flood * (15. + 19. * fract(iS.y * 6.1)) * (1. - exp(-rest * 2.1)), pace = flood * exp(-rest * 2.1); p.xz += d * run; p.y = .07;
+          float R = size * mix(1. + (.5 + rain) * smoothstep(0., .13, rest), 1. + .55 * smoothstep(0., .20, rest), flood) * (1. - dry * dry) , k = 1. + 3.0 * pace; vec2 q = d * position.x * R * k + vec2(-d.y, d.x) * position.y * R / sqrt(k); e = viewMatrix * vec4(p + vec3(q.x, 0., q.y), 1.); }
+        else { e = viewMatrix * vec4(p, 1.); vec2 w = (viewMatrix * vec4(iV.x, iV.y - g * f, iV.z, 0.)).xy; float sp = length(w); vec2 d = sp > .01 ? w / sp : vec2(1., 0.); float k = 1. + min(sp * .055, 1.3) * (.35 + .65 * fract(iS.y * 5.3)) * (1. + 1.3 * flood); e.xy += (d * position.x * k + vec2(-d.y, d.x) * position.y * (1. + .30 * position.x) / sqrt(k)) * size * smoothstep(0., .03 + .10 * flood, s); }
+        float l9 = length(uLamp.xyz - p); vP = position.xy; vK = vec4(iS.y, uLamp.w * 26. / (26. + l9 * l9), rest > 0. ? smoothstep(0., .1, rest) * mix(1., .75, flood) : 0., iS.x); vZ = e.z; gl_Position = projectionMatrix * e; }`, "bm-drops");
+    this.scene.add(this.threads.mesh, this.bridges.mesh, this.drops.mesh);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { tSum: { value: this.target.textures[0] }, tFar: { value: this.target.textures[1] }, uPx: { value: new THREE.Vector2(1, 1) }, uGain: { value: 1 }, uNoise: t.grain, uTime: t.time, uFall: { value: 0 } }, vertexShader: "varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }", fragmentShader: SURFACE })); this.quad.renderOrder = order; this.quad.frustumCulled = this.quad.visible = false; this.quad.name = "bm-fluid"; parent.add(this.quad);
+  }
+  clear() { this.threads.n = this.bridges.n = this.drops.n = 0; this.hide(); }
+  /** One thread of blood that leaves a foe upwards. */
+  thread(x: number, z: number, birth: number, life: number, size: number, r: (k: number) => number, count = 15) { const a = r(0) * Math.PI * 2, R = Math.sqrt(r(1)) * .95, step = .020 + .008 * r(2); let lag = 0; for (let j = 0; j < count; j++) { const q = j / (count - 1), bead = q > .72, h = step * (bead ? 1.6 + 1.4 * r(j + 3) : 1); this.threads.put(x, z, birth, life, lag, h, size * (q < .15 ? .5 + 3.3 * q : 1 - .5 * q) * (.8 + .4 * r(j + 20)), r(j + 40), R * Math.cos(a), R * Math.sin(a), bead ? 0 : 1, 0); lag += h; } }
+  /** One string between the two halves. */
+  bridge(w: number, size: number, tears: number, r: (k: number) => number, count = 34) { const inn = .80 + .18 * r(0); for (let j = 0; j < count; j++) this.bridges.put(w, j / (count - 1), size * (.8 + .4 * r(j + 2)), r(j + 20), tears, inn, 1 / (count - 1), 0); }
+  drop(at: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, seed: number, fall: number, lies: number, kind = 0) { this.drops.put(x, y, z, at, vx, vy, vz, lies, size, seed, fall, kind); }
+  /** A thick rope of blood: one body, heavy in its middle, drawn out to both ends as it flies; it bends because its parts leave a little apart. */
+  rope(at: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, r: (k: number) => number, fall: number, beads = 16) { const bend = 3.4 * (r(0) - .5), l = Math.hypot(vx, vz) || 1; for (let j = 0; j < beads; j++) { const q = j / (beads - 1) - .5, f = 1 + .17 * q, side = bend * q * q * 2.4; this.drop(at + .012 * (q + .5), x, y, z, vx * f - vz / l * side, vy * (1 + .12 * q), vz * f + vx / l * side, size * (1.05 - 1.5 * Math.abs(q) ** 1.4) * (.85 + .3 * r(j + 3)), r(j + 40), fall, .02, 0); } }
+  /** A string of blood: thrown as one, its beads fly at their own speeds, so it is drawn out, thins and breaks. */
+  string(at: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, r: (k: number) => number, fall: number, lies: number, kind = 0, beads = 7) { for (let j = 0; j < beads; j++) { const q = j / (beads - 1) - .5, f = 1 + .20 * q + .03 * (r(j) - .5), w = .42 + 1.5 * q * q * (q > 0 ? 1.6 : 1) + .22 * r(j + 9); this.drop(at, x, y, z, vx * f + .5 * (r(j + 17) - .5), vy * (1 + .10 * q) + .4 * (r(j + 23) - .5), vz * f + .5 * (r(j + 31) - .5), size * w, r(j + 40), fall, lies * (.7 + .6 * r(j + 50)), kind); } }
+  flush() { this.threads.flush(); this.bridges.flush(); this.drops.flush(); }
+  show(o: { moon: THREE.Vector3; r: number; upper: THREE.Vector3; s: THREE.Vector3; f: THREE.Vector3; slide: number; lamp: THREE.Vector3; power: number; drain: THREE.Vector3; threads: boolean; bridges: boolean; gain?: number; /** 0…1: a great mass falls. */ fall?: number }) {
+    const u = this.u; u.uMoon.value.set(o.moon.x, o.moon.y, o.moon.z, o.r); u.uUpper.value.copy(o.upper); u.uS.value.copy(o.s); u.uF.value.copy(o.f); u.uSlide.value = o.slide; u.uLamp.value.set(o.lamp.x, o.lamp.y, o.lamp.z, o.power); u.uDrain.value.set(o.drain.x, 0, o.drain.z, 0); this.threads.mesh.visible = o.threads && this.threads.n > 0; this.bridges.mesh.visible = o.bridges && this.bridges.n > 0; this.drops.mesh.visible = this.drops.n > 0; this.quad.material.uniforms.uGain!.value = o.gain ?? 1; this.quad.material.uniforms.uFall!.value = o.fall ?? 0; this.quad.visible = this.due = true; }
+  hide() { this.quad.visible = this.due = false; }
+  /** Sums the weights just before `scene` is drawn, with the camera exactly as that frame has it. */
+  dispose() { this.target.dispose(); }
+  draw(r: THREE.WebGLRenderer, camera: THREE.Camera) {
+    if (!this.due || camera !== this.camera) return; this.due = false; r.getDrawingBufferSize(this.px); const w = Math.max(1, Math.ceil(this.px.x * this.part)), h = Math.max(1, Math.ceil(this.px.y * this.part)), t = this.target, back = r.getRenderTarget(), alpha = r.getClearAlpha(), auto = r.autoClear; r.getClearColor(this.was); r.setClearColor(0, 0); r.autoClear = true;
+    if (t.width !== w || t.height !== h) t.setSize(w, h); (this.quad.material.uniforms.uPx!.value as THREE.Vector2).set(1 / w, 1 / h); r.setRenderTarget(t); r.render(this.scene, camera); r.setRenderTarget(back); r.setClearColor(this.was, alpha); r.autoClear = auto;
+  }
+}

@@ -1,4 +1,4 @@
-import type { FrostLanceEffect, SkillDef } from "../types";
+import type { FrostLanceEffect, LotusRainRules, SkillDef } from "../types";
 
 /**
  * Ice meteor rain, lab v13 (owner approved 22/12/2026). Ticks, grid and rings are the lab's own:
@@ -37,4 +37,31 @@ export const FROST_LANCE: Omit<SkillDef, "effect"> & { readonly effect: FrostLan
   id: "frost-lance", school: "kiem", slot: 4, name: "Frost Lance", element: "thuy",
   cooldownMs: 12_000, castStyle: "ground",
   effect,
+};
+
+/**
+ * The slower lotus rain, lab v16s1 (owner approved 22/12/2026, "Chậm 20 %"): the rain takes 7.00 s, its first contact comes at
+ * 2.12 s and the whole cast lasts 12.35 s. The table is the approved film's own cast, frozen from the lab's `paced(labPlan(), 1.2)`:
+ * beats of four (three quick blows, one heavy, a rest), neighbours in time never on the same ground. Only matches whose header says
+ * `iceRain: "lotus"` use it; FROST_LANCE above keeps every older replay as it was. Damage, caps, radii and the finish are the same.
+ */
+export const LOTUS_RAIN: LotusRainRules = {
+  fallTicks: 58,
+  rain: [
+    [69,0,4,0,0], [88,1,1,2,6], [97,2,2,0,7], [106,3,5,2,8],
+    [115,1,0,1,1], [133,0,5,1,14], [141,3,4,2,10], [149,1,2,2,13],
+    [157,2,0,0,2], [174,3,3,2,12], [181,2,1,1,11], [188,0,3,0,9],
+    [195,3,4,1,3], [211,2,1,0,15], [218,0,3,1,16], [225,1,0,2,17],
+    [232,0,5,0,4], [248,1,2,1,18], [255,3,5,1,19], [262,2,0,1,20],
+    [269,3,3,2,21], [283,0,4,0,22], [290,1,1,2,24], [297,3,5,2,26],
+    [304,1,0,0,25], [318,1,2,2,30], [325,2,2,0,23], [332,0,4,1,28],
+    [339,2,0,2,29], [352,3,4,2,35], [359,0,3,0,31], [366,2,1,1,27],
+    [373,0,5,1,33], [385,0,3,1,40], [392,3,5,0,32], [399,1,0,1,36],
+    [406,2,2,0,37], [417,3,4,1,38], [424,1,1,2,39], [431,2,1,0,34],
+  ],
+  finishLaunch: 490, finishCue: 518, finishTick: 564, endTick: 741,
+  // The old lead (228 ticks) on the stretched rain: 69 + (228 − 69) × 1.2.
+  leadTicks: 260,
+  // The lab's visible throws (its v13 throws × 1.45 / 1.75 / 2.05 by the weight of the blow, × 0.75 as above).
+  pushLeadMm: 2122, pushRainMm: [1327, 1601, 1876],
 };

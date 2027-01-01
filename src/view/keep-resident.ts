@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { screenLike } from "./screen-like";
 
 /** Camera layer used only by the offscreen keep-resident draw (no live object uses it). */
 const LAYER = 31;
@@ -12,7 +13,10 @@ const LAYER = 31;
  * pipeline). Every `stride` frames this draws ONE of the model's meshes, with the live scene's
  * lights and camera, into an offscreen full-size copy of the composer's input target (same
  * format, same pixel workload). Nothing reaches the screen and no material, uniform or pose
- * changes; it stops for good once the model is visible or disposed.
+ * changes; it stops for good once the model is visible or disposed. Where the scene is drawn
+ * straight to the canvas (`straight`: Low, no bloom) the copy is of the canvas instead: a
+ * composer-like target there linked every one of the model's programs a second time, mid-fight.
+ * It waits while `held` (the boss warm-up): a program still linking there would stall the frame that asks for it.
  */
 export function keepResident(
   gl: THREE.WebGLRenderer,
@@ -21,10 +25,12 @@ export function keepResident(
   root: THREE.Object3D,
   like: THREE.WebGLRenderTarget,
   stride = 6,
+  straight: () => boolean = () => false,
+  held: () => boolean = () => false,
 ): () => void {
   const meshes: THREE.Mesh[] = [];
   root.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-  let target: THREE.WebGLRenderTarget | null = null, raf = 0, frame = 0, next = 0, stopped = meshes.length === 0;
+  let target: THREE.WebGLRenderTarget | null = null, direct = false, raf = 0, frame = 0, next = 0, stopped = meshes.length === 0;
   const stop = (): void => {
     if (stopped && !raf && !target) return;
     stopped = true; cancelAnimationFrame(raf); raf = 0;
@@ -32,7 +38,11 @@ export function keepResident(
   };
   const drawOne = (): void => {
     const mesh = meshes[next++ % meshes.length]!;
-    if (!target || target.width !== like.width || target.height !== like.height) { target?.dispose(); target = like.clone(); }
+    if (!target || direct !== straight() || target.width !== like.width || target.height !== like.height) {
+      target?.dispose(); direct = straight();
+      target = direct ? screenLike(gl) : like.clone();
+      if (direct) target.setSize(like.width, like.height);
+    }
     const hidden: THREE.Object3D[] = [];
     for (let o: THREE.Object3D | null = mesh; o && o !== scene; o = o.parent) if (!o.visible) { hidden.push(o); o.visible = true; }
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -66,7 +76,7 @@ export function keepResident(
     if (stopped) return;
     if (root.visible) { stop(); return; }
     raf = requestAnimationFrame(tick);
-    if (!root.parent || (globalThis as { __keepResidentOff?: boolean }).__keepResidentOff) return;
+    if (!root.parent || held() || (globalThis as { __keepResidentOff?: boolean }).__keepResidentOff) return;
     if (++frame % stride === 0) drawOne();
   };
   if (!stopped && typeof requestAnimationFrame !== "undefined") raf = requestAnimationFrame(tick);

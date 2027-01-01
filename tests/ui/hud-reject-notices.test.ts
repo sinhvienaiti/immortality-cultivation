@@ -78,13 +78,15 @@ it("keeps simulation rejections silent or readable in English", () => {
 
 it("explains actionable rejections and hides internal details", () => {
   for (const command of ["buy", "place", "upgrade", "sell"] as const) {
-    expect(notice(command, "phase")?.text).toBe("Shop opens between waves");
+    expect(notice(command, "phase")?.text).toBe("Shop before each wave");
   }
-  expect(notice("consumable", "slot")?.text).toBe("Third pouch slot is locked");
+  expect(notice("consumable", "slot")?.text).toBe("Use pouch slot 1 or 2");
   expect(notice("continue", "card-offer")?.text).toBe("Choose a card first");
-  expect(notice("start", "no-waves")?.text).toBe("No waves in this stage");
+  expect(notice("start", "no-waves")?.text).toBe("This run has no waves");
+  expect(notice("place", "occupied")?.text).toBe("Try a free slot");
+  expect(notice("buy", "item")?.text).toBe("Try a new item");
   expect(notice("card", "pick")).toBeNull();
   expect(notice("auto", "range")).toBeNull();
   for (const reason of ["internal-only", "trial-result", "realm"]) expect(notice("start", reason)).toBeNull();
-  for (const reason of ["unknown-reason", "constructor"]) expect(notice("place", reason)?.text).toBe("Unavailable");
+  for (const reason of ["unknown-reason", "constructor"]) expect(notice("place", reason)?.text).toBe("Try again");
 });

@@ -6,8 +6,9 @@ import { BossArt } from "./boss-art";
  */
 import * as THREE from "three";
 import { createXiangliuSkillFx, type XiangliuSkillFx, type XiangliuSkillLook } from "./xiangliu-fx/skill-fx";
-import { queueGpuWarmup } from "./warm-textures";
-import { uploadSpread } from "./xiangliu-fx/preload";
+import { backstage } from "./backstage";
+import { linkBehind } from "./prewarm";
+import { uploadAllBehind } from "./upload-behind";
 import type { Renderer3D } from "./renderer";
 
 const KIT = "/assets/immortality-cultivation/fx/xiangliu/";
@@ -67,14 +68,15 @@ export interface TaotieSkillFx {
   dispose(): void;
 }
 
-export async function createTaotieSkillFx(renderer: Renderer3D): Promise<TaotieSkillFx> {
+export async function createTaotieSkillFx(renderer: Renderer3D, signal?: AbortSignal): Promise<TaotieSkillFx> {
   const art = new BossArt();
-  try { return await buildTaotieSkillFx(art, renderer); }
+  try { return await buildTaotieSkillFx(art, renderer, signal); }
   catch (error) { art.dispose(); throw error; }
 }
 
-async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<TaotieSkillFx> {
+async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D, signal?: AbortSignal): Promise<TaotieSkillFx> {
   const kit = await createXiangliuSkillFx(KIT, url => art.acquire(url), renderer.camera);
+  await backstage.turn();
   kit.group.name = "taotie-skill-kit";
   // Taotie draws its own layered earth formations; the kit's fire ones never reach the scene.
   for (const child of [...kit.group.children]) if (child.name.startsWith("xl-ground-formation-")) kit.group.remove(child);
@@ -128,21 +130,23 @@ async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<T
     }
   });
   kit.setLook(LOOKS.pull);
-  renderer.scene.add(kit.group);
+  // Hidden until his first pose or attack: a kit nobody plays yet must not be linked and uploaded by the live frame.
+  kit.group.visible = false;
+  const detach = () => { signal?.removeEventListener("abort", detach); kit.group.removeFromParent(); };
+  if (!signal?.aborted) {
+    renderer.scene.add(kit.group);
+    signal?.addEventListener("abort", detach, { once: true });
+  }
   // Upload the kit's art and link its programs inside the preload gate, never at the first cast.
   const gl = renderer.stage.renderer;
-  const next = () => new Promise<void>(r => typeof requestAnimationFrame === "undefined" ? setTimeout(r, 0) : requestAnimationFrame(() => r()));
-  await queueGpuWarmup(gl, () => uploadSpread([...kit.textures()], t => { if (t.image) gl.initTexture(t); }, next));
-  const hidden: THREE.Object3D[] = [];
-  kit.group.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
   try {
-    if (typeof gl.compileAsync === "function") await gl.compileAsync(kit.group, renderer.camera, renderer.scene);
-    else gl.compile(kit.group, renderer.camera, renderer.scene);
-  } finally { for (const o of hidden) o.visible = false; }
+    await uploadAllBehind(gl, kit.textures(), backstage, signal);
+    await linkBehind(renderer, kit.group, signal);
+  } catch (error) { detach(); kit.dispose(); throw error; }
   let current: TaotieSkillKind = "pull";
   return {
     kit,
-    look(kind): void { if (kind !== current) { current = kind; kit.setLook(LOOKS[kind]); } },
+    look(kind): void { kit.group.visible = true; if (kind !== current) { current = kind; kit.setLook(LOOKS[kind]); } },
     tame(t): void {
       for (const o of geysers) o.visible = false;
       if (t.beam) for (const o of bands) o.visible = false;
@@ -178,6 +182,6 @@ async function buildTaotieSkillFx(art: BossArt, renderer: Renderer3D): Promise<T
         (m.material as THREE.ShaderMaterial).uniforms.uI!.value *= k;
       }
     },
-    dispose(): void { kit.clear(); kit.group.removeFromParent(); kit.dispose(); art.dispose(); },
+    dispose(): void { kit.clear(); detach(); kit.dispose(); art.dispose(); },
   };
 }

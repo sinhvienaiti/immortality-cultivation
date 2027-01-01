@@ -37,7 +37,7 @@ function frameFixture(arena = "open") {
   const actors = { locate(_slot, _serial, part, out) { Object.assign(out, { x: 130, y: part === "top" ? 2 : 0, z: -20 }); return true; } };
   const renderer = { project(x, y, z, out) { Object.assign(out, { x: 960 + x * 10 + .04, y: 500 + z * 10 - y * 10 + .04, visible: true }); } };
   const context = { match: { runner: { world, local }, scene: { actors } }, view: { innerWidth: 1920, innerHeight: 1080 },
-    settings: { textScale: 1 }, quyetBand: () => 200, frameReport, renderer, OPEN_ARENA, uToM: u => u / 60000 };
+    settings: { textScale: 1 }, quyetBand: () => 200, debugTools: { frameReport }, renderer, OPEN_ARENA, uToM: u => u / 60000 };
   const frame = runInNewContext(compile(`(${callbacks[0].getText(app)})`), context);
   return { frame, context, world, local, renderer, actors };
 }

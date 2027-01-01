@@ -1,4 +1,4 @@
-import { consumeDevTrial } from "./dev-commands";
+import { consumeDevTrial, scenarios } from "./dev-commands";
 /** T4: the realm freezes gameplay between ticks; wall time belongs to the app. */
 import { GRADES, TALISMANS, TRIALS } from "../content/data/talismans";
 import { SCHOOL_KIEM } from "../content/data/school-kiem";
@@ -163,7 +163,7 @@ function movable(text: string): boolean {
 export function drawTrial(world: World, tier: TalismanTier, quick: boolean): TrialDraw | undefined {
   const state = world.talismans!;
   const deck = world.header.deck;
-  const override = consumeDevTrial(world);
+  const override = scenarios ? consumeDevTrial(world) : undefined;
   // Canonicalize duplicate ids so a duplicate header row cannot evade the repetition budget.
   const ids = new Set<string>();
   const encountered = deck.flatMap((w, i) => {
@@ -173,7 +173,7 @@ export function drawTrial(world: World, tier: TalismanTier, quick: boolean): Tri
   const forceTypedQuestion = encountered.length === 0;
   const pool = forceTypedQuestion ? state.slot1Seen.slice() : encountered;
   if (!pool.length) {
-    if (override === "truth") emit(world, { type: "rejected", command: "dev-next-trial", reason: "truth-pool" });
+    if (scenarios && override === "truth") emit(world, { type: "rejected", command: "dev-next-trial", reason: "truth-pool" });
     return undefined;
   }
   const kinds: readonly TrialKind[] = quick ? ["question", "truth"] : ["scripture", "mend", "question", "truth"];

@@ -36,7 +36,7 @@ async function until(expression, { virtual = true, maxFrames = 3600, timeoutMs =
 }
 async function press(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
 async function boot(virtual) {
-  const url = `${base}/?debug=1&mode=survival&wpm=35&seed=1&q=${mode === "movie" ? "high" : process.env.Q ?? "high"}`;
+  const url = `${base}/?debug=1&mode=survival&wpm=35&seed=1&q=${mode === "movie" ? "high" : process.env.Q ?? "high"}&four=hoi-kiem-ho-than,frost-lance,nguyet-nhan-lien-hoan,van-kiem`;
   if (!virtual) await navigateCapture(capture, url);
   else {
     // The scene warm-up waits on animation frames: step the virtual clock while it loads.
@@ -52,8 +52,7 @@ async function boot(virtual) {
   if (mode === "movie") await evaluate(`(${observeAudio.toString()})()`);
   await send("Page.bringToFront"); await press(960, 540);
   await until("window.__ic.state().phase === 'prep' && !window.__ic.state().paused", { virtual });
-  await evaluate("(()=>{document.querySelector('.ic-change-skill, [aria-controls=ic-slot4-options]')?.click();const n=[...document.querySelectorAll('.ic-slot4-choice button')].find(n=>n.textContent.includes('Crescent'));if(!n)throw Error('no Crescent button');n.click();})()");
-  await until("window.__ic.world().seats[0].loadout.slot4 === 'nguyet-nhan-lien-hoan'", { virtual });
+  await until("window.__ic.world().seats[0].loadout.skills?.[2] === 'nguyet-nhan-lien-hoan'", { virtual });
   await sleep(6000); if (virtual) await tick(3);
   const gpu = await evaluate("window.__ic.state().gpu");
   if (!gpu || /swiftshader|llvmpipe|software/i.test(gpu)) throw new Error("Hardware WebGL required: " + gpu);

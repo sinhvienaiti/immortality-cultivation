@@ -10,7 +10,8 @@
  */
 import * as THREE from "three";
 import { HERO_ASSETS } from "../../content/hero-assets";
-import { loadModel } from "../../kit/three/model-loader";
+import { loadGameModel as loadModel } from "../game-assets";
+import { waitForSword } from "../sword-load";
 import { prepareModelMaps } from "../model-maps";
 import { Animator, type AnimatorClip, type ClipKey } from "./animator";
 import { resampleClip } from "./resample";
@@ -120,6 +121,10 @@ function disposeTree(root: THREE.Object3D): void {
   for (const texture of textures) texture.dispose();
 }
 
+function disposeSword(sword: { scene: THREE.Object3D }): void {
+  disposeTree(sword.scene);
+}
+
 export class HeroA3Animator {
   /** The Animator's root, named "hero-a3" (boss shoves find it): position and yaw are written by the Animator. */
   readonly root: THREE.Group;
@@ -143,12 +148,12 @@ export class HeroA3Animator {
     this.swordMixer = swordMixer;
   }
 
-  static async load(heightM: number): Promise<HeroA3Animator> {
+  static async load(heightM: number, signal?: AbortSignal): Promise<HeroA3Animator> {
     const [gltf, gait] = await Promise.all([loadModel(HERO_ASSETS.model), loadModel(A3_GAIT_URL).catch(() => null)]);
     await prepareModelMaps(gltf.scene, HERO_ASSETS.model, "hero");
     const hero = HeroA3Animator.build(gltf.scene, gltf.animations, gait, heightM);
     try {
-      await hero.mountSword();
+      await hero.mountSword(signal);
     } catch {
       console.info("A3: optional sword unavailable; keeping the authored sword.");
     }
@@ -237,11 +242,13 @@ export class HeroA3Animator {
   }
 
   /** The game's sword on the sword_float socket (hero-a3.ts grip: half a turn about +y). */
-  private async mountSword(): Promise<void> {
+  private async mountSword(signal?: AbortSignal): Promise<void> {
     const socket = this.model.getObjectByName("sword_float");
-    if (!socket) return;
-    const sword = await loadModel(HERO_ASSETS.sword);
+    if (!socket || signal?.aborted) return;
+    const sword = await waitForSword(loadModel(HERO_ASSETS.sword), signal, disposeSword);
+    if (!sword) return;
     await prepareModelMaps(sword.scene, HERO_ASSETS.sword, "hero");
+    if (signal?.aborted) { disposeSword(sword); return; }
     const grip = new THREE.Group();
     grip.name = "a3-sword-grip";
     grip.rotation.y = Math.PI;

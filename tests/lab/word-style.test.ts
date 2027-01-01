@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -5,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { clockSource, installClock, meanLightness } from "../../scripts/capture/lib/capture-core.mjs";
 // @ts-expect-error Node-only capture script is outside the game TypeScript graph.
 import { captureReloadableTake, LabReloadError, requireLabReady } from "../../scripts/capture/word-style-demo.mjs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MS, SHAKE_MS, SEAL_IN_MS, SEAL_OUT_MS, COMPLETE_MS, FLASH_RING_MS, KEY_GLINT_MS, COMPLETE_GLINT_MS, UNDERLINE_MS, WORD_FLASH_MS, IDLE_SHIMMER_MS, CYCLE_MS, completeLayers, completionFade, SECONDARY_ALPHA, layerFade, letterLayers, loopVariant, caretWindow, takeEnd, percentile, stateAt, TAKES } from "../../src/lab/word-style/timeline";
 import { hue, lightness, relativeLuminance, measureStyle, measureFaceChanges, measureLightningExclusion, alphaBounds, whiteout, longestPerimeterEdge } from "../../src/lab/word-style/measure";
 import { softenLightning, paintAtlasLayer, ARC_BRIGHTNESS, ARC_HALO_BRIGHTNESS, ASSET_CONFIG, glyphBounds, sealPlacement, GOLD_STOPS, maskBurstFromWord, branchRoots, lightningAnchor, completionGeometry, maskContour, createGlyphs, drawWord, ERROR_FACE, FRAME, GEOMETRY, maskArcsFromGlyphs, layout, letterLightning, FLIPBOOK_NAMES, IMAGE_SOURCES, type PlacedGlyph, type Glyph, type Assets } from "../../src/lab/word-style/renderer";
@@ -110,6 +111,18 @@ function atlasCanvas() {
       const left = Math.max(0, Math.floor(Math.min(...corners.map(p => p[0]!)))), right = Math.min(c.width, Math.ceil(Math.max(...corners.map(p => p[0]!))));
       const top = Math.max(0, Math.floor(Math.min(...corners.map(p => p[1]!)))), bottom = Math.min(c.height, Math.ceil(Math.max(...corners.map(p => p[1]!))));
       const brightness = Number(ctx.filter.match(/brightness\(([\d.]+)\)/)?.[1] ?? 1);
+      // A full-size, opaque source-over frame is an exact byte copy. All
+      // scaled, blended and transparent draws still use the raster below.
+      if (a === 1 && e === 1 && b === 0 && d === 0 && tx === 0 && ty === 0 &&
+          sx === 0 && sy === 0 && dx === 0 && dy === 0 &&
+          sw === dw && dw === source.width && dw === c.width &&
+          sh === dh && dh === source.height && dh === c.height &&
+          brightness === 1 && ctx.globalAlpha === 1 && ctx.globalCompositeOperation === "source-over") {
+        let i = 3;
+        while (i < data.length && data[i] === 255) i += 4;
+        if (i >= data.length) { pixels.set(data); return; }
+      }
+      const rgba = [0, 0, 0, 0];
       for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
         const px = (e * (x + .5 - tx) - d * (y + .5 - ty)) / determinant;
         const py = (-b * (x + .5 - tx) + a * (y + .5 - ty)) / determinant;
@@ -118,7 +131,7 @@ function atlasCanvas() {
         const ix = ctx.imageSmoothingEnabled ? Math.floor(u) : Math.round(u);
         const iy = ctx.imageSmoothingEnabled ? Math.floor(v) : Math.round(v);
         const fx = ctx.imageSmoothingEnabled ? u - ix : 0, fy = ctx.imageSmoothingEnabled ? v - iy : 0;
-        const rgba = [0, 0, 0, 0];
+        rgba[0] = rgba[1] = rgba[2] = rgba[3] = 0;
         for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) {
           const col = Math.max(sx, Math.min(sx + sw - 1, ix + ox)), row = Math.max(sy, Math.min(sy + sh - 1, iy + oy));
           const p = 4 * (row * source.width + col), weight = (ox ? fx : 1 - fx) * (oy ? fy : 1 - fy), alpha = data[p + 3]! / 255;
@@ -155,12 +168,16 @@ function decodeImage(path: string, width: number, height: number): RasterImage {
   return { width, height, rgba: new Uint8ClampedArray(bytes) };
 }
 
+// Only cache raw font renders. Each caller tints its own fresh masks.
+const fontRasters = new Map<string, Buffer>();
 /** The repo font supplies real contours; no invented rectangular word is used for density. */
 function fontGlyphs(): Map<string, Glyph> {
   const font = "node_modules/@fontsource/cormorant-garamond/files/cormorant-garamond-latin-700-normal.woff";
   const render = (char: string, pointSize: number) => {
-    const bytes = execFileSync("/opt/homebrew/bin/magick", ["-size", "200x200", "xc:none", "-font", font,
+    const key = char + ":" + pointSize;
+    const bytes = fontRasters.get(key) ?? execFileSync("/opt/homebrew/bin/magick", ["-size", "200x200", "xc:none", "-font", font,
       "-pointsize", String(pointSize), "-fill", "white", "-draw", `text 20,140 '${char}'`, "-depth", "8", "rgba:-"]);
+    fontRasters.set(key, bytes);
     let left = 200, right = 0, top = 200, bottom = 0;
     for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) if (bytes[4 * (y * 200 + x) + 3]! >= 128) {
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
@@ -190,6 +207,9 @@ function libraryAssets(): Assets {
 }
 
 describe("646 Thunder Seal flipbooks", () => {
+  // Give worker RPC a turn between CPU-bound raster checks.
+  afterEach(() => setImmediate());
+
   it("loads exactly the four requested video atlases from their source JSON", () => {
     expect(FLIPBOOK_NAMES).toEqual(["thunder-ribbon-loop", "thunder-sparkle", "thunder-caster-seal", "thunder-ring-burst"]);
     for (const [i, name] of FLIPBOOK_NAMES.entries()) {
@@ -263,7 +283,7 @@ describe("646 Thunder Seal flipbooks", () => {
       expect(Math.max(...edges)).toBeLessThan(20);
       console.info("646m whiteout", { samples: measurements.length, maxWhiteRatio: Math.max(...measurements), spriteEdgeRunPx: Math.max(...edges) });
     } finally { vi.unstubAllGlobals(); }
-  }, 60_000);
+  });
   it("uses metadata fps, loop, dimensions, padding and origin rather than a hard-coded sheet", () => {
     const a = animatedAtlas();
     expect(atlasFrame(a, 0)).toBe(0);
@@ -456,7 +476,7 @@ describe("646 Thunder Seal flipbooks", () => {
       }
       console.info("646d glyph exclusion", measured);
     } finally { vi.unstubAllGlobals(); }
-  }, 60_000);
+  });
   it("paints white-gold typed faces and brighter gray-ivory untyped faces through the existing opaque-mask material meter", () => {
     vi.stubGlobal("document", { createElement: materialCanvas });
     try {
@@ -484,16 +504,20 @@ describe("646 Thunder Seal flipbooks", () => {
         const lit = g.lit.getContext("2d")!.getImageData(0, 0, g.mask.width, g.mask.height).data;
         const edge = g.edge.getContext("2d")!.getImageData(0, 0, g.mask.width, g.mask.height).data;
         let outlinePixels = 0;
+        const violations: { offset: number; value: number; role: string }[] = [];
         for (let i = 0; i < mask.length; i += 4) {
           if (mask[i + 3]! >= 250) {
             const a = lightness(relativeLuminance([...normal.subarray(i, i + 3)]));
             const b = lightness(relativeLuminance([...lit.subarray(i, i + 3)]));
-            expect(b - a).toBeGreaterThanOrEqual(10);
+            if (!(b - a >= 10)) violations.push({ offset: i, value: b - a, role: "contrast" });
           }
           if (!mask[i + 3] && edge[i + 3]! > 0) {
-            outlinePixels++; expect(lightness(relativeLuminance([...edge.subarray(i, i + 3)]))).toBeLessThan(20);
+            outlinePixels++;
+            const value = lightness(relativeLuminance([...edge.subarray(i, i + 3)]));
+            if (!(value < 20)) violations.push({ offset: i, value, role: "outline" });
           }
         }
+        expect(violations, g.char).toEqual([]);
         expect(outlinePixels).toBeGreaterThan(0);
       }
     } finally { vi.unstubAllGlobals(); }
@@ -548,8 +572,8 @@ describe("646 Thunder Seal flipbooks", () => {
       }
       console.info("646m seal raster", { samples: errors.length, maxCenterErrorPx: Math.max(...errors) });
     } finally { vi.unstubAllGlobals(); }
-  }, 60_000);
-  it("keeps the composited word <=3% white and the animated seal behind opaque font faces", () => {
+  });
+  it("keeps the composited word <=3% white and the animated seal behind opaque font faces", async () => {
     const assets = libraryAssets(), glyphs = fontGlyphs();
     const tinted = (mask: HTMLCanvasElement, rgb: readonly number[]) => {
       const data = mask.getContext("2d")!.getImageData(0, 0, mask.width, mask.height).data;
@@ -586,10 +610,11 @@ describe("646 Thunder Seal flipbooks", () => {
           expect(faces.facePixels).toBeGreaterThan(0); expect(faces.changedFacePixels).toBe(0);
           expect(pixels.some((v, i) => v !== noSeal[i])).toBe(true);
         }
+        await setImmediate();
       }
       console.info("646m full composite", { samples: ratios.length, maxWhiteRatio: Math.max(...ratios), changedFacePixels: 0 });
     } finally { vi.unstubAllGlobals(); }
-  }, 60_000);
+  });
   it("smoothly scales the seal .85 to 1 and fades out over 250 ms without overshoot or an alpha step", () => {
     const seal = (age: number) => completeLayers({ completeAge: age } as ReturnType<typeof stateAt>, false);
     expect(SEAL_IN_MS).toBe(180); expect(SEAL_OUT_MS).toBe(250);

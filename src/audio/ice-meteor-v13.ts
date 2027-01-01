@@ -4,7 +4,8 @@
  * and compares both mixes. Each contact and each launch is one voice, its layers and the lab's soft ceiling baked in.
  * iceMeteorCues() plans one cast from the 41 strikes of `frost-charge`, on the lab's schedule (audioTime() of
  * src/lab/ice-meteor-v13.ts): six launches, 41 contacts, six sweeteners. The lab's voice limits become fixed lengths,
- * so nothing is stolen at run time. The game's mixer has no pan and no side chain of its own for these buses.
+ * so nothing is stolen at run time. The slower lotus rain (v16s1, 22/12/2026) keeps every take: its cues come later with its
+ * strikes, each fall's rush waits for the dive, and the wind is a longer take of the same recording. The game's mixer has no pan and no side chain of its own for these buses.
  */
 import type { FrostChargeFx, FrostStrikeFx } from "../content/types";
 import type { SoundCard } from "./catalog";
@@ -13,7 +14,7 @@ import type { CrescentCue } from "./crescent-w1";
 export const ICE_METEOR_SOUND_ROOT = "/assets/immortality-cultivation/audio/sfx/ice-meteor-v13/";
 /** Take → variants, length (ms), reverb send, free pitch. The files already carry the lab's gain and output level. */
 const TAKES = {
-  charge: [3, 1092, .151, false], wind: [3, 6802, .064, false],
+  charge: [3, 1092, .151, false], wind: [3, 6802, .064, false], "wind-long": [3, 7969, .064, false],
   release: [6, 326, .11, true], "release-rain": [6, 326, .07, true], travel: [3, 790, .05, true],
   contact: [9, 232, .06, true], finish: [6, 232, .13, true],
   tail: [6, 2402, .077, true], "tail-open": [3, 2402, .077, true], sweetener: [3, 1602, .09, true],
@@ -38,6 +39,8 @@ export type IceMeteorCue = CrescentCue & { readonly atTick: number; readonly del
 type Strike = Pick<FrostStrikeFx, "k" | "launchTick" | "hitTick">;
 
 const FINISH = 5, RELEASE_TICK = 69, FINISH_CUE = 46;
+/** v13's flight. A longer one dives late: the lab's rush waits for what is over and .08 s more, and its wind lasts longer. */
+const FLIGHT = 48, DIVE = .08;
 /** The rain launches that carry a launch sound, by launch order (the lab's launchCues). */
 const HEARD = [0, 8, 17, 29, 39];
 /** The lab's aftermath sweetener comes flight + .55 s after its launch on the audio clock, whose launches are .36 s apart. */
@@ -62,7 +65,8 @@ export function iceMeteorCues(strikes: readonly Strike[]): IceMeteorCue[] {
   };
   const cast = first.launchTick - RELEASE_TICK, finishCue = finish.hitTick - FINISH_CUE;
   add(cast, "charge");
-  add(cast, "wind");
+  const slow = first.hitTick - first.launchTick - FLIGHT, dive = slow > 0 ? slow / 60 + DIVE : 0;
+  add(cast, slow > 0 ? "wind-long" : "wind");
   const rain = strikes.filter(s => s.k !== FINISH).sort((a, b) => a.launchTick - b.launchTick);
   const launches = [...HEARD.flatMap(i => rain[i] ? [rain[i].launchTick] : []), finishCue];
   const hits = [...strikes].sort((a, b) => a.hitTick - b.hitTick || a.k - b.k);
@@ -71,7 +75,7 @@ export function iceMeteorCues(strikes: readonly Strike[]): IceMeteorCue[] {
   launches.forEach((at, i) => {
     // A contact holds the low launch layer down for .3 s: those launches use the take baked that way.
     add(at, hits.some(h => h.hitTick > at - 18 && h.hitTick <= at) ? "release-rain" : "release", (i ? .8 : 1) * slide(at));
-    add(at, "travel", (i ? 1 : 1 / .82) * slide(at), { delaySeconds: .008 });
+    add(at, "travel", (i ? 1 : 1 / .82) * slide(at), { delaySeconds: .008 + dive });
   });
   const sweeteners = launches.map((_, i) => {
     // The audio clock waits at each rain launch, so an early sweetener falls on the next launch it has passed.

@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { World } from "../../src/content/types";
@@ -51,7 +52,7 @@ describe("battle preload across dynamic effect modules", () => {
       expect(mock.formation).not.toHaveBeenCalled();
       let ready = false;
       const loading = fx.preload!(world()).then(() => { ready = true; });
-      await vi.waitFor(() => expect(mock.warm).toHaveBeenCalledOnce());
+      await waitForReady(() => expect(mock.warm).toHaveBeenCalledOnce());
       expect(ready).toBe(false);
       expect(mock.frost).not.toHaveBeenCalled();
       finish(); await loading;
@@ -66,7 +67,7 @@ describe("battle preload across dynamic effect modules", () => {
     try {
       let ready = false;
       const loading = fx.preload!(world("frost-lance")).then(() => { ready = true; });
-      await vi.waitFor(() => expect(mock.ready).toHaveBeenCalled());
+      await waitForReady(() => expect(mock.ready).toHaveBeenCalled());
       expect(ready).toBe(false);
       finish(); await loading;
       await fx.preload!(world("frost-lance"));

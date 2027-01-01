@@ -6,7 +6,7 @@ import { TALISMAN_ART } from "../view/talisman-art";
 import { reducedParticleCount, reducedVfx } from "../view/reduced-motion";
 
 export const WINGS_ART = "/assets/immortality-cultivation/ui/hud-wings/";
-export const TIER_COLOUR: Readonly<Record<TalismanTier, string>> = { mortal: "#c6d3dc", spirit: "#80bfff", heaven: "#e5bd68" };
+export const TIER_COLOUR: Readonly<Record<TalismanTier, string>> = { mortal: "#8fe3bb", spirit: "#80bfff", heaven: "#e5bd68" };
 export function pouchView(world: World, seat: number) {
   const state = world.talismans;
   return (state?.pouch[seat] ?? []).slice(0, Math.min(4, state?.pouchSize[seat] ?? 3)).map(item => {
@@ -66,14 +66,19 @@ export function createTalismanPouch(root: HTMLElement, cells: readonly HTMLEleme
         n.cell.style.setProperty("--pouch-art-size", size * 128 / bounds + "px");
         n.cell.style.setProperty("--pouch-frame", layout.pouchFrame + "px");
         n.cell.style.setProperty("--pouch-font", layout.pouchFont + "px");
-        n.cell.dataset.pouchUid = item ? String(item.uid) : "";
+        const uid = item ? String(item.uid) : "";
+        if (n.cell.dataset.pouchUid !== uid) {
+          delete n.cell.dataset.incoming;
+          delete n.cell.dataset.arrival;
+          n.cell.dataset.pouchUid = uid;
+        }
         n.cell.dataset.tier = item?.tier ?? "mortal";
         n.cell.dataset.sealed = String(!!item?.sealed);
         n.cell.style.setProperty("--pouch-opacity", item?.dim ? "0.35" : item ? "1" : "0.2");
         n.cell.style.setProperty("--tier-color", TIER_COLOUR[item?.tier ?? "mortal"]);
         n.icon.hidden = !item; n.halo.hidden = !item; n.seal.hidden = !item?.sealed;
         n.action.hidden = !item; n.quantity.hidden = !item;
-        const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman place";
+        const label = item ? `${TALISMANS[item.talisman].name}; type ${world.words.live[item.wordIndex]?.text ?? ""}` : "Empty talisman slot";
         if (n.cell.getAttribute("aria-label") !== label) n.cell.setAttribute("aria-label", label);
         const phase = (now / 80 * reducedVfx("hudPouch", reduced).speed) % 16, current = Math.floor(phase), blend = phase - current;
         n.wisps.forEach((w, k) => {

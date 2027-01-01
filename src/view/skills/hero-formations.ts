@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createFormation, FORMATION_TINTS } from "../fx/formation";
+import { createFormation, formationPixels, FORMATION_TINTS } from "../fx/formation";
 import { heroFormationSpec } from "./hero-formation-table";
 
 /** Two alternating ground arrays. Times are caller seconds; no timers and no sim writes. */
@@ -7,9 +7,10 @@ export class HeroFormations {
   private readonly pool;
   private next = 0;
   readonly ready: Promise<unknown>;
-  constructor(layer: THREE.Object3D) {
+  constructor(layer: THREE.Object3D, includeFire = true) {
+    const pixels = formationPixels();
     this.pool = Array.from({ length: 2 }, (_, i) => {
-      const fx = createFormation({ element: "sword", preloadElements: ["fire"], radiusM: 3 });
+      const fx = createFormation({ element: "sword", preloadElements: includeFire ? ["fire"] : ["sword"], radiusM: 3 }, pixels);
       fx.group.name = `hero-skill-formation-${i}`;
       // After the hero's gold floor seal; opaque hero depth still occludes every layer.
       fx.group.renderOrder = 4;

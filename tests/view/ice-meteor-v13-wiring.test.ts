@@ -1,3 +1,4 @@
+import { SHOWN_PER_HP } from "../../src/view/damage-compile";
 /** Ice Meteor Rain v13 in the match: fx.ts, sword-fx-bridge.ts, camera and lights (the picture itself: ice-meteor-v13.test.ts). */
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +51,7 @@ describe("ice meteor rain in fx.ts", () => {
     const other = await make(false, "nguyet-nhan-lien-hoan-none");
     expect(skill.host).toBeNull(); other.fx.dispose();
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" }), event({ stage: "frost-impact", k: 0 }), event({ stage: "frost-impact", k: 5 }, 1), event({ stage: "frost-end" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx), event({ stage: "frost-impact", k: 0 }), event({ stage: "frost-impact", k: 5 }, 1), event({ stage: "frost-end" })], world(11));
     fx.frame(world(11), info(100, 1 / 60, 0.01));
     expect(skill.calls).toEqual([["charge", 7], ["impact", 0], ["end", 7], ["update", 11, 0, 0.01]]);
     fx.dispose();
@@ -108,7 +109,7 @@ describe("ice meteor rain in fx.ts", () => {
   it("feels a finishing blow that wins the match: the app clears first, then plays out the same batch", async () => {
     const win = (k: number, tick: number, of = 0) => ({ ...event({ stage: "frost-impact", k, castTick: 10 }, of), tick }) as SimEvent;
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(11));
     fx.clear(true); skill.calls.length = 0;
     fx.playOut(world(505, "victory"), info(5000), [win(40, 429), win(5, 504, 1), win(5, 504)]);
     expect(skill.calls.map(c => c[0])).toEqual(["impact", "update"]); expect(skill.calls[0]).toEqual(["impact", 5]);
@@ -129,7 +130,7 @@ describe("ice meteor rain in fx.ts", () => {
 
   it("drops everything on a defeat; a win keeps a landed blast and plays it on real time", async () => {
     const { fx } = await make();
-    fx.onEvents([event({ stage: "frost-charge" })], world(11));
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(11));
     fx.onEvents([], world(20, "defeat"));
     expect(skill.calls.at(-1)).toEqual(["clear", false]); expect(fx.playingOut).toBe(false);
     fx.clear();
@@ -142,7 +143,7 @@ describe("ice meteor rain in fx.ts", () => {
     const n = skill.calls.length;
     fx.playOut(world(600, "victory"), info(5016)); expect(skill.calls).toHaveLength(n);
     // A cast named in the same batch as the end never starts.
-    fx.onEvents([event({ stage: "frost-charge" })], world(601, "victory")); expect(skill.live).toBe(0);
+    fx.onEvents([event({ stage: "frost-charge", strikes: [{ k: 5, hitTick: 504 }] } as unknown as FrostFx)], world(601, "victory")); expect(skill.live).toBe(0);
     fx.dispose();
   });
 });
@@ -263,7 +264,7 @@ it("steps the gold Still Mind pad back for the cast at draw time only, and gives
 });
 
 describe("ice meteor rain's damage numbers", () => {
-  it("adds each blow's foes into one number, shown once its front has passed", async () => {
+  it("credits each victim immediately and adds impacts only to the cast total", async () => {
     const show = vi.fn(), { fx } = await make(false, "frost-lance", show);
     const hit = (serial: number, amount: number, k: number): SimEvent[] => [
       { type: "hit", tick: 10, seat: 0, source: "slot4", amount, grade: "perfect", tier: 2, x: 0, z: 0, beast: { slot: serial, serial } } as unknown as SimEvent,
@@ -271,12 +272,11 @@ describe("ice meteor rain's damage numbers", () => {
     const blow = (k: number): SimEvent => event({ stage: "frost-impact", k, x: 2000, z: -3000 } as Partial<FrostFx> & { stage: "frost-impact" });
     fx.onEvents([blow(0), blow(5), ...hit(1, 30, 0), ...hit(2, 12, 0), ...hit(1, 7, 5), ...hit(2, 7, 5), ...hit(3, 7, 5)], world(11));
     fx.frame(world(11), info(100));
-    expect(show).not.toHaveBeenCalled();
-    fx.frame(world(27), info(400));
-    expect(show.mock.calls.map(c => [c[1], c[2], c[4]])).toEqual([[42, 2, -3]]);
+    expect(show.mock.calls.filter(c=>c[8]!==6).map(c=>[c[0],c[1] / SHOWN_PER_HP])).toEqual([[1,30],[2,12],[1,7],[2,7],[3,7]]);
+    expect(show.mock.calls.filter(c=>c[8]===6).at(-1)?.[1]).toBe(63 * SHOWN_PER_HP);
+    const calls=show.mock.calls.length;
     fx.frame(world(60), info(900));
-    expect(show.mock.calls.map(c => c[1])).toEqual([42, 21]);
-    expect(show.mock.calls[1]![6]).toBeGreaterThan(show.mock.calls[0]![6]);
+    expect(show).toHaveBeenCalledTimes(calls);
     fx.dispose();
   });
 });

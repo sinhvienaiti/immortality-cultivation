@@ -682,15 +682,16 @@ export interface TierRow {
 }
 
 /**
- * canon §20.2, PB-35: the Stage3D tier table, 4 keys (ultra = high at MVP).
+ * canon §20.2, PB-35: the Stage3D tier table.
  * Particles from the canon; bloom on from Medium and the kit's tipsPerSide
  * and trail are this round's proposal (Lane 1 confirms in HN0). DPR (canon
  * D57, 03/11/2026): Ultra draws at the display's pixel ratio up to 2 (the
  * owner found DPR 1 blurry on a Retina screen). On the M4 at 1920 × 1080 CSS,
  * DPR 1.5 put the K5 peak at p95 16–17 ms and DPR 2 at 25–32 ms against 12
- * (tmp/shots/d57/perf), so High and Ultra float between DPR 1 and this value
+ * (tmp/shots/d57/perf), so High floats between DPR 1.25 and this value
  * on the frame pacing (TT_DYNAMIC_RES, view/dynamic-resolution.ts).
  */
+export const QUALITY_IDS: readonly Quality[] = ["low", "medium", "high", "ultra"];
 export const TT_TIERS: Readonly<Record<Quality, TierRow>> = {
   low: { dpr: 1, particles: 600, bloom: false, tipsPerSide: 1, trail: 12 },
   medium: { dpr: 1, particles: 1500, bloom: true, tipsPerSide: 2, trail: 18 },
@@ -704,17 +705,19 @@ export const TT_TIERS: Readonly<Record<Quality, TierRow>> = {
  * draws straight to the canvas without the composer. Measured on the M4 at
  * 1920 × 1080: MSAA 4 adds about 3 ms at DPR 1, so only Ultra has it.
  */
-export const TT_MSAA: Readonly<Record<Quality, number>> = { low: 0, medium: 0, high: 0, ultra: 4 };
+export const TT_MSAA: Readonly<Record<Quality, number>> = { low: 0, medium: 0, high: 0, ultra: 0 };
+
+// Ultra starts at native resolution. Its single fallback lasts until the next match.
+export const ULTRA_RES = { fallbackDpr: 1.5, width: 3840, height: 2160, lateMs: 18, lateShare: 0.2, windows: 5, windowMs: 1000 } as const;
 
 /**
  * canon D57: dynamic resolution on the tiers whose DPR can exceed 1 (null =
- * fixed). Judged on 1 s windows of rAF intervals against the display's
- * refresh (at most 1/60 s): ≥ 20 % frames later than 1.3 × refresh steps the
- * pixel ratio down 0.25 and blocks raises for 8 s; 3 clean windows in a row
- * (≤ 3 % late) step it up. Starts halfway between 1 and the tier's DPR.
+ * fixed). High starts battle at up to 1.5. Three intervals above
+ * 18 ms in the last 20 drop to the floor. Three clean one-second windows
+ * raise one step outside casts, at least eight seconds after the last drop.
  */
-export const TT_DYNAMIC_RES: Readonly<Record<Quality, { readonly minDpr: number } | null>> = { low: null, medium: null, high: { minDpr: 1 }, ultra: { minDpr: 1 } };
-export const DYNAMIC_RES = { step: 0.25, windowMs: 1000, lateFactor: 1.3, dropShare: 0.2, cleanShare: 0.03, raiseAfter: 3, holdAfterDropMs: 8000, ignoreOverMs: 250 } as const;
+export const TT_DYNAMIC_RES: Readonly<Record<Quality, { readonly minDpr: number } | null>> = { low: null, medium: null, high: { minDpr: 1.25 }, ultra: { minDpr: ULTRA_RES.fallbackDpr } };
+export const DYNAMIC_RES = { step: 0.25, windowMs: 1000, lateFactor: 1.3, dropMs: 18, dropWindow: 20, cleanShare: 0.03, raiseAfter: 3, holdAfterDropMs: 8000, ignoreOverMs: 250 } as const;
 
 export interface TierBudget {
   readonly width: number;
@@ -852,6 +855,12 @@ export const KEYS_UNUSED = ["Tab", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8
 
 /** canon §5.1, D45: in shop mode `=` upgrades and `-` sells only on the second press within this window. */
 export const SHOP_MODE = { confirmMs: 2000 } as const;
+
+/** TU_LUYEN §3. Only the selected path contributes to a match's rules hash. */
+export const PATH_RULES = {
+  sword: { perWave: 2, cooldownMs: 500 },
+  sigil: { perWave: 2, refund: 3 },
+} as const;
 
 // ── The rules as one object (rulesHash) ─────────────────────────────────────
 

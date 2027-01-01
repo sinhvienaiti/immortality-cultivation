@@ -41,3 +41,21 @@ it("draws one hidden mesh offscreen with the live lights, restores every state, 
   frames.shift()!(0);
   expect(frames).toHaveLength(0);
 });
+
+it("draws into a copy of the canvas where the scene goes straight to it, so the model keeps one set of programs", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const scene = new THREE.Scene(), root = new THREE.Group(); root.visible = false; scene.add(root);
+  root.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  const targets: (THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean })[] = [];
+  const gl = { shadowMap: {}, outputColorSpace: THREE.SRGBColorSpace, getDrawingBufferSize: (v: THREE.Vector2) => v.set(8, 4), getContextAttributes: () => ({ antialias: false }),
+    getRenderTarget: () => null, setRenderTarget: (t: THREE.WebGLRenderTarget | null) => { if (t) targets.push(t); }, render: () => {} } as unknown as THREE.WebGLRenderer;
+  let straight = true;
+  const stop = keepResident(gl, scene, new THREE.PerspectiveCamera(), root, new THREE.WebGLRenderTarget(8, 4), 1, () => straight);
+  frames.shift()!(0); frames.shift()!(0);
+  expect(targets[0]).toBe(targets[1]); expect([targets[0]!.isXRRenderTarget, targets[0]!.texture.colorSpace, targets[0]!.width, targets[0]!.samples]).toEqual([true, THREE.SRGBColorSpace, 8, 0]);
+  straight = false; frames.shift()!(0); // the player raised the quality
+  expect(targets[2]!.isXRRenderTarget).toBeFalsy(); expect(targets[2]!.texture.colorSpace).toBe(THREE.NoColorSpace);
+  stop();
+});

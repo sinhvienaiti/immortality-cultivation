@@ -1,0 +1,96 @@
+{
+  "assets": [
+    {
+      "source": "panel-frame.v1.png",
+      "target": "panel-frame.webp",
+      "bytes": 1207502,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "quality-btn-active.v1.png",
+      "target": "quality-btn-active.webp",
+      "bytes": 67218,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "quality-btn-hover.v1.png",
+      "target": "quality-btn-hover.webp",
+      "bytes": 46018,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "quality-btn-normal.v1.png",
+      "target": "quality-btn-normal.webp",
+      "bytes": 54246,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "slider-knob-active.v1.png",
+      "target": "slider-knob-active.webp",
+      "bytes": 79710,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "slider-knob-hover.v1.png",
+      "target": "slider-knob-hover.webp",
+      "bytes": 80474,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "slider-knob-normal.v1.png",
+      "target": "slider-knob-normal.webp",
+      "bytes": 72370,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "slider-track-empty.v1.png",
+      "target": "slider-track-empty.webp",
+      "bytes": 76994,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "slider-track-fill.v1.png",
+      "target": "slider-track-fill.webp",
+      "bytes": 79488,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "toggle-off-hover.v1.png",
+      "target": "toggle-off-hover.webp",
+      "bytes": 121722,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "toggle-off-normal.v1.png",
+      "target": "toggle-off-normal.webp",
+      "bytes": 113346,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "toggle-on-hover.v1.png",
+      "target": "toggle-on-hover.webp",
+      "bytes": 126762,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    },
+    {
+      "source": "toggle-on-normal.v1.png",
+      "target": "toggle-on-normal.webp",
+      "bytes": 116838,
+      "maxRGBA": 0,
+      "maxAlpha": 0
+    }
+  ],
+  "totalKiB": 2190.125
+}

@@ -21,5 +21,5 @@ describe.runIf(process.env.XA89_BALANCE === "1")("xa89 Survival balance comparis
       console.info("xa89 balance", { preset, policy, seeds: 20, beforePct: before * 5, afterPct: after * 5, deltaPp: (after - before) * 5 });
       expect.soft((after - before) * 5, `${preset}/${policy}`).toBeLessThanOrEqual(5);
     }
-  }, 120_000);
+  });
 });

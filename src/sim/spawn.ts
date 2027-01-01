@@ -14,6 +14,7 @@
 import { arenaBounds, clampToArena } from "./arena";
 import { FIELD, LOAD, SURVIVAL, matchMode } from "../content/rules";
 import type { BeastState, EliteTraitId, GateId, PendingGroup, PointU, SpawnState, SpeciesId, WaveGroupDef, World, WorldInit } from "../content/types";
+import { warnFoe } from "./foes";
 import { initBeast } from "./beasts";
 import { emit } from "./events";
 import { cellAt, gatePoint } from "./field";
@@ -211,6 +212,7 @@ export function spawnBeast(world: World, species: SpeciesId, gate: GateId, optio
     cluster: beast.cluster,
     summoned: beast.summoned,
   });
+  if (world.header.foes === 2) warnFoe(world, beast);
   return beast;
 }
 

@@ -18,13 +18,22 @@ const reviewRoot = resolve(root, "../../../typing-game-review");
 // OUT=results-xu11 ../../.local/bin/heavy.sh --gpu node scripts/capture/ui-visual-xn24.mjs --hold
 // OUT=results-xu11 node scripts/capture/ui-visual-xn24.mjs --summarize
 // OUT=ui-tokens-xu13 ../../.local/bin/heavy.sh --gpu node scripts/capture/ui-visual-xn24.mjs --before --hold
+// OUT=wave-card-xu16 ../../.local/bin/heavy.sh --gpu node scripts/capture/ui-visual-xn24.mjs --before --hold
+// OUT=results-wordbook-xu17 DEV_PORT=3029 ../../.local/bin/heavy.sh --gpu node scripts/capture/ui-visual-xn24.mjs --hold --perf
+const xu17=process.env.OUT==="results-wordbook-xu17";
+const bookAbout=`purpose: Đối chiếu màn Kết quả và Sổ Từ, kiểm chữ, sen và bàn phím.
+made-by: Codex xu17
+doc: docs/codex-queue/xu17-report.md
+delete-when: Khi anh duyệt xong xu17.
+`;
+const xu16=process.env.OUT==="wave-card-xu16";
 const xu13=process.env.OUT==="ui-tokens-xu13";
 const xu11=process.env.OUT==="results-xu11";
 const xu10b=process.env.OUT==="shop-xu10b";
 const xu10=xu10b||process.env.OUT==="shop-xu10";
 let auditOut=process.env.AUDIT_OUT;
 const xu09 = process.env.OUT === "hud-xu09";
-const pixel = xu13 || xu11 || xu10 || xu09 || !!auditOut || process.argv.includes("--pixel");
+const pixel = xu17 || xu13 || xu11 || xu10 || xu09 || !!auditOut || process.argv.includes("--pixel");
 const xu08 = pixel && process.env.OUT === "pause-settings-xu08";
 const hierarchy = xu08 || pixel && process.env.OUT === "hierarchy-focus-xu07";
 const xu07 = join(reviewRoot,"captures/tu-tien/hierarchy-focus-xu07");
@@ -56,7 +65,13 @@ made-by: Codex xu10b
 doc: docs/codex-queue/xu10b-report.md
 delete-when: Sau khi duyệt xu10b.
 `;
-if(xu13) await writeFile(join(out,"ABOUT.md"),`purpose: Đối chiếu màu giao diện trước và sau xu13.
+if(xu17) await writeFile(join(out,"ABOUT.md"),bookAbout);
+else if(xu16) await writeFile(join(out,"ABOUT.md"),`purpose: Đối chiếu thẻ báo đợt, kiểm bố cục và huy hiệu xm92.
+made-by: Codex xu16
+doc: docs/codex-queue/xu16-report.md
+delete-when: Khi anh duyệt xong thẻ báo đợt.
+`);
+else if(xu13) await writeFile(join(out,"ABOUT.md"),`purpose: Đối chiếu màu giao diện trước và sau xu13.
 made-by: Codex xu13
 doc: docs/codex-queue/xu13-report.md
 delete-when: Sau khi chủ dự án duyệt xu13.
@@ -132,7 +147,8 @@ if(xu10b&&!auditOut&&phase==="after"){
 if(revision && !hierarchy) report.rule=rule;
 const exceptions=[], networkErrors=[];
 let run;
-const configs=xu13 ? [1920,1280,1366].flatMap(width=>(width===1366?[100]:[100,150]).map(text=>({width,text}))) : [1280,1920].flatMap(width=>[100,150].map(text=>({width,text})));
+const configs=xu17||xu13 ? [1920,1280,1366].flatMap(width=>(width===1366?[100]:[100,150]).map(text=>({width,text}))) : [1280,1920].flatMap(width=>[100,150].map(text=>({width,text})));
+if(xu17 && process.argv.includes("--summarize")){await bookSummary();process.exit(process.exitCode??0)}
 const save = () => pixel && !theme && !xu10 && !xu09 && !xu11 && !auditOut ? undefined : writeFile(file,JSON.stringify(auditOut?{[phase]:run}:report,null,2)+"\n");
 // Dùng lại nguyên hàm đo của xn12, tránh chạy phần khởi động Chrome của phiếu đó.
 const source = await readFile(new URL("pause-fit.mjs",import.meta.url),"utf8");
@@ -167,7 +183,7 @@ if (pixel && process.argv.includes("--compare")) {
   await comparePixels();
   process.exit(process.exitCode ?? 0);
 }
-const temp = await mkdtemp(xu13 ? "/tmp/prof-xu13-" : pixel ? "/tmp/prof-xu05-" : buttons ? "/tmp/prof-xn34-" : onlyTinh ? "/tmp/prof-xn24c-" : "/tmp/prof-xn24b-");
+const temp = await mkdtemp(xu17 ? "/tmp/prof-xu17-" : xu13 ? "/tmp/prof-xu13-" : pixel ? "/tmp/prof-xu05-" : buttons ? "/tmp/prof-xn34-" : onlyTinh ? "/tmp/prof-xn24c-" : "/tmp/prof-xn24b-");
 const downloads = join(temp,"downloads");
 const capture = createCapture({
   root,reviewRoot,exceptions,networkErrors,
@@ -322,7 +338,7 @@ async function boot(motion="full") {
   }
   // Freeze the canvas icon loops via the browser's native motion preference.
   if(pixel) await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:xu11&&motion==="full"?"no-preference":"reduce"}]});
-  await send("Page.navigate",{url:base+"index.html?debug=1"+(pixel?"&seed=505":"")+(xu11?"&motion="+motion:"")});
+  await send("Page.navigate",{url:base+"index.html?mode=heart&debug=1"+(pixel?"&seed=505":"")+(xu11?"&motion="+motion:"")});
   await wait("window.__ic?.state().paceCard || window.__ic?.ready");
   if(await evaluate("__ic.state().paceCard")) await press("Enter");
   await wait("__ic.ready && !document.querySelector('.ic-boot')");
@@ -356,7 +372,16 @@ async function main() {
   await poll(()=>msg.includes("3028"),{label:"preview",timeoutMs:15000});
   process.env.TMPDIR=temp;
   await capture.start();
-  if(pixel && !xu11) {
+  if(xu17) {
+    await send("Page.addScriptToEvaluateOnNewDocument",{source:`
+      window.listen17={voices:0,spoken:[],clicks:[]};
+      speechSynthesis.speak=u=>listen17.spoken.push(u.text);
+      document.addEventListener("click",e=>{
+        const b=e.target.closest(".ic-book__word");
+        if(b)listen17.clicks.push([b.dataset.wordId,b.querySelector(".ic-book__en").textContent]);
+      },true);
+    `});
+  } else if(pixel && !xu11) {
     await send("Network.setCacheDisabled",{cacheDisabled:true});
     await send("Page.addScriptToEvaluateOnNewDocument",{source:(theme ? "window.realFrame=requestAnimationFrame.bind(window);" : "")+clockSource+`
       let seed=505;
@@ -486,7 +511,35 @@ async function batch(){
 }
 try {
   await main();
-  do {
+  if (xu16 || xu17) {
+    const {createInterface}=await import("node:readline");
+    const input=createInterface({input:process.stdin});
+    const commands=input[Symbol.asyncIterator]();
+    let command=phase;
+    console.log(capture.profile);
+    try {
+      while(command && command!=="quit"){
+        exceptions.length=networkErrors.length=0;
+        try {
+          if(xu17) {
+            await captureBook(command);
+          } else {
+            const {captureWaves}=await import("./lib/ui-measure.mjs?wave="+Date.now());
+            await captureWaves({out,reviewRoot,base,command,send,shot,evaluate,wait,press,click,sleep,greenShare,exceptions,networkErrors});
+          }
+          console.log("Done",command,exceptions.length,networkErrors);
+        } catch(e) {
+          console.error(e,exceptions.slice(-1),networkErrors);
+          if(!process.argv.includes("--hold"))throw e;
+        }
+        await send("Page.navigate",{url:"about:blank"});
+        if(!process.argv.includes("--hold"))break;
+        console.log(xu17?"before / after / movie / quit":"before / strip / feasibility / after / movie / quit");
+        do { command=(await commands.next()).value?.trim(); } while(command==="");
+      }
+    } finally { input.close() }
+    run={checks:{}};
+  } else do {
     if(xu13)await tokenBatch();
     else await Promise.race([batch(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),1180000);})]);
     clearTimeout(timer);
@@ -534,7 +587,7 @@ try {
   } catch (error) {
     // Chrome can finish writing Default after close. Retry the owned profile
     // with its enclosing temp directory below, propagating any final failure.
-    if (!pixel || error.code!=="ENOTEMPTY" || !error.path?.startsWith(temp+"/")) throw error;
+    if ((!pixel && !xu16) || error.code!=="ENOTEMPTY" || !error.path?.startsWith(temp+"/")) throw error;
   } finally {
     await closeProcess(dev13,true);
     await closeProcess(vite,true);
@@ -954,7 +1007,7 @@ async function pickerShot(context) {
   await shot(join(out,"theme-"+context+".png"),{format:"png"});
 }
 async function titlePicker() {
-  await send("Page.navigate",{url:base+"index.html?debug=1&seed=505"});
+  await send("Page.navigate",{url:base+"index.html?mode=heart&debug=1&seed=505"});
   await wait("window.__ic?.state().paceCard || window.__ic?.ready");
   await click("button[data-panel=settings]");
   await wait("!!document.querySelector('.ic-themes')");
@@ -2099,7 +2152,7 @@ async function captureTokens({width,text},group="all",movie) {
     await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
     const query=mode==="realm"?"?mode=survival&skills=talisman&debug=1&seed=505":
       mode==="cards"?"?mode=survival&arena=open&debug=1&seed=505":
-      mode==="hint"?"?mode=survival&skills=talisman&debug=1&seed=505":"index.html?debug=1&seed=505";
+      mode==="hint"?"?mode=survival&skills=talisman&debug=1&seed=505":"index.html?mode=heart&debug=1&seed=505";
     await send("Page.navigate",{url:origin+query});
     await ready("window.__ic?.state().paceCard || window.__ic?.ready");
     if(await evaluate("__ic.state().paceCard"))await press("Enter");
@@ -2358,3 +2411,384 @@ async function compareTokenAudits(rows) {
   await writeFile(join(out,"issues.md"),notes.join("\n")+"\n");
 }
 
+
+// xu17 uses one browser across builds. Only due entries require the dev server.
+async function captureBook(command){
+  const [stage,only,screen]=command.split(" ");
+  if(!["before","after","movie"].includes(stage))throw Error("Unknown stage "+stage);
+  await send("Network.clearBrowserCache");
+  await send("Network.setCacheDisabled",{cacheDisabled:false});
+  const movie=stage==="movie",after=stage!=="before";
+  const dir=join(out,after?"after":"before");
+  await mkdir(dir,{recursive:true});
+  const port=process.env.DEV_PORT??"3029",dev="http://127.0.0.1:"+port+"/";
+  const wait=expression=>waitFor(expression,{timeoutMs:20000});
+  const data=await readFile(file,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;return {}});
+  if(!only) data[stage]={};
+  const checks=data[stage]??={};
+  const save=()=>writeFile(file,JSON.stringify(data,null,2)+"\n");
+  async function open(origin,width,text) {
+    await send("Page.navigate",{url:"about:blank"});
+    await send("Storage.clearDataForOrigin",{origin,storageTypes:"local_storage"});
+    await send("Emulation.setDeviceMetricsOverride",{width,height:Math.floor(width*9/16),deviceScaleFactor:1,mobile:false});
+    await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+    await send("Page.navigate",{url:origin+"index.html?mode=heart&debug=1&seed=505&motion=full"});
+    await wait("window.__ic?.state().paceCard || window.__ic?.ready");
+    if(await evaluate("__ic.state().paceCard"))await press("Enter");
+    await wait("__ic.ready && !document.querySelector('.ic-boot')");
+    await sleep(600);
+    await press("Shift");await wait("!__ic.state().paused");
+    if(text===150){
+      await press("F1");await wait("document.querySelector('#ic-tab-accessibility')");
+      await clickHere("#ic-tab-accessibility");await clickHere("[data-setting=textScale]");
+      await clickHere('[data-choice="150"]');await press("Escape");await wait("!__ic.state().paused");
+    }
+    if(await evaluate("typeof __ic.resultsBookDemo==='function'")!==(origin===dev))throw Error("demo gate");
+  }
+  const clickHere=s=>evaluate("document.querySelector("+JSON.stringify(s)+").click()");
+  async function typeBook(total,due){
+    await press("Enter");
+    await wait("__ic.state().banQuyetLive");
+    // Keep the warning open while the real word picker refills spent slots.
+    await evaluate("__ic.world().phaseEndsAt=__ic.world().tick+36000;__ic.setSpeed(5)");
+    const typed=[],seen=new Set(),clean=new Set();
+    for(let attempt=0;seen.size<total&&attempt<350;attempt++){
+      const ready=await evaluate("__ic.world().words.live.filter(w=>w.state==='ready').map(({wordId,text,group})=>({wordId,text,group}))");
+      ready.sort((a,b)=>Number(b.group==="new")-Number(a.group==="new")||Number(seen.has(a.wordId))-Number(seen.has(b.wordId)));
+      const w=ready[0];
+      if(!w){await sleep(100);continue}
+      if(w.group==="known"&&clean.size<due)clean.add(w.wordId);
+      const wrong=w.group==="known"&&!clean.has(w.wordId);
+      const letters=[...w.text];
+      if(wrong)letters.splice(letters.length-1,0,letters.at(-1)==="z"?"x":"z");
+      const count=await evaluate("__ic.state().words");
+      for(const c of letters){await press(c);await sleep(18)}
+      await waitFor("__ic.state().words>"+count,{timeoutMs:2200}).catch(e=>{console.error(w,typed);throw e});
+      seen.add(w.wordId);typed.push({...w,wrong});
+    }
+    await evaluate("__ic.setSpeed(1)");
+    console.log(typed.map(w=>w.text+(w.wrong?"!":w.group==="new"?"+":"")).join(" "));
+    if(seen.size<total||due&&!await evaluate("__ic.resultsBookDemo("+due+")"))throw Error("Insufficient typed words");
+    return typed;
+  }
+  async function play(name,width,text,origin){
+    console.log(stage,name,width,text);
+    await open(origin,width,text);
+    const long=name==="win-book-long",due=origin===dev?(long?6:3):0;
+    const typed=name==="win-empty"||name==="win-2"?[]:await typeBook(long?19:due?10:5,due);
+    // Decode existing art for the reveal, then wait for newly mounted rows too.
+    const decodeArt=()=>evaluate(`(async()=>{
+      const urls=new Set();
+      for(const el of document.querySelectorAll(".ic-results,.ic-results *")){
+        for(const pseudo of [null,"::before","::after"]){
+          const style=getComputedStyle(el,pseudo);
+          for(const v of [style.borderImageSource,style.backgroundImage])if(v.startsWith('url("'))urls.add(v.slice(5,-2));
+        }
+      }
+      await Promise.all([...urls].map(url=>{const img=new Image();img.src=url;return img.decode()}));
+      await Promise.all([...document.querySelectorAll(".ic-results img[src]")].map(img=>img.decode()));
+      await document.fonts.ready;
+    })()`);
+    await decodeArt();
+    if(name==="win-2")await evaluate("__ic.world().formation.heart=Math.floor(__ic.world().formation.heartMax*.6)");
+    const probe=name==="win-book"&&width===1920&&text===100;
+    await evaluate("("+observeResults+")("+(name!=="loss-book")+","+probe+")",15000);
+    if(movie)return recordBook();
+    await wait("document.querySelector('.ic-results:not([hidden]):not([data-revealing])')");
+    await decodeArt();
+    await sleep(230);
+    // Resize a finished match so all widths show the same typed vocabulary.
+    for(const w of only?[width]:text===100?[1366,1280,1920]:[1920,1280]){
+      await send("Emulation.setDeviceMetricsOverride",{width:w,height:Math.floor(w*9/16),deviceScaleFactor:1,mobile:false});
+      await sleep(250);
+      await inspectWidth(w);
+    }
+    async function inspectWidth(width){
+      const id=[name,width,text].join("-");
+      const m=await take(id,width);
+      Object.assign(m,{typed,due,origin});
+      if(probe&&width===1920){
+        const trace=m.timeline=await evaluate("trace11");
+        trace.first=trace.offsets.map((offset,i)=>{
+          const {t,dt}=trace.frames.find(f=>f.opacity[i]>0)??{},plan=400+80*i;
+          return {plan,t,dt,offset,ok:offset===0&&t>=plan-1&&t-plan<=dt+1e-6};
+        });
+      }
+      await save();
+      if(due&&(m.groups.length!==3||m.words.length<(long?18:8)||!long&&m.words.length>12))throw Error("Book groups "+m.groups);
+      if(after)await extras({name,width,text,id,m,long});
+      await save();
+    }
+  }
+  async function take(id,width){
+    const m=checks[id]=await evaluate("("+bookGeometry+")("+measureLayering+","+themeBounds+")");
+    const path=join(dir,id+".png");
+    await shot(path,{format:"png"});
+    const px=readFrame(path,width);
+    m.green=greenShare(px,m.panel);
+    const [x,y,r,b]=m.panel.map(Math.round);
+    let sat=0;
+    for(let j=y;j<b;j++)for(let i=x;i<r;i++){
+      const rgb=px(i,j),hi=Math.max(...rgb),lo=Math.min(...rgb),sum=hi+lo;
+      if(sum>127.5&&hi-lo>.5*Math.min(sum,510-sum))sat++;
+    }
+    m.saturation=sat/((r-x)*(b-y));
+    const collect=lines=>lines.map(box=>({box,ratio:contrastLine(px,box,width)}));
+    m.contrast=collect(m.lines);
+    // Measure every line, including those initially below the fold. Use overlapping
+    // viewports so a line at a masked edge is also read against its full backdrop.
+    const [top,height,total]=m.scroll;
+    if(!id.includes("-tab-")&&total>height){
+      const scroll=async y=>{
+        await evaluate("document.querySelector('.ic-results__body').scrollTop="+y);
+        await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+      };
+      m.pages=[];
+      for(let y=0;y<total-height;){
+        y=Math.min(y+Math.floor(height*.62),total-height);
+        await scroll(y);
+        const g=await evaluate("("+bookGeometry+")("+measureLayering+","+themeBounds+")");
+        const {data}=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});
+        const rgb=execFileSync("magick",["png:-","-depth","8","rgb:-"],{input:Buffer.from(data,"base64"),maxBuffer:10000000});
+        const sample=(x,y)=>{const i=3*(y*width+x);return [rgb[i],rgb[i+1],rgb[i+2]]};
+        m.contrast.push(...g.lines.map(box=>({box,ratio:contrastLine(sample,box,width)})));
+        m.pages.push({y,counts:g.counts,examples:g.examples});
+      }
+      await scroll(top);
+    }
+    m.min=Math.min(...m.contrast.map(l=>l.ratio));
+    console.log(id,m.counts,m.groups,m.rank,m.focus,m.visible);
+    return m;
+  }
+  const owner=join(reviewRoot,"owner-review/2026-12-22/tu-tien/results-wordbook-xu17");
+  const tab=async()=>{
+    await press("Tab");await sleep(160);
+    await evaluate("Promise.allSettled(document.activeElement.getAnimations().map(a=>a.finished)).then(()=>true)");
+  };
+  async function firstWord(){
+    for(let i=0;i<8;i++){
+      await tab();
+      if(await evaluate("document.activeElement.matches('.ic-book__word')"))return;
+    }
+    throw Error("No word focus");
+  }
+  async function extras({name,width,text,id,m,long}){
+    const probe=width===1920&&text===100;
+    if(name==="win-book"&&text===100&&[1920,1280].includes(width)){
+      if(probe){
+        const [l,t,r,b]=m.stars.map(Math.round);
+        execFileSync("magick",[join(dir,id+".png"),"-crop",(r-l+48)+"x"+(b-t+48)+"+"+(l-24)+"+"+(t-24),"+repage",join(dir,"lotus-crop-1920-100.png")]);
+      }
+      // Replace only the final slot, preserving the layout of the other two.
+      await evaluate(`(async()=>{
+        const full=document.querySelector(".ic-results__stars img:last-child");
+        const empty=new Image();empty.className=full.className;empty.src=full.src.replace("-full-","-empty-");
+        await empty.decode();window.full17=full;full.replaceWith(empty);
+      })()`);
+      const path=join(dir,"empty-rim-"+width+".png");
+      await shot(path,{format:"png"});
+      const mask=await evaluate(`(()=>{
+        const img=document.querySelector(".ic-results__stars img:last-child"),canvas=document.createElement("canvas");
+        canvas.width=img.width;canvas.height=img.height;
+        const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,img.width,img.height);
+        return [...ctx.getImageData(0,0,img.width,img.height).data.filter((_,i)=>i%4===3)];
+      })()`);
+      m.rim=lotusRim(readFrame(path,width),m.lotuses[2],mask);
+      await evaluate("document.querySelector('.ic-results__stars img:last-child').replaceWith(full17)");
+      console.log("rim",m.rim);
+    }
+    if(name==="win-2"){
+      const px=readFrame(join(dir,id+".png"),width);
+      m.light=m.lotuses.map(([l,t,r,b])=>{
+        let sum=0,n=0;
+        for(let y=Math.round(t);y<Math.round(b);y++)for(let x=Math.round(l);x<Math.round(r);x++){sum+=lum(px(x,y));n++}
+        return sum/n;
+      });
+      m.lightRatio=m.light[2]*2/(m.light[0]+m.light[1]);
+    }
+    if(!(name==="win-book"&&(probe||width===1280&&text===150)||long&&width===1280&&text===150))return;
+    await firstWord();
+    m.tabs=[];
+    for(let i=0;i<(long?m.words.length:3);i++){
+      if(i)await tab();
+      const f=await evaluate(`(()=>{
+        const b=document.activeElement,body=document.querySelector(".ic-results__body");
+        const r=b.getBoundingClientRect(),s=body.getBoundingClientRect();
+        return {id:b.dataset.wordId,word:b.querySelector(".ic-book__en")?.textContent,
+          rim:getComputedStyle(b,"::after").borderImageSource,scale:getComputedStyle(b).transform,
+          full:(${measureLayering})(".ic-results").full(b),space:[r.left-s.left,s.right-r.right,r.top-s.top,s.bottom-r.bottom]};
+      })()`);
+      m.tabs.push(f);
+      if(!long)await take(id+"-tab-"+(i+1),width);
+      if(!long&&probe&&i===0){
+        await evaluate("listen17.voices=speechSynthesis.getVoices().length;listen17.spoken=[];listen17.clicks=[]");
+        await press("Enter");
+        await waitFor("listen17.voices?listen17.spoken.length:listen17.clicks.length",{timeoutMs:3000});
+        await sleep(200);
+        m.heard=await evaluate("({...listen17,open:__ic.state().panel==='results'})");
+        console.log("Enter",m.heard);
+      }
+    }
+    if(!long&&probe){
+      for(let i=0;i<m.words.length+5&&!await evaluate("document.activeElement.dataset.tier==='primary'");i++)await tab();
+      if(!await evaluate("document.activeElement.dataset.tier==='primary'"))throw Error("primary");
+      await press("Enter");await wait("!__ic.state().finished && __ic.state().panel!=='results'");
+      m.restart=true;
+    }
+  }
+  async function recordBook(){
+    const {recorder}=await import("./lib/ui-movie.mjs");
+    await mkdir(owner,{recursive:true});
+    await writeFile(join(owner,"ABOUT.md"),bookAbout);
+    const video=await recorder({send,reviewRoot,out,target:join(owner,"results-wordbook.mp4"),intro:false});
+    try{
+      await video.clip("Victory",2.6);
+      await firstWord();
+      for(let i=0;i<3;i++){
+        if(i)await press("Tab");
+        await video.clip("Word "+(i+1),1.65);
+      }
+    } finally {await video.close()}
+  }
+  let server;
+  try {
+    for(const origin of [dev,base]){
+      const names=(origin===dev?["win-book","win-book-long"]:["loss-book","win-empty","win-2"])
+        .filter(n=>movie?n==="win-book":!screen||n===screen);
+      if(!names.length)continue;
+      if(origin===dev){
+        for(let minute=0;spawnSync("lsof",["-iTCP:"+port,"-sTCP:LISTEN"]).status===0;minute++){
+          if(minute>=30)throw Error("Port busy "+port);
+          await sleep(60000);
+        }
+        server=spawn("pnpm",["exec","vite","--port",port,"--strictPort","--host","127.0.0.1"],{cwd:root,detached:true,stdio:["ignore","pipe","inherit"]});
+        let log="";server.stdout.on("data",b=>log+=b);
+        await poll(()=>log.includes(port),{label:"dev",timeoutMs:15000});
+      }
+      for(const {width,text} of configs){
+        if(!only&&width!==1920)continue;
+        if((movie||only)&&(width+"-"+text)!==(movie?"1920-100":only))continue;
+        for(const name of names)await play(name,width,text,origin);
+      }
+      await send("Page.navigate",{url:"about:blank"});
+      if(server){await closeProcess(server,true);server=undefined}
+    }
+    data[stage+"Errors"]={exceptions,networkErrors};await save();
+  } finally {await closeProcess(server,true)}
+}
+
+function bookGeometry(measure,bounds){
+  const selector=".ic-results",root=document.querySelector(selector);
+  const q=s=>root.querySelector(s),all=s=>[...root.querySelectorAll(s)];
+  const {full,lines,result}=measure(selector,",.ic-book__word,.ic-book__title,.ic-results__stars img,.ic-results__col h3");
+  const body=q(".ic-results__body"),active=document.activeElement;
+  const rect=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]};
+  const text=lines.filter(l=>l.full).map(({text,e,r})=>{
+    let opacity=1;
+    for(let a=e;a;a=a.parentElement)opacity*=Number(getComputedStyle(a).opacity);
+    return [text,[r.left,r.top,r.right,r.bottom],false,getComputedStyle(e).color,e.className,e.matches(".ic-results__title"),opacity];
+  });
+  return {...result,...bounds(selector),lines:text,groups:all(".ic-book__title").map(e=>e.textContent),
+    wraps:all(".ic-book__en,.ic-book__vi").flatMap(e=>{
+      const range=document.createRange();range.selectNodeContents(e);
+      const n=[...range.getClientRects()].filter(r=>r.width>0).length;
+      return n>(e.matches(".ic-book__en")?1:2)?[[e.textContent,n]]:[];
+    }),
+    words:all(".ic-book__en").map(e=>e.textContent),rank:q(".ic-results__stars").ariaLabel||q(".ic-results__stars").textContent,
+    visible:full(root)&&all(".ic-results__title,.ic-results__stars:not([hidden]),.ic-results__foot button").every(full),
+    focus:active.dataset.wordId||active.innerText,focusFull:full(active),body:rect(body),scroll:[body.scrollTop,body.clientHeight,body.scrollHeight],
+    sizes:["title","en","ipa","vi","empty"].map(s=>q(".ic-book__"+s)&&parseFloat(getComputedStyle(q(".ic-book__"+s)).fontSize)),
+    dividers:all("h3").map(e=>getComputedStyle(e,"::after").borderImageSource),
+    plaques:all("*").filter(e=>getComputedStyle(e,"::before").borderImageSource.includes("plaque")).length,
+    lotuses:all(".ic-results__stars img").map(rect),stars:rect(q(".ic-results__stars"))};
+}
+
+// Euclidean erosion (2 CSS px) and dilation (4 CSS px) at DPR 1.
+function lotusRim(px,[left,top],mask){
+  const size=Math.sqrt(mask.length),rim=[],background=[];
+  const alpha=(x,y)=>x<0||y<0||x>=size||y>=size?0:mask[y*size+x]/255;
+  for(let y=-4;y<size+4;y++)for(let x=-4;x<size+4;x++){
+    const a=alpha(x,y),inside=a>.78;
+    if(!inside&&a>0)continue;
+    const r=inside?2:4;
+    let edge=false;
+    for(let j=-r;j<=r&&!edge;j++)for(let i=-r;i<=r;i++){
+      if(i*i+j*j<=r*r&&(alpha(x+i,y+j)>.78)!==inside){edge=true;break}
+    }
+    if(edge)(inside?rim:background).push(lum(px(Math.round(left)+x,Math.round(top)+y)));
+  }
+  const percentile=(v,q)=>{
+    v.sort((a,b)=>a-b);
+    const k=(v.length-1)*q;
+    return v[Math.floor(k)]+(k%1)*(v[Math.ceil(k)]-v[Math.floor(k)]);
+  };
+  const p90=percentile(rim,.9),median=percentile(background,.5);
+  return {size,p90,mean:rim.reduce((a,b)=>a+b,0)/rim.length,median,ratio:ratio(p90,median),samples:[rim.length,background.length]};
+}
+
+async function bookSummary(){
+  const d=JSON.parse(await readFile(file,"utf8"));
+  const prior=JSON.parse(await readFile(join(out,"../results-xu11/metrics.json"),"utf8")).panels;
+  const issues=[],panels={},owner=join(reviewRoot,"owner-review/2026-12-22/tu-tien/results-wordbook-xu17");
+  const names=["win-book","win-book-long","loss-book","win-empty","win-2"];
+  const require=(ok,label)=>{if(!ok)issues.push(label)};
+  for(const stage of ["before","after"]){
+    const errors=d[stage+"Errors"];
+    require(errors&&!errors.exceptions.length&&!errors.networkErrors.length,stage+" console");
+    const rows=panels[stage]={};
+    for(const [id,m] of Object.entries(d[stage])){
+      const tab=id.includes("-tab-");
+      const r=rows[id]={counts:m.counts,contrast:m.min,saturation:m.saturation,green:m.green,sizes:m.sizes,
+        scroll:m.scroll,groups:m.groups,visible:m.visible,wraps:m.wraps,lightRatio:m.lightRatio,rim:m.rim};
+      if(stage==="before")continue;
+      const check=(ok,what)=>require(ok,id+" "+what);
+      check(![m,...m.pages??[]].some(p=>Object.values(p.counts).some(Boolean)),"layering");
+      check(m.visible&&m.primary===1&&m.focusFull&&m.plaques===1&&m.dividers.length===2+m.groups.length&&m.dividers.every(u=>u.includes("divider")),"chrome");
+      check(!m.wraps.length&&m.contrast.length&&m.contrast.every(l=>l.ratio>=(l.box[5]?3:4.5)),"text");
+      check(m.green<=.05&&m.saturation<=.1,"colour");
+      if(tab)continue;
+      check(m.words.every(w=>m.contrast.some(l=>l.box[4]==="ic-book__en"&&l.box[0]===w)),"scroll coverage");
+      check(m.lotuses.length===(id.startsWith("loss")?0:3),"rank");
+      if(id.startsWith("win-2-"))check(m.lightRatio<=.65&&m.rank==="Victory rank 2 of 3","empty/full");
+      if(m.tabs)check(m.tabs.every(f=>f.full&&f.rim.includes("row-focus")&&f.id&&Math.min(...f.space)>=6),"focus");
+      const key=id.replace(/^(win|loss)-book-/,"$1-");
+      if(prior[key]){
+        const labels=prior[key].lines.filter(l=>["h3",".ic-results__line"].includes(l.selector));
+        const current=m.contrast.filter(l=>!l.box[4]);
+        r.xu11=labels.map(({label,value},i)=>{
+          const match=current[i];
+          return {label,now:match?.box[0],before:value,after:match?.ratio,delta:match?.ratio-value};
+        });
+        check(r.xu11.every(l=>l.delta>=-.3||l.after>=4.5),"xu11");
+      }
+    }
+    for(const name of names)for(const {width,text} of configs)require(rows[[name,width,text].join("-")],stage+" missing "+name+" "+width+" "+text);
+  }
+  const a=d.after,main=a["win-book-1920-100"],small=a["win-book-1280-100"],large=a["win-book-1280-150"];
+  const long=a["win-book-long-1280-150"];
+  require(main.timeline.first.length===14&&main.timeline.first.every(f=>f.ok)&&main.timeline.end<=2000,"timeline");
+  require(main.rim.ratio>=3&&small.rim.ratio>=3,"rim");
+  require(small.sizes.slice(0,4).every((n,i)=>n>=14&&Math.abs(large.sizes[i]-1.5*n)<=.5),"scale");
+  require(long.scroll[2]>long.scroll[1]&&long.tabs.length===long.words.length,"long scroll");
+  require(main.heard.open&&main.restart&&main.heard.clicks.length===1&&main.heard.clicks[0][1]===main.words[0]&&
+    (!main.heard.voices||main.heard.spoken.length===1&&main.heard.spoken[0]===main.words[0]),"keyboard");
+  require(Object.keys(a).filter(k=>k.includes("-tab-")).length===6,"tab shots");
+  await writeFile(join(out,"metrics.json"),JSON.stringify({panels,issues},null,2)+"\n");
+  console.log("Issues",issues);
+  if(issues.length)process.exitCode=1;
+  if(!process.argv.includes("--sheets"))return;
+  await mkdir(owner,{recursive:true});await writeFile(join(owner,"ABOUT.md"),bookAbout);
+  function sheet(name,rows,target){
+    const cells=[];
+    for(const {width,text} of rows)for(const stage of ["before","after"]){
+      const id=[name,width,text].join("-"),m=d[stage][id];
+      const label=[stage==="before"?"Trước":"Sau",width+" × "+Math.floor(width*9/16),text+"%%",
+        "Chồng / phủ / cắt   "+Object.values(m.counts).join(" / "),"Tương phản   "+m.min.toFixed(2)+":1"].join("     ");
+      cells.push("-label",label,join(out,stage,id+".png"));
+    }
+    execFileSync("magick",["montage","-font","/System/Library/Fonts/Supplemental/Arial.ttf","-pointsize","20",
+      "-background","black","-fill","white",...cells,"-tile","2x","-geometry","960x540+5+8","-quality","94",target]);
+  }
+  for(const name of names.slice(0,3))sheet(name,configs,join(out,"sheet-"+name+".jpg"));
+  sheet(names[0],configs.filter(c=>c.width===1920&&c.text===100||c.width===1280&&c.text===150),join(owner,"board-before-after.jpg"));
+}

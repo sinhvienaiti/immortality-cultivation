@@ -1,3 +1,4 @@
+import { waitForReady } from "../limits";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +69,7 @@ async function player(seat = 0): Promise<{ view: PlayerView; hero: HeroA3Animato
   const target = renderer();
   const view = createPlayerView(target, { seat });
   views.push(view);
-  await vi.waitFor(() => expect(target.layers.actors.getObjectByName("hero-a3")).toBeDefined());
+  await waitForReady(() => expect(target.layers.actors.getObjectByName("hero-a3")).toBeDefined());
   const hero = await (vi.mocked(HeroA3Animator.load).mock.results.at(-1)!.value as Promise<HeroA3Animator>);
   return { view, hero, actors: target.layers.actors };
 }
@@ -147,7 +148,7 @@ describe("A3 player lifecycle and facing", () => {
     const figure = view.root.getObjectByName("player-fallback")!;
     expect(figure.visible).toBe(true);
     reject(new Error("model parse failure"));
-    await vi.waitFor(() => expect(console.info).toHaveBeenCalledWith("A3: model unavailable; keeping the player capsule."));
+    await waitForReady(() => expect(console.info).toHaveBeenCalledWith("A3: model unavailable; keeping the player capsule."));
     expect(figure.visible).toBe(true);
     expect(view.root.getObjectByName("hero-a3")).toBeUndefined();
     expect(view.root.children).toHaveLength(4);
@@ -198,10 +199,10 @@ describe("A3 player lifecycle and facing", () => {
     const dispose = vi.spyOn(HeroA3Animator.prototype, "dispose");
     const target = renderer();
     const view = createPlayerView(target);
-    await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(3));
+    await waitForReady(() => expect(loader).toHaveBeenCalledTimes(3));
     view.dispose();
     reject(new Error("404"));
-    await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
+    await waitForReady(() => expect(dispose).toHaveBeenCalledTimes(1));
     expect(target.layers.actors.children).toHaveLength(0);
   });
 });

@@ -24,7 +24,7 @@ const locked = () => {
 function setup() {
   const { world } = makeWorld({ phase: "wave" });
   const doc = new TestDocument(), host = doc.createElement("main");
-  const presenter = createBanQuyet(host as unknown as HTMLElement, 0);
+  const presenter = createBanQuyet(host as unknown as HTMLElement, 0, { livingText: () => "still" });
   const frame = (now: number): void => {
     presenter.onEvents(world.events.drain(), world);
     presenter.frame(world, { now } as FrameInfo);
@@ -215,7 +215,7 @@ describe("588 per-letter correct and wrong feedback", () => {
     expect(cell().style.getPropertyValue("transform")).toBe("none");
     expect(word().style.getPropertyValue("transform")).toBe("");
     expect(word().children[0]!.style.getPropertyValue("transform")).not.toContain("translateX");
-    expect(word().children[1]!.style.getPropertyValue("transform")).toContain("translateX(-4px)");
+    expect(word().children[1]!.style.getPropertyValue("transform")).toContain("translateX(-0.03em)");
     expect(word().children[2]!.style.getPropertyValue("transform")).toBe("scale(1)");
     expect(word().children[1]!.style.getPropertyValue("color")).not.toBe("");
     typeKey(world, key(world, entry.text[1]!)); frame(460);

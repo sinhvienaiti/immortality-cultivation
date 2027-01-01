@@ -17,6 +17,8 @@
  * A mechanism with no target waits for one; same-kind slows keep the strongest.
  * Owner: Lane 4.
  */
+import { SHOP_V2, RANKS } from "../content/data/shop-ranks";
+import { escortBonus } from "./shop-effects";
 import { MECHANISM_DEFS } from "../content/data/mechanisms";
 import { TAOTIE } from "../content/data/taotie";
 import { DAMAGE, MECHANISMS, POSTURE, SIM, SURVIVAL, matchMode } from "../content/rules";
@@ -52,10 +54,10 @@ export function levelPm(level: number): number {
   return pm;
 }
 
-/** The slot's point, u; survival escorts use fixed angles around seat 0's current position. */
+/** The slot's point, u; survival escorts use fixed angles around the buyer (legacy: seat 0). */
 export function slotPoint(world: World, index: number): PointU {
   if (matchMode(world.header) === "survival" && index >= 0 && index < SURVIVAL.escort.slots) {
-    const hero = world.heroes![0]!;
+    const hero = world.heroes![world.mechanisms.slots[index]?.owner ?? 0]!;
     const angle = index * SURVIVAL.escort.angleDeg;
     const radius = mmToU(SURVIVAL.escort.radiusMm);
     return { x: hero.x + mulDivSym(radius, sinPm(angle), 1000), z: hero.z - mulDivSym(radius, sinPm(angle + 90), 1000) };
@@ -92,13 +94,15 @@ function trigger(world: World, slot: MechSlotState, at: PointU): void {
 function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: PointU): void {
   const effect = def.effect;
   if (effect.kind !== "strip") return;
-  const hero = world.heroes?.[0];
-  const radiusU = mmToU(SURVIVAL.escort.kiemThung.radiusMm) + cardParam(world, "binding-lattice", "kiemThungRadiusBonusU");
+  const hero = world.heroes?.[slot.owner ?? 0];
+  const radiusU = mmToU(SURVIVAL.escort.kiemThung.radiusMm) + cardParam(world, "binding-lattice", "kiemThungRadiusBonusU", slot.owner);
   const lengthU = mmToU(effect.lengthMm);
   const widthU = mmToU(effect.widthMm);
   const pulse = world.tick >= slot.nextFire;
   if (pulse) slot.nextFire = world.tick + SIM.tickHz;
-  const amount = mulDiv(wHpOf(world, effect.w100PerS), levelPm(slot.level), 1000);
+  const base = mulDiv(wHpOf(world, effect.w100PerS), levelPm(slot.level), 1000);
+  const amount = slot.rank === "Epic" ? mulDiv(base, SHOP_V2.stakesEpicPct, 100)
+    : slot.rank ? mulDiv(base, SHOP_V2.damagePct[RANKS.indexOf(slot.rank)]!, 100) : base;
   const area = pulse ? createAreaHit() : null;
   const authored = world.stage.field.mechSlots.find((item) => item.index === slot.index)?.alongPm;
   unitPm(-at.x, -at.z, axis);
@@ -111,18 +115,19 @@ function stepStrip(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
     if (hero ? !within(beast.x, beast.z, hero.x, hero.z, radiusU) : !inStrip(at, lengthU, widthU, beast.x, beast.z, axisPm)) continue;
     addSlow(world, beast, def.id, hero ? SURVIVAL.escort.kiemThung.slowPct : effect.slowPct);
     if (area === null) continue;
-    damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area, strikeId });
+    damageBeast(world, beast, amount, def.damageType, { seat: slot.owner ?? 0, source: "mechanism", grade: null, area, strikeId });
+    if (slot.rank) escortBonus(world, slot, beast, hero ?? at);
     hit = true;
   }
   if (hit) trigger(world, slot, at);
 }
 
 /** Up to `count` ground beasts in range, nearest the heart (survival: hero) first, then serial. */
-function nearestHeartIn(world: World, at: PointU, rangeU: number, count: number): BeastState[] {
+function nearestHeartIn(world: World, at: PointU, rangeU: number, count: number, airborne: boolean): BeastState[] {
   const picked: { beast: BeastState; d: number }[] = [];
-  const hero = world.heroes?.[0];
+  const hero = world.heroes ? at : undefined;
   for (const beast of world.beasts.list) {
-    if (!beast.alive || isAirborne(beast) || !within(beast.x, beast.z, at.x, at.z, rangeU)) continue;
+    if (!beast.alive || (!airborne && isAirborne(beast)) || !within(beast.x, beast.z, at.x, at.z, rangeU)) continue;
     picked.push({ beast, d: hero ? dist2(beast.x, beast.z, hero.x, hero.z) : heartDistance(world, beast) });
   }
   picked.sort((a, b) => a.d - b.d || a.beast.serial - b.beast.serial);
@@ -134,13 +139,17 @@ function stepChain(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   if (effect.kind !== "chain" || world.tick < slot.nextFire) return;
   const rule = world.heroes === undefined ? effect : SURVIVAL.escort.loiPhu;
   const count = world.heroes === undefined ? effect.targets : SURVIVAL.escort.loiPhu.chains;
-  const targets = nearestHeartIn(world, world.heroes?.[0] ?? at, mmToU(rule.rangeMm), count);
+  const targets = nearestHeartIn(world, world.heroes?.[slot.owner ?? 0] ?? at, mmToU(rule.rangeMm), count, slot.rank === "Epic");
   if (targets.length === 0) return;
   slot.nextFire = world.tick + msToTicks(rule.everyMs);
-  const amount = mulDiv(wHpOf(world, effect.w100), levelPm(slot.level), 1000);
+  const base = mulDiv(wHpOf(world, effect.w100), levelPm(slot.level), 1000);
+  const amount = slot.rank ? mulDiv(base, SHOP_V2.damagePct[RANKS.indexOf(slot.rank)]!, 100) : base;
   const area = createAreaHit();
   const strikeId = nextStrikeId(world);
-  for (const beast of targets) damageBeast(world, beast, amount, def.damageType, { seat: 0, source: "mechanism", grade: null, area, strikeId });
+  for (const beast of targets) {
+    damageBeast(world, beast, amount, def.damageType, { seat: slot.owner ?? 0, source: "mechanism", grade: null, area, strikeId });
+    if (slot.rank) escortBonus(world, slot, beast, at);
+  }
   trigger(world, slot, at);
 }
 
@@ -150,7 +159,7 @@ function snareTarget(world: World, at: PointU, rangeU: number, want: number): { 
   let bestW = 0;
   let bestD = 0;
   let bestHold = 0;
-  const hero = world.heroes?.[0];
+  const hero = world.heroes ? at : undefined;
   for (const beast of world.beasts.list) {
     if (!beast.alive || !within(beast.x, beast.z, at.x, at.z, rangeU)) continue;
     if (beast.hardUntil > world.tick || isBroken(world, beast) || damageImmune(world, beast)) continue;
@@ -172,15 +181,16 @@ function stepSnare(world: World, slot: MechSlotState, def: MechanismDef, at: Poi
   const effect = def.effect;
   if (effect.kind !== "snare" || world.tick < slot.nextFire) return;
   const rule = world.heroes === undefined ? effect : SURVIVAL.escort.phongAn;
-  const holdMs = cardParam(world, "binding-lattice", "holdMs") || rule.holdMs;
+  const holdMs = cardParam(world, "binding-lattice", "holdMs", slot.owner) || rule.holdMs;
   const want = mulDiv(msToTicks(holdMs), levelPm(slot.level), 1000);
-  const pick = snareTarget(world, world.heroes?.[0] ?? at, mmToU(rule.rangeMm), want);
+  const pick = snareTarget(world, world.heroes?.[slot.owner ?? 0] ?? at, mmToU(rule.rangeMm), want);
   if (pick === null) return;
   slot.nextFire = world.tick + msToTicks(rule.everyMs);
   // Held from the next tick on (the beast's own step counts it); a flyer is pulled down there.
   pick.beast.hardUntil = world.tick + 1 + pick.hold;
   const posture = world.heroes === undefined ? (effect.posture > 0 ? effect.posture : POSTURE.phongAn) : -SURVIVAL.escort.phongAn.postureDelta;
   postureHit(world, pick.beast, posture, "mechanism");
+  if (slot.rank) escortBonus(world, slot, pick.beast, at);
   trigger(world, slot, at);
 }
 

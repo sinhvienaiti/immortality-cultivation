@@ -1,0 +1,41 @@
+--- a/src/sim/field.ts
++++ b/src/sim/field.ts
+@@ -172,7 +172,9 @@
+   const waypoint = new Int32Array(total).fill(UNREACHABLE);
+   const pathU = new Int32Array(total).fill(-1);
+   const edge = heartEdgeU();
+-  // Binary heap of (cost × 2^14 + cell); cells < 2^14 and costs < 2^16 keep keys exact.
++  // Preserve legacy ordering; widen the cell radix for D66's 68,264-cell field.
++  let cellRadix = 16_384;
++  while (cellRadix <= total) cellRadix *= 2;
+   const heap: number[] = [];
+   const push = (key: number): void => {
+     let at = heap.length;
+@@ -202,7 +204,6 @@
+     }
+     return top;
+   };
+-  if (total >= 16_384) throw new Error("field: heap keys hold 14 cell bits, " + total + " cells asked");
+   for (let cell = 0; cell < total; cell += 1) {
+     if (grid.blocked[cell] !== 0) continue;
+     if (dist(cellCenterX(grid, cell), cellCenterZ(grid, cell), 0, 0) <= edge) {
+@@ -214,8 +215,8 @@
+   const done = new Uint8Array(total);
+   while (heap.length > 0) {
+     const key = pop();
+-    const cell = key % 16_384;
+-    const cost = (key - cell) / 16_384;
++    const cell = key % cellRadix;
++    const cost = (key - cell) / cellRadix;
+     if (done[cell] !== 0 || cost !== steps[cell]) continue;
+     done[cell] = 1;
+     order.push(cell);
+@@ -225,7 +226,7 @@
+       const value = cost + stepCost;
+       if (steps[next] !== -1 && steps[next]! <= value) continue;
+       steps[next] = value;
+-      push(value * 16_384 + next);
++      push(value * cellRadix + next);
+     }
+   }
+   for (const cell of order) {

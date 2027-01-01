@@ -1,5 +1,7 @@
+import { filmSafe } from "./skill-films";
 import { survivalRest } from "./survival-rest";
 /** Survival overrides retain legacy IDs without changing the heart rules hash. */
+import { HIDDEN_PATHS } from "../content/data/paths";
 import { TELEGRAPHS } from "../content/data/telegraphs";
 import { SURVIVAL, TALISMAN_RULES } from "../content/rules";
 import type { TelegraphDef, World } from "../content/types";
@@ -13,7 +15,7 @@ export function survivalMeleeGap(world: World, seat: number): number {
 
 /** Applies to melee and telegraphs alike, before the local shield. */
 export function realmInvulnerable(world: World, seat: number, tick = world.tick): boolean {
-  return survivalRest(world) || tick < (world.talismans?.invulnUntilTick?.[seat] ?? 0);
+  return filmSafe(world, seat, tick) || survivalRest(world) || tick < (world.talismans?.invulnUntilTick?.[seat] ?? 0);
 }
 
 export function survivalDamageTaken(world: World, seat: number, amount: number, tick = world.tick, wardHalves = false): number {
@@ -25,6 +27,8 @@ export function survivalDamageTaken(world: World, seat: number, amount: number, 
     amount = mulDiv(amount, remaining, 1000);
   }
   if (world.arena === "open") amount = mulDiv(amount, SURVIVAL.balance.damagePm, 1000);
+  const a = world.header?.activity;
+  if (a?.id === "hidden-paths" && a.route.at(-1) === "risk") amount = mulDiv(amount, HIDDEN_PATHS.riskDamagePm, 1000);
   return mulDiv(amount, 1000 - cardParam(world, "iron-skin", "damageReductionPm", seat), 1000);
 }
 

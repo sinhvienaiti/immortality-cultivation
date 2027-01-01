@@ -58,7 +58,7 @@ try {
       if (window.__ic?.ready) { window.__readyMs = performance.now(); clearInterval(timer); }
     }, 5);` });
   for (scenario of ["balanced", "survival"]) {
-    const url = "http://127.0.0.1:3024/?" + (scenario === "survival" ? "mode=survival&arena=open&" : "") + "debug=1&q=medium&seed=1&review=0&speech=0";
+    const url = "http://127.0.0.1:3024/?" + (scenario === "survival" ? "mode=survival&arena=open&" : "mode=heart&") + "debug=1&q=medium&seed=1&review=0&speech=0";
     await send("Page.navigate", { url });
     await waitFor(`location.href === "${url}" && window.__ic && (window.__ic.ready || !!document.querySelector('.ic-pace__row'))`, { timeoutMs: 20000 });
     await evaluate(`document.querySelector('.ic-pace__row[data-wpm="35"]')?.click()`);

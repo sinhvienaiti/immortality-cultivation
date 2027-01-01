@@ -358,6 +358,8 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
   renderer.layers.fx.add(group);
   const badge = markTexture();
   const markMaterial = new THREE.SpriteMaterial({ map: badge, depthTest: false, depthWrite: false, transparent: true });
+  // Clone Three's module-wide Sprite quad once for this pool.
+  let markGeometry: THREE.BufferGeometry | undefined;
   const slots: Slot[] = [];
   const point: Point3 = { x: 0, y: 0, z: 0 };
   let time = 0;
@@ -388,6 +390,7 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
     xray.visible = false;
     xray.renderOrder = 3;
     const mark = new THREE.Sprite(markMaterial);
+    mark.geometry = markGeometry ??= mark.geometry.clone();
     mark.scale.setScalar(MARK_SIZE_M);
     mark.visible = false;
     mark.renderOrder = 12;
@@ -616,6 +619,7 @@ export function createTelegraphView(renderer: Renderer3D, options: TelegraphView
       }
       for (const slot of slots) for (const mesh of [slot.decal, slot.shade]) { mesh?.geometry.dispose(); mesh?.material.dispose(); }
       for (const map of artMaps.values()) map.dispose();
+      markGeometry?.dispose();
       markMaterial.dispose();
       badge.dispose();
       group.removeFromParent();

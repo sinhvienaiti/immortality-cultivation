@@ -45,12 +45,18 @@ describe("Thẻ Ôn (canon §17)", () => {
     wordId: text, text, vi: "hòn đá", ipa: "/stoʊn/", kind, choices: kind === "meaning-pick" ? ["mặt trời", "hòn đá", "con sông"] : [], answer: 1,
   });
 
-  it("takes typed answers at the word's length and picks with keys 1/2/3", () => {
+  it("leaves the last letter editable until Enter and picks with keys 1/2/3", () => {
     const model = new ReviewModel([q("listening"), q("meaning-type", "moon"), q("meaning-pick")]);
     model.start(0);
     expect(model.pick(0, 1).kind).toBe("none");
     for (const letter of "ston") model.letter(letter, 1);
-    expect(model.letter("e", 500)).toMatchObject({ kind: "answered", correct: true, answer: "stone", responseMs: 500 });
+    expect(model.letter("a", 300).kind).toBe("none");
+    expect(model.letter("b", 350).kind).toBe("none");
+    expect(model.typed).toBe("stona");
+    model.backspace();
+    expect(model.letter("e", 400).kind).toBe("none");
+    expect(model.waiting).toBe(false);
+    expect(model.enter(500)).toMatchObject({ kind: "answered", correct: true, answer: "stone", responseMs: 500 });
     model.next(600);
     for (const letter of "mo") model.letter(letter, 700);
     expect(model.enter(800)).toMatchObject({ kind: "answered", correct: false, answer: "mo" });
@@ -81,7 +87,7 @@ describe("Sổ Từ and the IME banner (canon §17, §5.2)", () => {
   });
 
   it("says how to switch to English typing per platform", () => {
-    expect(imeHint("other").how).toContain("Unikey");
+    expect(imeHint("other").how).toContain("UniKey");
     expect(imeHint("mac").how).toContain("ABC");
   });
 });

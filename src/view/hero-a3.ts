@@ -3,7 +3,7 @@ import { prepareModelMaps } from "./model-maps";
 import * as THREE from "three";
 import { HERO_ASSETS } from "../content/hero-assets";
 import type { GuardChoice, SlotId } from "../content/types";
-import { loadModel } from "../kit/three/model-loader";
+import { loadGameModel as loadModel } from "./game-assets";
 import { createWalker, type Walker } from "./walker-rig";
 
 export const HERO_A3_SLOT_CLIPS = {

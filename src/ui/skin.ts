@@ -1,6 +1,6 @@
 // Source: games/dragon-hold/src/ui/skin.ts @06cd4e6 (adapted: only the DOM helpers el, uiButton, setText, setClass, setVar, setShown, uiNumber (+ thousands dot); fonts, kit tokens, text scale, reduced motion, icons and key caps are new)
 /**
- * UI skin (canon §21.1, §24): Be Vietnam Pro (400, 700, 800), Noto Sans for
+ * UI skin (canon §21.1, §24): Be Vietnam Pro (400–800), Cormorant Garamond (600), Noto Sans for
  * IPA, the kit/ui tokens (semantic colours, --ui scale) and the game
  * stylesheet (src/ui/styles/); text scale 90–150% as
  * --ic-text-scale (the Bàn Quyết and the learning panels read it too).
@@ -12,12 +12,17 @@
  * Buttons never take focus from the window key router.
  * Owner: Lane 6.
  */
+import { PAPER_INK_SCOPE } from "./styles/paper-ink";
+import { CLOUD_GLASS_SCOPE } from "./styles/cloud-glass";
+import { installCloudGlass } from "./cloud-glass";
 import "@fontsource/be-vietnam-pro/400.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "@fontsource/be-vietnam-pro/800.css";
 import "@fontsource/noto-sans/400.css";
-import "@fontsource/cinzel/700.css";
-import { applyTheme, type ThemeId } from "./theme/tokens";
+import "@fontsource/cormorant-garamond/600.css";
+import "@fontsource/be-vietnam-pro/500.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import { applyTheme, HUD_SCOPE, type SkinId } from "./theme/tokens";
 import { TEXT_SCALES, type TextScale } from "../app/storage";
 import type { Gait } from "../content/types";
 import { applyUiScale, installKitStyles } from "../kit/ui/styles";
@@ -33,18 +38,19 @@ export function textScaleFactor(scale: number): number {
 }
 
 /** Installs fonts, kit tokens and the game stylesheet once; sets the text scale (call again when it changes). */
-export function applySkin(doc: Document, textScale: TextScale, theme: ThemeId = "lacquer"): void {
+export function applySkin(doc: Document, textScale: TextScale, theme: SkinId = "moonlight"): void {
   const root = doc.documentElement;
   root.style.setProperty("--ic-text-scale", textScaleFactor(textScale).toFixed(2));
   if (root.dataset[SKIN_FLAG] === "1") return;
   root.dataset[SKIN_FLAG] = "1";
   root.classList.add("ic-skin");
-  applyTheme(doc, theme);
+  installCloudGlass(doc);
+  applyTheme(doc, theme, false);
   installKitStyles(doc as unknown as Parameters<typeof installKitStyles>[0]);
   if (doc.getElementById(IC_STYLE_ID) === null) {
     const style = doc.createElement("style");
     style.id = IC_STYLE_ID;
-    style.textContent = IC_CSS;
+    style.textContent = CLOUD_GLASS_SCOPE + PAPER_INK_SCOPE + IC_CSS + HUD_SCOPE;
     doc.head.append(style);
   }
   const view = doc.defaultView;

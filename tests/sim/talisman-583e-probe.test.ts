@@ -15,10 +15,13 @@ describe("583e script-only NĐ6 funnel", () => {
     const result = JSON.parse(child.stdout);
     expect(result.timing).toHaveLength(4800);
     expect(new Set(result.timing.map((t: { e: number }) => t.e))).toEqual(new Set([15, 25, 35, 60]));
-    for (const t of result.timing) {
+    const mismatches = [];
+    for (const [index, t] of result.timing.entries()) {
       const base = Math.min(t.quick ? 12000 : 28000, Math.floor(t.expectedMs * 1600 / 1000));
-      expect(t.limitMs).toBe(t.quick ? base : Math.floor(base * 0.5));
+      const expected = t.quick ? base : Math.floor(base * 0.5);
+      if (!Object.is(t.limitMs, expected)) mismatches.push({ index, expected, actual: t.limitMs });
     }
+    expect(mismatches).toEqual([]);
   });
   it("finds the count-based 6m pack, breaks ties by serial and returns its centroid", () => {
     const w = setup();

@@ -29,6 +29,27 @@ function positionOf(mesh: THREE.InstancedMesh, index: number): THREE.Vector3 {
   return new THREE.Vector3().setFromMatrixPosition(m);
 }
 
+describe("the ice rain's cold rim", () => {
+  it.each(["procedural", "vat"] as const)("follows every %s body in one more draw while asked for, and no draw otherwise", (mode) => {
+    const crowd = createCrowd(fakeRenderer(), mode, { capacity: 8, lodTris: 300 });
+    crowd.add(1, "phong-lang"); crowd.add(2, "phong-lang"); crowd.add(3, "phong-lang");
+    const put = (id: number, cold: number, struck: number) => crowd.set(id, instance({ x: id, rimCold: cold, rimStruck: struck }));
+    put(1, 0.68, 1); put(2, 0.5, 0); put(3, 0.25, 0.5); crowd.update(1 / 60);
+    const body = crowd.group.getObjectByName(mode === "vat" ? "crowd-vat-phong-lang" : "crowd-phong-lang") as THREE.InstancedMesh;
+    const rim = crowd.group.getObjectByName(mode === "vat" ? "crowd-rim-vat-phong-lang" : "crowd-rim-phong-lang") as THREE.InstancedMesh, calls = crowd.drawCalls(), tris = crowd.triangles();
+    expect(rim.visible).toBe(false);
+    crowd.setRim(true);
+    expect(rim.visible).toBe(true); expect(crowd.drawCalls()).toBe(calls + 1); expect(crowd.triangles()).toBeGreaterThan(tris);
+    expect(rim.geometry).toBe(body.geometry); expect(rim.instanceMatrix).toBe(body.instanceMatrix); expect(rim.count).toBe(3);
+    const tone = () => Array.from(rim.geometry.getAttribute("aRim").array.slice(0, rim.count * 2), (v) => Math.round(v * 100) / 100);
+    expect(tone()).toEqual([0.68, 1, 0.5, 0, 0.25, 0.5]);
+    crowd.remove(1); crowd.update(1 / 60); expect(tone()).toEqual([0.25, 0.5, 0.5, 0]); // The last body moves into the hole with its rim.
+    crowd.add(4, "phong-lang"); crowd.update(1 / 60); expect(tone().slice(-2)).toEqual([0, 0]);
+    crowd.setRim(false); expect(crowd.drawCalls()).toBe(calls);
+    crowd.dispose(); expect(rim.parent).toBeNull();
+  });
+});
+
 describe("crowd buffer uploads", () => {
   it.each(["procedural", "vat"] as const)("uploads only live %s instances and shadows, reusing ranges", (mode) => {
     const capacity = 360, live = 40;
@@ -37,6 +58,7 @@ describe("crowd buffer uploads", () => {
       crowd.add(id, "phong-lang");
       crowd.set(id, instance({ x: id }));
     }
+    crowd.setRim(true); // aRim is uploaded only while the ice rain shows it.
     crowd.update(1 / 60);
     const mesh = crowd.group.getObjectByName(mode === "vat" ? "crowd-vat-phong-lang" : "crowd-phong-lang") as THREE.InstancedMesh;
     const shadows = crowd.group.getObjectByName("crowd-shadows") as THREE.Mesh<THREE.InstancedBufferGeometry>;
@@ -45,7 +67,7 @@ describe("crowd buffer uploads", () => {
     const instanced = (geometry: THREE.BufferGeometry) =>
       Object.values(geometry.attributes).filter((a): a is THREE.InstancedBufferAttribute => a instanceof THREE.InstancedBufferAttribute);
     const parts = [mesh.instanceMatrix, ...instanced(mesh.geometry)];
-    expect(parts).toHaveLength(mode === "vat" ? 7 : 6);
+    expect(parts).toHaveLength(8); // aRim in both; vat: aVatBlend; procedural: aLife (the living bodies' clocks).
     for (const attr of parts) expect(attr.count).toBe(capacity);
     const uploaded = parts.reduce((sum, attr) => sum + attr.updateRanges.reduce((n, r) => n + r.count, 0), 0);
     expect(uploaded).toBeLessThanOrEqual(parts.reduce((sum, attr) => sum + attr.array.length, 0) / 2);

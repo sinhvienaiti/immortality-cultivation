@@ -10,6 +10,7 @@ export const WORD_STYLE_NAMES: Record<WordStyleSetting, string> = {
   "molten-gold": "Molten Gold", "lightning-runes": "Lightning Runes", "purple-qi": "Purple Qi",
   "dragon-pearl": "Dragon Pearl", "blood-moon": "Blood Moon", "sakura-dawn": "Sakura Dawn", "frost-crystal": "Frost Crystal",
 };
+export const lightInkStyle = (style: WordStyleSetting) => style === "dragon-pearl" || style === "sakura-dawn";
 export type InkState = "dorm" | "lit" | "done";
 type Stops = readonly (readonly [number, string])[];
 interface Carve { shadow: string; shadowAlpha: number; dy: number; blur: number; highlight: string; highlightAlpha: number }
@@ -90,8 +91,42 @@ export const WORD_FONT_ROOT = "/assets/immortality-cultivation/ui/word-style/fon
 export const WORD_STYLE_CSS = `
 ${Object.entries(WORD_STYLE_RECIPES).map(([id, r]) => `@font-face{font-family:"${r.family}";src:url("${WORD_FONT_ROOT}${r.file}") format("truetype");font-weight:${r.weight};font-display:swap}
 [data-word-style="${id}"] {font-family:"${r.family}",serif!important;font-weight:${r.weight}!important;letter-spacing:${r.spacing}em!important}`).join("\n")}
+.has-beat .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::before,
+.has-ember .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::after {
+  content:attr(data-letter); position:absolute; inset:0; pointer-events:none;
+  -webkit-text-fill-color:transparent; text-shadow:none;
+}
+.has-beat .ic-bq__letter::before {
+  z-index:-1; -webkit-text-stroke:.035em currentColor; transform:scale(var(--beat-scale)); opacity:var(--beat-alpha);
+}
+.has-ember .ic-bq__letter:not(.is-lead,.is-next,.is-error,.is-done)::after {
+  z-index:1; -webkit-text-stroke:0;
+  background-image:linear-gradient(var(--hud-ivory) 65%, var(--hud-ember) 73%);
+  background-position:center var(--ember-pos);
+  background-size:100% 116%;
+  background-repeat:no-repeat;
+  background-clip:text;
+}
+/* Keep the measured advance and the living transform. Thicken the face without changing font metrics. */
+.ic-bq__letter:is(.is-next,.is-lead,.is-error) {
+  --focus-ink:var(--typing-next,var(--hud-next));
+  z-index:3; scale:1.07;
+  color:var(--focus-ink) !important; -webkit-text-fill-color:currentColor !important;
+  text-shadow:-.018em 0 currentColor,.018em 0 currentColor,0 0 .14em var(--typing-glow,var(--hud-next-glow)) !important;
+}
+.ic-bq__letter.is-error { --focus-ink:var(--typing-error,var(--hud-danger)); --typing-glow:currentColor }
+.ic-bq__letter:is(.is-next,.is-lead,.is-error) > .ic-word-ink { display:none }
+html[data-motion=reduce] .ic-bq__letter:is(.is-next,.is-lead,.is-error) { scale:none }
+
+.ic-bq__letter.ic-lively {
+  -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important;
+}
+.ic-bq__letter.ic-lively > .ic-word-ink { display:none; }
+.ic-bq__letter > .ic-lively-ink {
+  position:absolute; translate:-50% -66%; pointer-events:none; max-width:none; max-height:none;
+}
 .ic-bq__letter > .ic-word-ink {position:absolute;pointer-events:none;max-width:none;}
-.ic-bq__letter.has-word-ink { -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important; }
+.ic-bq__letter.has-word-ink:not(.is-next,.is-lead,.is-error) { -webkit-text-fill-color:transparent!important; -webkit-text-stroke:0!important; text-shadow:none!important; }
 .ic-bq__word[data-letter-tattoo]:not([data-letter-tattoo="none"]) {font-size:calc(32px * var(--ic-text-scale, 1));}
 .ic-bq__note {font-family:"Be Vietnam Pro",sans-serif;font-weight:500;}
 .ic-menu.ic-panel {max-height:calc(100vh - 32px);overflow:auto;width:min(640px,calc(100vw - 32px));}
@@ -102,16 +137,28 @@ ${Object.entries(WORD_STYLE_RECIPES).map(([id, r]) => `@font-face{font-family:"$
 .ic-word-preview {position:relative;font-size:23px;line-height:1.5;white-space:nowrap;}
 .ic-word-preview .ic-bq__letter {will-change:auto;}
 ${Object.entries(WORD_STYLE_RECIPES).filter(([,r])=>r.caret).map(([id,r])=>`
-.ic-typing-idle--cursor[data-word-style="${id}"] {width:5px;height:24px;background-color:${r.caret};mask-image:url("/assets/immortality-cultivation/ui/word-style/caret.png");filter:drop-shadow(0 0 1px #050A18) drop-shadow(0 0 1px #050A18);}
-[data-word-style="${id}"] .ic-bq__letter.is-next {text-decoration:none;}`).join("\n")}
+.ic-typing-idle--cursor[data-word-style="${id}"] {width:5px;height:24px;background-color:${r.caret};mask-image:url("/assets/immortality-cultivation/ui/word-style/caret.png");filter:drop-shadow(0 0 1px #050A18) drop-shadow(0 0 1px #050A18);}`).join("\n")}
 `;
 
 export function installWordStyles(doc: Document): void {
   void loadLetterTattoos(doc, () => wordInkCache.clear());
   if (doc.getElementById("ic-word-styles")) return;
   const style = doc.createElement("style"); style.id = "ic-word-styles"; style.textContent = WORD_STYLE_CSS; doc.head.append(style);
-  // Load once before a player changes a choice; a loaded face never changes a word mid-key.
-  for (const r of Object.values(WORD_STYLE_RECIPES)) void doc.fonts?.load(`${r.weight} 30px "${r.family}"`).then(() => wordInkCache.clear());
+}
+
+// OffscreenCanvas cannot signal a face swap. Invalidate glyphs and layout only for a requested face.
+const faces = new WeakMap<Document, Map<WordStyleSetting, Promise<void>>>();
+export function loadWordFace(doc: Document, style: WordStyleSetting): Promise<void> | undefined {
+  if (style === "classic" || !doc.fonts?.load) return;
+  let cache = faces.get(doc);
+  if (!cache) faces.set(doc, cache = new Map());
+  const r = WORD_STYLE_RECIPES[style];
+  let job = cache.get(style);
+  if (!job) {
+    job = doc.fonts.load(`${r.weight} 30px "${r.family}"`).then(() => wordInkCache.clear(), () => { cache.delete(style); });
+    cache.set(style, job);
+  }
+  return job;
 }
 
 export interface WordInk { readonly image: OffscreenCanvas; readonly width: number; readonly height: number; readonly pad: number }
@@ -121,15 +168,17 @@ export class WordInkCache {
   private readonly tiles = new Map<string, WordInk>();
   private readonly layer = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1,1);
   private readonly mask = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1,1);
-  get(text: string, style: WordStyleSetting, size: number, state: InkState, tattoo: LetterTattooSetting = "none", index = 0): WordInk | null {
+  get(text: string, style: WordStyleSetting, size: number, state: InkState, tattoo: LetterTattooSetting = "none", index = 0, face?: string): WordInk | null {
     if ((style === "classic" && tattoo === "none") || !this.layer || !this.mask) return null;
-    const key = `${style}:${size}:${state}:${text}:${tattoo}:${tattoo === "none" ? 0 : index}`;
+    const key = `${face ?? ""}:${style}:${size}:${state}:${text}:${tattoo}:${tattoo === "none" ? 0 : index}`;
     const cached = this.tiles.get(key); if (cached) return cached;
     const classic: Style = { file: "", family: "Be Vietnam Pro", weight: 700, spacing: .02, shadow: TYPING_PALETTE.lacquer, highlight: TYPING_PALETTE["paper-ivory"],
       dorm: ink(stops(TYPING_PALETTE["paper-ivory"], TYPING_PALETTE["paper-ivory"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0),
       lit: ink(stops(TYPING_PALETTE["paper-ivory"], TYPING_PALETTE["paper-ivory"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0),
       done: ink(stops(TYPING_PALETTE["gold-imperial"], TYPING_PALETTE["gold-radiance"]), TYPING_PALETTE.lacquer, TYPING_PALETTE.lacquer, 4, 0) };
-    const recipe = style === "classic" ? classic : WORD_STYLE_RECIPES[style], r = recipe[state];
+    const recipe = style === "classic" ? classic : WORD_STYLE_RECIPES[style];
+    const skinInk = style === "classic" ? face : undefined;
+    const r = skinInk ? { ...classic[state], fill: stops(skinInk, skinInk), outer: skinInk, rim: stops(skinInk, skinInk) } : recipe[state];
     const scale = size / 100, pad = 8, dpr = 2;
     const measure = this.mask.getContext("2d")!;
     measure.font = `${recipe.weight} ${size}px "${recipe.family}"`;
@@ -140,11 +189,14 @@ export class WordInkCache {
     const ascent = metrics.fontBoundingBoxAscent || size * .8, descent = metrics.fontBoundingBoxDescent || size * .2;
     const x = pad, y = pad + (height - ascent - descent) / 2 + ascent;
     const top = y - metrics.actualBoundingBoxAscent, bottom = y + metrics.actualBoundingBoxDescent;
-    const gradient = (st: Stops, tilt = 0) => {const g = c.createLinearGradient(x,top,x+width*tilt,Math.max(top+1,bottom));for(const [at,col] of st) g.addColorStop(at,tattoo !== "none" && st === r.fill ? tattooFaceColour(col) : col);return g;};
+    const gradient = (st: Stops, tilt = 0) => {const g = c.createLinearGradient(x,top,x+width*tilt,Math.max(top+1,bottom));for(const [at,col] of st) g.addColorStop(at,!skinInk && tattoo !== "none" && st === r.fill ? tattooFaceColour(col) : col);return g;};
     // Keep every halo tight to ink (at most 6 px), rather than the study's large blurred plate.
     for (const [col,op,radius] of r.glow ?? []) {c.globalAlpha=op;c.shadowColor=col;c.shadowBlur=radius===undefined?6:Math.min(6,radius*scale);c.fillStyle=col;c.fillText(text,x,y);}
     c.globalAlpha=1;c.shadowBlur=0;
-    c.strokeStyle=r.outer;c.lineWidth=(r.outerW+r.rimW)*2*scale;c.strokeText(text,x,y);
+    // Preserve the gradient and its fine rim. Use the active kit ink only outside them.
+    const outline = lightInkStyle(style) && face;
+    c.strokeStyle=outline || r.outer;
+    c.lineWidth=2 * (r.rimW * scale + (outline ? Math.max(1.25, r.outerW * scale) : r.outerW * scale));c.strokeText(text,x,y);
     c.strokeStyle=gradient(r.rim);c.lineWidth=r.rimW*2*scale;c.strokeText(text,x,y);
     c.fillStyle=gradient(r.fill,r.tilt);c.fillText(text,x,y);
     // Inner shadow and highlight: shifted alpha subtracted from the glyph mask, then clipped to ink.
@@ -170,7 +222,15 @@ export class WordInkCache {
       this.mask.width = image.width; this.mask.height = image.height;
       const m = this.mask.getContext("2d")!; m.scale(dpr, dpr); m.font = c.font; m.fillText(text, x, y);
       engraveLetter(c, this.mask, tattoo, text, index, { x: x - metrics.actualBoundingBoxLeft, top, width: metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight, height: bottom - top }, recipe.shadow, recipe.highlight, dpr);
-      protectTattooContrast(c, this.mask);
+      // The old lift assumes a dark background. Keep the engraving within the skin ink here.
+      if (skinInk) {
+        c.save();
+        c.globalCompositeOperation = "source-atop";
+        c.globalAlpha = .78;
+        c.fillStyle = skinInk;
+        c.fillRect(0, 0, result.width, result.height);
+        c.restore();
+      } else protectTattooContrast(c, this.mask);
     }
     if(this.tiles.size>=1024) this.tiles.delete(this.tiles.keys().next().value!);
     this.tiles.set(key,result);return result;
@@ -180,21 +240,26 @@ export class WordInkCache {
 
 export const wordInkCache = new WordInkCache();
 /** The same cached glyph raster is used in the live word, preview and departing snapshot. */
-export function drawWordInk(canvas: HTMLCanvasElement, text: string, style: WordStyleSetting, size: number, state: InkState = "dorm", tattoo: LetterTattooSetting = "none", index = 0): boolean {
-  const tile = wordInkCache.get(text,style,size,state,tattoo,index), c=canvas.getContext("2d");
+export function drawWordInk(canvas: HTMLCanvasElement, text: string, style: WordStyleSetting, size: number, state: InkState = "dorm", tattoo: LetterTattooSetting = "none", index = 0, face?: string): boolean {
+  const tile = wordInkCache.get(text,style,size,state,tattoo,index,face), c=canvas.getContext("2d");
   if(!tile || !c) return false;
-  wordInkCache.get(text,style,size,"lit",tattoo,index);wordInkCache.get(text,style,size,"done",tattoo,index);
+  wordInkCache.get(text,style,size,"lit",tattoo,index,face);wordInkCache.get(text,style,size,"done",tattoo,index,face);
   canvas.width=tile.image.width;canvas.height=tile.image.height;c.drawImage(tile.image,0,0);
   canvas.style.width=tile.width+"px";canvas.style.height=tile.height+"px";
   canvas.style.left=-tile.pad+"px";canvas.style.top=-tile.pad+"px";
   return true;
 }
-export function createWordPreview(doc: Document, style: WordStyleSetting, tattoo: LetterTattooSetting = "none"): HTMLElement {
+export function createWordPreview(doc: Document, style: WordStyleSetting, tattoo: LetterTattooSetting = "none", sample = "blade", size = 23): HTMLElement {
+  const face = loadWordFace(doc, style);
+  const ready = tattoo === "none" ? face : Promise.all([face, loadLetterTattoos(doc, () => wordInkCache.clear())]);
+  const root = doc.documentElement;
+  const previewInk = lightInkStyle(style) && root.dataset.family === "light" ? root.style.getPropertyValue("--ink") : undefined;
   const word=doc.createElement("span");word.className="ic-word-preview";word.dataset.wordStyle=style;word.setAttribute("aria-hidden","true");
-  for(const [index, text] of [..."blade"].entries()){
-    const glyph=doc.createElement("span");glyph.className="ic-bq__letter";glyph.textContent=text;
+  for(const [index, text] of [...sample].entries()){
+    const glyph=doc.createElement("span");glyph.className="ic-bq__letter";glyph.textContent=text;glyph.dataset.letter=text;
     const canvas=doc.createElement("canvas");canvas.className="ic-word-ink";
-    if(drawWordInk(canvas,text,style,23,"lit",tattoo,index)) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
+    if(drawWordInk(canvas,text,style,size,"lit",tattoo,index,previewInk)) {glyph.classList.add("has-word-ink");glyph.append(canvas);}
+    void ready?.then(() => { if (word.isConnected) drawWordInk(canvas,text,style,size,"lit",tattoo,index,previewInk); });
     word.append(glyph);
   }
   return word;

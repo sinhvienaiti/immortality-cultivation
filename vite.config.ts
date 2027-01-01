@@ -1,5 +1,6 @@
 // Source: games/dragon-hold/vite.config.ts @06cd4e6 (adapted: port 3008, host tutien., three pages, polling watch, WSL cacheDir)
-import { firstFrame, firstImages, firstModules } from "./src/view/first-frame";
+import { firstModules } from "./src/view/first-frame";
+import { releaseFiles } from "./tools/vite-release";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,15 +33,16 @@ const shared = {
 export default defineConfig({
   base: "/",
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [serveSharedFolders(shared), copySharedFolders(shared), {
+  plugins: [serveSharedFolders(shared), copySharedFolders(shared), releaseFiles(root), {
     name: "battle-preload",
     apply: "build",
     transformIndexHtml(html, ctx) {
       if (ctx.path !== "/index.html" || !ctx.bundle) return html;
-      const tags = [...firstFrame, ...firstImages].map(href => ({ tag: "link", attrs: { rel: "preload", as: "fetch", crossorigin: "anonymous", href } }));
+      const tags: { tag: string; attrs: Record<string, string> }[] = [];
       for (const chunk of Object.values(ctx.bundle)) {
+        // Combat imports start at launch, never from Word Garden or the menu.
         if (chunk.type !== "chunk" || !firstModules.includes(chunk.name)) continue;
-        tags.push({ tag: "link", attrs: { rel: "modulepreload", as: "script", crossorigin: "anonymous", href: "/" + chunk.fileName } });
+        tags.push({ tag: "link", attrs: { rel: "modulepreload", as: "script", crossorigin: "anonymous", fetchpriority: "high", href: "/" + chunk.fileName } });
       }
       return tags;
     },
@@ -66,12 +68,6 @@ export default defineConfig({
   build: {
     target: "es2022",
     rollupOptions: {
-      // Three pages: the game, the HN0 bench (Lane 1) and the Tĩnh Tu trial (Lane 8). Dev-only pages (lookdev.html, skills-lab.html) are not built.
-      input: {
-        main: join(root, "index.html"),
-        bench: join(root, "bench.html"),
-        "tinh-tu": join(root, "tinh-tu.html"),
-      },
       // Keep engine code cacheable without pulling application dependencies into vendor chunks.
       output: {
         onlyExplicitManualChunks: true,

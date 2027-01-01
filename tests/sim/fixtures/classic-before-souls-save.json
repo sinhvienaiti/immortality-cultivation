@@ -1,0 +1,115 @@
+{
+  "v": 3,
+  "revision": 1,
+  "createdMs": 1797811770183,
+  "updatedMs": 1797811770183,
+  "recent": [
+    {
+      "id": "classic-legacy",
+      "mode": "survival",
+      "stage": "m0a-thanh-thach-ai",
+      "preset": "balanced",
+      "outcome": "victory",
+      "ticks": 34211,
+      "waves": 6,
+      "kills": 500,
+      "words": 120,
+      "stars": 3,
+      "skills": [
+        "frost-lance"
+      ],
+      "thuHach": 29,
+      "endedMs": 1797811770183
+    }
+  ],
+  "records": {
+    "survival": {
+      "played": 1,
+      "won": 1,
+      "bestWaves": 6,
+      "bestKills": 500,
+      "bestStars": 3
+    }
+  },
+  "unlocks": [
+    "first-skill"
+  ],
+  "path": null,
+  "realm": 0,
+  "tuVi": 0,
+  "congPhap": [],
+  "daoQua": [
+    "old-title"
+  ],
+  "phapBao": null,
+  "mechLevels": {},
+  "thuLau": 0,
+  "vanKhi": 0,
+  "thuHach": 29,
+  "stars": {
+    "m0a-thanh-thach-ai": 3
+  },
+  "wavesPaid": {},
+  "settledIds": [
+    "classic-legacy"
+  ],
+  "goals": {
+    "day": 20808,
+    "rows": {
+      "A01": {
+        "value": 1,
+        "earnedMs": 1797811770183,
+        "seen": false
+      },
+      "A10": {
+        "value": 1,
+        "earnedMs": 1797811770183,
+        "seen": false
+      },
+      "A14": {
+        "battles": 1,
+        "value": 3,
+        "earnedMs": null,
+        "seen": false
+      },
+      "D01": {
+        "value": 6,
+        "earnedMs": 1797811770183,
+        "seen": false
+      }
+    },
+    "distinct": [],
+    "lastMatch": "classic-legacy",
+    "lastDay": 20808,
+    "latest": [
+      "A01",
+      "A10",
+      "D01"
+    ],
+    "periods": [
+      {
+        "day": 20808,
+        "distinct": [],
+        "seasonWeeks": 0,
+        "rows": {
+          "D01": {
+            "value": 6,
+            "earnedMs": 1797811770183,
+            "seen": false
+          }
+        }
+      }
+    ],
+    "marks": 1,
+    "weeks": 0,
+    "seasonWeeks": 0,
+    "souvenirs": 0
+  },
+  "cultivation": {
+    "skills": {},
+    "paths": {},
+    "tenth": 0,
+    "complete": false
+  },
+  "checksum": "3d074ac1"
+}

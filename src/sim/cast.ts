@@ -14,12 +14,21 @@
  * Events are pushed with the world tick, as sim/events.ts emit does.
  * Owner: Lane 3.
  */
-import { CAST, POSTURE, SIM, TALISMAN_RULES } from "../content/rules";
+import { resolveForge } from "./forge";
+import { BUDDHA_PALM } from "../content/data/buddha-palm";
+import { SOULS, soulCost } from "../content/data/souls";
+import { skillIn, PRIORITY_SLOTS } from "../content/data/skill-registry";
+import { CAST, POSTURE, SIM, TALISMAN_RULES, quantizeOrigin } from "../content/rules";
 import type { Cast, CastsState, SimCommand, SimEvent, World, WorldInit } from "../content/types";
+import { cardParam } from "./card-effects";
+import { msToTicks } from "./fixed";
+import { clearPattern, settlePattern, storeSigil } from "./cultivation";
 import { addChanNguyen } from "./chan-nguyen";
 import { addPity } from "./talismans";
 import type { EventBody } from "./events";
+import { releaseOtherEnergy } from "./energy";
 import { postureHit } from "./posture";
+import { castRefusal, castSkillId } from "./cast-skill";
 import { resolveCast } from "./skills";
 import { isBanQuyetLive, liveBeast, onCastSettled, slotEntry } from "./words";
 
@@ -69,7 +78,8 @@ export function nextActionId(world: World, seat: number): number {
 }
 
 function castEvent(world: World, cast: Cast): void {
-  out(world, { type: "cast", state: cast.state, seat: cast.seat, slot: cast.slot, actionId: cast.actionId, wordId: cast.wordId, origin: cast.origin });
+  const skill = castSkillId(world, cast);
+  out(world, { type: "cast", state: cast.state, seat: cast.seat, slot: cast.slot, ...(skill !== undefined ? { skill } : {}), actionId: cast.actionId, wordId: cast.wordId, origin: cast.origin });
 }
 
 /** Asks Lane 4 for a target; on success books the Cast as resolved. */
@@ -80,7 +90,7 @@ function tryResolve(world: World, cast: Cast): boolean {
   world.stats.castsResolved += 1;
   const seat = world.seats[cast.seat];
   if (seat !== undefined) seat.lastResolvedTick = world.tick;
-  addChanNguyen(world, cast.seat, cast.quality, cast.slot === "seal");
+  if (!world.souls) addChanNguyen(world, cast.seat, cast.quality, cast.slot === "seal");
   if (cast.quality === "flash" || cast.quality === "perfect") addPity(world, TALISMAN_RULES.pity.cleanWordHalfPoints);
   if (cast.slot === "seal" && cast.target !== null) {
     const beast = liveBeast(world, cast.target);
@@ -88,6 +98,7 @@ function tryResolve(world: World, cast: Cast): boolean {
   }
   castEvent(world, cast);
   onCastSettled(world, cast, "resolved");
+  settlePattern(world, cast);
   return true;
 }
 
@@ -103,7 +114,7 @@ export function emitCast(world: World, cast: Cast): void {
     return;
   }
   casts.lastAction[cast.seat] = n;
-  if (tryResolve(world, cast)) return;
+  if (tryResolve(world, cast) || world.souls) return;
   cast.state = "held";
   cast.heldUntil = world.tick + HELD_TICKS;
   casts.held.push(cast);
@@ -112,10 +123,64 @@ export function emitCast(world: World, cast: Cast): void {
   onCastSettled(world, cast, "held");
 }
 
-/** The word is scored now; only a later Space may resolve this cast. */
+/** Replayable without the dev keyboard. No word, slot transaction or resource cost. */
+export function castTestSkill(world: World, seat: number): void {
+  if (world.header.testSkill !== "nhu-lai" || !world.survival || !isBanQuyetLive(world, seat) ||
+      world.skills.forge?.some(c => c.skill === "nhu-lai")) return;
+  resolveForge(world, {
+    seat, slot: 5, tick: world.tick, actionId: -1, wordId: "", channel: "typing", quality: "good",
+    origin: { x: 0, z: 0 }, aim: null, state: "held", heldUntil: -1, target: null, node: null,
+  }, BUDDHA_PALM);
+}
+
+/** Button presses never create learning events or enter the held queue. */
+export function castSoul(world: World, command: Extract<SimCommand, { type: "soul-cast" }>): void {
+  const { seat, slot } = command;
+  const state = world.souls?.[seat];
+  const reject = (reason: string) => out(world, { type: "rejected", command: command.type, reason });
+  if (!state || !isBanQuyetLive(world, seat)) return reject("phase");
+  if (!PRIORITY_SLOTS.includes(slot)) return reject("slot");
+  const skill = skillIn(world.seats[seat]!.loadout, slot);
+  const cost = soulCost(skill);
+  const cooldown = world.skills.seats[seat]!.cooldownUntil;
+  if (state.balance < cost) return out(world, { type: "soul-short", seat, slot, missing: cost - state.balance });
+  if (world.tick < state.readyAt || (skill.role === "guard" && world.tick < cooldown[slot]!)) return reject("cooldown");
+  const cast: Cast = {
+    seat, slot, actionId: nextActionId(world, seat), tick: world.tick, wordId: state.lastWordId,
+    channel: "typing", quality: "good", origin: command.origin ?? quantizeOrigin(world.heroes![seat]!),
+    aim: command.aim ?? null, state: "held", heldUntil: -1, target: null, node: null,
+  };
+  if (!tryResolve(world, cast)) return reject(castRefusal(world, cast) ?? "target");
+  world.casts.lastAction[seat] = cast.actionId - seat * CAST.actionSeatStride;
+  state.balance -= cost;
+  // Only a successful spend starts the shared timer. Only guards have a private one.
+  const tide = skill.source === "slot4" && skill.id !== "phan-than"
+    ? msToTicks(cardParam(world, "tide-crescent", "cooldownReductionMs", seat)) : 0;
+  state.readyAt = world.tick + Math.max(0, SOULS.cooldownTicks - tide);
+  const qi = cardParam(world, "qi-circulation", "cooldownReductionMs", seat);
+  if (qi) for (const other of PRIORITY_SLOTS) {
+    if (other !== slot && cooldown[other]! > world.tick) cooldown[other] = Math.max(world.tick, cooldown[other]! - msToTicks(qi));
+  }
+  if (skill.role === "guard") cooldown[slot] = world.tick + SOULS.guardCooldownTicks;
+  out(world, { type: "soul-spend", seat, slot, amount: cost, balance: state.balance });
+}
+
+/** The word is scored now; only a later Space may resolve this cast. The seat's other energy words go back. */
 export function prepareUltimate(world: World, cast: Cast): void {
-  if (world.talismans) return;
-  if (world.casts.prepared[cast.seat] == null) world.casts.prepared[cast.seat] = cast;
+  if (world.talismans || typeof cast.slot !== "number") return;
+  if (world.casts.prepared[cast.seat] == null) {
+    world.casts.prepared[cast.seat] = cast;
+    if (world.header.path === "sigil") storeSigil(world, cast);
+    releaseOtherEnergy(world, cast.seat, cast.slot);
+    return;
+  }
+  // One bar readies one skill: a second finished word never holds its slot.
+  const entry = slotEntry(world, cast.seat, cast.slot);
+  if (entry !== null && world.casts.prepared[cast.seat]!.slot !== cast.slot) {
+    entry.state = "cooldown";
+    entry.until = -1;
+    entry.next = -1;
+  }
 }
 
 /** No buffering and no held-target retry: each press makes exactly one attempt. */
@@ -125,7 +190,9 @@ export function releaseUltimate(world: World, command: Extract<SimCommand, { typ
   if (!pending || !isBanQuyetLive(world, command.seat)) return;
   const cast: Cast = { ...pending, tick: world.tick, origin: command.origin, aim: command.aim };
   if (!tryResolve(world, cast)) {
-    out(world, { type: "rejected", command: "ultimate", reason: "target" });
+    const refusal = castRefusal(world, cast);
+    if (refusal === null) out(world, { type: "rejected", command: "ultimate", reason: "target" });
+    else out(world, { type: "rejected", command: "ultimate", reason: refusal });
     return;
   }
   world.casts.prepared[command.seat] = null;
@@ -135,9 +202,11 @@ export function releaseUltimate(world: World, command: Extract<SimCommand, { typ
 
 /** Wave end and death discard readiness, retaining the energy meter. */
 export function clearUltimate(world: World, seat: number): void {
-  if (!world.casts.prepared[seat]) return;
+  const prepared = world.casts.prepared[seat];
+  if (!prepared) return;
+  if (world.header.path === "sigil") clearPattern(world, seat, "discarded");
   world.casts.prepared[seat] = null;
-  const entry = slotEntry(world, seat, 5);
+  const entry = typeof prepared.slot === "number" ? slotEntry(world, seat, prepared.slot) : null;
   if (entry) {
     entry.state = isBanQuyetLive(world, seat) ? "cooldown" : "dim";
     entry.until = -1;
@@ -158,6 +227,7 @@ export function stepCasts(world: World): void {
       world.stats.castsFizzled += 1;
       castEvent(world, cast);
       onCastSettled(world, cast, "fizzled");
+      settlePattern(world, cast);
       continue;
     }
     held[keep] = cast;

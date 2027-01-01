@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createLearning, createLearningQueue, isRightRecall, learnAheadWords, learningRuleProblems, loadDeckSource, parseLookup, recordsFrom, reviewQuestions,
-  typedWordEvent, wordBookEntries, type IcLearningEvent, type MatchWord,
+  typedWordEvent, wordBookEntries, type IcLearningEvent, type MatchWord, type ReviewQuestion,
 } from "../../src/app/learning";
 import type { DeckWord, SimEvent, World } from "../../src/content/types";
 import { createNewWordLedger } from "../../src/typing/new-word-ledger";
@@ -182,6 +182,64 @@ describe("Thẻ Ôn questions and Sổ Từ (canon §17)", () => {
     session.onEvents([{ type: "wave-start", tick: 0, wave: 2, waves: 6, gates: ["A"] }, complete("stone", { grade: "sloppy", errors: 3 })], world);
     expect(session.reviewQuestions(2).map((question) => question.kind)).toEqual(["meaning-pick"]);
     expect(reviewQuestions([word("zzz", { sloppy: true })], 2, gloss, 1).map((question) => question.kind)).toEqual(["listening"]);
+  });
+
+  it("spreads 3,000 seeded picks across positions and turns without triples across breaks", () => {
+    function run(seed: number, redraw = false) {
+      const session = createLearning({ dryRun: true, ledger: createNewWordLedger({ v: 1, entries: [] }), now: () => 0, gloss });
+      const match = { header: { deck, seed } } as unknown as World;
+      const picks: { turn: number; index: number; q: ReviewQuestion }[] = [];
+      let turn = 0;
+      // Four breaks (3, 2, 2, 2 questions) put picks at indices 2, 0 and 1.
+      for (let wave = 1; wave <= 40; wave++) {
+        const words = deck.slice(0, wave % 4 === 1 ? 3 : 2);
+        session.onEvents([{ type: "wave-start", tick: wave, wave, waves: 40, gates: ["A"] },
+          ...words.map(w => complete(w.wordId, { hintUsed: true, scored: false }))], match);
+        const list = session.reviewQuestions(wave);
+        list.forEach((q, index) => {
+          if (q.kind !== "meaning-pick") return;
+          session.reviewShown(q);
+          if (redraw) session.reviewShown(q);
+          picks.push({ turn, index, q });
+        });
+        turn += list.length;
+      }
+      return picks;
+    }
+    const counts = [0, 0, 0];
+    const byIndex = counts.map(() => [0, 0, 0]);
+    const orders = new Set<string>();
+    let covariance = 0, turns = 0, answers = 0;
+    for (let seed = 1; seed <= 100; seed++) {
+      const picks = run(seed);
+      expect(picks).toHaveLength(30);
+      expect(run(seed, true)).toEqual(picks);
+      for (const [i, { turn, index, q }] of picks.entries()) {
+        const a = q.answer;
+        if (picks[i - 1]?.q.answer === a) expect(picks[i - 2]?.q.answer).not.toBe(a);
+        expect(q.choices[a]).toBe(q.vi);
+        if (q.wordId === "sun") orders.add(q.choices.filter(v => v !== q.vi).join("|"));
+        counts[a]!++;
+        byIndex[index]![a]!++;
+        covariance += (turn - 44.5) * (a - 1);
+        turns += (turn - 44.5) ** 2;
+        answers += (a - 1) ** 2;
+      }
+    }
+    expect(orders.size).toBe(2);
+    for (const row of [counts, ...byIndex]) {
+      const total = row.reduce((sum, n) => sum + n);
+      for (const n of row) {
+        expect(n / total).toBeGreaterThanOrEqual(0.30);
+        expect(n / total).toBeLessThanOrEqual(0.37);
+      }
+    }
+    expect(Math.abs(covariance / Math.sqrt(turns * answers))).toBeLessThan(0.05);
+  });
+
+  it("falls back to typing when two distinct wrong meanings are unavailable", () => {
+    const [q] = reviewQuestions([word("sun", { sloppy: true })], 2, gloss, 2, ["moon", "moon", "zzz"]);
+    expect(q).toMatchObject({ kind: "meaning-type", choices: [] });
   });
 
   it("Sổ Từ lists new, mistyped, then due words, each once", () => {

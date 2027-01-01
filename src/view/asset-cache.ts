@@ -1,20 +1,30 @@
+import { recoverable, sizePicture } from "./texture-budget";
+import { transferFile } from "./shared-files";
 import * as THREE from "three";
 
 const bitmaps = new Map<string, { refs: number; job: Promise<ImageBitmap> }>();
 /** Samplers may differ. Share only the decoded, upright WebGL pixels. */
 export function loadPixels(url: string, ready: () => void, failed: () => void): THREE.Texture {
   if (typeof createImageBitmap !== "function") return new THREE.TextureLoader().load(url, ready, undefined, failed);
+  url = transferFile(url);
   const texture = new THREE.Texture();
   texture.name = url;
   const manager = THREE.DefaultLoadingManager;
+  // A new match may join an older decode or start another for the same URL.
+  // Track each sampler independently while still sharing the pixels.
+  const ticket = url + "#" + texture.uuid;
+  manager.itemStart(ticket);
   let entry = bitmaps.get(url);
   if (!entry) {
-    manager.itemStart(url);
-    const job = fetch(url).then(response => {
-      if (!response.ok) throw Error(url);
-      return response.blob();
-    }).then(blob => createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }))
-      .finally(() => manager.itemEnd(url));
+    // The typing strip also paints this glint through HTML and CSS. Join that
+    // anonymous image request, retaining a separate, flipped bitmap for WebGL.
+    const pixels = url.endsWith("/ui/typing-fx/glint.png")
+      ? new THREE.ImageLoader().loadAsync(url)
+      : fetch(url).then(response => {
+          if (!response.ok) throw Error(url);
+          return response.blob();
+        });
+    const job = pixels.then(image => createImageBitmap(image, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }));
     entry = { refs: 0, job };
     bitmaps.set(url, entry);
   }
@@ -23,6 +33,7 @@ export function loadPixels(url: string, ready: () => void, failed: () => void): 
   const release = () => {
     if (released) return;
     released = true;
+    texture.removeEventListener("dispose", release);
     if (--entry.refs === 0) {
       bitmaps.delete(url);
       void entry.job.then(bitmap => bitmap.close(), () => {});
@@ -30,15 +41,36 @@ export function loadPixels(url: string, ready: () => void, failed: () => void): 
   };
   texture.addEventListener("dispose", release);
   void entry.job.then(bitmap => {
-    if (!released) { texture.image = bitmap; texture.needsUpdate = true; }
+    if (!released) {
+      texture.image = bitmap;
+      texture.needsUpdate = true;
+      recoverable(texture, restoreBitmap(url), release);
+    }
     ready();
-  }, () => { release(); failed(); });
+  }, () => { release(); failed(); }).finally(() => manager.itemEnd(ticket));
   return texture;
+}
+
+// A reload must not retain the old decoder promise through its closure.
+function restoreBitmap(url: string) {
+  return async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw Error(url);
+    const bitmap = await createImageBitmap(await response.blob(), {
+      imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
+    });
+    const copy = new THREE.Texture(bitmap);
+    copy.name = url;
+    await sizePicture(copy);
+    if (copy.image !== bitmap) bitmap.close();
+    return copy;
+  };
 }
 
 interface Grid { cols: number; rows: number; frames: number; fps: number; loop: boolean; cell: [number, number]; trim?: { indices?: number[] } }
 const grids = new Map<string, Promise<Grid>>();
 export function loadGrid(url: string): Promise<Grid> {
+  url = transferFile(url);
   const cached = grids.get(url);
   if (cached) return cached;
   const job = fetch(url).then(r => {

@@ -84,7 +84,7 @@ describe("when the card shows and what it says", () => {
     expect(cardWave("warning", 2, 6)).toBe(-1);
     expect(cardWave("break", 2, 6)).toBe(3);
     expect(cardWave("break", 6, 6)).toBe(-1);
-    expect(cardWave("lull", 6, 6)).toBe(-1);
+    expect(cardWave("lull", 6, 6)).toBe(0); // the Boss's card
     for (const phase of ["wave", "boss", "victory", "defeat"] as const) expect(cardWave(phase, 3, 6)).toBe(-1);
   });
 
@@ -96,8 +96,9 @@ describe("when the card shows and what it says", () => {
     expect(footerText(w("break", 60, "relax"), map).enter).toBe("/: continue");
     expect(footerText(w("prep", 20), {}).enter).toBe("Enter: start now");
     expect(footerText(w("break", 60, "relax"), {}).enter).toBe("Enter: continue");
-    expect(footerText(w("warning", 5)).when).toBe("Enemies in 5 s");
-    expect(footerText(w("break", 12)).when).toBe("Next wave in 12 s");
+    expect(footerText(w("warning", 5)).when).toBe("Beasts in 5 s");
+    expect(footerText(w("break", 12))).toEqual({ when: "Next wave in 12 s", enter: "Enter: start now" });
+    expect(footerText(w("break", 15, "challenge"), map).enter).toBe("/: start now");
     expect(PRESETS.relax.breakMs).toBe("enter");
     expect(footerText(w("break", FLOW.breakAutoMs / 1000, "relax"))).toEqual({ when: "Auto-continue in 60 s", enter: "Enter: continue" });
     expect(footerText(w("lull", 8)).when).toBe("Boss in 8 s");

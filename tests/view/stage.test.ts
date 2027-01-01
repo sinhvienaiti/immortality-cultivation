@@ -1,3 +1,4 @@
+import { flushPosts, gem, postLoader, type Part } from "./post-loader";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { FrameInfo } from "../../src/app/contracts";
@@ -131,23 +132,40 @@ describe("the stage view", () => {
     expect(SLOT_MARK.stripLength * SLOT_MARK.stripWidth).toBe(8);
   });
 
-  it("builds, upgrades and removes mechanism placeholders from the world's slots", () => {
-    const view = createStageView(fakeRenderer(), stage);
-    view.frame(stageWorld({ built: [[1, "loi-phu-tru", 1]] }), info);
+  it.each(["loi-phu-tru", "phong-an-vong"] as const)("upgrades %s uniformly and flashes only its own gems", async mech => {
+    const view = createStageView(fakeRenderer(), stage, { postLoader, reduced: () => true });
+    const world = stageWorld({ built: [[1, mech, 1], [3, mech, 1]] });
+    view.frame(world, info);
+    expect(view.group.getObjectByName("mech-1")).toBeUndefined();
+    await flushPosts();
+    view.frame(world, info);
     const first = view.group.getObjectByName("mech-1")!;
-    expect(first).toBeDefined();
-    expect(first.scale.y).toBe(1);
-    view.frame(stageWorld({ built: [[1, "loi-phu-tru", 3]] }), info);
-    const upgraded = view.group.getObjectByName("mech-1")!;
-    expect(upgraded).not.toBe(first);
-    expect(upgraded.scale.y).toBeCloseTo(1.36, 6);
-    // A trigger glows (emissive) and fades.
-    view.onEvents([{ tick: 10, type: "mechanism", stage: "trigger", slot: 1, mech: "loi-phu-tru", level: 3, x: 0, z: 0 }], stageWorld());
-    view.frame(stageWorld({ built: [[1, "loi-phu-tru", 3]] }), info);
-    const body = upgraded.getObjectByName("body") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
-    expect(body.material.emissive.r).toBeGreaterThan(0);
+    const other = view.group.getObjectByName("mech-3")!;
+    const glow = gem(first).material, idle = glow.emissive.r;
+    const bodies = first.getObjectsByProperty("isMesh", true).filter(node => node !== gem(first)) as Part[];
+    expect(bodies.length).toBeGreaterThan(0);
+    expect(first.rotation.y).toBe(0);
+    expect(other.rotation.y).toBe(0);
+    expect(first.scale.toArray()).toEqual([1, 1, 1]);
+    world.mechanisms.slots[1]!.level = 3;
+    view.frame(world, info);
+    expect(view.group.getObjectByName("mech-1")).toBe(first);
+    expect(first.scale.toArray()).toEqual([1.16, 1.16, 1.16]);
+    const bright = glow.emissive.r;
+    expect(bright).toBeGreaterThan(idle);
+    view.frame(world, { ...info, dt: .75 });
+    expect(glow.emissive.r).toBe(bright);
+    view.onEvents([{ tick: 10, type: "mechanism", stage: "trigger", slot: 1, mech, level: 3, x: 0, z: 0 }], world);
+    view.frame(world, info);
+    expect(glow.emissive.r).toBeGreaterThan(bright);
+    expect(Math.max(...glow.emissive.toArray())).toBeLessThanOrEqual(.9);
+    expect(gem(other).material.emissive.r).toBe(idle);
+    for (const body of bodies) expect(body.material.emissive.getHex()).toBe(0);
+    view.frame(world, { ...info, dt: .24 });
+    expect(glow.emissive.r).toBeCloseTo(bright);
     view.frame(stageWorld(), info);
     expect(view.group.getObjectByName("mech-1")).toBeUndefined();
+    view.dispose();
   });
 
   it("turns the rune ring urgent under 30 % Trận Lực, the Tâm nhãn dark when taken, a cracked Trận Trụ darker", () => {

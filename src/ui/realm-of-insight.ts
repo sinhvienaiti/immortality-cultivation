@@ -15,8 +15,8 @@ import { layoutRealm, placeBox } from "./realm/layout";
 import { installRealmOverlayCss, REALM_Z } from "./styles/realm-overlay-css";
 export { buildRealmAssets, loadRealmAssets, type RealmAssets } from "./realm/assets";
 export const RULE_LINES = {
-  scripture: "Copy the scripture. Two slips, no more.", mend: "Mend the verse. Fill every gap.",
-  question: "Answer from the heart. Choose true.", truth: "Return each word to its true form.",
+  scripture: "Copy each word. Use spaces.", mend: "Type the missing words.",
+  question: "Type the matching English word.", truth: "Use the clue to spell the word.",
 } as const;
 export const METRIC_COLORS = REALM_COLOURS.metrics;
 export function metricTone(value: number, target: number, higher = Infinity): keyof typeof METRIC_COLORS {
@@ -158,22 +158,22 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
   }
   function slips(p: RealmProgress, allowed: number) {
     const group = node(doc, "div", "metric-slips"); Object.assign(group.style, { textAlign: "center", position: "relative" });
-    const label = text("div", "metric-label", "SLIPS", 28); dress(label, assets, "label-plaque"); Object.assign(label.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", color: "var(--th-realm-metric-ivory)", textShadow: "0 1px 2px var(--th-realm-shadow)" });
+    const label = text("div", "metric-label", "Slips", 28); dress(label, assets, "label-plaque"); Object.assign(label.style, { padding: "0", borderWidth: "8px", height: "36px", boxSizing: "border-box", display: "grid", placeItems: "center", color: "var(--th-realm-metric-ivory)", textShadow: "0 1px 2px var(--th-realm-shadow)" });
     const tokens = node(doc, "div", "slips"); Object.assign(tokens.style, { display: "flex", justifyContent: "center", height: "68px", marginTop: "18px" });
     // With zero allowed slips, one intact token represents the no-error seal.
     for (let i = 0; i < Math.max(1, allowed); i++) {
       const image = picture(doc, assets, i < p.slips ? "slip-token-broken" : "slip-token");
       Object.assign(image.style, { width: "38px", height: "56px", objectFit: "contain" }); tokens.append(image);
     }
-    tokens.setAttribute("aria-label", `${p.slips} slips; ${allowed} allowed`); group.append(label, tokens);
+    tokens.setAttribute("aria-label", `Slips: ${p.slips} of ${allowed}`); group.append(label, tokens);
     if (p.corrected > 0) {
-      const fixed = text("div", "fixed", `fixed ${p.corrected}`, 14, 12);
+      const fixed = text("div", "fixed", `Fixed: ${p.corrected}`, 14, 12);
       Object.assign(fixed.style, { color: "var(--th-realm-ink)", lineHeight: "1", position: "absolute", top: "38px", left: "0", right: "0" }); group.append(fixed);
     }
     return group;
   }
   function timer(sheet: TrialSheet, hero: boolean, bar = false) {
-    const { group, number } = metric("TIME", "time", String(Math.ceil(sheet.limitMs / 1000)), bar ? String(Math.ceil(sheet.limitMs / 1000)) : "", "s", hero);
+    const { group, number } = metric("Time", "time", String(Math.ceil(sheet.limitMs / 1000)), bar ? String(Math.ceil(sheet.limitMs / 1000)) : "", "s", hero);
     timeValue = number;
     const valueRow = group.querySelector<HTMLElement>('[data-role="metric-baseline"]'); if (valueRow) valueRow.style.zIndex = "1";
     const clock = node(doc, "div", bar ? "timer-bar" : "timer-ring");
@@ -208,16 +208,16 @@ export function createRealmOfInsight(host: HTMLElement, options: RealmOptions) {
   function renderStats(p: RealmProgress, sheet: TrialSheet) {
     stats.replaceChildren(); timeValue = timeFill = null;
     stats.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
-    const accuracy = () => metric("ACCURACY", "accuracy", String(Math.round(liveAccuracy(sheet, p))), "90", "%", false, metricTone(liveAccuracy(sheet, p), 90, 98)).group;
+    const accuracy = () => metric("Accuracy", "accuracy", String(Math.round(liveAccuracy(sheet, p))), "90", "%", false, metricTone(liveAccuracy(sheet, p), 90, 98)).group;
     if (sheet.kind === "scripture") stats.append(accuracy(), timer(sheet, true), slips(p, sheet.allowedSlips));
     else {
       stats.append(timer(sheet, false, sheet.kind === "question"));
-      const name = sheet.kind === "mend" ? "BLANKS" : sheet.kind === "question" ? "QUESTION" : "WORD";
+      const name = sheet.kind === "mend" ? "Blanks" : sheet.kind === "question" ? "Question" : "Word";
       const count = sheet.kind === "mend" ? p.correct : Math.min(sheet.items.length, p.item + 1);
       stats.append(metric(name, "progress", String(count), String(sheet.items.length), "", true, p.complete ? "jade" : "ivory").group);
       const right = node(doc, "div", "right-metrics");
       Object.assign(right.style, { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" });
-      right.append(sheet.kind === "question" ? metric("CORRECT", "correct", String(p.correct), String(sheet.items.length), "").group : accuracy(), slips(p, sheet.allowedSlips));
+      right.append(sheet.kind === "question" ? metric("Correct", "correct", String(p.correct), String(sheet.items.length), "").group : accuracy(), slips(p, sheet.allowedSlips));
       for (const label of right.querySelectorAll<HTMLElement>('[data-role="metric-label"]')) label.dataset.compact = "true";
       stats.append(right);
     }

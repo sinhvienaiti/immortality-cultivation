@@ -16,10 +16,11 @@ import * as THREE from "three";
 import { uploadLivePrefix } from "./buffer-upload";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HERO_ASSETS } from "../content/hero-assets";
-import { kiemSkill } from "../content/data/school-kiem";
+import { skillById } from "../content/data/skill-registry";
 import { SIM } from "../content/rules";
 import { bakeBlade, loadWeaponModel } from "./skills/blades";
 import { RANDOM_MASK, randomTable } from "./hitfx";
+import { waitForSword } from "./sword-load";
 import type { Renderer3D } from "./renderer";
 import { createTrails, type Trails } from "./trails";
 
@@ -42,7 +43,7 @@ export const VAN_KIEM = {
   trailSamples: 16,
 } as const;
 
-const slot1 = kiemSkill(1).effect;
+const slot1 = skillById("ngu-kiem-quyet").def.effect;
 export const LINE_SWORD = {
   maxLive: 30,
   flightS: (slot1.kind === "line-volley" ? slot1.firstHitTick : 6) / SIM.tickHz,
@@ -140,7 +141,7 @@ class SwordPoolImpl implements SwordPool {
   private readonly plannedDuration: Float32Array;
   private readonly flat: Uint8Array;
   private flatLive = 0;
-  private disposed = false;
+  private readonly loading = new AbortController();
   private dressed = false;
   private visualTime = 0;
   private readonly born: Float64Array;
@@ -223,10 +224,10 @@ class SwordPoolImpl implements SwordPool {
   }
 
   private async loadBlade(): Promise<void> {
-    const gltf = await loadWeaponModel(HERO_ASSETS.sword);
-    if (gltf === null || this.disposed) return;
+    const gltf = await waitForSword(loadWeaponModel(HERO_ASSETS.sword), this.loading.signal);
+    if (!gltf || this.loading.signal.aborted) return;
     const geometry = await bakeBlade(gltf.scene, {}, { keepUv: true });
-    if (this.disposed) { geometry?.dispose(); return; }
+    if (this.loading.signal.aborted) { geometry?.dispose(); return; }
     if (geometry === null) return;
     let material: THREE.Material | null = null;
     gltf.scene.traverse(o => {
@@ -248,9 +249,9 @@ class SwordPoolImpl implements SwordPool {
     // The source and all close/lead swords stay intact. Tiny secondary ultimate copies use a separate UV/PBR LOD.
     const tier = this.renderer.quality === "medium" || this.renderer.quality === "low" ? "medium" : "high";
     const lod = await loadWeaponModel(HERO_ASSETS.sword.replace(".glb", `-fx-${tier}.glb`));
-    if (lod === null || this.disposed) return;
+    if (lod === null || this.loading.signal.aborted) return;
     const lodGeometry = await bakeBlade(lod.scene, {}, { keepUv: true });
-    if (this.disposed) { lodGeometry?.dispose(); return; }
+    if (this.loading.signal.aborted) { lodGeometry?.dispose(); return; }
     if (!lodGeometry) return;
     lodGeometry.scale(VAN_KIEM.lengthM, VAN_KIEM.lengthM, VAN_KIEM.lengthM);
     this.lodMesh = new THREE.InstancedMesh(lodGeometry, (this.mesh.material as THREE.Material).clone(), this.capacity);
@@ -694,7 +695,7 @@ class SwordPoolImpl implements SwordPool {
 
   dispose(): void {
     this.clear();
-    this.disposed = true;
+    this.loading.abort();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();

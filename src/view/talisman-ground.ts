@@ -7,25 +7,16 @@ import type { SimEvent, TalismanTier, World } from "../content/types";
 import { uToM } from "../sim/fixed";
 import { PresenceKit, presenceKitBaseUrl, type PresenceState } from "./presence-kit";
 import type { Renderer3D } from "./renderer";
-import { TALISMAN_ART, TALISMAN_COLUMN, TALISMAN_GLINT, TALISMAN_TINT } from "./talisman-art";
+import { TALISMAN_ART, TALISMAN_GLINT, TALISMAN_TINT } from "./talisman-art";
+import { TalismanLight, TalismanLightArt } from "./talisman-light";
 
 const TIERS = ["mortal", "spirit", "heaven"] as const;
-const COLOURS = { mortal: "#d7e7fa", spirit: "#79baff", heaven: "#f4c768" };
+const COLOURS = { mortal: "#7fe6b4", spirit: "#79baff", heaven: "#f4c768" };
 const FLIGHT_S = 1;
 const BODY_HEIGHT_PX = [90, 96, 92] as const;
-// Alpha bounds plus a six-pixel margin; UV cropping keeps the approved pixels unchanged.
-const BOUNDS = [[148, 270, 727, 483], [118, 172, 788, 680], [118, 118, 787, 775]] as const;
-// Existing Firefly column, monochrome graded per tier; two frames blend at 24 fps.
-const COLUMN_FRAG = `
-uniform sampler2D map; uniform float frame; uniform float amount; uniform vec3 tint;
-varying vec2 vUv;
-vec2 tile(float f) { return (vec2(mod(f, 8.0), 7.0 - floor(f / 8.0)) + clamp(vUv, .005, .995)) / 8.0; }
-void main() {
-  float f = floor(frame);
-  vec3 ink = mix(texture2D(map, tile(f)).rgb, texture2D(map, tile(mod(f + 1.0, 48.0))).rgb, fract(frame));
-  float light = dot(ink, vec3(.2126, .7152, .0722));
-  gl_FragColor = vec4(min(tint * light * amount, vec3(.9)), 1.0);
-}`;
+// Alpha bounds plus a three-pixel margin; UV cropping keeps the approved pixels unchanged.
+const ART_PX = 512;
+const BOUNDS = [[4, 4, 506, 505], [50, 38, 412, 436], [102, 38, 308, 436]] as const;
 interface Drop { x: number; z: number; tier: TalismanTier }
 
 /** Accelerate along the painted trail, then answer at the receiving pouch. */
@@ -39,19 +30,19 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
   const doc = renderer.canvas.ownerDocument;
   const loader = new THREE.TextureLoader();
   // The pool changes maps by rarity later; warm every owned scroll while prep tracks its image loads.
-  const upload = (texture: THREE.Texture): void => { renderer.stage?.renderer?.initTexture?.(texture); };
+  let disposed = false;
+  const upload = (texture: THREE.Texture): void => { if (!disposed) renderer.stage?.renderer?.initTexture?.(texture); };
   const textures = TIERS.map((tier, i) => {
     const texture = loader.load(TALISMAN_ART[tier].ground, upload); texture.colorSpace = THREE.SRGBColorSpace;
     const [x, y, width, height] = BOUNDS[i]!;
-    texture.offset.set(x / 1024, (1024 - y - height) / 1024);
-    texture.repeat.set(width / 1024, height / 1024);
+    texture.offset.set(x / ART_PX, (ART_PX - y - height) / ART_PX);
+    texture.repeat.set(width / ART_PX, height / ART_PX);
     return texture;
   });
   const glint = loader.load(TALISMAN_GLINT, upload); glint.colorSpace = THREE.SRGBColorSpace;
-  const column = loader.load(TALISMAN_COLUMN, upload); column.colorSpace = THREE.SRGBColorSpace;
+  const lightArt = new TalismanLightArt(upload);
   const plane = new THREE.PlaneGeometry(1, 1);
   const cameraPoint = new THREE.Vector3();
-  const billboardUp = new THREE.Vector3();
   const drops = new Map<number, Drop>();
   const screen: ScreenPoint = { x: 0, y: 0, visible: false };
   const point = { x: 0, y: 0 };
@@ -71,6 +62,8 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
     layer.append(node);
     return { node, trail, uid: -1, age: FLIGHT_S, sx: 0, sy: 0, tx: 0, ty: 0 };
   });
+  // Keep the pool's dispose listeners off Three's module-wide Sprite quad.
+  let spriteGeometry: THREE.BufferGeometry | undefined;
   const records = Array.from({ length: 3 }, () => {
     const root = new THREE.Group(); root.name = "ground-talisman"; root.visible = false;
     const presence = new PresenceKit(root, presenceKitBaseUrl(), .55);
@@ -83,17 +76,8 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
     const rimMaterial = material.clone(); rimMaterial.blending = THREE.AdditiveBlending;
     const rim = new THREE.Sprite(rimMaterial); rim.scale.set(2.9, 2.9, 1); rim.renderOrder = 5;
     const body = new THREE.Sprite(material); body.scale.set(2.7, 2.7, 1); body.renderOrder = 6;
+    rim.geometry = body.geometry = spriteGeometry ??= body.geometry.clone();
     body.center.set(.5, 0); rim.center.set(.5, 0);
-    const columns = Array.from({ length: 3 }, (_, i) => {
-      const material = new THREE.ShaderMaterial({
-        vertexShader: "varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-        fragmentShader: COLUMN_FRAG,
-        uniforms: { map: { value: column }, frame: { value: 0 }, amount: { value: 0 }, tint: { value: new THREE.Color() } },
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-      });
-      const mesh = new THREE.Mesh(plane, material); mesh.renderOrder = 3 + i * .1;
-      root.add(mesh); return mesh;
-    });
     const ringTexture = loader.load(presenceKitBaseUrl() + "sigil-formation.png");
     ringTexture.colorSpace = THREE.SRGBColorSpace;
     const ring = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: ringTexture,
@@ -102,15 +86,22 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
     const motes = Array.from({ length: 11 }, () => {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glint, transparent: true,
         depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      sprite.geometry = body.geometry;
       sprite.center.set(.72, .48); sprite.scale.setScalar(.6); sprite.renderOrder = 7; root.add(sprite); return sprite;
     });
     root.add(rim, body); renderer.layers.fx.add(root);
+    const glow = new TalismanLight(renderer.layers.fx, lightArt);
     const state: { -readonly [K in keyof PresenceState]: PresenceState[K] } = {
       typing01: .3, release: false, element: null, arena: true, tint: TALISMAN_TINT.mortal,
     };
-    return { root, presence, body, rim, motes, columns, ring, ringTexture, state, uid: -1 };
+    return { root, presence, body, rim, motes, glow, ring, ringTexture, state, uid: -1 };
   });
   let time = 0;
+
+  function clearArrival(uid: number): void {
+    const cell = doc.querySelector<HTMLElement>(`.ic-pouch-cell[data-pouch-uid="${uid}"]`);
+    if (cell) { delete cell.dataset.incoming; delete cell.dataset.arrival; }
+  }
 
   function launch(uid: number, world: World): void {
     if (reduced()) return;
@@ -120,7 +111,8 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
     const hero = world.heroes?.[seat];
     renderer.project(drop?.x ?? uToM(hero?.x ?? 0), 1.15, drop?.z ?? uToM(hero?.z ?? 0), screen);
     if (!screen.visible) return;
-    const flight = flights.find(f => f.age >= FLIGHT_S) ?? flights[0]!;
+    const flight = flights.find(f => f.uid === uid) ?? flights.find(f => f.uid < 0) ?? flights[0]!;
+    if (flight.uid >= 0) clearArrival(flight.uid);
     const tier = drop?.tier ?? TALISMANS[item.talisman].tier;
     flight.uid = uid; flight.age = 0; flight.sx = screen.x; flight.sy = screen.y;
     flight.tx = screen.x; flight.ty = screen.y;
@@ -143,9 +135,9 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
       const soft = reduced();
       time += info.worldDt * reducedVfx("groundTalisman", soft).speed;
       const ground = world.talismans?.ground ?? [];
-      for (const rec of records) if (!ground.some(item => item.uid === rec.uid)) { rec.uid = -1; rec.root.visible = false; }
+      for (const rec of records) if (!ground.some(item => item.uid === rec.uid)) { rec.uid = -1; rec.root.visible = false; rec.glow.release(); }
       for (const item of ground) {
-        const rec = records.find(r => r.uid === item.uid) ?? records.find(r => r.uid < 0);
+        const rec = records.find(r => r.uid === item.uid) ?? records.find(r => r.uid < 0 && !r.glow.busy) ?? records.find(r => r.uid < 0);
         if (!rec) continue;
         const tier = TALISMANS[item.talisman].tier, rank = TIERS.indexOf(tier);
         const x = uToM(item.x), z = uToM(item.z);
@@ -170,19 +162,9 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
         const y = .3 + (soft ? 0 : .05 * Math.sin(time * 1.8 + item.uid));
         rec.body.position.y = rec.rim.position.y = y;
         rec.body.material.rotation = rec.rim.material.rotation = soft ? 0 : .12 * Math.sin(time * .55 + item.uid);
-        billboardUp.set(0, 1, 0).applyQuaternion(renderer.camera.quaternion);
-        rec.columns.forEach((mesh, i) => {
-          const h = 2.7 + rank * .25 + i * .08;
-          // The lower segment sits behind the scroll; camera facing preserves the painted height.
-          mesh.position.copy(billboardUp).multiplyScalar(h / 2);
-          mesh.position.x += (i - 1) * .08;
-          mesh.position.y += .06 + height * .6;
-          mesh.quaternion.copy(renderer.camera.quaternion);
-          mesh.scale.set(.65 + i * .22 + rank * .1, h, 1);
-          mesh.material.uniforms.frame!.value = (time * 24 + i * 13 + item.uid * 7) % 48;
-          mesh.material.uniforms.amount!.value = (.7 + rank * .25) * blink * (soft ? .55 : 1);
-          mesh.material.uniforms.tint!.value.setRGB(...TALISMAN_TINT[tier]);
-        });
+        // Once the item flies to its keeper the light stays behind and melts over the ring's place.
+        if (item.magnetSeat === undefined) rec.glow.show(item.uid, x, z, tier); else rec.glow.release();
+        rec.glow.update(info.worldDt, renderer.camera, blink, soft);
         rec.ring.visible = rank === 2;
         rec.ring.scale.setScalar(5.2);
         rec.ring.rotation.z = soft ? 0 : time * .12;
@@ -197,12 +179,12 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
           mote.material.opacity = blink * (soft ? .35 : Math.sin(life * Math.PI) * (.5 + .2 * Math.sin(time * 2 + i) ** 2));
         });
       }
+      for (const rec of records) if (rec.uid < 0) rec.glow.update(info.worldDt, renderer.camera, 1, soft);
       for (const uid of drops.keys()) if (!ground.some(item => item.uid === uid)) drops.delete(uid);
       for (const f of flights) {
         f.age += info.dt;
         if (f.uid >= 0 && f.age >= FLIGHT_S + .45) {
-          const arrived = doc.querySelector<HTMLElement>(`.ic-pouch-cell[data-pouch-uid="${f.uid}"]`);
-          if (arrived) { delete arrived.dataset.incoming; delete arrived.dataset.arrival; }
+          clearArrival(f.uid);
           f.uid = -1;
         }
         const cell = f.uid < 0 || f.age > FLIGHT_S + .5 ? null : doc.querySelector<HTMLElement>(`.ic-pouch-cell[data-pouch-uid="${f.uid}"]`);
@@ -232,16 +214,18 @@ export function createGroundTalismans(renderer: Renderer3D, seat: number, reduce
       }
     },
     dispose(): void {
+      disposed = true;
       layer.remove(); drops.clear();
       for (const rec of records) {
         rec.presence.dispose(); rec.root.removeFromParent();
         rec.body.material.dispose(); rec.rim.material.dispose();
-        for (const mesh of rec.columns) mesh.material.dispose();
+        rec.glow.dispose();
         rec.ring.material.dispose(); rec.ringTexture.dispose();
         for (const mote of rec.motes) mote.material.dispose();
       }
-      plane.dispose();
-      for (const texture of [...textures, glint, column]) texture.dispose();
+      spriteGeometry?.dispose();
+      plane.dispose(); lightArt.dispose();
+      for (const texture of [...textures, glint]) texture.dispose();
     },
   };
 }

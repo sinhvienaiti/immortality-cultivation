@@ -9,6 +9,7 @@ import { stepCasts } from "../../src/sim/cast";
 import { resolveCast } from "../../src/sim/skills";
 import { dealSeal, slotEntry, stepWords, typeKey } from "../../src/sim/words";
 import type { FrameInfo } from "../../src/app/contracts";
+import * as flights from "../../src/ui/word-flight";
 import { TestDocument } from "./word-fx-dom";
 import { createBanQuyet, banQuyetView, slotLabel, wordParts } from "../../src/ui/ban-quyet";
 import { addBeast, key, makeWorld } from "../typing/world-fixture";
@@ -85,13 +86,15 @@ describe("the Bàn Quyết view", () => {
     expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "typing", typed: 1, text });
     vi.mocked(resolveCast).mockReturnValue(false);
     typeWord(fx.world, text.slice(1));
-    expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "held", text, note: "Waiting for target" });
+    expect(banQuyetView(fx.world, 0).slots[1]).toMatchObject({ state: "held", text, note: "No target yet" });
     vi.mocked(resolveCast).mockReturnValue(true);
     fx.world.tick += 1;
     stepWords(fx.world);
     stepCasts(fx.world);
     const cooling = banQuyetView(fx.world, 0).slots[1]!;
     expect(cooling.state).toBe("cooldown");
+    const learned = banQuyetView(fx.world, 0, () => ({ vi: "kiếm", ipa: "" }), true);
+    expect(learned.slots[1]?.note).toMatch(/^Cooldown /);
     expect(cooling.preview).toBe(true);
     expect(cooling.text).not.toBe("");
     expect(cooling.cool).toBeCloseTo(1, 1);
@@ -112,14 +115,45 @@ describe("the Bàn Quyết view", () => {
       ["item-2", "", 0, true],
       ["item-3", "", 0, true],
     ]);
+    expect(view.items[0]!.item).toBe("hoi-xuan-dan");
     expect(view.items[0]!.cool).toBeCloseTo(0.5, 5);
   });
 
-  it("splits a word into typed letters, the underlined first letter and the rest", () => {
+  it("splits a word into typed letters, the initial prompt letter and the rest", () => {
     expect(wordParts("stone", 0)).toEqual({ done: "", first: "s", rest: "tone" });
     expect(wordParts("stone", 2)).toEqual({ done: "st", first: "", rest: "one" });
     expect(wordParts("", 0)).toEqual({ done: "", first: "", rest: "" });
   });
+});
+
+it("clips departing letters around the active gloss and releases the area when the hint clears", () => {
+  const { world } = makeWorld({ phase: "wave", preset: "relax" });
+  stepWords(world);
+  const entry = slotEntry(world, 0, 4)!;
+  const host = new TestDocument().createElement("main");
+  const field = Object.freeze([{ x: 20, y: 40, w: 80, h: 50 }]);
+  const create = vi.spyOn(flights, "createWordFlight");
+  const bar = createBanQuyet(host as unknown as HTMLElement, 0, {
+    gloss: () => ({ vi: "đêm, ban đêm", ipa: "" }), keepouts: () => field,
+  });
+  const paint = vi.spyOn(create.mock.results[0]!.value as ReturnType<typeof flights.createWordFlight>, "paint");
+  create.mockRestore();
+  const regions = (now: number) => {
+    bar.frame(world, { now } as FrameInfo);
+    return paint.mock.calls.at(-1)![2]!();
+  };
+  try {
+    expect(regions(0)).toEqual(field);
+    typeKey(world, key(world, entry.text[0]!));
+    const note = host.find(n => n.dataset.wordKey === "slot-4")!.find(n => n.classList.contains("ic-bq__note"))!;
+    note.getBoundingClientRect = () => ({ left: 1130, top: 930, width: 136, height: 32 });
+    expect(regions(100)).toEqual([...field, { x: 1130, y: 930, w: 136, h: 32 }]);
+    entry.hint = false;
+    expect(regions(200)).toEqual(field);
+  } finally {
+    paint.mockRestore();
+    bar.dispose();
+  }
 });
 
 it("refreshes a prepared ultimate and all three item keycaps without a new cast", () => {
@@ -172,5 +206,26 @@ it.each(["full","reduce"])("shows a single independent ready corona in %s motion
   const other=makeWorld({phase:"wave"}).world;
   stepWords(other);frame(2200,other);
   expect(animate).toHaveBeenCalledTimes(1);
+  bar.dispose();
+});
+
+it("keeps five skill captions and all three item keys in view with two Seals at 1040px", () => {
+  const { world } = makeWorld({ phase: "wave" });
+  stepWords(world);
+  dealSeal(world, 0, addBeast(world));
+  dealSeal(world, 0, addBeast(world));
+  const doc = new TestDocument();
+  doc.defaultView.innerWidth = 1040;
+  doc.defaultView.innerHeight = 650;
+  const host = doc.createElement("main");
+  const bar = createBanQuyet(host as unknown as HTMLElement, 0);
+  const root = host.find(node => node.classList.contains("ic-bq"))!;
+  root.clientWidth = 1022;
+  bar.frame(world, { now: 0 } as FrameInfo);
+  // The two Seals now occupy a separate row above the five fixed tracks.
+  expect(root.classList.contains("is-stacked")).toBe(true);
+  for (const [row, count] of [["words", 5], ["extras", 2], ["items", 3]] as const) {
+    expect(root.find(n => n.classList.contains("ic-bq__" + row))!.children).toHaveLength(count);
+  }
   bar.dispose();
 });

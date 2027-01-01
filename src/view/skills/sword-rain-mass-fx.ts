@@ -14,7 +14,7 @@ import { SwordAtlases } from "./sword-atlases";
 import { uploadLivePrefix } from "../buffer-upload";
 import { BladeSet, loadSwordModels } from "./blades";
 import { applyBladeLook, patchSwordMaterial } from "./sword-material";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { bladeRoom } from "../blade-room";
 import { WEAPONS } from "./weapons";
 import { Rand, smooth01 } from "./fxkit";
 
@@ -24,7 +24,7 @@ const MASS = "/art-src/concept/sword-rain-mass/";
 const V3 = "/art-src/concept/sword-rain-v3/";
 const K_ULT = "/art-src/lab/vfx/metal-ult/";
 /** In-game builds serve the same approved files from public (scripts/copy-sword-fx-assets.mjs keeps the sub-paths). */
-let artRoot = "/art-src/";
+let artRoot = "/assets/immortality-cultivation/fx/sword/mass/";
 export function setMassRainArtRoot(root: string): void { artRoot = root; }
 /** An /art-src/ path as served (in game: under the copied mass/ folder). */
 export const massArtPath = (path: string): string => path.replace(/^\/art-src\//, artRoot);
@@ -206,7 +206,7 @@ export class SwordRainMassFx {
   private readonly blades: BladeSet;
   private readonly rainBlades?: BladeSet;
   /** Owner 05/12 (r13 "kiếm vàng cắm đất nhìn rất 2d"): planted swords are the 3D platinum GLB, small and big sets. */
-  private readonly planted?: BladeSet; private readonly plantedWhite?: BladeSet; private readonly plantedBig?: BladeSet; private plantEnv: THREE.WebGLRenderTarget | null = null;
+  private readonly planted?: BladeSet; private readonly plantedWhite?: BladeSet; private readonly plantedBig?: BladeSet; private plantEnv: ReturnType<typeof bladeRoom> | null = null;
   /** Hero charge before the cast (components): 0–1 typing progress, -1 none; `preAlpha` eases it in and out. */
   private pre = -1; private preAlpha = 0; private preTime = 0;
   private readonly heroSlots = 8;
@@ -231,6 +231,8 @@ export class SwordRainMassFx {
   /** Per-frame lab audit: small-sword impacts playing vs those whose landed sword is drawn (must match). */
   readonly audit = { impacts: 0, landedDrawn: 0, twinkles: 0 };
   private loaded = false;
+  private disposed = false;
+  private readonly plantedMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly beats: { at: number; spot: number; strength: number; ox?: number; oz?: number }[] = [];
   constructor(private readonly host: MassRainHost, readonly quality: string, private readonly options: MassRainOptions = {}) {
     const medium = quality === "medium";
@@ -287,13 +289,14 @@ export class SwordRainMassFx {
     this.beats.push({ at: 1.58 + SHIFT, spot: 3, strength: .3 }, ...this.bigs.map(g => ({ at: g.land, spot: g.spot, strength: g.mid ? 1.2 : 1, ...(g.ox !== undefined ? { ox: g.ox, oz: g.oz ?? 0 } : {}) })));
     for (let k = 0; k < 7; k++) this.beats.push({ at: 2.45 + SHIFT + k * .1 + .5, spot: k, strength: .3 });
     this.beats.sort((p, q) => p.at - q.at);
-    this.ready = this.load().catch(error => { this.atlases.dispose(); throw error; }).then(() => { this.loaded = true; });
+    this.ready = this.load().catch(error => { this.atlases.dispose(); throw error; }).then(() => { this.loaded = !this.disposed; });
   }
   private async load(): Promise<void> {
     const tex = (path: string) => this.atlases.acquire(massArtPath(path)).ready;
     const [d4a, d4b, c4, c6, star, release, tremor, burst, shock, dustB, dustC, swordArt, tipGlow, landedArt, contactArt, craterArt, crackArt, crackGlowArt, debrisArt] = await Promise.all([V2 + "D4.v1-alpha.png", V2 + "D4.v3-alpha.png",
       FIELD_ART, BIG_ART.path, "/art-src/lab/tex/star_07.png",
       V3 + "release-r1.png", V3 + "tremor-v2.png", V3 + "burst-v2.png", V3 + "shock-w2.png", V3 + "dust2-b.png", V3 + "dust2-c.png", V3 + "energy/gold-G2d.png", TIP_GLOW, V3 + "energy/gold-G2d.png", V3 + "contact-C2.png", V3 + "contact-big1.png", K_ULT + "impact-crack-b.png", K_ULT + "impact-crack-b-glow.png", V3 + "big/debris-alpha.png"].map(tex));
+    if (this.disposed) return;
     const make = (texture: THREE.Texture, n: number, name: string, add: boolean, order: number, premul: boolean | "mono" | "cut" = false, clip = false): Cards => {
       // Platinum bodies on the solid (normal-blend) cards only; the additive light keeps its warm champagne.
       const c = new Cards(texture, n, name, add, order, premul, clip, add ? 0 : this.options.desaturate ?? 0); this.batches.push(c); this.group.add(c.mesh); return c;
@@ -327,6 +330,7 @@ export class SwordRainMassFx {
     const comp = this.options.components;
     if (comp) {
       const [sealArt, streakArt, coreArt] = await Promise.all([comp.seal, comp.streak, comp.core].map(tex));
+      if (this.disposed) return;
       this.seal = make(sealArt!, 2, "caster-seal", true, 3, true); this.seal.decal(); this.rune.decal(); this.runeGlow.decal();
       this.streak = make(streakArt!, this.count * 2 + 8, "fall-streak", true, 9, true);
       this.core = make(coreArt!, 60, "core-burst", true, 12, true);
@@ -334,11 +338,16 @@ export class SwordRainMassFx {
       // r21: the core-burst art as a small flare at each gold sword's top now and then (one instanced draw).
       this.goldFlare = make(coreArt!, this.count, "gold-flare", true, 13, true);
       // r22: a soft dark occlusion disc under each gold sword (library light_01 alpha, black, ~25 %) so the glow reads.
-      this.goldShade = make(await tex("/art-src/lab/tex/light_01.png"), this.count, "gold-shade", false, 2); this.goldShade.decal();
+      const shade = await tex("/art-src/lab/tex/light_01.png");
+      if (this.disposed) return;
+      this.goldShade = make(shade, this.count, "gold-shade", false, 2); this.goldShade.decal();
       // r16: the approved silk sheath still around each gold planted blade (one instanced additive draw).
-      this.goldSheath = make(await tex("/art-src/lab/vfx/metal-components/sheath.v1-try1.png"), this.count + this.bigs.length, "gold-sheath", true, 10, true);
+      const sheath = await tex("/art-src/lab/vfx/metal-components/sheath.v1-try1.png");
+      if (this.disposed) return;
+      this.goldSheath = make(sheath, this.count + this.bigs.length, "gold-sheath", true, 10, true);
       if (comp.blade && this.rainBlades) {
         const m = await loadSwordModels({ model: comp.blade.replace(/^\/art-src\//, artRoot) });
+        if (this.disposed) return;
         if (!m.full.real) throw new Error("Swordfall components need the platinum sword GLB");
         // Platinum read on the dark play ground: a soft cool-white self light so the blade never goes grey-black.
         m.full.material.emissive.setRGB(.5, .49, .45); m.full.material.emissiveIntensity = 1; m.full.material.envMapIntensity = 1.6;
@@ -350,13 +359,13 @@ export class SwordRainMassFx {
         // white: bright white-platinum with a soft white self-light ≤ .9. The thin rim edge (look) is the only HDR.
         const gl = this.host.renderer;
         if (gl) {
-          const pmrem = new THREE.PMREMGenerator(gl), room = new RoomEnvironment();
-          this.plantEnv = pmrem.fromScene(room, .04); room.dispose(); pmrem.dispose();
+          this.plantEnv = bladeRoom(gl, this.plantedMaterials);
         }
         // r15: clean polished metal at play size: no base-colour map (Tripo noise read as sponge), normal map kept
         // only as a faint hint, no emissive map (uniform soft glow).
         const paint = (albedo: THREE.ColorRepresentation, emissive: readonly [number, number, number], glow: number, rough: number): THREE.MeshStandardMaterial => {
           const mat = m.full.material.clone();
+          this.plantedMaterials.push(mat);
           mat.map = null; mat.roughnessMap = null; mat.metalnessMap = null; mat.normalScale.set(.15, .15);
           patchSwordMaterial(mat, m.full.look);
           mat.color.set(albedo); mat.metalness = 1; mat.roughness = rough; mat.transparent = false; mat.opacity = 1;
@@ -390,6 +399,7 @@ export class SwordRainMassFx {
         const own = { ...m.full, material };
         // Small planted swords on the decimated copy (same UVs and maps, GPU budget); big ones keep the full mesh.
         const lod = comp.bladeLod ? (await loadSwordModels({ model: comp.bladeLod.replace(/^\/art-src\//, artRoot) })).full : null;
+        if (this.disposed) return;
         // The approved mesh and maps unchanged; the small ones get a wider, thicker copy so the blade reads at the
         // 55° play camera like the r12 sprites did.
         const base = lod?.real ? lod : m.full, wide = base.geometry.clone().scale(1.3, 1, 1.2);
@@ -398,6 +408,7 @@ export class SwordRainMassFx {
       }
     }
     const models = await loadSwordModels(this.options.weapon ?? WEAPONS[0]!);
+    if (this.disposed) return;
     if (!models.full.real || !models.lod.real) throw new Error("Mass rain requires the real sword GLBs; reload after the Vite optimizer is ready");
     this.blades.setModel(models.full, models.lod);
     if (this.options.inGame) return;
@@ -826,7 +837,15 @@ export class SwordRainMassFx {
       instances: Object.fromEntries(this.batches.map(b => [b.mesh.name, b.mesh.count])) };
   }
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.clear(); for (const b of this.batches) b.dispose();
+    for (const set of [this.blades, this.rainBlades, this.planted, this.plantedWhite, this.plantedBig]) {
+      if (!set) continue;
+      set.mesh.dispose();
+      set.mesh.geometry.dispose();
+    }
+    for (const mat of this.plantedMaterials) mat.dispose();
     this.group.removeFromParent(); this.atlases.dispose(); this.plantEnv?.dispose();
   }
 }

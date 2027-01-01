@@ -6,9 +6,12 @@ import { XIANGLIU_POSITION } from "./boss-position";
 export const TAOTIE = {
   pull: "taotie-van-phe", stomp: "taotie-dong-dien-tran", cone: "taotie-phe-hon",
   heightMm: 13_230, mouthForwardMm: 10_100, stompForwardMm: 6000, swallowMs: 500,
+  // The beats of the films approved on 23/12/2026 (view/skills/forge/taotie-*.ts): wind-up of each attack, the beam's way to the hero, the
+  // toll that closes the three cauldrons.
+  pullChargeMs: 1150, stompChargeMs: 1800, beamChargeMs: 1450, beamFlightMs: 450, toll: "taotie-toll", tollMs: 460, tollRadiusMm: 5400,
   pullMm: 2500, pullMs: 500, radiusMm: 8000, waveRadiusMm: 2500, waveMs: 650, recoveryMs: 2400,
   flightMs: 600, lobStaggerMs: 300, beamWidthMm: 3500,
-  lobOffsetsMm: [[-1800, 0], [1500, -1400], [700, 1900]],
+  lobOffsetsMm: [[-5400, -3000], [5200, -3800], [400, 4200]],
   sequence: ["taotie-van-phe", "taotie-dong-dien-tran", "taotie-phe-hon"],
   // xa34: final-boss escalation, +4% damage per meal, capped at +24% (60 HP -> 74 HP).
   devour: "taotie-devour-mechanism", devourTravel: "taotie-mechanism-travel",
@@ -25,12 +28,13 @@ const tell = (id: string, shape: "circle" | "cone" | "line", reach: number, widt
 export const TAOTIE_TELEGRAPHS: Readonly<Record<string, TelegraphDef>> = {
   [TAOTIE.devour]: tell(TAOTIE.devour, "circle", 0, 0, TAOTIE.devourChargeMs, 0),
   [TAOTIE.devourTravel]: tell(TAOTIE.devourTravel, "circle", 0, 0, TAOTIE.devourTravelMs, 0),
-  [TAOTIE.pull]: tell(TAOTIE.pull, "circle", 8000, 16000, 1500, 0),
+  [TAOTIE.pull]: tell(TAOTIE.pull, "circle", 8000, 16000, TAOTIE.pullChargeMs, 0),
   "taotie-suction": tell("taotie-suction", "circle", 8000, 16000, TAOTIE.pullMs, 15),
   "taotie-pull-tick": tell("taotie-pull-tick", "circle", 8000, 16000, 0, 0),
-  [TAOTIE.stomp]: tell(TAOTIE.stomp, "circle", 2500, 5000, 2200, 0),
-  [TAOTIE.cone]: tell(TAOTIE.cone, "line", 40000, TAOTIE.beamWidthMm, 800, 0),
-  "taotie-beam-travel": tell("taotie-beam-travel", "line", 40000, TAOTIE.beamWidthMm, TAOTIE.flightMs, 60),
+  [TAOTIE.stomp]: tell(TAOTIE.stomp, "circle", 2500, 5000, TAOTIE.stompChargeMs, 0),
+  [TAOTIE.toll]: tell(TAOTIE.toll, "circle", TAOTIE.tollRadiusMm, TAOTIE.tollRadiusMm * 2, TAOTIE.tollMs, 40),
+  [TAOTIE.cone]: tell(TAOTIE.cone, "line", 40000, TAOTIE.beamWidthMm, TAOTIE.beamChargeMs, 0),
+  "taotie-beam-travel": tell("taotie-beam-travel", "line", 40000, TAOTIE.beamWidthMm, TAOTIE.beamFlightMs, 60),
   "taotie-beam-pull": tell("taotie-beam-pull", "line", 40000, TAOTIE.beamWidthMm, TAOTIE.swallowMs, 0),
   ...Object.fromEntries([1, 2, 3].flatMap(n => [
     [`taotie-lob-${n}`, tell(`taotie-lob-${n}`, "line", 40000, 0, TAOTIE.flightMs + (n - 1) * TAOTIE.lobStaggerMs, 0)],

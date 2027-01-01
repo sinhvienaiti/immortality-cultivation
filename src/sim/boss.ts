@@ -1,3 +1,4 @@
+import { canStartAttack } from "./skill-films";
 import { survivalRest } from "./survival-rest";
 // Source: games/dragon-hold/src/sim/boss.ts @06cd4e6 (adapted: shape only — per-general skill clock, a wind-up the general stands still for, resolve at its tick; Tru Đàn and the three-phase Thú Vương written for canon §10.4–10.5)
 /**
@@ -23,6 +24,7 @@ import { survivalRest } from "./survival-rest";
  */
 // WANT EVENT: boss-phase { beast, phase, roarUntilTick } (HUD and view read world.boss and the beast's "roar" mode until then).
 import { resolveTaotie, stepTaotie, stepTaotieWaves } from "./taotie";
+import { chargeEnd, reachOf } from "./bell-wall";
 import { placeBossNearHero, stepBossBurrow } from "./boss-approach";
 import { arenaBounds, clampToArena } from "./arena";
 import { BEASTS } from "../content/data/beasts";
@@ -129,6 +131,7 @@ function howlFits(world: World, general: BeastState, def: GeneralDef): boolean {
 function stepGenerals(world: World): void {
   for (const general of world.beasts.list) {
     if (!general.alive || !general.general || general.telegraph >= 0 || controlled(world, general) || world.tick < general.howlReadyAt) continue;
+    if (!canStartAttack(world, general)) continue;
     const def = speciesDef(general.species) as GeneralDef;
     if (general.howls >= def.howl.perWave) continue;
     general.howlReadyAt = world.tick + msToTicks(def.howl.cooldownMs);
@@ -184,7 +187,11 @@ function startRoar(world: World, beast: BeastState, def: BossDef, phase: number)
   cancelSourceTelegraphs(world, beast);
   state.summonTelegraph = -1;
   state.chargeTelegraph = -1;
-  if (beast.seal >= 0) {
+  if (world.souls) {
+    for (const entry of world.words.live) {
+      if (entry.kind === "seal" && entry.beast?.serial === beast.serial) releaseWord(world, entry.index, "phase");
+    }
+  } else if (beast.seal >= 0) {
     releaseWord(world, beast.seal, "phase");
     beast.seal = -1;
   }
@@ -192,6 +199,8 @@ function startRoar(world: World, beast: BeastState, def: BossDef, phase: number)
   beast.target = chooseTarget(world, beast);
   const row = def.phases[phase - 1]!;
   state.nextSummon = row.summonEveryMs === null ? -1 : state.roarUntil + msToTicks(row.summonEveryMs);
+  // Save the single Survival call for the pack after the phase-two charge.
+  if (world.stage.battle === 6 && phase === 3) state.nextSummon = state.roarUntil;
   state.nextCharge = row.chargeEveryMs === null ? -1 : state.roarUntil;
   beast.attackAt = state.roarUntil;
 }
@@ -219,8 +228,9 @@ function resolveCharge(world: World, t: ActiveTelegraph, beast: BeastState, def:
     // Only local tests the hero and spends a ward charge for this strike.
     strikeTelegraph(world, t);
     const field = arenaBounds(world.stage);
-    beast.x = clamp(t.to.x, mmToU(field.minXMm), mmToU(field.maxXMm));
-    beast.z = clamp(t.to.z, mmToU(field.minZMm), mmToU(field.maxZMm));
+    const end = chargeEnd(world, beast, t.from, t.to);
+    beast.x = clamp(end.x, mmToU(field.minXMm), mmToU(field.maxXMm));
+    beast.z = clamp(end.z, mmToU(field.minZMm), mmToU(field.maxZMm));
     if (world.arena) clampToArena(beast.x, beast.z, beast, world.arena);
     beast.cell = -1;
     return;
@@ -262,7 +272,7 @@ function stepVuong(world: World): void {
     if (vuong === null) return;
     state.beast = ref(vuong);
     state.phase = 1;
-    state.nextSummon = tick + msToTicks(def.phases[0]!.summonEveryMs ?? 0);
+    state.nextSummon = world.stage.battle === 6 ? -1 : tick + msToTicks(def.phases[0]!.summonEveryMs ?? 0);
     // A stationary summoned boss rises out of its pit first (owner 26/11): no strike in its first 3 s.
     vuong.attackAt = def.bossAct?.stationary === true ? tick + msToTicks(3000) : tick;
     // Owner 29/11 ("đẩy boss ra xa"): it rises off to the side of the hero, toward the field's centre line, so its orb
@@ -291,6 +301,7 @@ function stepVuong(world: World): void {
   }
   const want = phaseFor(beast, def);
   if (want > state.phase) return startRoar(world, beast, def, def.id === "taotie" ? want : state.phase + 1);
+  if (!canStartAttack(world, beast)) return;
   if (def.id === "taotie") { stepTaotie(world, beast); return; }
   const row = def.phases[state.phase - 1]!;
   if ((state.summonTelegraph ?? -1) >= 0 && findTelegraph(world, state.summonTelegraph ?? -1) === null) state.summonTelegraph = -1;
@@ -301,7 +312,7 @@ function stepVuong(world: World): void {
   }
   if (controlled(world, beast)) return;
   if (matchMode(world.header) === "survival" && beast.telegraph >= 0) return;
-  if (row.summonEveryMs !== null && (state.summonTelegraph ?? -1) < 0 && tick >= state.nextSummon) {
+  if (row.summonEveryMs !== null && state.nextSummon >= 0 && (state.summonTelegraph ?? -1) < 0 && tick >= state.nextSummon) {
     state.nextSummon = tick + msToTicks(row.summonEveryMs);
     // Not enough room or over 30 % W_Vương: the turn is skipped (no queue).
     if (callFits(world, def)) {
@@ -311,11 +322,11 @@ function stepVuong(world: World): void {
   }
   if (beast.telegraph >= 0) return;
   if (matchMode(world.header) === "survival") {
-    const hero = world.heroes?.[nearestHero(world, beast)];
+    const hero = world.heroes?.[nearestHero(world, beast, true)];
     if (!hero) return;
     const voXe = survivalTelegraphDef(act.voXe);
     if (row.attacks.includes(act.voXe) && tick >= beast.attackAt) {
-      const bite = within(beast.x, beast.z, hero.x, hero.z, mmToU(voXe.sizeMm.reach));
+      const bite = within(beast.x, beast.z, hero.x, hero.z, reachOf(world, beast, hero, mmToU(voXe.sizeMm.reach)));
       const spit = act.spit;
       const strikes = state.strikes ?? 0;
       // Owner 28/11 (Tương Liễu): every `every`-th strike, or past the bite's reach, a head spits an orb at the hero.

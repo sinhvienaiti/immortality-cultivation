@@ -34,6 +34,7 @@ function arrowPixels(url: string): { width: number; height: number; data: Uint8C
 const project: Projector = (_x, _y, _z, out) => Object.assign(out, { x: 2200, y: 300, visible: false });
 const openWorld = () => {
   const world = makeWorld({ mode: "survival" }).world;
+  world.heroes = [{ x: 0, z: mToU(-18) }];
   return { ...world, stage: { ...world.stage, arena: "open" as const }, arena: "open" as const };
 };
 
@@ -263,6 +264,23 @@ describe("647g presenter", () => {
     presenter.dispose();
   });
 
+  it("moves the warning with the hero and makes the follow indicator passive", () => {
+    const doc = new DocPort(), overlay = new NodePort(doc), canvas = new NodePort(doc), pan = vi.fn();
+    const presenter = createOffscreenFoeArrows(overlay as unknown as HTMLElement, canvas as unknown as HTMLCanvasElement, project, 0, pan);
+    const world = openWorld();
+    world.heroes = [{ x: mToU(50), z: mToU(30) }];
+    const beast = addBeast(world, "phong-lang", { x: 65, z: 30 });
+    expect(offscreenFoeDirections(world, project, 1920, 1080)[0]!.pulse).toBe(true);
+    beast.x = 0; beast.z = mToU(-18);
+    expect(offscreenFoeDirections(world, project, 1920, 1080)[0]!.pulse).toBe(false);
+    presenter.frame(world, { now: 200, local: { survival: {} } } as FrameInfo);
+    const button = overlay.children[0]!;
+    expect(button.style.pointerEvents).toBe("none");
+    button.dispatchEvent(new Event("click"));
+    expect(pan).not.toHaveBeenCalled();
+    presenter.dispose();
+  });
+
   it("paints opaque typed colours and a bounded halo; puts a circular counter behind the tail and keeps click-pan", () => {
     const doc = new DocPort(), overlay = new NodePort(doc), canvas = new NodePort(doc), pan = vi.fn();
     const media = vi.spyOn(doc.defaultView, "matchMedia");
@@ -304,7 +322,7 @@ describe("647g presenter", () => {
     expect(labelWrites).not.toHaveBeenCalled();
     beast.telegraph = -1; beast.attackAt = -1;
     presenter.frame(world, info);
-    expect(button.title).toBe("View 1 offscreen elite group");
+    expect(button.title).toBe("View offscreen elite group: 1");
     expect(button.getAttribute("aria-label")).toBe(button.title);
     expect(labelWrites).toHaveBeenCalledTimes(1);
     addBeast(world, "phong-lang", { x: 15, z: -18 });

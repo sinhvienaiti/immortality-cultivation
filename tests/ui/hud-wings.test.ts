@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FrameInfo, Presenter } from "../../src/app/contracts";
 import { THANH_THACH_AI } from "../../src/content/data/stage-m0a";
 import { createWorld } from "../../src/sim/world";
-import { dropTalisman, stepTalismans, unlockSlot, upgradeSlot } from "../../src/sim/talismans";
+import { consumeTalisman, dropTalisman, stepTalismans, unlockSlot, upgradeSlot } from "../../src/sim/talismans";
 import { slotEntry, stepWords, typeKey } from "../../src/sim/words";
 import { createBanQuyet } from "../../src/ui/ban-quyet";
 import { hudWingsLayout } from "../../src/ui/screen-zones";
@@ -50,7 +50,7 @@ describe("604 frameless wings", () => {
     expect(cell(3).find(cls("ic-bq__word"))!.textContent).toBe("");
     expect(cell(3).style.getPropertyValue("--slot-opacity")).toBe("0.35");
     expect(cell(5).hidden).toBe(true);
-    expect(cell(1).find(cls("ic-wing-icon"))!.getAttribute("src")).toContain("flying-sword");
+    expect(cell(1).find(cls("ic-wing-icon"))!.getAttribute("src")).toContain("crystal/phi-kiem.webp");
   });
   it("uses authoritative grade history each frame and flashes only once for 300 ms", () => {
     const { world, frame, cell } = setup(); frame();
@@ -97,7 +97,7 @@ describe("604 frameless wings", () => {
     expect(count.textContent).toBe("Talismans 1 / 4");
     expect(writes).toHaveBeenCalledTimes(2);
     expect(cells[0]!.getAttribute("aria-label")).toContain("type ");
-    expect(cells[0]!.getAttribute("aria-label")).not.toBe("Empty talisman place");
+    expect(cells[0]!.getAttribute("aria-label")).not.toBe("Empty talisman slot");
   });
   it("retains item label nodes while their cooldown changes", () => {
     const { world, host, frame } = setup("slots");
@@ -137,7 +137,7 @@ describe("604 tiered talisman pouch", () => {
   it.each([['cloudpiercer', 'mortal'], ['swordfall-formation', 'spirit'], ['celestial-sword-rain', 'heaven']] as const)("uses the chosen %s image and tier edge", (id, tier) => {
     const { world, pick, frame, host } = setup(); pick(id); frame();
     const item = pouchView(world, 0)[0]!; expect(item.tier).toBe(tier); expect(item.art).toContain(tier);
-    expect(item.art).toContain(tier === "heaven" ? "v6" : "v7");
+    expect(item.art).toContain("drop-" + tier + ".v1.hud");
     const node = host.find(n => n.dataset.pouchUid === String(item.uid))!;
     expect(node.dataset.tier).toBe(tier); expect(node.find(cls("ic-pouch-edge"))!.getAttribute("src")).toContain(`edge-${tier}`);
     expect(node.find(cls("ic-bq__word"))!.textContent).not.toBe("");
@@ -178,4 +178,20 @@ it("does not add a second ready animation to talisman wings",()=>{
   entry.state="ready";frame(2100);
   expect(host.find(cls("ic-bq__ready"))).toBeUndefined();
   expect(animate).not.toHaveBeenCalled();
+});
+
+it("xg43 clears pickup state when a different talisman moves into the same cell", () => {
+  const { world, pick, frame, host, presenter } = setup();
+  pick("cloudpiercer");
+  pick("sword-ward");
+  frame();
+  const [first, next] = pouchView(world, 0);
+  const cell = host.find(n => n.dataset.pouchUid === String(first!.uid))!;
+  cell.dataset.incoming = cell.dataset.arrival = "true";
+  consumeTalisman(world, 0, first!.uid);
+  frame(950);
+  expect(cell.dataset.pouchUid).toBe(String(next!.uid));
+  expect(cell.dataset.incoming).toBeUndefined();
+  expect(cell.dataset.arrival).toBeUndefined();
+  presenter.dispose();
 });

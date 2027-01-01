@@ -16,8 +16,9 @@
  * Owner: step 0 / integration (LANES.md).
  */
 import { KEYS, KEYS_UNUSED, quantizeOrigin, type KeyAction } from "../content/rules";
-import { ARROW_MASK, type BeastRef, type PointU, type SimCommand } from "../content/types";
+import { ARROW_MASK, type BeastRef, type PointU, type SimCommand, type TalismanRealm } from "../content/types";
 import { isComposingKey, typedLetter, vietnameseInputSign } from "../kit/input";
+import { backCarry, carryReceipt, copyCarry, takeCarry, type Carry, type CarryReceipt, type RoutedKey } from "../typing/carry";
 import type { ActionHandler, CommandSink, LocalSink } from "./contracts";
 
 /** A panel that takes keys while open (Học trước, Thẻ Ôn, Thu Hoạch, shop mode). */
@@ -45,8 +46,21 @@ export interface PointerPick {
 }
 
 export interface RealmKeyPanel extends KeyPanel {
+  readonly typedIndex?: number;
   /** Raw keys retain spaces, punctuation and case for the T5 interpreter. */
   handleKey(event: KeyboardEvent): boolean;
+}
+
+/** Leave text, selection and corrections with native editors. */
+export function editingText(event: KeyboardEvent): boolean {
+  return !!(event.target as Element | null)?.closest?.("input:not([type=range],[type=radio],[type=checkbox],[type=button]),textarea,select,[contenteditable]:not([contenteditable=false])");
+}
+
+/** Presentation shortcut only. Never enters KEYS, the command log or typing stats. */
+export function pronunciationKey(event: KeyboardEvent, keymap: Readonly<Record<string, string>>): boolean {
+  return event.code === "Slash" && event.key === "/" && !event.repeat && !event.shiftKey && !event.altKey &&
+    !event.ctrlKey && !event.metaKey && !isComposingKey(event) && !Object.values(keymap).includes(event.code) &&
+    !(event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable]");
 }
 
 export interface RouterOptions {
@@ -70,19 +84,23 @@ export interface RouterOptions {
   canShop?(): boolean;
   /** The Bàn Quyết takes letters now (wave warning → wave end, boss phase; not while down). */
   banQuyetLive?(): boolean;
+  testSkill?(): "nhu-lai" | undefined;
+  souls?(): boolean;
+  goldenLocked?(): boolean;
+  goldenGrace?(): boolean;
   /** A word is locked: Esc releases it before anything else (D19). */
   locked?(): boolean;
   /** The player's position (u) for `origin`; quantised here to 100 mm. */
   origin(): PointU;
   /** The cursor's ground point (u) for ground skills and thrown phù; null off the field. */
   aim?(): PointU | null;
-  /** Enter outside panels: `start` in prep, `continue` in a waiting break, else null. */
-  enterCommand?(): SimCommand | null;
+  /** Enter outside panels: start, continue, or "handled" when a pending review took the press. */
+  enterCommand?(): SimCommand | "handled" | null;
   /** Actions nobody claimed (Esc → pause menu). */
   fallback?(action: KeyAction): boolean;
   /** A Vietnamese input method is on (composing keys, accented letters), canon §5.2. */
   onImeSign?(): void;
-  /** Wall clock in ms for `key.ms` (learning only); performance.now by default. */
+  /** Wall clock for learning and opt-in carry gaps; performance.now by default. */
   now?(): number;
   /** Element whose clicks move the player and pick soft targets (the canvas host), and its picker. */
   readonly pointer?: { readonly element: HTMLElement; pick(event: MouseEvent): PointerPick };
@@ -95,7 +113,7 @@ export interface RouterStats {
   droppedLetters: number;
   /** Command key presses mapped to an action. */
   actions: number;
-  /** Presses swallowed by the intercept. */
+  /** Presses swallowed by the intercept, realm or a pending panel tail. */
   swallowed: number;
   /** event.timeStamp of the last letter (ms, performance clock; ic-hitstop-keys). */
   lastLetterAt: number;
@@ -107,6 +125,8 @@ export interface InputRouter {
   readonly stats: RouterStats;
   /** Current arrows mask sent to `local` (up 1, down 2, left 4, right 8). */
   readonly arrows: number;
+  /** Includes a composition whose intermediate keystroke lacks the IME flag. */
+  readonly composing: boolean;
   /** Runs an action as if its key was pressed (pointer buttons, scenarios). */
   dispatch(action: KeyAction): boolean;
   releaseArrows(): void;
@@ -122,6 +142,17 @@ const ARROWS: Readonly<Partial<Record<KeyAction, number>>> = {
 const ITEMS: Readonly<Partial<Record<KeyAction, number>>> = { "item-1": 0, "item-2": 1, "item-3": 2 };
 /** Actions that may repeat while held (panel navigation, Backspace). */
 const REPEATING: ReadonlySet<KeyAction> = new Set(["backspace", "arrow-up", "arrow-down", "arrow-left", "arrow-right"]);
+/** Separate settings namespace so panel and legacy bindings never move. */
+export const SOUL_KEYS = {
+  "soul-1": "Digit1", "soul-2": "Digit2", "soul-3": "Digit3", "soul-4": "Digit4",
+  "soul-item-1": "Digit6", "soul-item-2": "Digit7", "soul-item-3": "Digit8",
+} as const;
+export type SoulKey = keyof typeof SOUL_KEYS;
+export const isSoulKey = (name: string): name is SoulKey => Object.hasOwn(SOUL_KEYS, name);
+const SOUL_ACTIONS = {
+  "soul-1": 2, "soul-2": 3, "soul-3": 4, "soul-4": 5,
+  "soul-item-1": "item-1", "soul-item-2": "item-2", "soul-item-3": "item-3",
+} as const;
 const ACTIONS: ReadonlySet<string> = new Set(KEYS.map((binding) => binding.action));
 
 export function bindable(code: string): boolean {
@@ -134,7 +165,15 @@ export function bindable(code: string): boolean {
 export function sanitizeKeymap(raw: Readonly<Record<string, unknown>>): Record<string, string> {
   const result: Record<string, string> = {};
   const claimed = new Set<string>();
+  const soulClaims = new Set<string>();
   for (const [action, code] of Object.entries(raw)) {
+    if (isSoulKey(action)) {
+      if (typeof code === "string" && bindable(code) && !soulClaims.has(code)) {
+        result[action] = code;
+        soulClaims.add(code);
+      }
+      continue;
+    }
     if (!ACTIONS.has(action) || action === "escape" || typeof code !== "string" || !bindable(code) || claimed.has(code)) continue;
     result[action] = code;
     claimed.add(code);
@@ -152,6 +191,7 @@ export function primaryCode(bindings: ReadonlyMap<string, KeyAction>, action: Ke
 export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): ReadonlyMap<string, KeyAction> {
   const map = new Map<string, KeyAction>(KEYS.map(({ code, action }) => [code, action]));
   for (const [name, code] of Object.entries(sanitizeKeymap(keymap))) {
+    if (isSoulKey(name)) continue;
     const action = name as KeyAction;
     const other = map.get(code);
     const oldCode = primaryCode(map, action);
@@ -163,13 +203,128 @@ export function bindingsFor(keymap: Readonly<Record<string, string>> = {}): Read
   return map;
 }
 
+/** Resolve one-sided edits as swaps, without taking navigation keys. */
+export function soulBindings(keymap: Readonly<Record<string, string>> = {}): Record<SoulKey, string> {
+  const map: Record<SoulKey, string> = { ...SOUL_KEYS };
+  const common = bindingsFor(keymap);
+  const available = (code: string) => {
+    if (code === "Space") return false;
+    const owner = common.get(code);
+    return !owner || ITEMS[owner] !== undefined || owner === "ultimate";
+  };
+  // A pre-existing navigation remap may occupy one of the default digits.
+  const spare = [...common.keys(), "Digit9", "Digit0", ...Array.from({ length: 10 }, (_, i) => "Numpad" + i)];
+  for (const name of Object.keys(map) as SoulKey[]) {
+    if (!available(map[name])) map[name] = spare.find(code => available(code) && !Object.values(map).includes(code))!;
+  }
+  for (const [name, code] of Object.entries(sanitizeKeymap(keymap))) {
+    if (!isSoulKey(name)) continue;
+    if (!available(code)) continue;
+    const other = (Object.keys(map) as SoulKey[]).find(key => map[key] === code);
+    if (other) map[other] = map[name];
+    map[name] = code;
+  }
+  return map;
+}
+
 export function createInputRouter(target: Window, sinks: { readonly command: CommandSink; readonly local: LocalSink }, options: RouterOptions): InputRouter {
   const handlers: ActionHandler[] = [];
   const stats: RouterStats = { letters: 0, droppedLetters: 0, actions: 0, swallowed: 0, lastLetterAt: 0 };
   const bindings = bindingsFor(options.keymap);
+  const soulKeys = options.souls && new Map(Object.entries(soulBindings(options.keymap))
+    .map(([name, code]) => [code, SOUL_ACTIONS[name as SoulKey]]));
   const now = options.now ?? (() => target.performance.now());
   const seat = options.seat;
   let arrows = 0;
+  let composing = false;
+  let lastImeMs = 0;
+  const composingNow = () => composing && now() - lastImeMs < 1000;
+  let observed: CarryReceipt = {};
+  let panelTail: Carry | undefined;
+  let trial: {
+    source: TalismanRealm; index: number; answer: string; typed: string; lastUs: number;
+    root?: HTMLElement | null; pending?: Carry;
+  } | undefined;
+
+  const unfinishedTrial = (): Carry | undefined => {
+    if (!observed.state || !trial?.typed || !trial.answer.startsWith(trial.typed)) return;
+    return { ...copyCarry(observed.state, trial.answer.slice(trial.typed.length)), lastUs: trial.lastUs, held: [] };
+  };
+
+  // Trial keys never reach the sim. Keep only the current token until the
+  // authoritative result distinguishes timeout from submission or Escape.
+  const trialKey = (panel: RealmKeyPanel, event: KeyboardEvent): void => {
+    const source = observed.trials?.realm;
+    if (!source || event.altKey || (event.repeat && event.key !== "Backspace")) {
+      panel.handleKey(event);
+      return;
+    }
+    const root = trial?.source === source ? trial.root : event.view?.document.querySelector<HTMLElement>(".ic-realm:not([hidden])");
+    const at = now();
+    panel.handleKey(event);
+    // A key can cause the timeout itself, or arrive while the result is
+    // queued. The view ignores it. Advance only the candidate suffix.
+    if (root?.dataset.submitted === "true") {
+      if (trial?.source === source && /^[a-z]$/i.test(event.key)) {
+        trial.pending ??= unfinishedTrial();
+        if (trial.pending) takeCarry(trial.pending, event.key.toLowerCase().charCodeAt(0) - 97, at);
+      }
+      return;
+    }
+    const index = panel.typedIndex ?? 0;
+    if (trial?.source !== source || trial.index !== index) {
+      // Only the view knows the authored passage, including its filler words.
+      const answer = source.kind === "scripture"
+        ? root?.querySelectorAll('[data-role="scripture-word"]')[index]?.textContent?.trim()
+        : observed.deck?.[source.wordIdx[index]!]?.text;
+      const advanced = index !== (trial?.source === source ? trial.index : 0);
+      trial = { source, index, answer: answer?.toLowerCase() ?? "", typed: "", lastUs: -1, root };
+      if (advanced) return;
+    }
+    if (event.key === "Backspace") trial.typed = trial.typed.slice(0, -1);
+    else if (event.key.length === 1) {
+      trial.typed += event.key.toLowerCase();
+      trial.lastUs = Math.round(at * 1000);
+    }
+  };
+
+  // Letters during a break never enter the log. Continue on a private copy
+  // through review/cards. Hand the remainder back before the next live letter.
+  const beginPanelTail = (betweenTicks: boolean): void => {
+    const { state, locked } = observed;
+    if (!panelTail && state) {
+      // checkWaves can end a wave one tick before sleepSeat removes its lock.
+      const rest = state.rest || (betweenTicks && locked?.typed ? locked.text.slice(locked.typed) : "");
+      if (rest || state.held.length) panelTail = copyCarry(state, rest);
+    }
+  };
+
+  const takePanelTail = (letter: string, betweenTicks = false): boolean => {
+    beginPanelTail(betweenTicks);
+    if (!panelTail) return false;
+    if (panelTail.rest && takeCarry(panelTail, letter.charCodeAt(0) - 97, now())) return true;
+    // Backspace belongs to the panel once it starts taking letters.
+    panelTail.held.length = 0;
+    return false;
+  };
+
+  const sendLetter = (letter: string): void => {
+    const receipt: CarryReceipt = {};
+    const command: RoutedKey = {
+      type: "key", seat, letter: letter.charCodeAt(0) - 97, ms: now(),
+      origin: quantizeOrigin(options.origin()), aim: options.aim?.() ?? null,
+      ...(panelTail ? { carryEnded: 1 } : {}),
+      ...(panelTail?.rest ? { carryResume: { rest: panelTail.rest, lastUs: panelTail.lastUs, limitUs: panelTail.limitUs } } : {}),
+    };
+    Object.defineProperty(command, carryReceipt, { value: receipt, configurable: true });
+    try {
+      sinks.command(command);
+    } finally {
+      delete command[carryReceipt];
+    }
+    observed = receipt;
+    panelTail = undefined;
+  };
 
   const setArrows = (mask: number): void => {
     if (mask === arrows) return;
@@ -220,12 +375,18 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       if (options.banQuyetLive?.() ?? false) sinks.command({ type: "ultimate", seat, origin: quantizeOrigin(options.origin()), aim: options.aim?.() ?? null });
       return true;
     }
-    if (action === "escape" && (options.locked?.() ?? false)) {
-      sinks.command({ type: "release", seat });
-      return true;
+    if (action === "escape") {
+      // Soul words keep their lock during breaks. Escape must still reach pause.
+      const live = options.banQuyetLive?.();
+      const locked = (options.locked?.() && (!options.souls?.() || live)) || (live && options.goldenLocked?.());
+      if (locked || (live && (observed.state?.rest || observed.state?.held.length))) {
+        sinks.command({ type: "release", seat });
+        panelTail = undefined;
+      }
+      if (locked) return true;
     }
     if (action === "backspace") {
-      sinks.command({ type: "backspace", seat });
+      sinks.command({ type: "backspace", seat, ...(observed.state ? { ms: now() } : {}) });
       return true;
     }
     const item = ITEMS[action];
@@ -235,6 +396,7 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
     }
     if (action === "enter") {
       const command = options.enterCommand?.() ?? null;
+      if (command === "handled") return true;
       if (command) {
         sinks.command(command);
         return true;
@@ -250,27 +412,99 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (options.ownsKey?.(event) === false) return;
+    if (event.defaultPrevented || editingText(event) || options.ownsKey?.(event) === false) return;
+    if (composing) {
+      if (vietnameseInputSign(event)) lastImeMs = now();
+      else composing = composingNow();
+    }
     if (event.ctrlKey || event.metaKey) return; // browser and OS shortcuts
-    if (isComposingKey(event)) {
+    if (composing || vietnameseInputSign(event)) {
       options.onImeSign?.();
       return;
     }
+    // A repeat on a letter-bearing punctuation key must not become its
+    // physical binding (Dvorak/AZERTY), wake a veil or reach a raw trial.
+    if (event.repeat && /^[a-z]$/i.test(event.key)) return;
     const letter = typedLetter(event);
-    const bound = letter === null && !event.altKey ? (bindings.get(event.code) ?? null) : null;
+    // The soul pouch owns plain 6. Preserve the unmodified test key on the Classic bar.
+    if (import.meta.env.DEV && event.code === "Digit6" && !event.altKey && (options.souls?.() ? event.shiftKey : !event.shiftKey) &&
+        options.testSkill?.() === "nhu-lai" && !openPanel() && options.banQuyetLive?.()) {
+      event.preventDefault();
+      if (options.intercept?.(event, null, null)) { stats.swallowed++; return; }
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "test-cast", seat });
+      }
+      return;
+    }
+    const inSouls = letter === null && options.souls?.() && !openPanel();
+    const legacy = bindings.get(event.code);
+    const legacyCombat = legacy !== undefined && (ITEMS[legacy] !== undefined || legacy === "ultimate");
+    if (inSouls && (soulKeys?.has(event.code) || legacyCombat) && !options.banQuyetLive?.()) {
+      event.preventDefault();
+      stats.swallowed++;
+      return;
+    }
+    const soul = inSouls && !event.altKey && !event.shiftKey ? soulKeys?.get(event.code) : undefined;
+    let bound = letter === null && !event.altKey && !(inSouls && legacyCombat) ? legacy ?? null : null;
+    if (typeof soul === "string") bound = soul;
     // Đan, phù keys take no modifier (canon §5.1).
     const action = bound !== null && ITEMS[bound] !== undefined && event.shiftKey ? null : bound;
-    if (letter === null && action === null && vietnameseInputSign(event)) options.onImeSign?.();
+    if (trial && trial.source !== observed.trials?.realm) {
+      const result = trial.source.results[seat];
+      if (result?.timedOut && !result.quit) panelTail = trial.pending ?? unfinishedTrial() ?? panelTail;
+      trial = undefined;
+    }
+    if (action === "escape" && !event.repeat && observed.state && (panelTail || observed.state.rest || observed.state.held.length)) {
+      panelTail = { ...copyCarry(observed.state, ""), held: [] };
+    }
+    // Results can intercept a letter to skip the reveal before any panel
+    // receives it. The last live tick may never be followed by sleepSeat.
+    if (letter && observed.state && !options.banQuyetLive?.() && takePanelTail(letter, true)) {
+      event.preventDefault();
+      stats.swallowed += 1;
+      return;
+    }
+    if (inSouls && event.code === "Space" && !event.altKey && options.goldenGrace?.()) {
+      event.preventDefault();
+      stats.swallowed++;
+      return;
+    }
     if (options.intercept?.(event, action, letter)) {
       stats.swallowed += 1;
       event.preventDefault();
       return;
     }
+    if (inSouls && event.code === "Space" && !event.altKey && options.goldenLocked?.()) {
+      event.preventDefault();
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "golden-space", seat, ms: now() });
+      }
+      return;
+    }
+    if (typeof soul === "number") {
+      event.preventDefault();
+      if (!event.repeat) {
+        stats.actions++;
+        sinks.command({ type: "soul-cast", seat, slot: soul, origin: quantizeOrigin(options.origin()), aim: options.aim?.() ?? null });
+      }
+      return;
+    }
     const realm = options.realm?.();
+    // Trials take raw events before dispatch. Route pending edits first for all panels.
+    if (action === "backspace" && observed.state && (panelTail || realm?.isOpen || openPanel())) {
+      beginPanelTail(!!realm?.isOpen || !options.banQuyetLive?.());
+      if (panelTail && backCarry(panelTail, now())) {
+        event.preventDefault();
+        stats.swallowed += 1;
+        return;
+      }
+    }
     if (realm?.isOpen) {
       setArrows(0);
       event.preventDefault();
-      realm.handleKey(event);
+      if (letter === null || !takePanelTail(letter, true)) trialKey(realm, event);
       stats.swallowed += 1;
       return;
     }
@@ -278,23 +512,23 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       event.preventDefault();
       stats.lastLetterAt = event.timeStamp;
       const panel = openPanel();
-      if (panel) {
+      const live = !panel && (options.banQuyetLive?.() ?? false);
+      if (panel && takePanelTail(letter)) {
+        stats.swallowed += 1;
+      } else if (panel) {
         stats.letters += 1;
         panel.handleLetter(letter);
-      } else if (options.banQuyetLive?.() ?? false) {
+      } else if (live) {
         stats.letters += 1;
-        sinks.command({
-          type: "key",
-          seat,
-          letter: letter.charCodeAt(0) - 97,
-          ms: now(),
-          origin: quantizeOrigin(options.origin()),
-          aim: options.aim?.() ?? null,
-        });
+        sendLetter(letter);
       } else stats.droppedLetters += 1;
       return;
     }
-    if (action === null) return;
+    if (action === null) {
+      // An unbound Enter can still click the focused button by browser default.
+      if (event.key === "Enter" && !event.altKey && openPanel()) event.preventDefault();
+      return;
+    }
     // Arrows, Enter, Backspace, `, digits: the page never sees them (scrolling, focus).
     event.preventDefault();
     if (event.repeat && !REPEATING.has(action)) return;
@@ -304,14 +538,19 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   };
 
   const onKeyUp = (event: KeyboardEvent): void => {
-    if (options.ownsKey?.(event) === false) return;
+    // A control that gained focus since keydown cannot inherit a held arrow.
     const action = bindings.get(event.code);
     const bit = action === undefined ? undefined : ARROWS[action];
     if (bit !== undefined && (arrows & bit) !== 0) setArrows(arrows & ~bit);
   };
 
   // A lost focus never leaves the player walking.
-  const onBlur = (): void => setArrows(0);
+  const onCompositionStart = (): void => { composing = true; lastImeMs = now(); };
+  const onCompositionEnd = (): void => { composing = false; };
+  const onBlur = (): void => { composing = false; setArrows(0); };
+  const onVisibility = (event: Event): void => {
+    if ((event.target as Document | null)?.visibilityState === "hidden") onBlur();
+  };
 
   const pointer = options.pointer;
   const onContextMenu = (event: MouseEvent): void => event.preventDefault();
@@ -330,11 +569,16 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
   target.addEventListener("keydown", onKeyDown, { capture: true });
   target.addEventListener("keyup", onKeyUp, { capture: true });
   target.addEventListener("blur", onBlur);
+  target.addEventListener("visibilitychange", onVisibility, { capture: true });
+  target.addEventListener("compositionstart", onCompositionStart, { capture: true });
+  target.addEventListener("compositionupdate", onCompositionStart, { capture: true });
+  target.addEventListener("compositionend", onCompositionEnd, { capture: true });
   pointer?.element.addEventListener("contextmenu", onContextMenu);
   pointer?.element.addEventListener("mousedown", onMouseDown);
   return {
     handlers,
     stats,
+    get composing() { return composingNow(); },
     get arrows() {
       return arrows;
     },
@@ -344,6 +588,10 @@ export function createInputRouter(target: Window, sinks: { readonly command: Com
       target.removeEventListener("keydown", onKeyDown, { capture: true });
       target.removeEventListener("keyup", onKeyUp, { capture: true });
       target.removeEventListener("blur", onBlur);
+      target.removeEventListener("visibilitychange", onVisibility, { capture: true });
+      target.removeEventListener("compositionstart", onCompositionStart, { capture: true });
+      target.removeEventListener("compositionupdate", onCompositionStart, { capture: true });
+      target.removeEventListener("compositionend", onCompositionEnd, { capture: true });
       pointer?.element.removeEventListener("contextmenu", onContextMenu);
       pointer?.element.removeEventListener("mousedown", onMouseDown);
     },

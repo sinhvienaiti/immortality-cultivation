@@ -197,6 +197,15 @@ describe("Frost rain runtime xa4",()=>{
    f.prepare([0]);await f.ready();expect(compile).toHaveBeenCalledTimes(1);expect(render).not.toHaveBeenCalled();expect(active).toBe(null);
   }finally{f.dispose();buffer.dispose();}
  });
+ it("does not restore an old camera callback when two views leave in attachment order",()=>{
+  const r=renderer(),scene=r.stage.scene,before=scene.onBeforeRender,after=scene.onAfterRender;
+  const a=new FrostLance(r),b=new FrostLance(r);
+  for(const f of [a,b]){
+   f.onEvent(charge(),world(0));f.update(world(blocks[0]!.impactTick+2),0,0);
+  }
+  a.dispose();b.dispose();
+  expect(scene.onBeforeRender).toBe(before);expect(scene.onAfterRender).toBe(after);
+ });
  it("claude r5: locks a frozen foe in solid crystals and punches the camera only for the render on each hit",async()=>{
   const r=renderer(),g=new THREE.Group(),p=createFrostRain(r,g);
   const f=new FrostLance(r),cam=r.camera,scene=r.stage.scene;

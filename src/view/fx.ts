@@ -2,11 +2,12 @@
  * Effects wiring (canon §12.1, §20.2–20.3, §21.1; PB-36): events go to Lane
  * 1's hit sparks, damage numbers, ink smoke and sword pool. This file never
  * re-implements them; it picks what, where and how many:
- * - `hit` → a spark at the beast's drawn centre and a damage number (merged
- *   per target by Lane 1; style by grade and source) when the tier's row has
- *   one;
+ * - `hit` → contact and one damage stream per (release, beast serial).
  * - `death` → ink smoke sized by the death tier; the sweep counter;
- * - `skill-fx` → swords from the one shared pool of the tier (TT_BUDGETS
+ * - the skills of the four slots draw themselves: skills/skill-views.ts holds
+ *   one row per skill, this file loops over the rows of the equipped ones and
+ *   lends them its shake, hit stop and shared stage (skill-stage.ts);
+ * - other `skill-fx` → swords from the one shared pool of the tier (TT_BUDGETS
  *   swords 150 / 300 / 500, canon §20.2): Phi Kiếm 1, each Ngự Kiếm sword 1,
  *   Nhất Tuyến Xuyên Vân a volley along its line plus a ground streak, Lạc
  *   Kiếm Trận a volley into its zone, Thiên Hà Kiếm Vũ the tier's whole pool
@@ -25,42 +26,42 @@
  * Owner: Lane 6.
  */
 import * as THREE from "three";
-import type { FrameInfo, Presenter } from "../app/contracts";
+import type { FrameInfo, Presenter, Projector } from "../app/contracts";
 import { SCHOOL_KIEM } from "../content/data/school-kiem";
 import { TT_BUDGETS } from "../content/rules";
-import type { Quality, SimEvent, World } from "../content/types";
+import { wantedSkills } from "../app/battle-skills";
+import type { Quality, SimEvent, SkillId, World } from "../content/types";
+import { CAST_COST } from "./dynamic-resolution";
 import { HitStop } from "../kit/feedback/hitstop";
-import { STYLE } from "../kit/feedback/numbers";
+import { DamageCompiler } from "./damage-compile";
+import { Kind } from "./damage-numbers";
+export { numberStyle } from "./damage-compile";
 import type { FeedbackProfile } from "../kit/feedback/profiles";
 import { tier as tierRow } from "../kit/feedback/tiers";
 import { Trauma } from "../kit/feedback/trauma";
-import { DEATH_S, DEATH_REDUCED_S } from "./actors";
 import { uToM } from "../sim/fixed";
 import type { BeastAnchor, Point3 } from "./actors";
 import { IC_FEEDBACK_PROFILE, reducedProfile } from "./feedback-profile";
 import type { SwordFxBridge } from "./skills/sword-fx-bridge";
-import type { IceMeteorV13Skill } from "./skills/ice-meteor-v13";
+import { SkillCamera, foeBearing, type ShotFrame } from "./skill-camera";
 import { CameraPunch } from "./camera-punch";
 import { LabShake } from "./lab-shake";
-import { reducedVfx } from "./reduced-motion";
-import { StillMindCool } from "./skills/still-mind-cool";
-import { FROST_LANCE } from "../content/data/frost-lance";
+import { createSkillStage, type SkillStage } from "./skill-stage";
+import { hitSkill, SKILL_VIEWS, type SkillFx, type SkillViewHost } from "./skills/skill-views";
 import type { HeroFormationView } from "./skills/hero-formation-view";
-import type { CloudpiercerV3 } from "./skills/cloudpiercer-v3";
-import type { SwordArrayV3 } from "./skills/sword-array-v3";
-import type { SwordGuardR16 } from "./skills/sword-guard-r16";
-import type { CrescentBarrageW1, CrescentW1Host } from "./skills/crescent-barrage-w1";
-import { warmTextures } from "./warm-textures";
+import type { CrescentBarrageW1 } from "./skills/crescent-barrage-w1";
+import { warmSkill, warmSkillBehind } from "./prewarm";
+import { queueGpuWarmup, warmTextures } from "./warm-textures";
+import { uploadAllBehind } from "./upload-behind";
 import { createLineVolleyFx } from "./line-volley-fx";
 import { createDamageNumbers, createHitFx, createInkSmoke, type DamageNumbers, type HitFx, type InkSmoke } from "./hitfx";
-import type { Renderer3D } from "./renderer";
+import { hiddenPx, projectPoint, type Renderer3D } from "./renderer";
 import { createSwords, LINE_SWORD, type SwordOptions, type SwordPool } from "./swords";
 import { SWORD_COMPONENTS } from "./skills/sword-components-flag";
 
 
 /** Lane 1's factories (view/hitfx.ts, view/swords.ts); tests and the preview pass their own. */
 export interface FxDeps {
-  readonly swordNumbers?: Pick<SwordFxBridge, "number">;
   hitFx(renderer: Renderer3D): HitFx;
   damageNumbers(renderer: Renderer3D, capacity: number): DamageNumbers;
   inkSmoke(renderer: Renderer3D): InkSmoke;
@@ -117,17 +118,6 @@ export function swordsFor(stage: Extract<SimEvent, { type: "skill-fx" }>["stage"
   }
 }
 
-/** The damage number's style (kit STYLE): Chớp and Hoàn hảo words, zone and mechanism ticks, T4+ blows. */
-export function numberStyle(event: Pick<Extract<SimEvent, { type: "hit" }>, "grade" | "source" | "tier">): number {
-  if (event.grade === "flash" || event.grade === "perfect") return STYLE.perfect;
-  if (event.source === "slot4" || event.source === "mechanism") return STYLE.tick;
-  if (event.tier >= 4) return STYLE.crit;
-  return STYLE.normal;
-}
-
-/** DamageNumbers.show with Lane 1b's optional style (the 1a stub took six arguments). */
-type ShowNumber = (target: number, amount: number, x: number, y: number, z: number, tier: number, style?: number) => void;
-
 /** Ground streak of Xuyên Vân: width from the school data (canon §12.1: 14 × 1.2 m), metres. */
 function streakWidth(): number {
   for (const skill of SCHOOL_KIEM) if (skill.effect.kind === "line") return skill.effect.widthMm / 1000;
@@ -162,12 +152,28 @@ export interface FxView extends Presenter {
   clear(won?: boolean): void;
   /** The match is won and this view is no longer framed, but an ice rain's aftermath is still on screen. */
   readonly playingOut: boolean;
+  /** Includes the last visible frame of a cast and any staggered echoes. */
+  readonly castCost: number;
   /**
    * One frame of that aftermath, on real time: the sim's clock has stopped. `events`: the frame's batch. The app ends the
    * match before it hands events out, so a finishing blow that wins it is felt (shake, zoom) from here.
    */
   playOut(world: World, info: FrameInfo, events?: readonly SimEvent[]): void;
-  preload?(world: World): Promise<void>;
+  preload?(world: World, preview?: boolean): Promise<void>;
+  /** Lets a skill on stage move the camera; call it right after the renderer has placed it for this frame. */
+  readonly skillCamera: SkillCamera;
+  frameCamera(camera: THREE.PerspectiveCamera, world: World, alpha: number, frame?: ShotFrame): void;
+  /** Legacy shots keep edge arrows at play bearings. New paths use the camera on screen. */
+  readonly playProject: Projector;
+  /**
+   * Disposes the views of skills nobody holds any more (the player changed the set in prep). False: one is still on
+   * screen, ask again. No view keeps a light in the scene (skill-lamps.ts), so dropping one relinks nothing.
+   */
+  releaseUnused(world: World): boolean;
+  /** What the skill views share: world light, lamps, refraction. */
+  readonly skillStage: SkillStage;
+  /** The view of a skill this match has loaded or is loading. */
+  skillFx(id: SkillId): SkillFx | null;
   readonly hitStop: HitStop;
   readonly trauma: Trauma;
   readonly swords: SwordPool;
@@ -184,7 +190,9 @@ export interface FxOptions {
   readonly deps?: Partial<FxDeps>;
   /** This machine's seat: an ally's swords take ALLY_SHARE of the pool (default 0). */
   readonly seat?: number;
-  readonly damageNumbers?: () => boolean;
+  readonly damageNumbers?: () => import("../app/storage").SettingsV1["damageNumbers"];
+  readonly numberScale?: () => number;
+  readonly numberWords?: () => import("./damage-numbers").WordLayout | null;
   readonly reduced?: () => boolean;
   /** Where a beast is drawn (actors view): sparks and numbers land on its body, flyers included. */
   readonly locate?: (slot: number, serial: number, anchor: BeastAnchor, out: Point3) => boolean;
@@ -207,9 +215,9 @@ interface Streak {
 const ZONE_POOL = 4;
 const STREAK_POOL = 4;
 const STREAK_S = 0.35;
+/** Loads of one skill view before the match goes on without its picture. */
+const VIEW_TRIES = 5;
 const OURS = "#e6eef8";
-/** Crescent Barrage's travelling light (the lab's). */
-const CRESCENT_LIGHT = "#cfe6ff";
 
 export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView {
   const deps: FxDeps = { ...LANE1_FX, ...options.deps };
@@ -219,7 +227,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
   const budget = TT_BUDGETS[quality];
   const missing: string[] = [];
   const hitFx = lane1("createHitFx", () => deps.hitFx(renderer), NULL_HIT, missing);
-  const numbers = lane1("createDamageNumbers", () => deps.damageNumbers(renderer, budget.numbers), NULL_NUMBERS, missing);
+  const numbers = lane1("createDamageNumbers", () => deps.damageNumbers(renderer, 64), NULL_NUMBERS, missing);
   const smoke = lane1("createInkSmoke", () => deps.inkSmoke(renderer), NULL_SMOKE, missing);
   const swords = lane1("createSwords", () => deps.swords(renderer, budget.swords, { hideFlat: typeof document !== "undefined" }), nullSwords(budget.swords), missing);
   const stopFull = new HitStop(profile);
@@ -238,21 +246,26 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     if (tier > pendingTier) pendingTier = tier;
   };
   const seat = options.seat ?? 0;
-  const show = numbers.show.bind(numbers) as ShowNumber;
+  const damage = new DamageCompiler(numbers);
+  const mode = () => options.damageNumbers?.() ?? "full";
+  const syncNumbers = () => numbers.configure?.(mode(), reduced(), options.numberScale?.() ?? 1, options.numberWords);
   /** Per seat: the last ultimate beat (0–2) and its wall time, so the 3 volleys add up to the tier's swords. */
   const ultimateBeat: number[] = [];
   const ultimateAt: number[] = [];
   let nowMs = 0;
   let pendingKills = 0;
-  const crescentHitSerials = new Int32Array(256).fill(-1);
-  /** Foes last hit by the ice rain: only its finishing blow (its own slam) may stop the world or shake it. */
-  const frostHitSerials = new Int32Array(256).fill(-1);
-  /** One number per ice blow, not one per foe (90 foes under the finishing blow): each front's damage adds up and shows once it has passed; only the finishing blow wears the grade's word. */
-  interface IceBlow { readonly key: number; readonly at: number; readonly x: number; readonly z: number; sum: number; tier: number; style: number }
-  const iceBlows: IceBlow[] = [];
-  let iceHit: { serial: number; amount: number; tier: number; style: number } | null = null;
-  const iceKey = (castId: number, k: number): number => 1_000_000 + castId * 64 + k;
+  /** Foes last hit by a skill whose kills leave no ink smoke and stop nothing (crescents: the sweep has its own). */
+  const cleanHitSerials = new Int32Array(256).fill(-1);
+  /** Foes last hit by a skill that alone stops or shakes the world (the ice rain's finishing blow). */
+  const ownHitSerials = new Int32Array(256).fill(-1);
   let shaken = false;
+  /** The camera as the renderer set it this frame, before a skill moved it. */
+  const playCamera = new THREE.PerspectiveCamera(), projected = new THREE.Vector3();
+  let lowered = false;
+  const skillCamera = new SkillCamera(renderer.camera, seat, reduced);
+  let legacy: "nhu-lai" | "van-kiem" | "thien-ha-tinh-ha" | null = null;
+  let shotWidth = 0, bossSerial = -1, bossPhase = false;
+  let skipVan = false;
 
   // Our zones (Lạc Kiếm Trận) and Xuyên Vân streaks: pale steel, never the enemy's red.
   const group = new THREE.Group();
@@ -313,15 +326,16 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     return swordLoading ??= import("./skills/sword-fx-bridge").then(async ({ SwordFxBridge }) => {
       if (disposed) return;
       swordBridge = new SwordFxBridge(renderer, { seat, reduced, locate: options.locate,
-        shake: amount => trauma.add(amount), jolt: amount => jolt.add(amount), hitStop: ms => { if (ms > 0) blow(ms >= 80 ? 5 : ms >= 65 ? 3 : 1); } });
+        shake: amount => trauma.add(amount), jolt: amount => jolt.add(amount), dim: stage.dim, hitStop: ms => { if (ms > 0) blow(ms >= 80 ? 5 : ms >= 65 ? 3 : 1); } });
       await swordBridge.ready();
     });
   };
-  const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, { camera: renderer.camera, gl: renderer.stage.renderer, onSword: (...pose) => swordBridge?.lineSword(...pose) });
-  // Crescent Barrage (lab w1, owner 16/12): six sweeps on the sim's clock; the view never looks for foes.
-  let crescent: CrescentBarrageW1 | null = null;
-  let crescentHost: CrescentW1Host | null = null;
-  let crescentLoading: Promise<void> | null = null;
+  const lineFx = typeof document === "undefined" ? null : createLineVolleyFx(renderer.layers.fx, undefined, {
+    camera: renderer.camera,
+    // A DOM host may have no WebGL context when the sword finishes loading.
+    gl: renderer.stage.renderer instanceof THREE.WebGLRenderer ? renderer.stage.renderer : undefined,
+    onSword: (...pose) => swordBridge?.lineSword(...pose),
+  });
   let handBone: THREE.Object3D | undefined;
   const heroOf = (s: number, out: THREE.Vector3): THREE.Object3D | undefined => {
     const own = s === seat ? renderer.layers.actors?.getObjectByName("player") : undefined;
@@ -329,8 +343,15 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     else { const h = lastWorld?.heroes?.[s]; out.set(h ? uToM(h.x) : 0, 0, h ? uToM(h.z) : 0); }
     return own;
   };
-  const makeCrescentHost = (): CrescentW1Host => ({
-    layer: group, camera: renderer.camera, time: 0, reduced,
+  const stage = createSkillStage(renderer);
+  const punch = new CameraPunch(), labShake = new LabShake();
+  let punchReady = false;
+  /** What every skill view may use (skill-views.ts): the lab's calls on the game's feedback. */
+  let replacing = false;
+  const skillHost = (signal: AbortSignal, changed: boolean): SkillViewHost => ({
+    seat, skillCamera, layer: group, camera: renderer.camera, scene: renderer.scene, renderer: renderer.stage?.renderer, stage, reduced,
+    // The rigged body stands beside "player" (player-view.ts), which holds the rings and the capsule.
+    hero: (s) => s === seat ? renderer.layers.actors?.getObjectByName("hero-a3") : undefined,
     feet: (s, out) => { heroOf(s, out); },
     hand: (s, out) => {
       const hero = heroOf(s, out);
@@ -341,122 +362,88 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       if (!options.locate?.(ref.slot, ref.serial, "center", point)) return false;
       out.set(point.x, point.y, point.z); return true;
     },
-    light: (at, gain) => renderer.stage.flash(at, CRESCENT_LIGHT, gain),
+    hidden: (at, radius) => {
+      const { width, height } = renderer.stage.size, view = lowered ? playCamera : renderer.camera, bands = renderer.viewInsets ?? { top: 0, bottom: 0 };
+      return hiddenPx(view, width, height, bands, at, radius, projected);
+    },
+    light: (at, gain, colour) => renderer.stage.flash(at, colour, gain),
     slam: (s, ms, px) => {
       if (s !== seat || reduced()) return;
       if (ms > 0) pendingStop = Math.max(pendingStop, ms >= 70 ? 5 : 4);
       // trauma² × the jolt's range = the lab's px; a running shake is topped up, never summed into a bigger one.
       jolt.add(Math.max(0, Math.sqrt(Math.min(1, px / jolt.profile.trauma.maxPx)) - jolt.trauma));
     },
-    // Decode, upload and link in prep, so the first cast does not stall.
-    warm: async (object, textures) => {
+    stop: (ms) => {
+      if (reduced()) { if (ms >= 70) blow(5); }
+      else if (ms > 0) pendingStop = Math.max(pendingStop, ms >= 70 ? 5 : 4);
+    },
+    shake: (px, seconds, rollDeg = 0) => { if (!reduced()) labShake.shake(px, seconds, rollDeg); },
+    jolt: (px, seconds, rollDeg = 0) => { if (!reduced()) labShake.jolt(px, seconds, rollDeg); },
+    rumble: (px, seconds) => { if (!reduced()) labShake.rumble(px, seconds); },
+    punch: (share, seconds) => punch.hit(share, seconds),
+    darken: (strength, seconds) => swordBridge?.darkenWorld(strength, seconds),
+    holdDark: (level, desat = 0) => swordBridge?.holdWorldDark(level, desat),
+    uploadFilm: textures => {
       const gl = renderer.stage.renderer;
-      if (!gl?.compileAsync) return;
-      await warmTextures(gl, textures);
-      await gl.compileAsync(object, renderer.camera, renderer.stage.scene);
+      return queueGpuWarmup(gl, () => uploadAllBehind(gl, textures, undefined, signal));
+    },
+    // Decode, upload and link in prep, so the first cast does not stall.
+    warm: async (object, textures = [], pass) => {
+      const gl = renderer.stage.renderer;
+      if (signal.aborted || !gl?.compileAsync) return;
+      if (changed && gl instanceof THREE.WebGLRenderer) {
+        await queueGpuWarmup(gl, () => uploadAllBehind(gl, textures, undefined, signal));
+        if (!signal.aborted) await warmSkillBehind(renderer, object, pass ? [pass] : [], signal);
+        return;
+      }
+      if (textures.length) await warmTextures(gl, textures, undefined, signal);
+      if (!signal.aborted) await warmSkill(renderer, object, pass ? [pass] : [], signal);
     },
   });
-  const prepareCrescents = (world: World): Promise<void> | undefined => {
-    if (crescentLoading !== null) return crescentLoading;
-    if (typeof document === "undefined" || disposed || !world.seats?.some(s => s.loadout.slot4 === "nguyet-nhan-lien-hoan")) return;
-    return crescentLoading = import("./skills/crescent-barrage-w1").then(async ({ CrescentBarrageW1 }) => {
-      if (disposed) return;
-      crescentHost = makeCrescentHost();
-      crescent = new CrescentBarrageW1(crescentHost);
-      await crescent.ready;
-    }).catch(error => { crescent?.dispose(); crescent = null; crescentHost = null; crescentLoading = null; throw error; });
-  };
-  let cloudpiercer: CloudpiercerV3 | null = null;
-  let cleaveLoading: Promise<void> | null = null;
-  const prepareCleave = (): Promise<void> | undefined => {
-    if (cleaveLoading !== null) return cleaveLoading;
-    if (typeof document === "undefined" || typeof renderer.stage.renderer?.getContext !== "function" || disposed) return;
-    return cleaveLoading = import("./skills/cloudpiercer-v3").then(async ({ CloudpiercerV3 }) => {
-      if (disposed) return;
-      cloudpiercer = new CloudpiercerV3({ ...makeCrescentHost(), light: (at, gain) => renderer.stage.flash(at, "#fff9f1", gain) });
-      await cloudpiercer.ready;
-    }).catch(error => { cloudpiercer?.dispose(); cloudpiercer = null; cleaveLoading = null; throw error; });
-  };
-  let swordArray: SwordArrayV3 | null = null;
-  let arrayLoading: Promise<void> | null = null;
-  const prepareArray = (world: World): Promise<void> | undefined => {
-    if (arrayLoading !== null) return arrayLoading;
-    if (typeof document === "undefined" || typeof renderer.stage.renderer?.getContext !== "function" || disposed) return;
-    if (!world.talismans && !world.seats?.some(s => (s.loadout.slot4 ?? "lac-kiem-tran") === "lac-kiem-tran")) return;
-    return arrayLoading = import("./skills/sword-array-v3").then(async ({ SwordArrayV3 }) => {
-      if (disposed) return;
-      swordArray = new SwordArrayV3({ ...makeCrescentHost(), light: (at, gain) => renderer.stage.flash(at, "#fbfcff", gain) });
-      await swordArray.ready;
-    }).catch(error => { swordArray?.dispose(); swordArray = null; arrayLoading = null; throw error; });
-  };
-  // Sword Ward r16 (lab, owner 13/12; in game 20/12): three orbiting swords stab on the sim's ticks; the view never looks for foes.
-  let guard: SwordGuardR16 | null = null;
-  let guardLoading: Promise<void> | null = null;
-  const prepareGuard = (world: World): Promise<void> | undefined => {
-    if (guardLoading !== null) return guardLoading;
-    if (typeof document === "undefined" || typeof renderer.stage.renderer?.getContext !== "function" || disposed) return;
-    if (!world.talismans && !world.seats?.some(s => (s.loadout.guard ?? "ward") === "ward")) return;
-    return guardLoading = import("./skills/sword-guard-r16").then(async ({ SwordGuardR16 }) => {
-      if (disposed) return;
-      guard = new SwordGuardR16({ ...makeCrescentHost(), light: (at, gain) => renderer.stage.flash(at, "#fffaf5", gain) });
-      await guard.ready;
-    }).catch(error => { guard?.dispose(); guard = null; guardLoading = null; throw error; });
-  };
-  // Ice Meteor Rain v13 (lab, owner 22/12): the sim picks every strike and victim, the view draws the lab's picture.
-  // The five-fall rain it replaces (skills/frost-lance.ts) is no longer wired; its lab and tests keep it.
-  let frost: IceMeteorV13Skill | null = null;
-  let frostLoading: Promise<void> | null = null;
-  const punch = new CameraPunch(), stillMind = new StillMindCool(), frostShake = new LabShake();
-  /** Absolute tick of the last ice cast (−1: none), for the Still Mind pad. */
-  let frostCastTick = -1;
-  const frostHand = (s: number, out: THREE.Vector3): void => { frostHost.hand(s, out); };
-  const frostHost = makeCrescentHost();
-  const prepareFrost = (world: World): Promise<void> | undefined => {
-    if (frostLoading !== null) return frostLoading;
-    if (typeof document === "undefined" || disposed || !world.seats?.some(s => s.loadout.slot4 === "frost-lance")) return;
-    return frostLoading = import("./skills/ice-meteor-v13").then(async ({ IceMeteorV13Skill }) => {
-      if (disposed) return;
-      frost = new IceMeteorV13Skill({
-        layer: group,
-        hand: out => frostHand(seat, out),
-        // `ms` is a hit stop, never a shake's length: only the finishing blow asks for one (70 ms; 30 ms with reduced motion).
-        // The shake keeps the lab's own lengths, so it never goes through the jolt the other skills share.
-        slam: (ms, px, seconds = 0, rollDeg = 0) => {
-          if (!reducedVfx("iceMeteor", reduced()).screenShake) { if (ms >= 70) blow(5); return; }
-          if (ms > 0) pendingStop = Math.max(pendingStop, ms >= 70 ? 5 : 4);
-          if (px > 0) frostShake.shake(px, seconds, rollDeg);
-        },
-        rumble: (px, seconds) => { if (reducedVfx("iceMeteor", reduced()).screenShake) frostShake.rumble(px, seconds); },
-        punch: (share, seconds) => punch.hit(share, seconds),
-        darken: (strength, seconds) => swordBridge?.darkenWorld(strength, seconds),
-        warm: (object, textures) => frostHost.warm?.(object, textures ?? []),
+  const views = new Map<SkillId, { readonly fx: SkillFx; readonly controller: AbortController; readonly ready: Promise<void> }>();
+  /** Views whose files did not load: how often, and when the next try is due (ms). */
+  const failed = new Map<SkillId, { tries: number; at: number }>();
+  /** Starts the views that are missing. onEvents asks every frame, so a failed one waits 1, 2, 4 … s; the fifth failure is the last until a `preload`. */
+  const prepareSkills = (world: World, preview = false): void => {
+    if (typeof document === "undefined" || disposed) return;
+    for (const id of wantedSkills(world, preview)) {
+      const row = SKILL_VIEWS[id];
+      const wait = failed.get(id);
+      if (wait !== undefined && (wait.tries >= VIEW_TRIES || performance.now() < wait.at)) continue;
+      if (views.has(id) || row === undefined || (!row.anyHost && typeof renderer.stage.renderer?.getContext !== "function")) continue;
+      if (!punchReady && renderer.scene && renderer.camera) { punchReady = true; punch.attach(renderer.scene, renderer.camera); }
+      const controller = new AbortController();
+      const fx = row.create(skillHost(controller.signal, replacing));
+      const ready = fx.ready.then(() => { if (!controller.signal.aborted) failed.delete(id); }, (error: unknown) => {
+        if (controller.signal.aborted) return;
+        const tries = (failed.get(id)?.tries ?? 0) + 1;
+        failed.set(id, { tries, at: performance.now() + 1000 * 2 ** (tries - 1) });
+        controller.abort(); fx.dispose(); if (views.get(id)?.fx === fx) views.delete(id); throw error;
       });
-      frost.setReduced(reduced());
-      if (renderer.scene && renderer.camera) punch.attach(renderer.scene, renderer.camera);
-      await frost.ready;
-    }).catch(error => { frost?.dispose(); frost = null; frostLoading = null; throw error; });
+      ready.catch((error: unknown) => console.warn(id + " preload failed", error));
+      views.set(id, { fx, controller, ready });
+    }
   };
-  const frostLive = (): boolean => (frost?.live ?? 0) > 0;
-  /** `won`: a cast whose finishing blow has landed plays on (its zoom and the world's dimming with it). */
-  const clearFrost = (won: boolean): void => {
-    frost?.clear(won);
-    if (won && frostLive()) return;
-    punch.clear(); frostShake.clear(); stillMind.clear(); frostCastTick = -1;
+  const preloadSkills = async (world: World, preview = false): Promise<void> => {
+    prepareSkills(world, preview);
+    // A failed slot must not unlock Enter while another equipped view is still loading.
+    const loads = await Promise.allSettled([...views.values()].map(view => view.ready));
+    for (const load of loads) if (load.status === "rejected") throw load.reason;
   };
-  /** The picture on the sim's clock; `dt` (s) drives it only after a victory, when that clock stands still. */
-  const frameFrost = (world: World, info: FrameInfo, dt: number): void => {
-    if (frost === null) return;
-    frost.setReduced(reduced());
-    frost.update(world.tick, info.alpha, renderer.camera, dt);
-    punch.update(info.dt);
-    // The gold pad steps back from the first typed key until the aftermath's last 40 ticks (skills/frost-lance.ts's curve).
-    const end = FROST_LANCE.effect.endTick, age = frostCastTick < 0 ? Infinity : world.tick + info.alpha - frostCastTick, u = Math.min(1, Math.max(0, (age - end + 40) / 40));
-    const typing = world.words?.live?.some(w => w.slot === 4 && w.seat === seat && w.state === "typing") === true && world.seats?.[seat]?.loadout.slot4 === "frost-lance";
-    stillMind.update(renderer.scene, typing ? 1 : 1 - u * u * (3 - 2 * u), info.dt);
-  };
+  /** A won match with a landed blow still on screen (the ice rain, the great sword). */
+  const playing = (): boolean => { for (const { fx } of views.values()) if (fx.playOut !== undefined && fx.live) return true; return false; };
   let lastWorld: World | null = null;
   let lastTick = -1;
-  const clearCrescents = (keepDark = false): void => { swordBridge?.clear(keepDark); cloudpiercer?.clear(); swordArray?.clear(); guard?.clear(); crescent?.clear(); pendingStop = -1; crescentHitSerials.fill(-1); frostHitSerials.fill(-1); iceBlows.length = 0; iceHit = null; };
+  /** `won`: a cast whose last blow has landed plays on, its zoom and the world's dimming with it. */
+  const clearSkills = (won: boolean): void => {
+    skillCamera.cancel();
+    for (const { fx } of views.values()) fx.clear(won);
+    const keep = won && playing();
+    swordBridge?.clear(keep);
+    if (!keep) { stage.dim.clear(); stage.lamps.clear(); punch.clear(); labShake.clear(); }
+    stage.refract.frame();
+    pendingStop = -1; cleanHitSerials.fill(-1); ownHitSerials.fill(-1); damage.reset(); numbers.clear?.();
+  };
   const volley = (count: number, x: number, z: number, toX: number, toZ: number, flat = false, radiusM?: number, fxKind = 0): void => {
     if (count <= 0) return;
     swordStats.asked += count;
@@ -481,11 +468,11 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     trauma.update(dt, size.height);
     jolt.reduced = trauma.reduced;
     jolt.update(dt, size.height);
-    if (trauma.reduced) frostShake.clear();
-    frostShake.update(dt, size.height);
-    const ox = Math.round(trauma.offsetX + jolt.offsetX + frostShake.offsetX);
-    const oy = Math.round(trauma.offsetY + jolt.offsetY + frostShake.offsetY);
-    const roll = jolt.roll * 1.5 + frostShake.roll;
+    if (trauma.reduced) labShake.clear();
+    labShake.update(dt, size.height);
+    const ox = Math.round(trauma.offsetX + jolt.offsetX + labShake.offsetX);
+    const oy = Math.round(trauma.offsetY + jolt.offsetY + labShake.offsetY);
+    const roll = jolt.roll * 1.5 + labShake.roll;
     const shaking = (options.shake ?? true) && (ox !== 0 || oy !== 0 || Math.abs(roll) > 1e-4);
     if (!shaking && !shaken) return;
     if (camera === undefined) return;
@@ -504,11 +491,14 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       }
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     }
+    if (skillCamera.showing) skillCamera.saveProjection();
     shaken = shaking;
   };
 
+  const crescent = (): CrescentBarrageW1 | null => (views.get("nguyet-nhan-lien-hoan")?.fx.inner as CrescentBarrageW1 | null | undefined) ?? null;
+
   const resetLive = (won = false): void => {
-      clearFrost(won); clearCrescents(won && frostLive()); heroFormations?.clear();
+      clearSkills(won); heroFormations?.clear();
       hitFx.clear?.(); numbers.clear?.(); smoke.clear?.(); swords.clear?.();
       for (const mark of zones) { mark.active = false; mark.mesh.visible = false; }
       for (const item of streaks) { item.life = 0; item.mesh.visible = false; }
@@ -529,30 +519,92 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         screenFx: bridge?.screenFx ?? empty, swordFxBridge: bridge?.swordFxBridge ?? empty,
         elementStage: bridge?.elementStage ?? empty,
         flipbook: bridge?.flipbook ?? empty,
-        crescent: { live: crescent?.live ?? 0, capacity: crescent?.capacity ?? 0, kind: crescent === null ? "absent" : "pool" },
+        crescent: { live: crescent()?.live ?? 0, capacity: crescent()?.capacity ?? 0, kind: crescent() === null ? "absent" : "pool" },
         formation: { live: formations.filter(o => o.visible).length, capacity: formations.length, kind: "pool" },
       };
     },
     clear(won = false): void { resetLive(won); },
-    get playingOut() { return frostLive(); },
+    get playingOut() { return playing(); },
+    get castCost() {
+      let total = 0;
+      for (const [id, { fx }] of views) if (fx.live) total += CAST_COST[id] ?? 1;
+      return total;
+    },
     playOut(world, info, events = []): void {
-      if (!frostLive()) return;
-      for (const event of events) {
-        if (event.type !== "skill-fx" || event.seat !== seat || event.frost?.stage !== "frost-impact") continue;
-        if (event.tick - event.frost.castTick === FROST_LANCE.effect.finishTick) frost?.impact(event.frost);
-      }
+      if (!playing()) return;
+      for (const { fx } of views.values()) if (fx.live) { fx.setReduced(reduced()); fx.playOut?.(world, info, events); }
+      punch.update(info.dt);
       // The world already runs on real time: a hit stop asked now would only wait for the next match.
       pendingTier = pendingStop = -1;
-      frameFrost(world, info, info.dt);
-      if (frostLive()) swordBridge?.fadeWorld(info.dt);
-      else { swordBridge?.clear(); punch.clear(); frostShake.clear(); stillMind.clear(); }
+      if (playing()) swordBridge?.fadeWorld(info.dt);
+      else { swordBridge?.clear(); stage.dim.clear(); stage.lamps.clear(); punch.clear(); labShake.clear(); }
+      stage.frame();
       applyShake(info.dt);
     },
-    async preload(world): Promise<void> {
+    skillCamera,
+    frameCamera(camera, world, alpha, frame): void {
+      skillCamera.restore();
+      // Only the fields read by hiddenPx/projectPoint and the legacy ownership check. Camera.copy clones userData.
+      playCamera.position.copy(camera.position);
+      playCamera.quaternion.copy(camera.quaternion);
+      playCamera.matrixWorldInverse.copy(camera.matrixWorldInverse);
+      playCamera.projectionMatrix.copy(camera.projectionMatrix);
+      playCamera.fov = camera.fov;
+      const serial = world.boss?.beast?.serial ?? -1;
+      const boss = world.phase === "boss" || !!world.waves?.bossStarted;
+      const arriving = (boss && !bossPhase) || (serial >= 0 && serial !== bossSerial);
+      bossPhase = boss;
+      bossSerial = serial;
+      if (skillCamera.busy) {
+        const exit = arriving || !!frame?.stopped || world.phase === "defeat" || world.phase === "victory";
+        const hero = world.heroes?.[seat];
+        skillCamera.frame(world.tick - 1 + alpha, frame?.dt ?? 1 / 60, exit,
+          frame?.hero.x ?? uToM(hero?.x ?? 0), frame?.hero.z ?? uToM(hero?.z ?? 0), renderer.scene?.fog);
+        shotWidth = frame?.width ?? renderer.stage.size.width;
+        skillCamera.height = frame?.height ?? renderer.stage.size.height;
+        skillCamera.bottom = frame?.bottom ?? skillCamera.height - (renderer.viewInsets?.bottom ?? 0);
+        lowered = skillCamera.showing;
+        return;
+      }
+      // Van Kiem can still be easing home with no live slot. Only the local, non-echo Galaxy has a forge lift.
+      const owner = legacy === null && skipVan ? undefined : views.get(legacy ?? "van-kiem")?.fx;
+      owner?.frameCamera?.(camera, world, alpha);
+      lowered = !camera.position.equals(playCamera.position) || !camera.quaternion.equals(playCamera.quaternion);
+      if (legacy && !lowered && !owner?.live) legacy = null;
+      skillCamera.legacy = legacy !== null || lowered;
+    },
+    playProject(x, y, z, out) {
+      if (skillCamera.showing) {
+        renderer.project(x, y, z, out);
+        if (out.y >= skillCamera.bottom) out.visible = false;
+        return foeBearing(renderer.camera, shotWidth, skillCamera.height, x, y, z, out, projected);
+      }
+      // From the north edge a southern pack can be behind the eye even in play.
+      const size = renderer.stage.size;
+      if (lowered) projectPoint(playCamera, size.width, size.height, x, y, z, out, projected);
+      else renderer.project(x, y, z, out);
+      return out.visible ? out : foeBearing(lowered ? playCamera : renderer.camera, size.width, size.height, x, y, z, out, projected);
+    },
+    releaseUnused(world): boolean {
+      const wanted = wantedSkills(world);
+      let left = false;
+      for (const [id, { fx, controller }] of views) {
+        if (wanted.has(id)) continue;
+        if (fx.live) { left = true; continue; }
+        controller.abort(); fx.clear(false); fx.dispose(); views.delete(id);
+      }
+      return !left;
+    },
+    skillStage: stage,
+    skillFx: (id) => views.get(id)?.fx ?? null,
+    async preload(world, preview): Promise<void> {
+      // The player changed the set or a match begins: a file that failed before is worth another try.
+      failed.clear();
       await Promise.all([
         prepareSwordFx(), swords.ready,
-        prepareCleave(), prepareArray(world), prepareGuard(world), prepareCrescents(world), prepareFrost(world), prepareFormations(),
+        preloadSkills(world, preview), prepareFormations(),
       ]);
+      replacing = true;
     },
     get hitStop() {
       return reduced() ? stopReduced : stopFull;
@@ -561,7 +613,7 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
     swords,
     missing,
     swordStats,
-    get crescent() { return crescent; },
+    get crescent() { return crescent(); },
     worldDt(dt: number, nowMs: number): number {
       return (reduced() ? stopReduced : stopFull).worldDt(dt, nowMs);
     },
@@ -569,103 +621,61 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       trauma.reduced = reduced();
       if ((lastWorld !== null && lastWorld !== world) || world.tick < lastTick || world.phase === "victory" || world.phase === "defeat") {
         const won = world.phase === "victory" && lastWorld === world && world.tick >= lastTick;
-        clearFrost(won); clearCrescents(won && frostLive()); heroFormations?.clear();
+        clearSkills(won); heroFormations?.clear();
       }
       lastWorld = world;
       lastTick = world.tick;
-      void prepareCleave()?.catch(error => console.warn("Cloudpiercer preload failed", error));
-      void prepareArray(world)?.catch(error => console.warn("Sword Array preload failed", error));
-      void prepareGuard(world)?.catch(error => console.warn("Sword Ward preload failed", error));
-      void prepareCrescents(world)?.catch(error => console.warn("Crescent preload failed", error));
-      void prepareFrost(world)?.catch(error => console.warn("Frost preload failed", error));
+      prepareSkills(world);
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.onEvents(events, world);
       swordBridge?.onEvents(events, world);
+      syncNumbers();
       for (const event of events) {
         switch (event.type) {
+          case "cast": damage.event(event); break;
           case "hit": {
             const p = at(event.beast.slot, event.beast.serial, event.x, event.z);
-            if (event.cleave) cloudpiercer?.hit(event, p.y);
-            const arrayHit = event.source === "slot4" && (world.seats?.[event.seat]?.loadout.slot4 ?? "lac-kiem-tran") === "lac-kiem-tran";
-            const crescentHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "nguyet-nhan-lien-hoan";
-            const frostHit = event.source === "slot4" && world.seats?.[event.seat]?.loadout.slot4 === "frost-lance";
-            // Sword Ward r16 draws its own blast (sword-guard-r16.ts) and hit stop (its slam).
-            const guardHit = event.source === "slot3";
+            const skill = hitSkill(event, world.seats?.[event.seat]?.loadout) as SkillId | undefined;
+            const row = skill === undefined ? undefined : SKILL_VIEWS[skill];
+            // Its view draws the contact and asks for its own stop.
+            const own = row?.ownFx === true || event.cleave !== undefined;
+            if (own) views.get(event.cleave ? "nhat-tuyen-xuyen-van" : skill!)?.fx.onHit?.(event, p.y);
             if (event.source === "slot1" && lineFx !== null && event.seat === seat && !SWORD_COMPONENTS) lineFx.impact(p.x, p.y, p.z, lineDirX[seat] ?? 0, lineDirZ[seat] ?? -1);
-            else if (!event.cleave && !arrayHit && !crescentHit && !frostHit && !guardHit) { if (!swordBridge?.ownsHit(event)) hitFx.spark(p.x, p.y, p.z, event.tier); }
-            iceHit = frostHit ? { serial: event.beast.serial, amount: event.amount, tier: event.tier, style: numberStyle(event) } : null;
-            if (!frostHit && options.damageNumbers?.() !== false && event.amount > 0 && tierRow(event.tier, profile.tiers).number !== null && !(deps.swordNumbers ?? swordBridge)?.number(event, p)) {
-              const serial = event.beast.serial, amount = event.amount, nx = p.x, ny = p.y + 0.6, nz = p.z, tier = event.tier, style = numberStyle(event);
-              const shown = (total = amount): void => { show(serial, total, nx, ny, nz, tier, style); };
-              shown();
-            }
-            crescentHitSerials[event.beast.slot] = crescentHit ? event.beast.serial : -1;
-            frostHitSerials[event.beast.slot] = frostHit ? event.beast.serial : -1;
-            if (!event.cleave && !arrayHit && !crescentHit && !frostHit && !guardHit) blow(event.tier);
+            else if (!own && !swordBridge?.ownsHit(event)) hitFx.spark(p.x, p.y, p.z, event.tier);
+            if (mode() !== "off" && event.amount > 0) damage.hit(event, world, p.x, p.y, p.z);
+            cleanHitSerials[event.beast.slot] = row?.kills === "clean" ? event.beast.serial : -1;
+            ownHitSerials[event.beast.slot] = row?.kills === "own" ? event.beast.serial : -1;
+            if (!own) blow(event.tier);
             break;
           }
           case "death": {
-            // Rebase onto the drawn alpha ramp, preserving alpha without extending a number's life.
-            // The spare 10% expires it before the body, including the reduced-motion dissolve.
-            const field = numbers.field;
-            if (field != null) {
-              const fadeS = (reduced() ? DEATH_REDUCED_S : DEATH_S) * 0.9;
-              for (let i = 0; i < field.alive.length; i += 1) {
-                if (field.alive[i] === 0 || field.key[i] !== event.beast.serial) continue;
-                const life = field.life[i]!;
-                if (life <= 0 || field.age[i]! >= life) continue;
-                const alpha = Math.min(1, (1 - field.age[i]! / life) * 3.5);
-                field.life[i] = Math.min(life, fadeS * 3.5);
-                // Read back Float32 life before age: rounding must never brighten the number.
-                field.age[i] = field.life[i]! * (1 - alpha / 3.5);
-                if (Math.min(1, (1 - field.age[i]! / field.life[i]!) * 3.5) > alpha) {
-                  field.age[i] = field.age[i]! + field.life[i]! * 1e-7;
-                }
-              }
-            }
             // Ô 1 kills leave pale motes, not ink smoke (owner 23/11: no debris on the spam skill).
             if (event.by === "slot1" && lineFx !== null) lineFx.kill(event.x, 0.8, event.z);
-            else if (crescentHitSerials[event.beast.slot] !== event.beast.serial) smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
-            if (crescentHitSerials[event.beast.slot] !== event.beast.serial && frostHitSerials[event.beast.slot] !== event.beast.serial) {
+            else if (cleanHitSerials[event.beast.slot] !== event.beast.serial) smoke.puff(event.x, 0.5, event.z, SMOKE_M[event.tier] ?? 1);
+            if (cleanHitSerials[event.beast.slot] !== event.beast.serial && ownHitSerials[event.beast.slot] !== event.beast.serial) {
               pendingKills += 1;
               if (event.tier >= 3) blow(event.tier);
             }
             break;
           }
           case "skill-fx": {
+            damage.event(event);
             if (event.stage === "splash") { if (!(SWORD_COMPONENTS && event.seat === seat)) lineFx?.area(event.toX, event.toZ, event.radiusM!); break; }
             if (event.stage === "ultimate" && event.radiusM !== undefined) lineFx?.area(event.toX, event.toZ, event.radiusM);
-            if (event.skill === "nhat-tuyen-xuyen-van" && event.stage === "line") {
-              if (world.phase !== "victory" && world.phase !== "defeat") cloudpiercer?.open(event);
-              break;
+            if (event.seat === seat && event.skill === "nhu-lai" && event.forge?.stage === "forge-cast") {
+              skillCamera.cancel();
+              legacy = "nhu-lai";
+              skillCamera.legacy = true;
             }
-            if (event.skill === "lac-kiem-tran") {
-              if (world.phase !== "victory" && world.phase !== "defeat") swordArray?.onEvent(event);
-              break;
-            }
-            if (event.skill === "hoi-kiem-ho-than") {
-              if (world.phase !== "victory" && world.phase !== "defeat") guard?.onEvent(event);
-              break;
-            }
-            if (event.skill === "nguyet-nhan-lien-hoan") { crescent?.onEvent(event); break; }
-            if (event.skill === "frost-lance") {
-              // frost-hit is the foes' (actors.ts). A contact shakes only its own caster's screen.
-              const meteor = event.frost;
-              if (meteor?.stage === "frost-impact") {
-                const wave = meteor.k === 5 ? FROST_LANCE.effect.finishRingMm : FROST_LANCE.effect.rainRingMm;
-                iceBlows.push({ key: iceKey(meteor.castId, meteor.k), at: event.tick + wave.length, x: meteor.x / 1000, z: meteor.z / 1000, sum: 0, tier: 0, style: STYLE.normal });
-              } else if (meteor?.stage === "frost-hit" && iceHit?.serial === meteor.beast.serial) {
-                const key = iceKey(meteor.castId, meteor.k), sum = iceBlows.find(b => b.key === key);
-                if (sum) { sum.sum += iceHit.amount; sum.tier = Math.max(sum.tier, iceHit.tier); if (meteor.k === 5) sum.style = Math.max(sum.style, iceHit.style); }
-                iceHit = null;
+            if (event.seat === seat && (event.van?.stage === "van-charge" ||
+                (event.skill === "thien-ha-tinh-ha" && event.forge?.stage === "forge-cast" && event.forge.echo === undefined))) {
+              if (event.van) skipVan = skillCamera.busy || (legacy !== null && legacy !== "van-kiem");
+              if (skillCamera.busy) skillCamera.cancel();
+              else if (legacy === null) {
+                legacy = event.van ? "van-kiem" : "thien-ha-tinh-ha";
+                skillCamera.legacy = true;
               }
-              if (meteor?.stage === "frost-charge") {
-                if (world.phase === "victory" || world.phase === "defeat") break;
-                frost?.charge(meteor, out => frostHand(event.seat, out));
-                if (event.seat === seat) frostCastTick = meteor.castTick;
-              } else if (meteor?.stage === "frost-impact") { if (event.seat === seat) frost?.impact(meteor); }
-              else if (meteor?.stage === "frost-end") frost?.end(meteor);
-              break;
             }
+            if (SKILL_VIEWS[event.skill as SkillId]?.ownFx) { views.get(event.skill as SkillId)?.fx.onEvent(event, world); break; }
             let beat = 0;
             if (event.stage === "ultimate") {
               const last = ultimateBeat[event.seat];
@@ -708,11 +718,11 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             }
             break;
           case "posture":
-            if (event.stage === "break" && crescentHitSerials[event.beast.slot] !== event.beast.serial) {
+            if (event.stage === "break" && cleanHitSerials[event.beast.slot] !== event.beast.serial) {
               const beast = world.beasts.list[event.beast.slot];
               const p = at(event.beast.slot, event.beast.serial, beast ? uToM(beast.x) : 0, beast ? uToM(beast.z) : 0);
               hitFx.spark(p.x, p.y, p.z, 4);
-              if (frostHitSerials[event.beast.slot] !== event.beast.serial) blow(4);
+              if (ownHitSerials[event.beast.slot] !== event.beast.serial) blow(4);
             }
             break;
           case "pillar": {
@@ -730,7 +740,10 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
             if (event.stage === "trigger") hitFx.spark(event.x, 0.6, event.z, 1);
             break;
           case "player-hit":
+            if (event.seat === seat && mode() !== "off") numbers.show(event.blocked ? -2 : -1, event.amount, event.x, 1, event.z,
+              0, 0, 0, event.blocked ? Kind.Block : Kind.Hurt, event.blocked ? 0xaee7ff : 0xffa3b4);
             if (!event.blocked) trauma.add(0.1);
+            else for (const { fx } of views.values()) fx.onBlock?.(event.seat, world);
             break;
           default:
             break;
@@ -757,10 +770,8 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         trauma.add(tierRow(pendingTier, stop.profile.tiers).trauma);
         pendingTier = -1;
       }
-      // world.tick points to the next step. Show contact only once step +72 has run.
-      if (world.phase !== "victory" && world.phase !== "defeat") cloudpiercer?.update(world.tick - 1 + info.alpha);
-      if (world.phase !== "victory" && world.phase !== "defeat") swordArray?.update(world.tick + info.alpha);
-      if (world.phase !== "victory" && world.phase !== "defeat") guard?.update(world.tick - 1 + info.alpha);
+      for (const { fx } of views.values()) { fx.setReduced(reduced()); fx.frame(world, info); }
+      punch.update(info.dt);
       // One request a frame, the longest: two stops are 250 ms apart, so a kill's 30 ms asked first would cost a finisher its 70.
       const stopTier = Math.max(blowTier, pendingStop);
       if (stopTier >= 0) stop.request(stopTier, info.now);
@@ -792,25 +803,17 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
         item.mesh.visible = item.life > 0;
       }
       hitFx.update(info.worldDt);
-      for (let i = 0; i < iceBlows.length; i += 1) {
-        const b = iceBlows[i]!;
-        if (world.tick <= b.at) continue;
-        iceBlows.splice(i--, 1);
-        if (b.sum > 0 && options.damageNumbers?.() !== false) show(b.key, b.sum, b.x, 3.2, b.z, b.tier, b.style);
-      }
+      syncNumbers();
+      if (info.local) numbers.player?.(info.local);
+      numbers.guard?.(world);
       numbers.update(info.dt);
       smoke.update(info.worldDt);
       swords.update(info.worldDt);
       // Like the lab's k1, the spam blades keep flying through hit-stop.
       lineFx?.update(info.dt);
       if (world.phase !== "victory" && world.phase !== "defeat") swordBridge?.frame(world, info, swords);
-      if (crescentHost !== null && world.phase !== "victory" && world.phase !== "defeat") {
-        crescentHost.time = (world.tick + info.alpha) / 60;
-        crescent?.update();
-      }
-      const over = world.phase === "victory" || world.phase === "defeat";
-      frameFrost(world, info, over ? info.dt : info.worldDt);
-      if (world.phase === "victory" && frostLive()) swordBridge?.fadeWorld(info.dt);
+      if (world.phase === "victory" && playing()) swordBridge?.fadeWorld(info.dt);
+      stage.frame(info.paused);
       if (world.phase !== "victory" && world.phase !== "defeat") heroFormations?.frame(world, info, reduced());
       applyShake(info.dt);
     },
@@ -818,17 +821,15 @@ export function createFx(renderer: Renderer3D, options: FxOptions = {}): FxView 
       if (disposed) return;
       disposed = true;
       resetLive();
+      skillCamera.dispose();
       hitFx.dispose();
       numbers.dispose();
       smoke.dispose();
       swords.dispose();
       lineFx?.dispose();
-      cloudpiercer?.dispose();
-      swordArray?.dispose();
-      guard?.dispose();
+      for (const { fx, controller } of views.values()) { controller.abort(); fx.dispose(); }
       swordBridge?.dispose();
-      crescent?.dispose();
-      frost?.dispose(); punch.dispose(); stillMind.dispose();
+      punch.dispose(); stage.dispose();
       heroFormations?.dispose();
       group.removeFromParent();
       zoneGeometry.dispose();

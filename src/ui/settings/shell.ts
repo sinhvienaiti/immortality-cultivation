@@ -1,20 +1,25 @@
+import type { PaperRoute } from "../paper-ink";
+import { slideTab } from "../cloud-glass";
 import { QUICK_PREVIEW_THROTTLE_MS, type QuickSettingsOptions, type QuickValue } from "../../kit/ui/quick-settings";
 import { createKeyedThrottle } from "../../kit/ui/quick-settings/logic";
 import { bindingsFor } from "../../app/input-router";
-import type { SettingsV1, LetterEffectSetting } from "../../app/storage";
+import { CALM, LIVELY, WORD_ELEMENTS, type SettingsV1, type LetterEffectSetting } from "../../app/storage";
 import type { Preset } from "../../content/types";
 import { keyLegend, menuIcon } from "../key-legend";
 import { el, keyCap } from "../skin";
 import { rankMark, RANKS } from "../theme/rank";
 import { watchScrollEdges } from "../theme/art-css";
-import { ACTION_LABELS, ControlsModel, keyFor, REMAPPABLE, type Keymap } from "./model";
+import { ACTION_LABELS, ControlsModel, keyFor, type Keymap } from "./model";
 import { cycle, difficulty, rows, TABS, type Row, type Tab } from "./rows";
 import { wordPreview } from "./preview";
 
 export interface GameOptions extends QuickSettingsOptions {
+  route?: PaperRoute;
   readSettings?: () => SettingsV1;
+  souls?: () => boolean;
   onKeys?: (map: Keymap) => void;
   onPace?: () => void;
+  paceWpm?: () => number | undefined;
   onDifficulty?: (preset: Preset) => void;
   onBack?: () => void;
   onLetterDeparture?: (effect: LetterEffectSetting) => void;
@@ -24,9 +29,9 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   mountTheme: (box: HTMLElement) => void, refresh: () => void, leave: () => void) {
   const doc = host.ownerDocument;
   const root = el(doc,"div","ic-settings");
-  const rail = el(doc,"div","ic-rail");
+  const rail = el(doc,"div","ic-rail cg-tabs");
   rail.setAttribute("role","tablist");
-  rail.setAttribute("aria-orientation","vertical");
+  rail.setAttribute("aria-orientation","horizontal");
   const content = el(doc,"div","ic-content");
   content.setAttribute("role","tabpanel");
   content.id = "ic-settings-content";
@@ -41,7 +46,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   const map = () => read()?.keymap ?? {};
   const live = (typeof options.context === "function" ? options.context() : options.context) !== "title";
   const audio = createKeyedThrottle(group=>options.onPreview?.(group), QUICK_PREVIEW_THROTTLE_MS);
-  const keys = new ControlsModel(()=>({keymap:map()}), keymap=>{ options.onKeys?.(keymap); refresh(); });
+  const keys = new ControlsModel(()=>({keymap:map()}), keymap=>{ options.onKeys?.(keymap); refresh(); }, options.souls?.());
   let preview: ReturnType<typeof wordPreview> | undefined;
   let tab = initial;
   let list: Row | undefined;
@@ -56,17 +61,23 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function describe(row: Row, choice?: string) {
     preview?.stop();
     const current = choice ?? String(value(row.id));
-    const info = row.id === "preset" ? difficulty[current] : row.description;
+    const info = row.id === "wordElement" && live && options.souls?.() ? row.description + " Starts next battle." :
+      row.id === "preset" ? difficulty[current] :
+      row.id === "pronunciation" && Object.values(map()).includes("Slash") ? "Hear each completed word." : row.description;
     card.replaceChildren(el(doc,"h3","",row.choices?.[current] ?? row.label), el(doc,"div","",info));
+    if (row.id === "wordElement") card.lastElementChild!.id = "ic-element-description";
     const settings = read();
     if (tab === "accessibility") {
       const ranks = el(doc,"div","ic-ranks");
       ranks.append(...RANKS.map(rank => rankMark(doc, rank)));
-      card.append(el(doc,"p","ic-ranks-title","Rank by petal count"), ranks);
+      card.append(el(doc,"p","ic-ranks-title","Petals show rank"), ranks);
     }
-    if (settings && ["wordStyle","letterEffect","letterTattoo","typingFx"].includes(row.id)) {
+    if (settings && ["wordStyle","letterEffect","wordElement","livingText","letterTattoo","typingFx"].includes(row.id)) {
       preview ??= wordPreview(host.closest<HTMLElement>(".kit-qs__dialog") ?? host, settings, options.onLetterDeparture);
-      preview.show(card,{...settings,[row.id]:current});
+      if (row.id === "wordElement") {
+        const wordElement = WORD_ELEMENTS.find(element => element === current) ?? "random";
+        void preview.showElement(card, { ...settings, wordElement });
+      } else preview.show(card,{...settings,[row.id]:current});
     }
     keyLegend(legend, keys.remapping ? "bind" : list ? "list" : "row", map());
   }
@@ -81,7 +92,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
       options.onDifficulty?.(next as Preset);
     } else options.onChange(row.id,next);
     refresh();
-    if (tab === "audio") audio.call(row.id.startsWith("keyboard") ? "keyboard" : row.id === "muted" ? "master" : row.id);
+    if (tab === "audio" && row.id !== "pronunciation") audio.call(row.id.startsWith("keyboard") ? "keyboard" : row.id === "muted" ? "master" : row.id);
   }
   function returnTo(row: Row) {
     list = undefined;
@@ -89,9 +100,10 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     content.querySelector<HTMLElement>('[data-setting="'+row.id+'"]')?.focus();
   }
   function button(row: Row, label: string, action: () => void, choice?: string) {
-    const b = el(doc,"button","ic-setting");
+    const b = el(doc,"button","ic-setting pi-control pi-row cg-choice");
     b.dataset.tier = "quiet";
     b.append(el(doc,"span","",label));
+    if (row.id === "wordElement") b.setAttribute("aria-describedby", "ic-element-description");
     b.onclick = action;
     b.onfocus = () => describe(row,choice);
     content.append(b);
@@ -103,6 +115,10 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     const choices = Object.keys(row.choices!);
     const selected = String(value(row.id));
     for (const choice of choices) {
+      if (row.id === "livingText") {
+        if (choice === CALM[0]) content.append(el(doc,"h3","","Calm"));
+        if (choice === LIVELY[0]) content.append(el(doc,"h3","","Lively"));
+      }
       const b = button(row,row.choices![choice]!,()=>{
         if (selected !== choice) change(row,choice);
         if (root.isConnected) returnTo(row);
@@ -115,7 +131,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function drawKeys(row: Row) {
     const group = el(doc,"div","ic-bindings");
     group.dataset.setting = row.id;
-    [...REMAPPABLE, null].forEach((action,i)=>{
+    [...keys.actions, null].forEach((action,i)=>{
       const label = action === "escape" ? "Unlock, pause" : action ? ACTION_LABELS[action] : "Reset to defaults";
       const b = button(row,label,()=>{
         keys.keyCursor = i;
@@ -142,7 +158,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function drawRow(row: Row) {
     if (row.section) content.append(el(doc,"h3","",row.section));
     if (row.id === "keymap") return drawKeys(row);
-    if (row.id === "theme") {
+    if (row.id === "skin") {
       const box = el(doc,"div","ic-theme-box");
       box.dataset.setting = row.id;
       mountTheme(box);
@@ -152,7 +168,8 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     }
     const current = value(row.id);
     if (row.kind === "range") {
-      const line = el(doc,"label","ic-setting");
+      const line = el(doc,"label","ic-setting pi-control pi-row cg-choice");
+      line.classList.add("cg-range");
       line.dataset.tier = "quiet";
       line.dataset.setting = row.id;
       const input = el(doc,"input");
@@ -173,20 +190,30 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     }
     const b = button(row,row.label,()=>{
       if (row.choices) showList(row);
-      else if (row.kind === "toggle") { change(row,!current); returnTo(row); }
-      else if (live) { leave(); options.onPace?.(); }
+      else if (row.kind === "toggle") {
+        // Keep the switch mounted so its thumb can travel without losing focus.
+        change(row, b.getAttribute("aria-checked") !== "true");
+        b.setAttribute("aria-checked", String(value(row.id)));
+        b.focus({preventScroll:true});
+      }
+      else if (options.onPace) { leave(); options.onPace(); }
     });
     b.dataset.setting = row.id;
     if (row.kind === "toggle") {
+      b.classList.add("cg-toggle");
       b.setAttribute("role","switch");
       b.setAttribute("aria-checked",String(current));
       b.append(el(doc,"span","ic-switch"));
     } else if (row.choices) {
       b.append(el(doc,"strong","",row.choices[String(current)] ?? "Auto"));
       if (row.id === "preset" && live) b.append(el(doc,"small","","Changes restart the run"));
-    } else if (!live) {
-      b.setAttribute("aria-disabled","true");
-      b.append(menuIcon(doc,"state-lock"),el(doc,"small","","Available in a run"));
+    } else if (row.id === "pace") {
+      const wpm = options.paceWpm?.();
+      b.append(el(doc,"strong","",wpm ? Math.round(wpm) + " WPM" : "Not set"));
+      if (!options.onPace) {
+        b.setAttribute("aria-disabled","true");
+        b.append(el(doc,"small","","During play only"));
+      }
     }
   }
   function draw() {
@@ -199,16 +226,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
   function activate(next: Tab) {
     keys.handleAction("escape",0);
     status.textContent = "";
-    if (tab !== next) {
-      const css = doc.defaultView?.getComputedStyle(root);
-      const reduced = doc.documentElement.dataset.motion === "reduce";
-      const duration = parseFloat(css?.getPropertyValue(reduced ? "--th-t-fade" : "--th-t-med") || "");
-      if (duration) {
-        content.getAnimations?.().forEach(animation => animation.cancel());
-        content.animate?.(reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: .6, scale: ".99" }, { opacity: 1, scale: "1" }],
-          { duration, easing: css!.getPropertyValue("--th-ease-in") });
-      }
-    }
+    slideTab(rail, tabs.indexOf(next), content);
     tab = next;
     list = undefined;
     draw();
@@ -220,12 +238,14 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     activate(next);
   }
   for (const id of tabs) {
-    const b = el(doc,"button","ic-tab");
+    const b = el(doc,"button","ic-tab pi-control cg-tab");
     b.dataset.tier = "quiet";
     b.id = "ic-tab-"+id;
     b.setAttribute("role","tab");
     b.setAttribute("aria-controls",content.id);
-    b.append(menuIcon(doc,"tab-"+(id==="display"?"display-theme":id)),el(doc,"span","",TABS[id]));
+    b.textContent = TABS[id];
+    // Keep the original accessible name and panel id.
+    if (id === "typing") b.setAttribute("aria-label", "Typing");
     b.onclick = () => select(id);
     b.onfocus = () => keyLegend(legend,fromPause ? "railBack" : "rail",map());
     rail.append(b);
@@ -247,6 +267,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
     if (keys.remapping) {
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       keys.bindKey(event.code);
       status.textContent = keys.hint;
       if (!keys.remapping) { draw(); focus(keys.keyCursor); }
@@ -274,7 +295,7 @@ export function mountShell(host: HTMLElement, options: GameOptions, initial: Tab
       if (!event.repeat) target.click();
     } else if (!list) {
       const row = rows[tab].find(r=>r.id===target.closest<HTMLElement>("[data-setting]")?.dataset.setting);
-      if (!row || row.id === "theme") return;
+      if (!row || row.id === "skin") return;
       event.preventDefault();
       if (row.kind === "toggle") target.click();
       else if (row.kind === "range") {

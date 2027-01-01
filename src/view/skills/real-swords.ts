@@ -14,6 +14,7 @@
  * of mantle (Metal's silver-blue; Fire's broken ember line flickering at 3–4 Hz on soot), a 1 px ink rim, a needle
  * past the tip from 60 px; the quad grows only for such swords. Not × SWORD_LIGHT.
  */
+import { forMatch } from "../match-resources";
 import * as THREE from "three";
 import { HEAT_BAND, SWORD_LIGHT, SWORD_LOOK } from "./sword-material";
 import { SWORD_AURA_LOOK } from "./sword-aura";
@@ -83,6 +84,9 @@ export function loadSwordAtlas(base: string | undefined): Promise<SwordAtlas | n
     })();
     atlases.set(base, p);
   }
+  void p.then(atlas => {
+    if (atlas) { forMatch(atlas.lit); forMatch(atlas.mask); }
+  });
   return p;
 }
 
