@@ -200,9 +200,11 @@ export class Companion {
       }
       // The renderer measures the canvas. Reveal and paint in the same frame.
       if (this.canvas.hidden) this.canvas.hidden = false;
-      if (this.reduced || this.paused) this.actor.still(this.night);
+      // The forest is always a night scene, whatever the page theme is.
+      const night = panorama || this.night;
+      if (this.reduced || this.paused) this.actor.still(night);
       else {
-        this.actor.frame(this.last === undefined ? 0 : Math.max(0, now - this.last), this.night);
+        this.actor.frame(this.last === undefined ? 0 : Math.max(0, now - this.last), night);
         this.last = Math.max(now, this.last ?? now);
         this.frame = requestAnimationFrame(this.draw);
       }

@@ -9,8 +9,8 @@ export const forestSheets = [
   ["manh-a/tan-bui", "crown1 crown2 crown3 crown4 crown5", "frond/leaf fungi/log boulder/rock arch/root low/leaf dry/dead"],
   ["manh-b/bui-2", "shelf/log caps/log stack/rock point/rock", "ivy/rock reeds/leaf blades/leaf curls/leaf", "sticks/dead tangle/root fruit/leaf nettle/leaf"],
   ["manh-a/dat", "soil1", "soil2", "soil3"],
-  ["manh-a/canh-rieng", "fallen shrine graves bridge"],
-  ["manh-b/canh-rieng-2", "creek pool cave web"],
+  ["manh-a/canh-rieng", "fallen shrine", "graves bridge"],
+  ["manh-b/canh-rieng-2", "creek pool", "cave web"],
   ["manh-b/canh-rieng-3", "steps stones cart", "statue hollowStump post"],
 ]
 export const stretches = [
@@ -22,12 +22,13 @@ export const stretches = [
 ]
 export const forestLayers = [
   {cell:"sky", rate:0},
-  {cell:"far", rate:.10},
+  {cell:"far", rate:.16},
   {cell:"trunks", rate:.28},
   {cell:"mist", rate:.45},
   {cell:"shrubs", rate:.75},
   {cell:"ground", rate:1},
-  {cell:"foreground", rate:1.5, front:true}
+  {cell:"foreground", rate:1.5, front:true},
+  {cell:"horizon", rate:.05}
 ]
 export const forestParts=forestSheets.flatMap(([file,...rows])=>rows.flatMap((row,j)=>
   row.split(" ").map(token=>{

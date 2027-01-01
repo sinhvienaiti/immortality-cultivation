@@ -59,3 +59,6 @@ Trong 300 bài, khoảng 46 % lượt từ không có đúng dạng trong `share
 - `assets/scripture/swordsman/atlas.png` chứa tranh đã tách mảnh.
 
 Thiếu hoặc hỏng một trong hai tệp, kiếm khách tự ẩn. Người chơi vẫn gõ bình thường.
+
+## Tranh rừng trên web (01/01/2027)
+Rừng và khung người đang là PNG, tổng khoảng 21 MB trong `public/assets/scripture/swordsman/`. Trước khi đưa lên web cần nén sang WebP và để chung kho tranh; `public/assets` không nằm trong git nên máy Mac phải chép hoặc gói lại.

@@ -26,12 +26,17 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<SceneF
   // A lazy glob becomes an empty map in builds without lane B.
   const load = import.meta.glob<Module>("./vfx/show.js")["./vfx/show.js"];
   if (!load) return;
-  const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/vfx.";
+  const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/";
+  const read = async (name: string) => {
+    const response = await fetch(base + name + ".json");
+    if (!response.ok) throw new Error("Missing " + name);
+    return { name, map: await response.json() };
+  };
+  // The forest pack holds the strike art too. Without it, use the strike art alone.
+  const [{ Show }, { name, map }] = await Promise.all([load(), read("world").catch(() => read("vfx"))]);
   const picture = new Image();
-  picture.src = base + "png";
-  const [{ Show }, map] = await Promise.all([
-    load(), fetch(base + "json").then(r => r.json()), picture.decode(),
-  ]);
+  picture.src = base + name + ".png";
+  await picture.decode();
   if (gl.isContextLost()) return;
   // Show keeps its props in actor units. Draw the optional panorama in a
   // separate viewport so its edges never clip to the companion rectangle.

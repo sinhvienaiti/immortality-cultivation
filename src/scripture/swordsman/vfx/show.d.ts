@@ -23,6 +23,7 @@ export declare class Show implements Effects {
   aim(hit: Point, big: boolean, left: number, plan?: {kind:string; lane:"low"|"high"; eta:number; material?:string}): void
   run(speed: number, pace: "idle"|"walk"|"run"|"sprint"): void
   travel(px: number): void
+  span(wide: number, left: number, right: number, page?: boolean): void
   fall(): void
   leap(blow: Blow): void
   material?: string

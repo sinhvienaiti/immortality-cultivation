@@ -184,7 +184,7 @@ export function packWorld(dir,map){
     console.log("Page",i,width,height)
     return png(width,height,pixels)
   })
-  const layout={cells,preview:preview || absent.length>0}
+  const layout={cells,preview}
   map.world={images:Object.fromEntries(images.map((_,i)=>["sheet"+i,i?"forest-2.png":"vfx.png"])),layers:layout}
   return {images,layout,absent}
 }

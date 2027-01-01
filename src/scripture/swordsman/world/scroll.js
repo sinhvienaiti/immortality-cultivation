@@ -1,4 +1,4 @@
-import { Forest, weatherAt } from "./forest.js"
+import { Forest, horizon, weatherAt } from "./forest.js"
 
 // Show và cảnh dùng chung đồng hồ, dù Stage đổi viewport giữa hai lượt vẽ.
 const forestClocks=new WeakMap()
@@ -72,7 +72,7 @@ export class Scroll {
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
   }
   travel(px){ this.distance+=px }
-  quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false){
+  quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false,calm=!this.inset){
     const r=this.cells[id]
     if(!r || alpha<=0 || this.used+72>this.data.length) return
     const page=r.page||0, sheet=this.sheets[page], a=this.data
@@ -86,14 +86,15 @@ export class Scroll {
       a[j++]=(r.x+.5+(flip?1-u:u)*(r.w-1))/sheet.w
       a[j++]=(r.y+.5+v*(r.h-1))/sheet.h
       a[j++]=depth;a[j++]=tint;a[j++]=light;a[j++]=alpha
-      a[j++]=page;a[j++]=this.inset?0:1;a[j++]=+soil;a[j++]=u*w
+      a[j++]=page;a[j++]=+calm;a[j++]=+soil;a[j++]=u*w
       this.used=j
     }
   }
   part(p){
-    const depth=p.layer===1?.78:p.layer===2?.21:p.layer===4?.13:0
+    const far=p.layer===horizon
+    const depth=far?.9:p.layer===1?.78:p.layer===2?.21:p.layer===4?.13:0
     this.quad(p.id,p.x,p.y,p.w,p.h,p.angle,p.flip,depth,p.tint*(p.layer===6?.42:1),
-      0,1,p.group==="soil")
+      far?.045:0,1,p.group==="soil",!far && !this.inset)
   }
   atmosphere(t,state){
     const drift=this.distance*.45
@@ -140,7 +141,7 @@ export class Scroll {
       this.quad("sky",0,0,1600,1000,0,false,.43,1,0,1)
       this.quad("mist",190,-235,1260,520,0,false,0,1,.6,state.moon*.32)
       this.quad("moon",966,14,125,125,0,false,.3,1,0,state.moon)
-      for(const p of this.visible) if(p.layer<3) this.part(p)
+      for(const p of this.visible) if(p.layer<3 || p.layer===horizon) this.part(p)
       this.atmosphere(t,state)
       for(const p of this.visible) if(p.layer>3 && p.layer<6) this.part(p)
     }else{

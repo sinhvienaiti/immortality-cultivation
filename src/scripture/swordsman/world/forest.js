@@ -1,6 +1,7 @@
 import { forestLayers, forestParts, stretches } from "./layers.js"
 
 // Tọa độ cảnh 1600 × 1000. Nhịp địa hình quy về 100 WPM, 100 đơn vị/m.
+export const horizon=7
 const screenWidth=1600, referenceSpeed=876
 export const soilWidth=1760, overlap=96
 const stepSoil=soilWidth-overlap
@@ -35,6 +36,8 @@ export function weatherAt(seed,seconds,streak=0){
 // Các hàng chỉ chia sẻ lịch dùng lại tranh. Mỗi hàng có bộ rút riêng.
 const tracks=[
   // mã, lớp, nhóm, bước trong lớp, chân, cỡ
+  // Hàng chân trời chỉ là bóng mờ lấp khoảng hở, được dùng lại tranh tự do.
+  [10,horizon,"tree",104,790,.7],
   [11,1,"tree",169,803,.78],
   [22,2,"tree",333,855,1],
   [33,2,"crown",397,0,1],
@@ -80,7 +83,7 @@ function advanceTrack(track,seed){
 }
 function selectPart(track,seed,d,seen){
   const {queue,group,rand,last,rate}=track
-  const {from,to,blend}=stretchAt(seed,d)
+  const {from,to,blend}=stretchAt(seed,d), free=track.layer===horizon
   const hold=group==="landmark"?180*referenceSpeed:group==="plant"?8800:
     group==="soil" && queue.length>=3?stepSoil*2-.01:0
   const start=d-(group==="soil"?0:460)/rate
@@ -89,7 +92,7 @@ function selectPart(track,seed,d,seen){
   for(let j=0;j<queue.length;j++){
     const p=queue[j], k=p.species
     if(group==="tree" && last.indexOf(k)!==last.lastIndexOf(k)) continue
-    const recent=seen.get(p.id)
+    const recent=free?undefined:seen.get(p.id)
     // Cây ở xa được đặt trước, nhưng mảnh gần có thể lướt qua sớm hơn.
     let locked=0
     if(recent) for(const prev of recent){
@@ -107,6 +110,7 @@ function selectPart(track,seed,d,seen){
   last.unshift(p.species)
   if(last.length>4) last.pop()
   const flip=mirror?mirror===1:rand()<.5
+  if(free) return {p,flip}
   const records=seen.get(p.id)??[]
   // Chỉ giữ các lượt còn có thể chồng nhau khi đặt trước một màn.
   const limit=d-2*(screenWidth+460)/forestLayers[1].rate-hold

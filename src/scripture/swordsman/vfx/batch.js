@@ -1,10 +1,11 @@
 export const vertex=`
 attribute vec4 pt,rect,info;
+uniform float wide;
 varying highp vec2 uv;
 varying highp vec4 box,arg;
 varying highp float height;
 void main(){
-  gl_Position=vec4(pt.x/800.,(pt.y+16.)/340.-1.,0.,1.);
+  gl_Position=vec4(pt.x/(800.*wide),(pt.y+16.)/340.-1.,0.,1.);
   height=pt.y;
   uv=pt.zw;
   box=rect;
@@ -22,6 +23,7 @@ uniform vec4 layers,brush,frames[8];
 uniform vec3 scene;
 uniform vec2 material;
 uniform vec4 centers;
+uniform float hush;
 #define clock scene.x
 #define flow scene.y
 #define night scene.z
@@ -184,6 +186,8 @@ void main(){
     col=c.rrr;
     a*=c.a;
   }
+  // Trên trang, thứ gì bay lên vùng chữ thì mờ đi.
+  a*=1.-hush*smoothstep(275.,345.,height);
   gl_FragColor=vec4(col*a,a);
 }`
 
@@ -221,6 +225,10 @@ export class Batch {
         target.large.fireX,target.large.fireY)
     }
     this.scene=gl.getUniformLocation(p,"scene")
+    this.span=gl.getUniformLocation(p,"wide")
+    this.quiet=gl.getUniformLocation(p,"hush")
+    this.wide=1
+    this.hush=0
     this.layers=gl.getUniformLocation(p,"layers")
     gl.uniform2f(gl.getUniformLocation(p,"invSize"),1/map.width,1/map.height)
     const r=this.cells.ink
@@ -287,6 +295,8 @@ export class Batch {
     const g=this.gl
     if(!g || !this.used) return
     g.useProgram(this.program)
+    g.uniform1f(this.span,this.wide)
+    g.uniform1f(this.quiet,this.hush)
     g.activeTexture(g.TEXTURE0)
     g.bindTexture(g.TEXTURE_2D,this.texture)
     g.enable(g.BLEND)

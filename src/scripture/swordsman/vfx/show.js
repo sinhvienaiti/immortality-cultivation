@@ -67,6 +67,14 @@ export class Show {
     this.pace=pace
   }
   travel(px){ this.scroll.travel(px) }
+  // Khung vẽ rộng bao nhiêu lần 1600, và hai mép trang cách người bao xa.
+  span(wide,left,right,page=false){
+    this.batch.wide=wide
+    this.batch.hush=page?.9:0
+    this.arc=page?.2:1
+    this.props.left=Math.max(800,left)
+    this.props.reach=Math.max(860,right+90)
+  }
   fall(){
     this.streak=0
     this.burst.ground("slide",this.now,-40,this.distance)
@@ -265,7 +273,7 @@ export class Show {
       f.lift=Math.min(70,life*.24)
       f.duration=life-f.lift
       f.end=start+life
-      f.alt=q.fan?221-q.fan*69:186+105*random(q.id*47)
+      f.alt=(this.arc??1)*(q.fan?221-q.fan*69:186+105*random(q.id*47))
       f.side=q.fan?60*q.fan:94*(random(q.id*29)-.5)
       f.received=false
       this.sent++

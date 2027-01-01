@@ -30,6 +30,9 @@ export class Props {
     this.serial=0
     this.next=0
     this.preview=415
+    // Mép trang tính theo đơn vị của người, để vật hiện ra từ ngoài khung.
+    this.reach=860
+    this.left=800
     this.length=1
   }
   make(kind,lane,big,x,y,distance){
@@ -41,7 +44,7 @@ export class Props {
       (big?1+.032*Math.min(9,this.length-1):1)
     const h=w*r.h/r.w
     const p={kind,lane,big,r,w,h,spec,start:x,origin:distance,rate:1,goal:1,ramp:1,
-      y:lamp?y:lane==="high"?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed}
+      y:lamp?Math.max(y,h/2+2):lane==="high"?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed}
     this.items.push(p)
     return p
   }
@@ -112,8 +115,8 @@ export class Props {
     // Dòng đèn thử. Các đèn ở xa có thể được nhận làm đích, còn đèn
     // lỡ nhịp tiếp tục đi ra khỏi màn cùng đường chạy.
     if(this.target && this.current?.spec && !this.cells.grass){
-      this.preview=Math.max(this.preview,Math.ceil((distance-860-415)/208)*208+415)
-      while(this.preview<=distance+860){
+      this.preview=Math.max(this.preview,Math.ceil((distance-this.reach-415)/208)*208+415)
+      while(this.preview<=distance+this.reach){
         const high=(this.preview+this.seed)%416>=208
         const p=this.make("lantern",high?"high":"low",false,this.preview,high?207:102,0)
         if(p) p.preview=true
@@ -124,12 +127,12 @@ export class Props {
     this.next=Math.max(this.next,Math.ceil((distance-1800)/321)*321)
     while(this.next<=distance){
       const k=(Math.floor(this.next/321)+this.seed)&1?"grass":"bush"
-      if(this.next>distance-1800 && this.cells[k]) this.make(k,"low",false,860,0,this.next)
+      if(this.next>distance-1800 && this.cells[k]) this.make(k,"low",false,this.reach,0,this.next)
       this.next+=321
     }
     for(let i=this.items.length-1;i>=0;i--){
       const p=this.items[i]
-      if(!p.locked && offset(p,distance)<-800-p.w){
+      if(!p.locked && offset(p,distance)<-this.left-p.w){
         if(p===this.current) this.current=undefined
         this.items.splice(i,1)
       }

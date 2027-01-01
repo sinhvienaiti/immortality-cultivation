@@ -12,9 +12,10 @@ export function stage(canvas, image) {
   shader(gl.VERTEX_SHADER,`
     attribute vec2 point, uv, style;
     uniform vec2 size;
+    uniform float wide;
     varying ${precision} vec2 tex, ink;
     void main() {
-      gl_Position=vec4(point.x/800., (point.y+16.)/340.-1., 0., 1.);
+      gl_Position=vec4(point.x/(800.*wide), (point.y+16.)/340.-1., 0., 1.);
       tex=uv/size;
       ink=style;
     }`);
@@ -30,7 +31,7 @@ export function stage(canvas, image) {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const size=gl.getUniformLocation(program,"size");
+  const size=gl.getUniformLocation(program,"size"), span=gl.getUniformLocation(program,"wide");
   const buffer=gl.createBuffer();
   const attrs=["point","uv","style"].map(name=>gl.getAttribLocation(program,name));
   const textures=(Array.isArray(image)?image:[image]).map(source=>{
@@ -58,6 +59,7 @@ export function stage(canvas, image) {
     gl.viewport(0,0,w,h);
     gl.clearColor(0,0,0,0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    let wide=1;
     if(scene && w && h) {
       // The panorama fills the page. Weapons and body share the original
       // 1600x680 camera, scaled uniformly around the hip line and floor.
@@ -70,11 +72,16 @@ export function stage(canvas, image) {
       scene.hero=[576+(x-hip)*scale*1600/w,840-y*scale*1000/h];
       scene.distance=actor.m.pace.distance*scale*1600/w;
       scene.paint(false);
-      gl.viewport(Math.round(w*.36-(800+hip)*scale),Math.round(h*.16-16*scale),
-        Math.round(1600*scale),Math.round(680*scale));
-    }
+      // Widen the view to both page edges: GL clips shapes at the viewport.
+      const middle=w*.36-hip*scale;
+      wide=Math.max(1,Math.max(middle,w-middle)/(800*scale));
+      gl.viewport(Math.round(middle-800*scale*wide),Math.round(h*.16-16*scale),
+        Math.round(1600*scale*wide),Math.round(680*scale));
+      actor.show?.span?.(wide,middle/scale,(w-middle)/scale,true);
+    } else actor.show?.span?.(1,800,800);
     if(!still) actor.send("back",night);
     gl.useProgram(program);
+    gl.uniform1f(span,wide);
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.FUNC_ADD);

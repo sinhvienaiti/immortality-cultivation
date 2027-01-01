@@ -18,7 +18,7 @@ for(const key of ["co","den"]){
     throw Error("Check VFX source "+key)
 }
 const local=new URL("../",import.meta.url)
-const framesAt=existsSync(new URL("frames.json",local))?local:dest
+const framesAt=!process.argv.includes("--public") && existsSync(new URL("frames.json",local))?local:dest
 const frames=JSON.parse(read(new URL("frames.json",framesAt)))
 map.starts=starts(framesAt)
 const pages=frames.pages.map(p=>data(new URL(p.file,framesAt)))
@@ -33,6 +33,16 @@ if(process.argv.includes("--assets")){
     writeFileSync(new URL(map.world.images["sheet"+i],out),Buffer.from(img,"base64"))
   }
   writeFileSync(new URL("vfx.json",out),JSON.stringify(map,null,2)+"\n")
+}
+// Gói cho trang gõ: tên riêng, để ảnh gốc vfx.png còn nguyên cho lần gói sau.
+if(process.argv.includes("--public")){
+  for(const [i,img] of world.images.entries()){
+    const name=i?"world-2.png":"world.png"
+    writeFileSync(new URL(name,dest),Buffer.from(img,"base64"))
+    map.world.images["sheet"+i]=name
+  }
+  writeFileSync(new URL("world.json",dest),JSON.stringify(map)+"\n")
+  console.log("public: world.json, missing",world.absent.length)
 }
 const html=read(new URL("lab.html",import.meta.url))
   .replace("/* ACTOR */",()=>actor)

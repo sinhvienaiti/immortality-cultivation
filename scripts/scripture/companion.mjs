@@ -55,6 +55,10 @@ function prepare(save, pose) {
 
   // Compare the same instant of three first strokes, independent of screenshot latency.
   if (pose) {
+    // Poses are compared by outline, so leave the opaque forest out.
+    const load = window.fetch.bind(window);
+    window.fetch = (url, ...args) => String(url).endsWith("/swordsman/world.json")
+      ? Promise.resolve(new Response(null, { status: 404 })) : load(url, ...args);
     // page.ts draws the run seed once. Leave all other randomness untouched.
     const random = crypto.getRandomValues.bind(crypto);
     crypto.getRandomValues = array => {
@@ -131,7 +135,13 @@ async function watchLayout() {
       const clip = getComputedStyle(canvas.parentElement).overflowY;
       const top = ["clip", "hidden"].includes(clip) ? Math.max(art.top, room.top) : art.top;
       result.frames++;
-      result.safe &&= top >= Math.max(rect(".sa-meaning").bottom, rect(".sa-lines").bottom) - 0.1
+      // The forest fills the page behind everything; the small figure stays in its room.
+      result.forest = canvas.matches(".sa-panorama");
+      const line = rect(".sa-lines");
+      if (result.forest) result.safe &&= canvas.parentElement.firstElementChild === canvas && art.width >= innerWidth
+        && art.height >= innerHeight && getComputedStyle(canvas).pointerEvents === "none"
+        && !document.elementsFromPoint(line.left + 40, line.top + 20)[0]?.matches("canvas");
+      else result.safe &&= top >= Math.max(rect(".sa-meaning").bottom, rect(".sa-lines").bottom) - 0.1
         && art.width <= room.width + .1 && Math.abs(art.width / art.height - 1600 / 680) < .01
         && art.bottom <= rect(".sa-message").top + 0.1 && art.width > 0 && art.bottom > top
         && Math.abs(art.left + art.width / 2 - innerWidth / 2) < 1 && getComputedStyle(canvas).pointerEvents === "none";

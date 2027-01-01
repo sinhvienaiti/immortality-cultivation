@@ -3,7 +3,7 @@ import {pathToFileURL} from "node:url"
 import {splitSheet} from "./pack.mjs"
 import {Show} from "../../../../src/scripture/swordsman/vfx/show.js"
 import {Scroll} from "../../../../src/scripture/swordsman/world/scroll.js"
-import {Forest,forest,soilWidth,overlap,weatherAt} from "../../../../src/scripture/swordsman/world/forest.js"
+import {Forest,forest,horizon,soilWidth,overlap,weatherAt} from "../../../../src/scripture/swordsman/world/forest.js"
 import {speedAt} from "../../../../src/scripture/swordsman/pace.js"
 import {forestLayers} from "../../../../src/scripture/swordsman/world/layers.js"
 import {Props} from "../../../../src/scripture/swordsman/world/props.js"
@@ -18,7 +18,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+" != "+b)
 export function layers(){
   const s=new Scroll(null,cells)
   s.travel(100)
-  assert.deepEqual(forestLayers.map(l=>l.rate),[0,.1,.28,.45,.75,1,1.5])
+  assert.deepEqual(forestLayers.map(l=>l.rate),[0,.16,.28,.45,.75,1,1.5,.05])
   close(s.distance,100)
   const run=new Forest(7)
   for(const d of [0,10,1240,5200,16040,90122,510510,33,90122])
@@ -40,7 +40,8 @@ export function diversity(atlas){
   let longest=0
   for(let tick=0;tick<1200;tick++){
     const distance=tick*speed/2
-    const view=scene.at(distance)
+    // Bóng mờ ở chân trời không có hình riêng để nhận ra, đo bằng ảnh chụp.
+    const view=scene.at(distance).filter(p=>p.layer!==horizon)
     const ground=view.filter(p=>p.group==="soil")
     if(!atlas || atlas.soil1) assert.ok(ground[0].x<=0 && ground.at(-1).x+soilWidth>=1600)
     for(let j=1;j<ground.length;j++) close(ground[j-1].x+soilWidth-ground[j].x,overlap)
