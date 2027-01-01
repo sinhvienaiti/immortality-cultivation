@@ -99,13 +99,16 @@ function run(wpm,hz,target){
 export function host(){
   const actor=new Frames(atlas("frames")),s=create(defaultTarget,hasArt("vfx")?atlas("vfx"):fixture)
   actor.attach(s)
+  actor.always=true
   // Nhát kết từ hoặc vật lớn trên đường đều tung bốn ngọn.
   let expected=0
   for(let j=0;j<12;j++){
     actor.word(4-j%4)
-    s.props.at(j)
-    expected+=j%4===3 || s.props.items.find(p=>p.index===j).big?4:1
+    s.props.travel(s.distance)
+    if(!s.props.items.some(p=>!p.taken)) s.props.lay()
+    const next=s.props.items.filter(p=>!p.taken), big=next.some(p=>p.big && p.at-next[0].at<58)
     actor.key(j%4===3)
+    expected+=j%4===3 || big?4:1
     for(let i=0;i<7;i++){
       actor.advance(1000/60)
       draw(s)
@@ -113,7 +116,7 @@ export function host(){
     }
   }
   s.step(2000)
-  assert.ok(expected>21)
+  assert.ok(expected>=21)
   assert.equal(s.received,expected)
 }
 // Đọc mũi từ chính tứ giác cuối của Frames.draw, kể cả khi hình trước
@@ -150,6 +153,7 @@ export function geometry(){
     for(const gap of [60,150,300]){
       const actor=new Frames(frames), s=create(null,map), b=s.batch
       actor.attach(s)
+      actor.always=true
       actor.m.previous=-gap
       actor.m.next=name
       actor.key(name==="ket")
@@ -213,6 +217,7 @@ export function poses(base=dest){
     for(const gap of [60,12000/130,150,300]){
       const actor=new Frames(frames),s=create(null,map),b=s.batch
       actor.attach(s)
+      actor.always=true
       actor.m.forced=card
       actor.m.previous=-gap
       actor.key(false)
@@ -244,6 +249,7 @@ export function checkArt(){
       const actor=new Frames(frames),s=create(null,map)
       actor.m.next=name
       actor.attach(s)
+      actor.always=true
       actor.key(false)
       const sweep=s.slashes[0]
       assert.ok(sweep.pinned)

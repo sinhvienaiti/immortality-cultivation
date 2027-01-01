@@ -32,12 +32,17 @@ export class Meter {
   private readonly accuracyCell = el("div", "sa-cell sa-live sa-live-accuracy", this.accuracy);
   /** Half seconds of the run: the speed is written once in each. */
   private beat = -1;
+  private readonly gourdLabel = el("span", "sa-label", "drink");
+  private readonly gourd = el("div", "sa-cell sa-gourd", el("kbd", "", "Ctrl"), this.gourdLabel);
+  /** The second a foe has just taken. */
+  private readonly loss = el("span", "sa-loss", "−1s");
   private readonly goal = el("p", "sa-goal");
   readonly root = el("header", "sa-hud",
-    el("div", "sa-cell", this.left, this.leftLabel),
+    el("div", "sa-cell", this.left, this.leftLabel, this.loss),
     this.speedCell, this.accuracyCell,
     el("div", "sa-cell sa-flow", this.flow, this.flowLabel),
     el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink")),
+    this.gourd,
     this.goal, this.vessel);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
   /** Over the page: the ink that runs from a word to the vessel. */
@@ -92,11 +97,18 @@ export class Meter {
     setText(this.goal, goalText(nextGoal(this.lifetime + engine.correctWords * engine.config.repeat, engine.chain, engine.config.repeat, !zen)));
     this.mark("tier", String(tier));
     this.mark("surge", surge ? "on" : "off");
+    const haste = engine.hasteEnd;
+    setText(this.gourdLabel, haste === null ? "drink" : "swift " + Math.ceil((haste - engine.activeMs) / 1000) + "s");
+    this.mark("gourd", haste !== null ? "drunk" : engine.charge >= 1 ? "full" : "off");
   }
 
   on(event: EngineEvent, at: { x: number; y: number } | null): void {
     if (event.type === "word" && event.ink > 0 && at !== null) this.pour(at, event.golden);
-    else if (event.type === "chain" && event.tier > event.from) this.aura.animate([{ transform: "scale(.94)", filter: "brightness(1.25)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 480, easing: "ease-out" });
+    else if (event.type === "foe" && event.phase === "bite" && this.engine.config.mode === "time") {
+      for (const old of this.loss.getAnimations()) old.cancel();
+      this.loss.animate([{ transform: "translateY(4px) scale(1.5)", opacity: 0 }, { transform: "none", opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.6 }, { transform: "translateY(-16px)", opacity: 0 }], { duration: 900, easing: "ease-out" });
+      this.left.animate([{ color: "var(--wrong)" }, { color: "var(--wrong)", offset: 0.5 }, {}], { duration: 700 });
+    } else if (event.type === "chain" && event.tier > event.from) this.aura.animate([{ transform: "scale(.94)", filter: "brightness(1.25)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 480, easing: "ease-out" });
   }
 
   private pour(from: { x: number; y: number }, golden: boolean): void {
@@ -119,7 +131,7 @@ export class Meter {
     const text = "scaleX(" + value.toFixed(3) + ")";
     if (bar.style.transform !== text) bar.style.transform = text;
   }
-  private mark(name: "tier" | "surge", value: string): void {
+  private mark(name: "tier" | "surge" | "gourd", value: string): void {
     if (this.app.dataset[name] !== value) this.app.dataset[name] = value;
   }
 }

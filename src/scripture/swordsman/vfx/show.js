@@ -3,10 +3,12 @@ import { Sweep, sat, mix, ease } from "./sweep.js"
 import { Batch } from "./batch.js"
 import { Scroll, bindForestClock } from "../world/scroll.js"
 import { Props } from "../world/props.js"
+import { Chase } from "../world/chase.js"
 import { Cut } from "../world/cut.js"
 import { Burst } from "../world/burst.js"
 
-const mouthX=-560, mouthY=250
+// Miệng hồ lô. Trong cuộc chạy nó bay quanh người nên đổi theo từng khung.
+let mouthX=-560, mouthY=250
 const random = i => {
   let x=Math.imul(i^0x2a94b,0x45d9f3b)
   x=Math.imul(x^(x>>>16),0x45d9f3b)
@@ -31,6 +33,7 @@ export class Show {
     bindForestClock(gl,this)
     this.scroll=new Scroll(gl,map.world?.images,map.world?.layers)
     this.props=new Props(this.cells,this.target,map.world?.seed)
+    this.chase=new Chase(this.cells,map.world?.seed)
     this.cut=new Cut()
     this.burst=new Burst(this.cells,map.world?.seed??1)
     this.material=map.world?.material
@@ -67,10 +70,10 @@ export class Show {
     this.pace=pace
   }
   travel(px){ this.scroll.travel(px) }
-  // Đường chạy: vật nằm sẵn ở đâu, tới lượt vật nào.
+  // Vật chưa chém gần nhất chặn người ở quãng đường nào.
   get road(){
     const show=this
-    return {at:i=>show.props.at(i),get step(){return show.props.step},get distance(){return show.scroll.distance}}
+    return {get chase(){return show.props.guided},get fight(){return show.props.fight},get wall(){return show.props.wall},get distance(){return show.scroll.distance}}
   }
   // Khung vẽ rộng bao nhiêu lần 1600, và hai mép trang cách người bao xa.
   span(wide,left,right,page=false){
@@ -79,6 +82,28 @@ export class Show {
     this.arc=page?.2:1
     this.props.left=Math.max(800,left)
     this.props.reach=Math.max(860,right+90)
+    this.chase.reach=right
+  }
+  chasing(on,foe){
+    if(!foe) this.lethal=false
+    this.props.guide(on,foe)
+  }
+  // Từ vàng đã gõ đúng: nhát kế tiếp hạ con quái, dù nó còn đang lao tới.
+  slay(){
+    this.lethal=true
+    if(this.props.foe) this.props.foe.sure=true
+  }
+  // Quái đánh trả: nó chồm tới, người lãnh ba vết cào, kẻ cướp chạy xa thêm.
+  bite(){
+    const f=this.props.foe
+    if(f) f.lunge=this.now
+    this.bitten=this.now+130
+    this.chase.gap+=170
+  }
+  haste(on){
+    if(on) this.drunk=this.now
+    this.fast=on
+    this.chase.fast=on
   }
   fall(){
     this.streak=0
@@ -148,7 +173,11 @@ export class Show {
     if(previous) previous.retired=this.now
     s.load(blow,this.now,++this.id,previous)
     s.leap=leap
-    s.prop=this.running?this.props.strike():undefined
+    const foe=this.props.foe
+    s.props=this.running && !blow.empty?this.props.strike(this.lethal):[]
+    s.foe=!blow.empty && !this.lethal && this.props.fight?foe:undefined
+    this.lethal=false
+    s.prop=s.props.find(p=>p.big)??s.props[0]
     this.missed=-1e6
     if(blow.contact===0) this.impactAt(s)
   }
@@ -165,14 +194,28 @@ export class Show {
     h.world=this.running
     h.kind=s.prop?.kind
     if(this.running){
-      const p=this.props.take(s.prop,distance,s.contact)
+      const all=s.props.map(p=>this.props.take(p,distance,s.contact)).filter(Boolean), p=all[0]
       this.cut.recut(s.x,s.y,s.angle,s.contact,distance)
-      if(p){
+      if(s.foe){
+        // Chém trúng mà chưa chết: giật lùi, toé mảnh.
+        const f=this.props.pose(s.foe,distance,s.contact)
+        h.x=mix(s.x,f.cx,.62); h.y=mix(s.y,f.cy,.45)
+        h.reachX=s.x; h.reachY=s.y
+        h.kind=f.kind
+        f.hurt=s.contact
+        this.burst.hit(f.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
+      }else if(p){
         const hit=this.cut.split({r:p.r,w:p.w,h:p.h,x:p.cx,y:p.cy,rot:p.rot},
           s.x,s.y,s.angle,s.direction,s.contact,distance,true,this.speed*.42)
         h.x=hit[0]; h.y=hit[1]
         h.reachX=s.x; h.reachY=s.y
         this.burst.hit(p.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
+        // Một nhát quét đứt luôn những vật nằm sát nhau.
+        for(const q of all.slice(1)){
+          this.cut.split({r:q.r,w:q.w,h:q.h,x:q.cx,y:q.cy,rot:q.rot},
+            q.cx,q.cy,s.angle,s.direction,s.contact,distance,true,this.speed*.42)
+          this.burst.hit(q.kind,q.cx,q.cy,s.angle,this.speed,s.contact,distance)
+        }
       }else{ h.reachX=h.x; h.reachY=h.y }
     }
     if(s.leap) this.burst.ground("crack",s.contact,h.x,distance)
@@ -241,9 +284,24 @@ export class Show {
     }
     if(this.running){
       this.burst.run(cursor,t,road,end)
+      this.props.move(end,ms)
+      this.rustle(end)
+      const calm=this.props.fight || this.speed<20 || t-(this.bitten??-1e6)<700
+      this.aside=mix(this.aside??0,+calm,1-Math.exp(-ms/150))
       this.props.travel(end,this.material)
+      this.chase.step(ms,this.speed)
     }else this.place()
     this.distance=end
+  }
+  // Chạy lướt qua bụi nào thì bụi ấy xào xạc, rụng vài lá.
+  rustle(distance){
+    if(!this.props.guided) return
+    for(const p of this.props.items){
+      const x=p.at-distance
+      if(p.touched || p.taken || p.high || x>-40) continue
+      p.touched=this.now
+      if(this.speed>150 && x>-400) this.burst.brush(p.kind,x,p.h*.7,this.speed,this.now,distance)
+    }
   }
   launchThrough(t){
     while(this.read<this.write) {
@@ -305,13 +363,33 @@ export class Show {
     this.glow(fx,fy,w*1.5,w*1.7,.59*alpha)
     this.fire(fx,fy,w*spec.fireSize,rot,phase,alpha*.86,.09)
   }
+  // Sức rượu: vệt lửa và gió kéo dài sau lưng.
+  wake(){
+    const t=this.now, b=this.batch, on=ease((t-this.drunk-500)/300)
+    if(on<=0) return
+    this.glow(-95,110,330,270,.5*on,.7)
+    for(let i=0;i<9;i++){
+      const q=(t/(300+26*(i%4))+i*.37)%1, y=28+((i*61)%200)
+      b.quad(this.cells.silk,-150-330*q,y+5*Math.sin(t*.01+i),190*(1-.4*q),9+6*(i%3),0,7,on*.85*Math.sin(Math.PI*q),.5+.05*(i%5))
+    }
+    for(let i=0;i<4;i++) this.fire(-142-34*i,70+33*i+7*Math.sin(t*.013+i*2),74-9*i,1.45,i*2,.62*on,0)
+  }
+  // Ba vết cào đỏ khi bị quái đánh.
+  claws(){
+    const u=(this.now-(this.bitten??-1e6))/230
+    if(u<0 || u>=1) return
+    this.glow(-70,125,260,220,.8*(1-u),.28)
+    for(let i=-1;i<=1;i++) this.batch.quad(this.cells.flare||this.cells.wind,-66+i*33+30*ease(u*2),126-i*6,190,11*(1-u),-1.02,7,1-ease(u),.42)
+  }
   back(night) {
     const b=this.batch,t=this.now
+    this.orbit()
     this.scroll.paint(false)
     b.reset()
     this.particles=0
     if(this.running){
       if(this.mask&32){
+        this.chase.draw(this,this.distance)
         this.props.draw(this,this.distance)
         this.cut.draw(this,this.distance)
       }
@@ -339,7 +417,8 @@ export class Show {
         this.glow(f.x,1,187,35,.28)
       }
     }
-    if(this.mask&128) this.bottle()
+    if(this.fast) this.wake()
+    if((this.mask&128) && !this.ahead) this.bottle()
     for(let id=Math.max(0,this.id-3);id<this.id;id++){
       const sweep=this.slashes[id%8]
       if(sweep.kind==="ring") sweep.paint(b,t,this.mask,true)
@@ -348,9 +427,34 @@ export class Show {
     }
     b.flush(t,this.flow,night,this.mask)
   }
+  // Hồ lô bay vòng quanh người: vòng ra trước ngang gối, vòng ra sau qua đầu.
+  orbit(){
+    const r=this.cells.jar, t=this.now
+    if(!r || !this.running){ mouthX=-560; mouthY=250; this.ahead=false; return }
+    const a=t*.00085+2.4, sin=Math.sin(a), u=(t-(this.drunk??-1e6))/1000
+    // Uống: bay tới miệng, dốc ngược, rồi trở lại quỹ đạo.
+    const sip=u<1?ease(u/.22)*(1-ease((u-.72)/.28)):0
+    const size=mix(74*(1-.14*sin),72,sip)
+    // Lúc đánh hoặc ngã nó lùi về sau vai, không che người và quái.
+    const back=this.aside??0, bob=7*Math.sin(t*.0031)
+    const x=mix(mix(-88+172*Math.cos(a),-262+14*Math.cos(a),back),64,sip), y=mix(mix(166+98*sin,214+12*sin,back)+bob,158,sip)
+    this.jar={x,y,h:size/(1-r.lip),rot:mix(.13*Math.sin(t*.0017),2.1,sip)}
+    this.ahead=sip>.02 || (sin<0 && back<.3)
+    mouthX=x-Math.sin(this.jar.rot)*size*.5
+    mouthY=y+Math.cos(this.jar.rot)*size*.5
+  }
   bottle() {
     const r=this.cells.jar,t=this.now, dt=t-this.arrival
     if(!r) return
+    if(this.running){
+      const {x,y,h,rot}=this.jar, w=h*r.w/r.h, beat=Math.sin(dt*.024)*Math.exp(-dt*.011), k=1+.09*beat
+      const full=this.fill>=.999 && !this.fast
+      this.glow(x,y,w*(full?3.1:2.2),h*(full?2.3:1.7),(.2+.5*this.level)*(full?1+.25*Math.sin(t*.008):1))
+      this.batch.quad(r,x,y,w*k,h*k,rot,6,1,this.level,.85*beat)
+      this.glow(mouthX,mouthY,40,32,.89*Math.exp(-dt*.012),.87)
+      if(full) this.fire(mouthX,mouthY+10,28+4*Math.sin(t*.007),rot,0,.9)
+      return
+    }
     const beat=Math.sin(dt*.024)*Math.exp(-dt*.011)
     const pulse=Math.exp(-dt*.012)
     const h=250/(1-r.lip), w=h*r.w/r.h*(1+.072*beat+.009*Math.sin(t*.004))
@@ -449,12 +553,14 @@ export class Show {
       if(sweep.kind!=="dash" && t-sweep.start<60) sweep.paint(b,t,this.mask)
       if(this.mask&16) sweep.embers(this,t)
     }
-    if(!this.resting && (this.mask&512) && t-this.impact>78){
+    if(!this.resting && (this.mask&512) && t-this.impact>78 && (!this.running || t-this.impact<520)){
       for(let j=0;j<6;j++) {
         const q=(t/570+j/6)%1
         this.particle(this.cells.spark,this.x-85*q,this.y+40*Math.sin(j*13)*(1-q),7,3,.55,Math.sin(Math.PI*q)*.79,.71)
       }
     }
+    this.claws()
+    if((this.mask&128) && this.ahead) this.bottle()
     b.flush(t,this.flow,night,this.mask)
     this.scroll.paint(true)
   }

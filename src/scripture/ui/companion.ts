@@ -1,9 +1,9 @@
 /** Optional art. The page never waits for a download or a paint. */
-import { FLOW } from "../rules";
+import { FLOW, GOURD } from "../rules";
 import { flowTier } from "../sim/reward";
 import type { Engine, EngineEvent, EngineInput, WordState } from "../sim/engine";
 import { fits } from "../sim/vietnamese";
-import type { Atlas, Swordsman } from "../swordsman/index";
+import type { Atlas, Foe, Swordsman } from "../swordsman/index";
 import { el } from "./dom";
 
 async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swordsman> {
@@ -52,6 +52,9 @@ export class Companion {
   private refreshWord = false;
   private fill = 0;
   private flow = 1;
+  private chase = false;
+  private foe: Foe | null = null;
+  private hasted = false;
 
   /** Read after commit so the strike still sees the previous aim. */
   progress(engine: Readonly<Engine>): void {
@@ -63,19 +66,31 @@ export class Companion {
     const fraction = current ? Math.min(1, current.typed.length / (current.target.length + separator || 1)) : 0;
     const fill = config.mode === "time" ? Math.min(1, activeMs / (config.size * 1000))
       : config.mode === "zen" ? 0 : Math.min(1, (index + fraction) / words.length);
+    // In the chase the gourd fills with right keys and runs dry in steps while it works.
+    const gourd = !config.chase ? fill : engine.hasteEnd === null ? engine.charge
+      : Math.ceil(20 * (engine.hasteEnd - activeMs) / GOURD.lengthMs) / 20;
     const flow = FLOW[flowTier(chain)]!.x;
     const newRun = this.seed !== config.seed;
     this.seed = config.seed;
     const changed = newRun || left !== this.remaining || this.refreshWord;
     this.refreshWord = false;
-    const energy = newRun || fill !== this.fill || flow !== this.flow;
+    const energy = newRun || gourd !== this.fill || flow !== this.flow;
     this.remaining = left;
-    this.fill = fill;
+    this.fill = gourd;
+    this.foe = null;
+    if (config.chase && engine.foe) {
+      const { id, word, roll } = engine.foe;
+      let keys = index < word ? left : 0;
+      for (let i = index + 1; i < word; i++) keys += words[i]!.target.length + 1;
+      this.foe = { id, roll, left: keys };
+    }
+    this.chase = config.chase === true;
     this.flow = flow;
     if (!this.actor || this.reduced) return;
     try {
       if (newRun) this.actor.reset(config.seed);
-      if (energy) this.actor.energy(fill, flow);
+      this.actor.chase?.(this.chase, this.foe);
+      if (energy) this.actor.energy(gourd, flow);
       if (changed) this.actor.word(left);
     } catch { this.fail(); }
   }
@@ -92,12 +107,25 @@ export class Companion {
     this.reached.length = 0;
     this.key = undefined;
     this.finished = false;
+    this.hasted = false;
+  }
+
+  /** Will the road be seen moving on a page that starts now? */
+  lively(enabled: boolean): boolean {
+    return enabled && !this.failed && this.tall.matches && this.app.dataset.motion !== "reduce";
   }
 
   /** Keep only the last key of a rewrite, including across composition updates. */
   on(event: EngineEvent): void {
     if (event.type === "key") this.key = event;
     if (event.type === "word") this.finished = true;
+    if (event.type !== "foe" && event.type !== "drink") return;
+    if (event.type === "drink") this.hasted = event.phase === "start";
+    if (!this.actor || this.reduced || this.paused) return;
+    try {
+      if (event.type === "drink") this.actor.haste?.(this.hasted);
+      else if (event.phase !== "shown") this.actor.foe?.(event.phase);
+    } catch { this.fail(); }
   }
 
   commit(input: EngineInput, words: readonly WordState[], blind: boolean, composing = false): void {
@@ -151,6 +179,8 @@ export class Companion {
 
   private updateActor(actor: Swordsman): void {
     if (this.seed !== undefined) actor.reset(this.seed);
+    actor.chase?.(this.chase, this.foe);
+    actor.haste?.(this.hasted);
     actor.energy(this.fill, this.flow);
     actor.word(this.remaining);
   }

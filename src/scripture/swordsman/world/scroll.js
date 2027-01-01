@@ -1,4 +1,5 @@
 import { Forest, horizon, weatherAt } from "./forest.js"
+import { wind } from "./layers.js"
 
 // Show và cảnh dùng chung đồng hồ, dù Stage đổi viewport giữa hai lượt vẽ.
 const forestClocks=new WeakMap()
@@ -54,7 +55,7 @@ export class Scroll {
     g.useProgram(p)
     this.attrs=["point","grade","style"].map(k=>g.getAttribLocation(p,k))
     this.buffer=g.createBuffer()
-    this.data=new Float32Array(12*6*256)
+    this.data=new Float32Array(12*6*512)
     g.bindBuffer(g.ARRAY_BUFFER,this.buffer)
     g.bufferData(g.ARRAY_BUFFER,this.data.byteLength,g.STREAM_DRAW)
     g.activeTexture(g.TEXTURE0)
@@ -72,14 +73,16 @@ export class Scroll {
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
   }
   travel(px){ this.distance+=px }
-  quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false,calm=!this.inset){
+  quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false,calm=!this.inset,sway=0,top=false){
     const r=this.cells[id]
-    if(!r || alpha<=0 || this.used+72>this.data.length) return
+    // Mảnh đung đưa được chia ba dải để uốn cong thay vì nghiêng cứng.
+    const n=sway?3:1
+    if(!r || alpha<=0 || this.used+72*n>this.data.length) return
     const page=r.page||0, sheet=this.sheets[page], a=this.data
     const c=Math.cos(angle),s=Math.sin(angle)
-    for(let i=0;i<6;i++){
-      const u=+(i===1||i>=4), v=+(i===2||i===3||i===5)
-      const dx=(u-.5)*w,dy=(v-.5)*h
+    for(let k=0;k<6*n;k++){
+      const i=k%6, u=+(i===1||i>=4), v=((k-i)/6+(i===2||i===3||i===5))/n
+      const dx=(u-.5)*w+sway*(top?v*v:(1-v)*(1-v)),dy=(v-.5)*h
       let j=this.used
       a[j++]=x+w*.5+dx*c-dy*s
       a[j++]=y+h*.5+dy*c+dx*s
@@ -93,8 +96,10 @@ export class Scroll {
   part(p){
     const far=p.layer===horizon
     const depth=far?.9:p.layer===1?.78:p.layer===2?.21:p.layer===4?.13:0
+    const give={plant:.085,crown:.07,tree:.012}[p.group]??0
+    const sway=far?0:give*Math.min(p.h,420)*wind(this.time,p.x+this.distance*p.rate)
     this.quad(p.id,p.x,p.y,p.w,p.h,p.angle,p.flip,depth,p.tint*(p.layer===6?.42:1),
-      far?.045:0,1,p.group==="soil",!far && !this.inset)
+      far?.045:0,1,p.group==="soil",!far && !this.inset,sway,p.group==="crown")
   }
   atmosphere(t,state){
     const drift=this.distance*.45
@@ -133,7 +138,8 @@ export class Scroll {
     this.used=0
     if(!front){
       const clock=forestClocks.get(g)
-      const t=(clock?.now??this.distance*1000/876)/1000
+      this.time=clock?.now??this.distance*1000/876
+      const t=this.time/1000
       const state=weatherAt(this.seed,t,clock?.streak)
       g.clearColor(.104,.158,.222,1)
       g.clear(g.COLOR_BUFFER_BIT)

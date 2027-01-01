@@ -22,30 +22,13 @@ function steer(p,target,duration) {
   }
 }
 
-// A road of obstacles leads the runner. He reaches the next one when the next
-// key is due, waits in front of it when the key is late, and never passes it.
-const standoff=75;
-const wall=(p,i)=>p.road.at(i)-p.shift;
-function lead(p,gap) {
-  const T=p.fallen ? 420 : Math.max(60,Math.min(600,p.eta,Number.isFinite(gap) ? gap*1.15 : 230));
-  const end=wall(p,p.step)-p.distance;
-  const room=Math.max(0,end-(p.fallen ? 60 : standoff));
-  const D=p.fallen ? Math.min(room,p.speed*.21) : room;
-  const v=p.fallen ? 0 : (wall(p,p.step+1)-wall(p,p.step))*1000/T;
-  p.plan={start:p.clock,T,D,rest:p.fallen ? 0 : end-D,
-    a:Math.min(3*D,p.speed*T/1000),b:Math.min(3*D,v*T/1000)};
-  p.remaining=0;
-}
-// Distance and speed on the plan, in closed form for any frame step.
-function along({T,D,a,b,rest},t) {
-  if(t<T) {
-    const u=t/T;
-    return [u*(1-u)**2*a+u*u*(3-2*u)*D+u*u*(u-1)*b,
-      ((1-u)*(1-3*u)*a+6*u*(1-u)*D+u*(3*u-2)*b)*1000/T];
-  }
-  const tau=b ? rest*T/b : 0, f=tau ? Math.exp((T-t)/tau) : 0;
-  return f<.01 ? [D+rest*(b ? 1 : 0),0] : [D+rest*(1-f),b*1000/T*f];
-}
+// Typing sets the speed. An uncut obstacle stops him softly: the last `soft`
+// units are eaten exponentially, so he waits in front of it, never inside it.
+const soft=50, rest=.03;
+const room=p=>p.road.wall-p.shift-p.distance;
+/** Does he reach the next obstacle before the next key is due? */
+export const near=(p,extra=0)=>!p.road || p.road.fight ||
+  !p.road.chase && room(p)<=Math.max(p.speed,p.target)*p.eta/1000+soft+extra;
 
 export function press(state,correct=true) {
   const p={...state}, gap=p.clock-p.last;
@@ -62,19 +45,21 @@ export function press(state,correct=true) {
   if(!correct) {
     const down=p.fallen;
     p.fallen=true;
-    if(!down) {
-      if(p.road) lead(p);
-      else steer(p,0,420);
-      p.target=0;
-    }
+    if(!down) steer(p,0,420);
   } else {
     p.fallen=false;
-    if(p.road) {
-      p.step++;
-      p.target=speedAt(p.wpm);
-      lead(p,gap);
-    } else steer(p,speedAt(p.wpm));
+    // Slowed down by an obstacle: speed up again from what he really runs.
+    if(p.free>p.speed*1.02) p.target=-1;
+    // Face to face with a foe he stands and fights.
+    steer(p,p.road?.fight && room(p)<soft ? 0 : speedAt(p.wpm)*(p.boost ?? 1),p.road?.fight ? 140 : undefined);
   }
+  p.free=undefined;
+  return p;
+}
+
+export function boosted(state,boost) {
+  const p={...state,boost};
+  if(p.target>0) steer(p,p.target/(state.boost ?? 1)*boost);
   return p;
 }
 
@@ -82,15 +67,11 @@ export function press(state,correct=true) {
 // boundary. Summing speed at frame ends would make the ground slip at 30 Hz.
 export function advancePace(state,ms) {
   const p={...state};
-  if(p.plan) {
-    const from=along(p.plan,p.clock-p.plan.start)[0];
-    p.clock+=ms;
-    const [to,speed]=along(p.plan,p.clock-p.plan.start);
-    p.distance+=to-from;
-    p.speed=speed;
-    if(!speed) p.target=0;
-    return forget(p);
-  }
+  const from=p.distance, end=p.road ? from+room(p) : Infinity;
+  // Undo the braking, move freely, then brake again: same result at any step.
+  if(p.free!==undefined) p.speed=p.free;
+  p.free=undefined;
+  if(end-from<soft) p.distance=end-soft-soft*Math.log(Math.max(rest,(end-from)/soft));
   function integrate(dt) {
     const t=Math.min(dt,p.remaining);
     if(t>0) {
@@ -107,6 +88,14 @@ export function advancePace(state,ms) {
   if(ms>coast) {
     steer(p,0);
     integrate(ms-coast);
+  }
+  const over=p.distance-end+soft;
+  if(over>0) {
+    const f=Math.max(rest,Math.exp(-over/soft));
+    p.distance=Math.max(from,end-soft*f);
+    p.free=p.speed;
+    p.speed*=f;
+    if(f===rest) p.speed=p.free=p.target=p.remaining=0;
   }
   return forget(p);
 }

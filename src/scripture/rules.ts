@@ -41,6 +41,10 @@ export const SETTLE = [
 ] as const;
 
 export const GOLDEN = { minMs: 8_000, maxMs: 15_000, notice: 3, minLetters: 3, search: 4, x: 5 } as const;
+/** The chase: a foe guards a word every `every` words; each wrong key at it costs `biteMs` of a time page, `bites` times at most. */
+export const FOE = { first: 4, every: [5, 9], notice: 3, minLetters: 3, search: 4, biteMs: 1_000, bites: 3 } as const;
+/** The gourd fills with `keys` right keys (a foe is worth `foe` of them). Drunk, it lasts `lengthMs`. */
+export const GOURD = { keys: 90, foe: 10, lengthMs: 10_000 } as const;
 export const SURGE = { minMs: 25_000, maxMs: 40_000, lengthMs: 8_000, chain: 15, x: 2 } as const;
 
 /**

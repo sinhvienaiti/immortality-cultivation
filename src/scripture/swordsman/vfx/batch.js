@@ -274,6 +274,14 @@ export class Batch {
     this.pair(x-dx+hx,y-dy+hy,x-dx-hx,y-dy-hy,0,kind,b,d,r,false,a)
     this.pair(x+dx+hx,y+dy+hy,x+dx-hx,y+dy-hy,1,kind,b,d,r,true,a)
   }
+  // Uốn theo gió: gốc đứng yên, ngọn lệch nhiều nhất. top=true khi vật treo từ trên.
+  bend(r,x,y,w,h,sway,top=false,strips=4) {
+    const at=v=>sway*(top?v*v:(1-v)*(1-v))
+    for(let i=0;i<strips;i++){
+      const a=i/strips,b=(i+1)/strips, p=at(a),q=at(b), ya=h*(.5-a),yb=h*(.5-b)
+      this.polygon({r,x,y,rot:0,poly:[[p-w/2,ya,0,a,0],[p+w/2,ya,1,a,0],[q+w/2,yb,1,b,0],[q-w/2,yb,0,b,0]]},0,1)
+    }
+  }
   polygon(p,fade,alpha){
     const data=this.data, first=this.count, r=p.r
     if(first+p.poly.length>16384) throw RangeError("VFX vertex budget")

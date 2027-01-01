@@ -1,4 +1,4 @@
-import { gait } from "./pace.js";
+import { gait, near, boosted } from "./pace.js";
 import { Motion } from "./motion.js";
 
 const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -51,8 +51,10 @@ export class Frames {
   constructor(atlas,seed) {
     this.m=new Motion(atlas,seed);
     this.energyState=[0,1];
+    this.chaseState=[false,null];
     this.seated=false;
     this.hold=0;
+    this.always=false; // labs: strike on every key, whatever stands on the road
   }
 
   // Optional art may fail to decode or lose a GL resource mid-run.
@@ -64,19 +66,23 @@ export class Frames {
     this.show=show;
     this.link();
     this.send("energy",...this.energyState);
+    this.send("chasing",...this.chaseState);
+    this.send("haste",!!this.fast);
     this.send("rest",this.seated);
     this.aim();
   }
-  // The show lays the obstacles; the pace runs to them.
+  // The show lays the obstacles; the pace stops in front of them.
   link() {
     const road=this.show?.road, p=this.m.pace;
-    if(road) Object.assign(p,{road,plan:undefined,step:road.step,shift:road.distance-p.distance});
+    if(road) Object.assign(p,{road,shift:road.distance-p.distance});
   }
   reset(seed) {
     this.wake();
     this.last=null;
     this.fresh=false;
     this.m.reset(seed);
+    this.chase(false,null);
+    this.haste(false);
     this.link();
   }
   aim() {
@@ -97,6 +103,17 @@ export class Frames {
     if(!!boosted!==this.m.deck.high) this.aim();
     this.send("energy",fill,flow);
   }
+  // The page's rules decide when a foe comes and falls. The show only plays it.
+  chase(on,foe) {
+    this.chaseState=[on,foe];
+    this.send("chasing",on,foe);
+  }
+  foe(phase) { this.send(phase==="bite" ? "bite" : "slay"); }
+  haste(on) {
+    this.fast=on;
+    this.m.pace=boosted(this.m.pace,on ? 1.6 : 1);
+    this.send("haste",on);
+  }
   wake() {
     this.hold=0;
     if(this.seated) this.send("rest",false);
@@ -104,10 +121,17 @@ export class Frames {
   }
   key(big) {
     this.wake();
+    const p=this.m.pace, met=this.always || near(p,p.fallen ? 90 : 0);
+    if(!met && !p.fallen) {
+      this.m.run();
+      this.aim();
+      return;
+    }
     this.m.key(big);
     this.fresh=true;
     this.stopped=false;
     const blow=strike(this.m,big);
+    blow.empty=!met;
     this.arrival=blow.contact;
     if(this.m.leaping && this.show?.leap) this.send("leap",blow);
     else this.send("strike",blow);

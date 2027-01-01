@@ -68,6 +68,12 @@ export class Burst {
       }
     }
   }
+  // Chạy quệt qua bụi: vài chiếc lá bay theo, không phải nhát chém.
+  brush(kind,x,y,speed,time,distance){
+    const name=kind==="grass" && this.cells.grassBlade?"grassBlade":kind==="saplingProp"?"needle":kind==="mushroom"?"spore":kind==="branch"?"twig":"leaf"
+    for(let i=0;i<4;i++) this.emit(name,time,x+distance+40*(this.rand()-.5),y*(.5+this.rand()*.6),
+      speed*(.1+.3*this.rand()),110+130*this.rand(),(this.rand()*2-1)*6,2.6,520,speed*.2,1300)
+  }
   ground(type,time,x,distance){
     if(type!=="jump"){
       if(this.marks.length===8) this.marks.shift()

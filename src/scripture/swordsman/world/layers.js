@@ -39,3 +39,6 @@ export const forestParts=forestSheets.flatMap(([file,...rows])=>rows.flatMap((ro
       group==="landmark"?310:group==="soil"?172:122
     return {id,species,group,height,file,row:j}
   })))
+// Gió chung cho cả rừng, khoảng −1 tới 1.3, từng cơn lùa từ phải sang trái.
+export const wind=(ms,x)=>.45*Math.sin(ms*.0016+x*.0042)+.25*Math.sin(ms*.0037+x*.011+1.3)-
+  .6*Math.max(0,Math.sin(ms*.00052+x*.0011))**3

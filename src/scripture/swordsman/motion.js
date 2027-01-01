@@ -134,7 +134,7 @@ export class Motion {
       this.complete.has("nhay") ? legacy.find(s=>s.sheet==="nhay") : null;
     this.gap=150;
     this.mode="rest";
-    this.active=this.forced=this.previous=this.flight=undefined;
+    this.active=this.forced=this.previous=this.struck=this.flight=undefined;
     this.selected="";
   }
 
@@ -259,8 +259,8 @@ export class Motion {
   }
 
   begin(stroke,before,elapsed,waking) {
-    this.gap=Math.min(300,Math.max(60,this.clock-(this.previous ?? (this.clock-230))));
-    this.previous=this.clock;
+    this.gap=Math.min(300,Math.max(60,this.clock-(this.struck ?? (this.clock-230))));
+    this.previous=this.struck=this.clock;
     this.offset=this.position(stroke);
     this.age=0;
     this.mode="fight";
@@ -298,6 +298,15 @@ export class Motion {
 
   position(stroke) {
     return Math.max(stroke.step,Math.max(0,this.offset*(1-ease((this.age-320)/350))-32));
+  }
+
+  /** A right key with nothing in reach: keep running, let the last blow finish. */
+  run() {
+    this.pace=press(this.pace);
+    this.previous=this.clock;
+    this.left=Math.max(0,this.left-1);
+    if(this.clock-(this.struck ?? -Infinity)>500) this.active=undefined;
+    if(this.mode!=="fight") this.mode="rest";
   }
 
   miss() {
@@ -359,7 +368,7 @@ export class Motion {
   get phase() { return (this.pace.distance-this.plant)/this.length; }
 
   walking() {
-    const move=this.gait==="walk" ? "di" : "chay";
+    const move=this.gait==="walk" && this.complete.has("di") ? "di" : "chay";
     if(this.gait==="idle" || !this.complete.has(move)) return;
     return move+(1+(this.supportRight ? 0 : 3)+Math.min(2,Math.floor(this.phase*3)));
   }

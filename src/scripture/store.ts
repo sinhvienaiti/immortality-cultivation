@@ -68,6 +68,8 @@ export interface Options {
   rows: number;
   keyboard: boolean;
   swordsman: boolean;
+  /** Foes on the road and the gourd, while the swordsman is on. */
+  chase: boolean;
   /** A special page after every few ordinary ones. */
   specials: boolean;
   /** Language of the player's own text. */
@@ -129,7 +131,7 @@ export function freshSave(): Save {
     v: 1,
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
-      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, specials: true, textLanguage: "en", lesson: 0,
+      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: true, pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100 },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
@@ -191,6 +193,7 @@ export function upgrade(value: unknown): Save | null {
       rows: pick<number>(options.rows, ROWS, 3),
       keyboard: flag(options.keyboard, false),
       swordsman: flag(options.swordsman, base.options.swordsman),
+      chase: flag(options.chase, base.options.chase),
       specials: flag(options.specials, true),
       textLanguage: pick(options.textLanguage, LANGUAGES, "en"),
       lesson: Math.floor(count(options.lesson)),

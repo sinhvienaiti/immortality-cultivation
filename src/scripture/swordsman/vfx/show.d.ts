@@ -18,12 +18,16 @@ export interface VfxMap {
   starts?: { end:Point; guard:Point; base?:number; peak?:number; carry?:boolean; tip?:Point; grip?:Point; next?:Point }[]
   missing: string[]
 }
-export interface Road { at(i: number): number; readonly step: number; readonly distance: number }
+export interface Road { readonly wall: number; readonly distance: number }
 export declare class Show implements Effects {
   constructor(gl: WebGLRenderingContext, picture: TexImageSource, map: VfxMap)
   aim(hit: Point, big: boolean, left: number, plan?: {kind:string; lane:"low"|"high"; eta:number; material?:string}): void
   run(speed: number, pace: "idle"|"walk"|"run"|"sprint"): void
   travel(px: number): void
+  chasing(on: boolean, foe: {id:number; roll:number; left:number} | null): void
+  bite(): void
+  slay(): void
+  haste(on: boolean): void
   readonly road: Road
   span(wide: number, left: number, right: number, page?: boolean): void
   fall(): void

@@ -4,7 +4,7 @@ import {splitSheet} from "./pack.mjs"
 import {Show} from "../../../../src/scripture/swordsman/vfx/show.js"
 import {Scroll} from "../../../../src/scripture/swordsman/world/scroll.js"
 import {Forest,forest,horizon,soilWidth,overlap,weatherAt} from "../../../../src/scripture/swordsman/world/forest.js"
-import {speedAt,pace,press,advancePace} from "../../../../src/scripture/swordsman/pace.js"
+import {speedAt,pace,press,near,advancePace} from "../../../../src/scripture/swordsman/pace.js"
 import {forestLayers} from "../../../../src/scripture/swordsman/world/layers.js"
 import {line} from "../../../../src/scripture/swordsman/world/props.js"
 import {Cut} from "../../../../src/scripture/swordsman/world/cut.js"
@@ -104,48 +104,117 @@ export function chroma(){
   assert.ok(edge[3]>110 && edge[3]<150 && edge[1]<edge[2])
   assert.throws(()=>splitSheet({pixels,w,h,n:3},["a b c"]))
 }
-// Vật nằm sẵn trên đường, vào từ mép phải, đứng yên trên đất, chỉ mất khi bị chém;
-// người không bao giờ chạy xuyên qua vật chưa chém.
+// Vật vào từ mép phải và chỉ mất khi bị chém. Cây đứng yên trên đất, con vật tự tới.
+// Người không chạy xuyên qua vật, và phần lớn phím là chạy chứ không phải chém.
 export function road(){
   for(const wpm of [20,50,80,130]) for(const hz of [30,60,144]){
     const show=new Show(null,null,{cells,world:{seed:77}})
     show.span(1.2,800,1300)
-    show.run(0,"run")
     show.running=true
-    let p={...pace(),road:show.road,step:0,shift:0}
-    const key=12000/wpm, seen=new Map(), reach=show.props.reach
-    let due=300, n=0, rand=5, gone=0
-    show.props.travel(0)
-    for(const q of show.props.items) seen.set(q.index,q.at)
-    for(let time=0;time<14000;time+=1000/hz){
+    const props=show.props, key=12000/wpm, seen=new Map(), plants=["grass","bush","fern","mushroom","branch","saplingProp","vine"]
+    let p={...pace(),road:show.road,shift:0}
+    let due=300, keys=0, cut=0, rand=5, far=0, walked=0, sight=0, hover=Infinity
+    props.travel(0)
+    for(const q of props.items) seen.set(q.index,q.at)
+    for(let time=0;time<40000;time+=1000/hz){
       // Gõ không đều tới 30 %, và nghỉ hẳn một lúc ở giữa.
-      if(time>=due && !(time>7000 && time<9000)){
+      if(time>=due && !(time>17000 && time<23000)){
         rand=(Math.imul(rand,1664525)+1013904223)>>>0
         due=time+key*(.7+.6*rand/4294967296)
+        keys++
+        if(near(p)){
+          const hit=props.strike()
+          assert.ok(hit.length)
+          for(const q of hit){
+            const x=q.at-p.distance
+            far=Math.max(far,x)
+            assert.ok(x>=line-1e-6,"ran through an obstacle at "+x)
+            props.take(q,p.distance,time)
+            cut++
+          }
+        }
         p=press(p)
-        const hit=show.props.strike()
-        assert.equal(hit.index,n++)
-        const x=hit.at-p.distance
-        gone=Math.max(gone,x)
-        assert.ok(x>=line-1,"ran through an obstacle at "+x)
-        show.props.take(hit,p.distance,time)
       }
       const before=p.distance
       p=advancePace(p,1000/hz)
       assert.ok(p.distance>=before-1e-7)
-      show.props.travel(p.distance)
-      for(const q of show.props.items){
-        if(!seen.has(q.index)){
-          assert.ok(q.at-before>reach,"appeared on screen at "+(q.at-before))
-          seen.set(q.index,q.at)
+      show.run(p.speed)
+      show.travel(p.distance-before)
+      show.step(1000/hz)
+      for(const q of props.items){
+        const was=seen.get(q.index), x=q.at-p.distance
+        if(was===undefined) assert.ok(q.at-before>props.reach,"appeared on screen at "+x)
+        else if(plants.includes(q.kind)) assert.equal(was,q.at)
+        else{
+          assert.ok(q.at<=was && was-q.at<=250/hz+1e-6)
+          if(q.at<was) walked++
         }
-        assert.equal(seen.get(q.index),q.at)
-        if(q.index>=show.props.step) assert.ok(q.at-p.distance>=line-1)
+        seen.set(q.index,q.at)
+        assert.ok(x>=line-1e-6)
       }
-      if(time>8900 && time<9000) assert.equal(p.speed,0)
+      if(show.chase.gap<1300) sight++
+      if(time>22900 && time<23000){
+        assert.equal(p.speed,0)
+        assert.ok(show.chase.gap>1300,"the thief waits for a player who stopped")
+        hover=Math.min(hover,props.wall-p.distance)
+      }
     }
-    if(hz===60) console.log(wpm+" WPM: farthest strike",Math.round(gone),"speed",Math.round(p.speed),"cut",n)
-    assert.ok(gone<line+230,"struck too far away "+gone)
+    const share=sight/(40*hz)
+    if(hz===60) console.log(wpm+" WPM: keys per cut",(keys/cut).toFixed(1),"farthest",Math.round(far),
+      "speed",Math.round(p.speed),"thief in view",Math.round(100*share)+"%","after the pause",Math.round(hover))
+    assert.ok(walked>0 && far<line+300,"struck too far away "+far)
+    assert.ok(keys/cut>3 && keys/cut<9,"keys per cut "+keys/cut)
+    assert.ok(share>.2 && share<.8,"thief in view "+share)
+  }
+}
+// Cuộc đuổi: quái tới đúng lúc gõ từ vàng, đứng đánh, chết ở phím cuối. Cây cỏ không chặn đường.
+export function duel(){
+  for(const wpm of [20,50,80,130]) for(const hz of [30,60,144]){
+    const show=new Show(null,null,{cells,world:{seed:5}}), props=show.props, key=12000/wpm
+    show.span(1.2,800,1300)
+    show.running=true
+    let p={...pace(),road:show.road,shift:0}, time=0, strikes=0, runs=0, late=0
+    const step=until=>{
+      while(time<until){
+        const ms=Math.min(1000/hz,until-time), from=p.distance, x=props.foe && props.foe.at-from
+        p=advancePace(p,ms)
+        show.run(p.speed);show.travel(p.distance-from);show.step(ms);show.back(false);show.front(false)
+        time+=ms
+        const f=props.foe
+        if(f && x<props.reach && !f.gone) assert.ok(f.at-p.distance>=line-1e-6 && Math.abs(f.at-p.distance-x)<2200*ms/1000+30,"jump "+(f.at-p.distance-x))
+      }
+    }
+    for(let id=1;id<=6;id++){
+      const road=18, word=6
+      for(let k=road+word;k>0;k--){
+        const left=Math.max(0,k-word)
+        show.chasing(true,{id,roll:id/7,left})
+        step(time+key)
+        if(left===0 && k===word) late=Math.max(late,props.foe.at-p.distance)
+        if(k===1) show.slay()
+        const met=near(p)
+        assert.ok(left===0 || !met,"struck on an ordinary word")
+        p=press(p)
+        if(met){ strikes++; show.strike({big:k===1,gap:key,angle:0,contact:0,hit:[125,90],path:[{t:0,tip:[84,220],grip:[24,100]},{t:12,tip:[125,90],grip:[25,108]}]}) }
+        else runs++
+      }
+      assert.equal(props.foe,undefined)
+      show.chasing(true,null)
+    }
+    // Gõ sai thì bị đánh: quái chồm tới rồi lùi về, kẻ cướp chạy xa thêm.
+    show.chasing(true,{id:9,roll:.1,left:0})
+    step(time+2500)
+    const gap=show.chase.gap
+    show.bite()
+    assert.ok(show.chase.gap>gap)
+    step(time+900)
+    assert.equal(p.speed,0)
+    assert.ok(Math.abs(props.pose(props.foe,p.distance,show.now).cx-props.foe.x)<25)
+    show.chasing(true,null)
+    step(time+3000)
+    assert.equal(props.foe,undefined)
+    if(hz===60) console.log(wpm+" WPM duel: strikes",strikes,"of 36, runs",runs,"foe at the first yellow key",Math.round(late))
+    assert.ok(strikes>=27)
   }
 }
 export function cuts(){
@@ -230,6 +299,6 @@ export function deterministic(){
   for(const hz of [60,240]) assert.equal(replay(hz),ref)
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  layers();diversity();chroma();road();cuts();recipes();deterministic()
+  layers();diversity();chroma();road();duel();cuts();recipes();deterministic()
   console.log("130 WPM CPU ms/frame, p95 per key interval without GL",replay(120,true))
 }

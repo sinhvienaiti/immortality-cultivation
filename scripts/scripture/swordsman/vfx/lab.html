@@ -73,6 +73,7 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
   function restart(){
     show?.dispose()
     actor=new Frames(frames)
+    actor.always=true
     show=new Show(gl,art,{...map,target:$("target").value==="off"?null:defaultTarget})
     const send=show.strike.bind(show)
     show.strike=blow=>send(sample(blow))

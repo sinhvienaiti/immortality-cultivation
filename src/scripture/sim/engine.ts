@@ -6,7 +6,7 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { GOLDEN, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, ZEN_MIN_LETTERS } from "../rules";
+import { FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
@@ -40,6 +40,8 @@ export interface EngineConfig {
   readonly difficulty?: Difficulty;
   readonly mistakes?: Mistakes;
   readonly fix?: Fix;
+  /** Foes stand in the way and the gourd can be drunk. */
+  readonly chase?: boolean;
   /** The page is Vietnamese: words arrive whole from an input method ("text" inputs). */
   readonly vietnamese?: boolean;
 }
@@ -48,8 +50,8 @@ export type EngineInput =
   | { readonly k: "char"; readonly c: string; readonly t: number }
   /** What the current word reads now, as an input method wrote it. */
   | { readonly k: "text"; readonly s: string; readonly t: number }
-  /** "hint" shows one more letter of a hidden word; "end" closes a Zen page. */
-  | { readonly k: "back" | "backWord" | "blur" | "tick" | "hint" | "end"; readonly t: number };
+  /** "hint" shows one more letter of a hidden word; "end" closes a Zen page; "drink" empties a full gourd. */
+  | { readonly k: "back" | "backWord" | "blur" | "tick" | "hint" | "end" | "drink"; readonly t: number };
 
 export interface WordState {
   /** On a Zen page this is whatever was typed. */
@@ -71,8 +73,10 @@ export interface WordState {
   wrong: string[];
   /** Mistakes that cost accuracy. */
   errors: number;
+  /** Letters that have filled the gourd, so retyping them adds nothing. */
+  poured: number;
 }
-const wordOf = (target: string): WordState => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [], hint: 0, counted: [], wrong: [], errors: 0 });
+const wordOf = (target: string): WordState => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [], hint: 0, counted: [], wrong: [], errors: 0, poured: 0 });
 
 export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly ms: number;
@@ -91,6 +95,8 @@ export type EngineEvent =
   | { readonly type: "chain"; readonly chain: number; readonly tier: number; readonly from: number }
   | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number }
   | { readonly type: "surge"; readonly phase: "start" | "end" }
+  | { readonly type: "foe"; readonly phase: "shown" | "bite" | "won"; readonly word: number }
+  | { readonly type: "drink"; readonly phase: "start" | "end" }
   | { readonly type: "end"; readonly summary: RunSummary };
 
 export const PLAIN_ACCURACY = SETTLE.find((step) => step.x === 1)!.from;
@@ -120,10 +126,19 @@ export class Engine {
   held = false;
   /** Active ms the surge ends at, or null. */
   surgeEnd: number | null = null;
+  /** The foe ahead or being fought: it stands at `word` and falls when a word from there on is right. */
+  foe: { readonly id: number; readonly word: number; readonly roll: number; bites: number } | null = null;
+  /** How full the gourd is, 0–1. */
+  charge = 0;
+  /** Active ms the drink wears off at, or null. */
+  hasteEnd: number | null = null;
 
   private readonly goldenRng: RngStream;
   private readonly surgeRng: RngStream;
-  private readonly limitMs: number;
+  private readonly foeRng: RngStream;
+  private nextFoe: number = FOE.first;
+  private foes = 0;
+  private limitMs: number;
   private clock = 0;
   private lastKey = 0;
   private rightKeys = 0;
@@ -152,6 +167,7 @@ export class Engine {
     this.words = this.zen ? [wordOf("")] : config.words.map(wordOf);
     this.goldenRng = new RngStream(Math.imul(config.seed ^ 0x51ed270b, 0x9e3779b1));
     this.surgeRng = new RngStream(Math.imul(config.seed ^ 0x2f0b4c47, 0x85ebca6b));
+    this.foeRng = new RngStream(Math.imul(config.seed ^ 0x3c6ef372, 0xc2b2ae35));
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
     this.nextGolden = this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
     this.nextSurge = this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
@@ -170,6 +186,7 @@ export class Engine {
     this.advance(t);
     if (this.ended) return this.out;
     if (input.k === "blur") this.running = false;
+    else if (input.k === "drink") this.drink();
     else if (input.k !== "tick") this.key(input, t);
     return this.out;
   }
@@ -186,7 +203,47 @@ export class Engine {
       this.surgeEnd = null;
       this.out.push({ type: "surge", phase: "end" });
     }
+    if (this.hasteEnd !== null && this.activeMs >= this.hasteEnd) this.sober();
     if (this.activeMs >= this.limitMs) this.finish();
+  }
+
+  private drink(): void {
+    if (this.charge < 1 || this.hasteEnd !== null) return;
+    this.charge = 0;
+    this.hasteEnd = this.activeMs + GOURD.lengthMs;
+    this.out.push({ type: "drink", phase: "start" });
+  }
+
+  private sober(): void {
+    this.hasteEnd = null;
+    this.out.push({ type: "drink", phase: "end" });
+  }
+
+  /** The gourd fills only between two drinks. */
+  private pour(keys: number): void {
+    if (this.config.chase === true && this.hasteEnd === null) this.charge = Math.min(1, this.charge + keys / GOURD.keys);
+  }
+
+  /** A wrong key in front of a foe: it strikes back and a time page loses a second. */
+  private bite(): void {
+    const { foe } = this;
+    if (foe === null || this.index < foe.word || foe.bites >= FOE.bites) return;
+    foe.bites += 1;
+    this.limitMs = Math.max(this.activeMs, this.limitMs - FOE.biteMs);
+    this.out.push({ type: "foe", phase: "bite", word: this.index });
+  }
+
+  /** Puts the next foe at a word long enough for a fight, a few words ahead of the caret. */
+  private openFoe(): void {
+    if (this.config.chase !== true || this.foe !== null || this.index + FOE.notice < this.nextFoe) return;
+    const first = Math.max(this.nextFoe, this.index + 1);
+    for (let i = first; i < Math.min(this.words.length, first + FOE.search); i += 1) {
+      if (this.words[i]!.target.length < FOE.minLetters) continue;
+      this.foes += 1;
+      this.foe = { id: this.foes, word: i, roll: this.foeRng.float(), bites: 0 };
+      this.out.push({ type: "foe", phase: "shown", word: i });
+      return;
+    }
   }
 
   private key(input: EngineInput, t: number): void {
@@ -210,8 +267,11 @@ export class Engine {
     const second = Math.floor(this.activeMs / 1000);
     this.allKeys += 1;
     this.keysAt[second] = (this.keysAt[second] ?? 0) + 1;
-    if (ok) this.rightKeys += 1;
-    else {
+    if (ok) {
+      this.rightKeys += 1;
+      const word = this.words[this.index]!;
+      if (pos >= word.poured) { word.poured = pos + 1; this.pour(1); }
+    } else {
       this.errorsAt[second] = (this.errorsAt[second] ?? 0) + 1;
       const word = this.words[this.index]!;
       word.slipped = true;
@@ -221,6 +281,7 @@ export class Engine {
       this.miss(word);
     }
     this.out.push({ type: "key", ok, word: this.index, pos });
+    if (!ok) this.bite();
   }
 
   /** Is the word as the page has it? */
@@ -363,6 +424,13 @@ export class Engine {
       this.out.push({ type: "golden", phase: clean ? "won" : "lost", word: i });
     }
     this.openGolden();
+    if (correct && this.foe !== null && i >= this.foe.word) {
+      this.foe = null;
+      this.nextFoe = this.index + this.foeRng.int(FOE.every[0], FOE.every[1]);
+      this.pour(GOURD.foe);
+      this.out.push({ type: "foe", phase: "won", word: i });
+    }
+    this.openFoe();
     if (this.surgeEnd === null && this.activeMs >= this.nextSurge && this.chain >= SURGE.chain) {
       this.surgeEnd = this.activeMs + SURGE.lengthMs;
       this.nextSurge = this.activeMs + this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
@@ -457,6 +525,7 @@ export class Engine {
       this.surgeEnd = null;
       this.out.push({ type: "surge", phase: "end" });
     }
+    if (this.hasteEnd !== null) this.sober();
     this.out.push({ type: "end", summary: this.summary() });
   }
 

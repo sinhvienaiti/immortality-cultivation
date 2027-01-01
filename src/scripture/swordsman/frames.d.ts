@@ -12,6 +12,10 @@ export interface Effects {
   travel?(px: number): void;
   fall?(): void;
   leap?(blow: Blow): void;
+  chasing?(on: boolean, foe: { id: number; roll: number; left: number } | null): void;
+  bite?(): void;
+  slay?(): void;
+  haste?(on: boolean): void;
   strike(blow: Blow): void;
   miss(): void;
   rest(seated: boolean): void;
@@ -30,6 +34,9 @@ export declare class Frames {
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
+  chase(on: boolean, foe: { id: number; roll: number; left: number } | null): void;
+  foe(phase: "bite" | "won"): void;
+  haste(on: boolean): void;
   advance(ms: number): void;
   draw(night?: boolean, still?: boolean): { page: number; vertices: number[] }[];
 }

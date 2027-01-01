@@ -77,6 +77,8 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
       }
     }
     actor=new Frames(frames,seed)
+    actor.always=sheet
+    if(sheet) show.props.start=-390
     word=5
     actor.word(word)
     if(sheet) actor.m.next="chem-cheo"

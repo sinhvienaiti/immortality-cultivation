@@ -10,7 +10,7 @@ const data=url=>readFileSync(url).toString("base64")
 const moduleText=name=>read(new URL("../../../../src/scripture/swordsman/"+name+".js",import.meta.url))
   .replace(/^import .*$/gm,"").replace(/^export /gm,"")
 const actor=["pace","strings","motion","frames","stage"].map(moduleText).join("\n")
-const code=["vfx/target","world/layers","world/forest","world/scroll","world/cut","world/props","world/burst",
+const code=["vfx/target","world/layers","world/forest","world/scroll","world/cut","world/props","world/chase","world/burst",
   "vfx/sweep","vfx/batch","vfx/show"].map(moduleText).join("\n")
 const map=JSON.parse(read(new URL("vfx.json",dest)))
 for(const key of ["co","den"]){

@@ -8,7 +8,9 @@ const objectSheets=[
   ["vat-a/vat-1","grass grass2 bush bush2","fern mushroom branch branch2","vine vine2 root log"],
   ["vat-a/vat-2","crow crow2 moth","spirit spirit2 saplingProp"],
   ["vat-a/manh-vo","grassBlade grassBlade2 grassBlade3 leaf leaf2 leaf3","twig twig2 twig3 chip chip2 chip3",
-    "bark bark2 bark3 feather feather2 feather3","needle needle2 berry berry2 fiber fiber2"]
+    "bark bark2 bark3 feather feather2 feather3","needle needle2 berry berry2 fiber fiber2"],
+  ["vat-b/ke-cuop","thief1 thief2 thief3","thief4 thief5 thief6"],
+  ["vat-b/ke-cuop-ngoai","thiefLook1 thiefLook2 thiefLook3","thiefLook4 thiefLook5 thiefLook6"]
 ]
 
 export const sheetRows=slot=>[...forestSheets,...objectSheets].find(s=>s[0]===slot)?.slice(1)

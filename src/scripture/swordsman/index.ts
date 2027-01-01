@@ -3,12 +3,19 @@ import type { Atlas } from "./motion.js";
 import { stage, type Picture, type Scene } from "./stage.js";
 
 export type { Atlas };
+/** A foe on the page: which one, its kind as 0–1, keys left before its word. */
+export interface Foe { readonly id: number; readonly roll: number; readonly left: number }
 export interface Swordsman {
   reset(seed: number): void;
   key(wordEnd: boolean): void;
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
+  /** Foes come from the page's rules instead of the road's own. */
+  chase?(on: boolean, foe: Foe | null): void;
+  /** The foe strikes back, or the next blow fells it. */
+  foe?(phase: "bite" | "won"): void;
+  haste?(on: boolean): void;
   advance?(ms: number): void;
   frame(ms: number, night: boolean): void;
   readonly scene?: boolean;
@@ -80,6 +87,9 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
     advance: ms => actor.advance(ms),
+    chase: (on, foe) => actor.chase(on, foe),
+    foe: phase => actor.foe(phase),
+    haste: on => actor.haste(on),
     frame(ms, night) {
       if (!started) {
         started = true;

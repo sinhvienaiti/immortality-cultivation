@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine, type EngineConfig, type EngineEvent, type EngineInput } from "../../src/scripture/sim/engine";
-import { GOLDEN, MAX_EXTRA, SURGE } from "../../src/scripture/rules";
+import { GOLDEN, GOURD, MAX_EXTRA, SURGE } from "../../src/scripture/rules";
 import { config as runConfig } from "../../scripts/scripture/measure";
 import { typeRun } from "../../scripts/scripture/typist";
 
@@ -235,5 +235,71 @@ describe("scripture engine: replay", () => {
         expect(events).toEqual(first.events);
       }
     }
+  });
+});
+
+describe("scripture engine: the chase", () => {
+  const text = Array.from({ length: 60 }, () => "stone").join(" ");
+  const chase = (over: Partial<EngineConfig> = {}) => make(text, { chase: true, ...over });
+
+  it("is off unless the page asks for it", () => {
+    const engine = make(text);
+    hands(engine).type(text.slice(0, 200));
+    expect(engine.foe).toBeNull();
+    expect(engine.charge).toBe(0);
+  });
+
+  it("marks a word ahead, and a right word fells the foe", () => {
+    const engine = chase();
+    const hand = hands(engine);
+    while (!engine.foe) hand.type("stone ");
+    const { word } = engine.foe;
+    expect(word - engine.index).toBeGreaterThanOrEqual(1);
+    while (engine.index < word) hand.type("stone ");
+    expect(engine.foe).not.toBeNull();
+    hand.type("stone ");
+    expect(hand.events.filter((event) => event.type === "foe").map((event) => event.type === "foe" && event.phase).slice(0, 2)).toEqual(["shown", "won"]);
+  });
+
+  it("bites per wrong key, one second each, three at most, and only at its word", () => {
+    const engine = chase({ mode: "time", size: 30 });
+    const hand = hands(engine);
+    while (!engine.foe) hand.type("stone ");
+    const end = () => engine.activeMs + engine.leftMs;
+    hand.type("x<");
+    expect(end()).toBe(30_000);
+    while (engine.index < engine.foe!.word) hand.type("stone ");
+    for (const left of [29_000, 28_000, 27_000, 27_000]) { hand.type("x<"); expect(end()).toBe(left); }
+    // A wrong word leaves the foe standing for the next one.
+    hand.type("sxone ");
+    expect(engine.foe).not.toBeNull();
+    hand.type("stone ");
+    expect(engine.foe?.word ?? Infinity).toBeGreaterThan(engine.index - 1);
+    expect(hand.events.filter((event) => event.type === "foe" && event.phase === "won")).toHaveLength(1);
+  });
+
+  it("fills the gourd once per letter, drinks only when full, and wears off after ten seconds", () => {
+    const engine = chase();
+    const hand = hands(engine);
+    hand.type("st");
+    const half = engine.charge;
+    hand.type("<t");
+    expect(engine.charge).toBe(half);
+    hand.send({ k: "drink", t: hand.t });
+    expect(engine.hasteEnd).toBeNull();
+    hand.type("one ");
+    while (engine.charge < 1) hand.type("stone ");
+    hand.send({ k: "drink", t: hand.t });
+    expect(engine.charge).toBe(0);
+    const start = engine.activeMs;
+    while (engine.hasteEnd !== null) hand.type("stone ");
+    expect(engine.activeMs - start).toBeGreaterThanOrEqual(GOURD.lengthMs);
+    expect(engine.activeMs - start).toBeLessThan(GOURD.lengthMs + 700);
+    expect(hand.events.filter((event) => event.type === "drink")).toHaveLength(2);
+  });
+
+  it("replays to the same foes", () => {
+    const run = () => { const hand = hands(chase()); hand.type(text); return hand.events.filter((event) => event.type === "foe"); };
+    expect(run()).toEqual(run());
   });
 });

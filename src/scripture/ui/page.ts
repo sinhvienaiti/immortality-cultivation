@@ -60,6 +60,8 @@ type Side = { readonly k: "review" } | { readonly k: "retype"; readonly words: r
 interface Plan { mode: ScriptureMode; words: readonly string[]; size: number; textId: string | null; kind: string; bonus: number; about: string; vietnamese: boolean; special: Special | null; passage: string }
 /** A page with words to find; null when this text has none that fit. */
 type Hard = { readonly special: Special; readonly textId: string; readonly passage: string } | null;
+/** Ctrl held longer than this asks for a meaning, not for a drink. */
+const TAP_MS = 350;
 const key = (...parts: readonly (Node | string)[]) => el("span", "sa-key", ...parts.map((part) => (typeof part === "string" ? el("kbd", "", part) : part)));
 
 export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispose(): void } {
@@ -157,6 +159,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   /** Word under the mouse, and whether Ctrl is held: both can call up a meaning. */
   let pointed: number | null = null;
   let held = false;
+  /** When Ctrl went down with no other key since: let go at once, it drinks the gourd. */
+  let tapped: number | null = null;
   /** Speed of the pace caret, or null. */
   let pace: number | null = null;
   /** Places of a listening page heard again. */
@@ -218,7 +222,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const signature = () => {
     const { options } = save;
     const mode = playMode();
-    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
+    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, options.chase, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
   const vietnamese = () => plan?.vietnamese === true;
@@ -346,7 +350,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     rate = repeatAt(save, plan.textId, now);
     // An input method has already written the letter: it can be held at the word, not at the letter.
     const stop = hard !== null ? "letter" : plan.vietnamese && options.stop === "letter" ? "word" : options.stop;
-    engine = new Engine({ seed, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual: usualWpm(save, kind), more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
+    const chase = options.chase && hard === null && mode !== "zen" && !options.blind && !options.keyboard && companion.lively(options.swordsman);
+    engine = new Engine({ seed, chase, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual: usualWpm(save, kind), more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
       stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
     view = "write";
     app.dataset.view = view;
@@ -564,7 +569,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (event.type === "word") { say(event.word); call(); }
     if (plan?.mode !== "zen") effects.on(event, engine!.chain);
     // Effects read positions: in the next frame, so the key itself never waits for a layout.
-    if ((event.type === "word" || event.type === "chain") && app.dataset.motion !== "reduce") {
+    if ((event.type === "word" || event.type === "chain" || event.type === "foe") && app.dataset.motion !== "reduce") {
       requestAnimationFrame(() => { if (view === "write" && !disposed) meter.on(event, event.type === "word" ? line.centre(event.word) : null); });
     }
   }
@@ -619,6 +624,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     sounds.wake();
     const capital = event.getModifierState("CapsLock");
     if (caps.hidden === capital) caps.hidden = !capital;
+    if (event.key !== "Control") tapped = null;
+    else if (!event.repeat) tapped = event.timeStamp;
     if (event.key === "Control" && !held) { held = true; explain(); }
     if (view === "end") return onResultKey(event);
     if (vietnamese() && isComposingKey(event)) { if (!onLine()) focusLine(); return; }
@@ -719,8 +726,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   }
 
   window.addEventListener("keydown", onKey, { signal });
-  window.addEventListener("keyup", (event) => { if (event.key === "Control" && held) { held = false; explain(); } }, { signal });
-  window.addEventListener("pointerdown", () => sounds.wake(), { signal });
+  window.addEventListener("keyup", (event) => {
+    if (event.key !== "Control") return;
+    if (held) { held = false; explain(); }
+    if (tapped !== null && event.timeStamp - tapped < TAP_MS && engine?.started === true && onLine()) feed({ k: "drink", t: event.timeStamp });
+    tapped = null;
+  }, { signal });
+  window.addEventListener("pointerdown", () => { tapped = null; sounds.wake(); }, { signal });
   window.addEventListener("pointermove", (event) => { if (Math.abs(event.movementX) + Math.abs(event.movementY) > 2) calm(false); }, { signal });
   const point = (place: number | null) => { if (place !== pointed) { pointed = place; explain(); } };
   stage.addEventListener("pointermove", (event) => point(line.at(event.clientX, event.clientY)), { signal });
