@@ -332,6 +332,8 @@ export class Props {
   travel(distance,material){
     this.material=material
     this.distance=distance
+    // Cảnh thắng cần đường trống.
+    if(this.bare) this.end=Math.max(this.end,distance+this.reach+240)
     while(this.end-distance<this.reach+240) this.lay()
     while(this.items[0]?.at-distance<-this.left-200) this.items.shift()
   }

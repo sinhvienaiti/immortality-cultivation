@@ -112,8 +112,11 @@ export class Show {
     this.chase.end=ms===undefined?undefined:{at:this.now+ms,hero,tall}
     this.cheered=this.now+(ms??0)
     // Cú lao cuối xé tung mọi thứ giữa hai người, không gì che cảnh thắng.
-    if(ms!==undefined) for(const p of this.props.clear(this.distance+hero-190,this.distance+hero+950))
-      this.burst.hit(p.kind,p.at-this.distance,p.h*.5,1.1,120,this.now,this.distance)
+    this.props.bare=ms!==undefined
+    if(ms!==undefined) for(const p of this.props.clear(this.distance+hero-190,Infinity)){
+      const x=p.at-this.distance
+      if(x<this.props.reach) this.burst.hit(p.kind,x,p.h*.5,1.1,120,this.now,this.distance)
+    }
     if(ms!==undefined) this.mask&=~128
     else if(!this.chase.flee) this.mask|=128
   }
@@ -123,8 +126,9 @@ export class Show {
     if(!e || this.now<this.cheered) return
     if(this.cheered===e.at){
       this.burst.ground("crack",this.now,e.hero+40,this.distance)
-      for(const kind of ["bush","grass"]) this.burst.hit(kind,e.hero+70,e.tall*.5,1.2,0,this.now,this.distance)
-    }else this.burst.brush("bush",e.hero-60+((this.cheered*.7)%200),e.tall*.9,90,this.now,this.distance)
+      for(const side of [-190,210]) this.burst.hit("grass",e.hero+side,18,1.1,0,this.now,this.distance)
+    // Lá rơi hai bên, không che mặt ai.
+    }else this.burst.brush("bush",e.hero+(Math.round((this.cheered-e.at)/260)%2?-250:200),e.tall*.9,0,this.now,this.distance)
     this.cheered+=260
   }
   // Bẫy sập sau 150 ms, đúng lúc người lao vào nó.
