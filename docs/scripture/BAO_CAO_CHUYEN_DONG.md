@@ -1,32 +1,39 @@
 # Lãng khách mũ rơm · 01/01/2027
 
-Làn 1 · Codex · Phiếu ghi `gpt-6.3-astra` high. Mở `tmp/shots/scripture/kiem-khach/go-thu.html`, thử **Mistake**, **¼ speed**, **Night**. Trong `soi/`, xem `lan1-5-bong.png` và `lan1-5-{45,80,130}.png` (24 khung cách 16 ms).
+Làn 1, vòng 4 · Codex · Phiếu ghi `gpt-6.3-astra` high. Đã dựng lại `tmp/shots/scripture/kiem-khach/go-thu.html`. Chrome 1280×800 đổi sáng → **Night** → sáng, nền khớp `.sa` từ trên xuống dưới.
+Xoay đổi mặt và lưng khi thân hẹp nhất, không trộn mờ. Đã soi `soi/v4-xoay.png` và `soi/v4-xoay-130.png` ở 80 và 130 WPM.
+`check.mjs` đạt 12/12 cả khi có và giả thiếu atlas. Khi thiếu, chỉ bỏ qua `checkTurnAndHem`, vẫn đo nhịp với số đo xương từ `atlas.mjs`.
 
-Theo [bảng mẫu](NHAN_VAT_DANG.md), tách chân như [Shadow Fight 2](https://minireview.io/fighting/shadow-fight-2-special-edition), giữ mảng áo như [Nine Sols](https://news.gamebase.com.tw/news/detail/99397162), nhấn nhịp chạm như [Sekiro](https://www.gcores.com/articles/167891). Lượt này chỉ đọc mô tả ảnh ngoài.
+Theo [bảng mẫu](NHAN_VAT_DANG.md), giữ bóng dễ đọc như Shadow Fight 2 và mảng áo rõ như Nine Sols. Lượt này xem ảnh A1 và dải Chrome cũ, chưa mở được ảnh game ngoài.
 
 ## Mười điểm
 
-1. Đã sửa. Hông dẫn vai, đầu trễ, mũ theo quán tính. Chém xuống đổi độ nghiêng thân từ −21° đến 38°.
-2. Đã sửa. Đâm tiến, hất kiếm rút về. Hai chân cách 235 đơn vị khi đâm. Hông lệch tối đa 66/110 rồi về giữa. Đo mỗi 1 ms, chân trụ trượt dưới 0,04 đơn vị (ngưỡng 2), không miễn đòn nào.
-3. Đã sửa. Tay sau duỗi thấp từ vai trong ba thế bị chê.
-4. Đã dựng mười bóng. Xoay quét áo sang phải, nhảy co chân cao 123 và 176, đá duỗi chân.
-5. Đã sửa. Giữ 40–48 ms. Gõ chậm có nhún, thở, rung kiếm. Gõ nhanh rút ngắn lấy đà.
-6. Đã sửa. Vệt bám mũi, vuốt đuôi, giới hạn 145°, tan trong 110 ms.
-7. Đã nắn lưỡi theo trục tranh, tăng bề dày khoảng 17%.
-8. Đã bật mipmap cho ảnh gom 2048², đệm 32 px mỗi bên. Ảnh cũ trong game dùng lấy mẫu gấp đôi.
-9. Đã sửa. Giọt rơi tan sau 410 ms, chân loạng choạng, mũ bật lệch rồi tay chỉnh.
-10. Đã rút chuyển chân còn 50 ms.
+1. Giữ hông dẫn vai. Khi lấy đà, hông, vai, tay và kiếm khởi động lệch lần lượt 0, 5, 11, 17 ms.
+2. Giữ bước chân. Chân trụ trượt tối đa 0,043/2 đơn vị, hông lệch 62/110.
+3. Giữ tay sau nối vai, tay kiếm khuất sau đầu khi giơ cao.
+4. Giữ mười thế. Xoay thấy lưng và đuôi tóc, áo quét qua rồi mặt hiện lại. Thế thấp gập vạt áo và dây đai ra sau.
+5. Đã sửa nhịp. 80 WPM giữ 40–42 ms, lấy đà 60 ms. Riêng 130 WPM sau phím đầu, đổi ngưỡng giữ trong `cadence` vì 92,3 ms chỉ đủ chém 31,4, giữ 20,9 và lấy đà 40 ms. Giữ 40 ms sẽ ép cú chém vào 12,3 ms.
+6. Đầu vệt phủ 22% từ mũi, nở nhẹ rồi thu, nhạt dần phía thân, tan trong 46 ms.
+7. Giữ katana sáng, trục bậc hai, vát mũi.
+8. Giữ mipmap 2048².
+9. Giữ mũ bật lệch, giọt rơi tan.
+10. Giữ chuyển chân thiền 50 ms.
 
-## Năm vòng soi
+## Bốn vòng tự soi
 
-1. Áo xoè đôi, chân trượt khi choáng → sửa lớp áo và tách chân khỏi quán tính.
-2. Kiếm che mặt khi kết → hạ tay.
-3. Đổi chân hụt trụ → đặt chân trước khi nhấc chân kia.
-4. Còn bóng chân → thu khoảng chồng, nội suy giữa vệt theo quãng đường.
-5. Xem lại đứng dậy, bóng và 130 WPM. Không còn bóng chân trong dải.
+Mỗi vòng xem dải 24 khung cách 8 ms ở 80 và 130 WPM, xoay và mười đòn.
 
-`check.mjs` đạt 12/12, giữ ngưỡng. Trễ tối đa 80 ms ở 80 WPM. Tụt tối đa 1,257 nhịp ở 130 WPM. Node mô phỏng HTML 500 khung bằng WebGL giả lập. Chưa kiểm Chrome, GPU 1×, Vitest hay chấm mù.
+- `v2-2` hết mảng tam giác, áo còn bẹt.
+- `v2-3` áo thoát đất, dây đai còn chạm.
+- `v2-4` thấy lưng rõ, vệt thấp mất sớm khi thu tay.
+- `v2-5` giữ cung lúc chạm, vệt tan đều.
+
+80 WPM trễ tối đa 80 ms. Ngoài cú chém, mỗi 16 ms tay đi tối đa 31,24/34, hông 8,06/12. Mũi trôi 12,44–17,90 đơn vị, không dừng khi giữ.
 
 ## Cần tranh
 
-Không cần. Dùng lại 22 mảnh A1.
+Không cần. Dùng lại A1.
+
+## Người điều phối kiểm · 01/01/2027, 20:00
+
+Chrome thật, 45/80/130 WPM: trung vị 4,2 ms, khung chậm nhất 4,4 ms. Vitest 135/135, `tsc` sạch, vẫn đạt khi thiếu `atlas.json`. Trong màn gõ `companion.mjs` 18/18. Chưa chấm mù, chờ chủ dự án gõ thử.

@@ -27,10 +27,11 @@ function paint(vertices, dst, stride, ox, oy, w,h,scale,black) {
       const v=vertices[k+3]*(1-s-t)+vertices[k+9]*s+vertices[k+15]*t-.5;
       const ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;
       const style=vertices[k+5]*(1-s-t)+vertices[k+11]*s+vertices[k+17]*t;
+      const opacity=vertices[k+4]*(1-s-t)+vertices[k+10]*s+vertices[k+16]*t;
       let grey=0, alpha=0;
       for(let a=0;a<4;a++){
         const idx=((iy+(a>>1))*width+ix+(a&1))*4;
-        const weight=(a&1?fx:1-fx)*(a&2?fy:1-fy)*tex[idx+3]/255*vertices[k+4];
+        const weight=(a&1?fx:1-fx)*(a&2?fy:1-fy)*tex[idx+3]/255*opacity;
         alpha+=weight; if(!black) grey+=weight*(style>0?167:Math.min(255,tex[idx]*(-style||1)));
       }
       const dest=((j+oy)*stride+i+ox)*4;
@@ -89,7 +90,14 @@ for(const wpm of [45,80,130]) {
 sequence("choang",4,[0,68,90,145,230,305,420,505,610,740,865,1040],[[0,"miss"]],false,.51,396,270);
 sequence("nghi",4,[620,800,970,1120,1290,1410,1550,2100,5600,6080,6200,6630],[[0]],true,.56,396,300);
 sequence("rut",4,[0,12,24,36,48,56,64,76,92,106,122,145],[[0]],false,.406,398,300);
-sequence("xoay",4,Array.from({length:24},(_,i)=>540+i*8),[[0],[150],[300],[450],[600]],false,.389,396,249);
+// Include the next release, so both sides of the turn are visible.
+for(const wpm of [80,130]) {
+  const gap=12000/wpm;
+  sequence(wpm===80?"xoay":"xoay-130",4,Array.from({length:24},(_,i)=>4*gap-4+i*8),
+    Array.from({length:7},(_,i)=>[i*gap]),false,.389,396,249);
+}
+sequence("thap",4,Array.from({length:12},(_,i)=>784+i*8),
+  Array.from({length:6},(_,i)=>[i*150]),false,.45,396,218);
 sequence("dung",4,[6700,6716,6732,6748,6764,6780,6796,6812],[[6700]],false,.408,400,285);
 sequence("nhay",5,Array.from({length:15},(_,i)=>1770+i*20),
   Array.from({length:14},(_,i)=>[i*150]),false,.329,320,224);

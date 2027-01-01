@@ -20,22 +20,20 @@ export function rig(p,b,seat=0,stunned=0) {
   const turn = 1-clamp(Math.abs(p.f));
   const hip = [p.hx,mix(p.hy,81,seat)], spine = 90-p.ln;
   const neck = move(hip,spine-p.cv*.22,b.spine*.91);
-  const arm=swordArm(seat?{...p,hy:hip[1]}:p,b.upper+b.fore);
-  const {chest,shoulder,reachForward}=arm;
-  const far = move(chest,-p.ln*.65,37-65*reachForward);
+  const arm=swordArm(seat?{...p,hy:hip[1]}:p,b.upper+b.fore,b.hilt);
+  const {chest,shoulder,far}=arm;
   const sh = clamp(p.sh), sheath = move(hip,7,34);
   const tilt = 24*(1-seat)*clamp((p.hy-35)/80)+4*seat;
-  const reach = b.upper+b.fore;
   const hand=lerp(arm.hand,move(sheath,tilt,13),sh);
   const a = p.sw+delta(p.sw,tilt+180)*sh;
   // Keep both ends of the grip above the floor on interrupted swings.
   hand[1]=Math.max(hand[1],12-Math.min(13*Math.sin(a*rad),(13-b.hilt)*Math.sin(a*rad)));
   const guard = move(hand,a,13), pommel = move(guard,a,-b.hilt);
-  let other = lerp(move(far,p.la,clamp(p.lr,.24,1)*reach),move(pommel,a,8),clamp(p.lg));
+  let other = sh ? lerp(arm.free,move(pommel,a,8),clamp(p.lg)) : arm.other;
   const salute = sh*(1-seat)*(1-stunned);
   other = lerp(other,move(neck,38+p.hd,103),salute);
   other = lerp(other,move(hip,-19,59),seat);
-  other=lerp(other,move(chest,-80,56),turn*.5);
+  if(sh) other=lerp(other,move(chest,-80,56),turn*.5);
   const full = (1-sh)*b.blade;
   // Foreshorten towards the camera as a low cut passes the floor.
   const tip = move(guard,a,full);
@@ -133,7 +131,7 @@ export class Figure {
     const quad = (c,l,h,nextL,nextH,opacity) => {
       const push = v => {
         const [x,y] = v;
-        out.push(x,Math.max(0,y),c.x+v[2],c.y+v[3],opacity,v[4]===undefined?0:-v[4]);
+        out.push(x,Math.max(0,y),c.x+v[2],c.y+v[3],opacity*(v[5]??1),v[4]===undefined?0:-v[4]);
       };
       push(l); push(h); push(nextH); push(nextH); push(nextL); push(l);
     };
@@ -158,7 +156,17 @@ export class Figure {
       strip(name,16,t=>{
         const v=t*c.h, f=(v-y)/(c.h-y), dir=rot+wave*f;
         const point=move(pin,dir,length*f);
-        return [0,c.w].map(u=>[...ground(move(point,dir+90+wave*f,(u-x)*width/c.w)),u,v]);
+        return [0,c.w].map(u=>{
+          const edge=move(point,dir+90+wave*f,(u-x)*width/c.w);
+          if(name==="cape") {
+            // Redirect the remaining drop along the floor. A soft bend
+            // keeps the ragged hem distinct even halfway through a turn.
+            const dy=edge[1]-9, lift=(Math.hypot(dy,32)-dy)*.5;
+            edge[0]+=lift*(2*sweep-1);
+            edge[1]+=lift;
+          }
+          return [...edge,u,v];
+        });
       },opacity);
     };
     const chain = (name,start,end,leg,side,opacity=1,kick=0) => {
@@ -180,16 +188,19 @@ export class Figure {
     const history=this.trail, latest=history.at(-1);
     const ageSinceHit=Math.max(0,m.now-m.last-m.attack);
     if(latest && m.mode==="fight" && latest.beat===m.last && ageSinceHit<46) {
-      const points=[{guard,tip,s:0}];
-      let sweep=0;
+      // Trace only the outward cut. A wrist that immediately recoils
+      // would otherwise trip the corner limit and erase the whole mark.
+      const hit=ageSinceHit>0 ? rig(m.keys[1].p,b) : r;
+      const points=[{guard:hit.guard,tip:hit.tip,s:0}];
+      let arc=0;
       for(let i=history.length-1;i>=0;i--) {
         const prev=points.at(-1), next=history[i];
         const length=dist(prev.tip,next.tip);
         if(length<.25) continue;
         const da=Math.abs(delta(angle(prev.guard,prev.tip),angle(next.guard,next.tip)));
         if(points.length>1 && Math.abs(delta(angle(points.at(-2).tip,prev.tip),angle(prev.tip,next.tip)))>58) break;
-        if(sweep+da>145 || prev.s+length>625) break;
-        sweep+=da;
+        if(arc+da>145 || prev.s+length>625) break;
+        arc+=da;
         points.push({...next,s:prev.s+length});
       }
       const travel=points.at(-1).s;
@@ -200,15 +211,29 @@ export class Figure {
         const edge=t=>{
           while(i<points.length-1 && points[i].s<travel*t) i++;
           const a=points[i-1], b=points[i], u=(travel*t-a.s)/(b.s-a.s);
-          const outer=lerp(a.tip,b.tip,u), base=lerp(a.guard,b.guard,u);
-          const inner=lerp(outer,base,.55*(1-t)**1.35);
-          const x=(.047+.92*t)*c.w;
-          return [[...outer,x,.18*c.h],[...inner,x,.80*c.h]];
+          const before=points[i-2]??a, after=points[i+1]??b;
+          // Round the joins using distance along the cut, keeping the
+          // exact samples even on the fastest, sparsely sampled swing.
+          const left=u*(1-u)**2*(b.s-a.s)/(b.s-before.s);
+          const right=u*u*(1-u)*(b.s-a.s)/(after.s-a.s);
+          const follow=1-ease(t/.44);
+          const position=(key,live)=>a[key].map((v,j)=>
+            mix(v,b[key][j],ease(u))+left*(b[key][j]-before[key][j])
+              -right*(after[key][j]-v)+follow*(live[j]-hit[key][j]));
+          const outer=position("tip",tip), base=position("guard",guard);
+          // Let the bristles spread just behind the tip. Preserve the
+          // painted gaps in the tail and feather towards the swordsman.
+          const spread=(.22+.048*ease(t/.12))*(1-t)**.76;
+          const x=(.068+.90*t)*c.w;
+          return [0,.22,.48,.76,1].map((v,j)=>[
+            ...lerp(outer,base,spread*v),x,(.10+.8*v)*c.h,0,
+            [0,1,.78,.32,0][j]*(1-t)**.64]);
         };
         let previous=edge(0);
         for(let j=1;j<=48;j++) {
           const next=edge(j/48);
-          quad(c,...previous,...next,.79*fade*(1-(j-1)/48));
+          for(let k=1;k<next.length;k++)
+            quad(c,previous[k-1],previous[k],next[k-1],next[k],.88*fade);
           previous=next;
         }
       }
@@ -216,14 +241,18 @@ export class Figure {
     const start=out.length;
     const turn=1-clamp(Math.abs(p.f));
     const sweep=1-ease((p.f+1)/2);
-    const back=1-ease((p.f+.48)/.82);
-    const cape=mix(value("cape",-110),-41,sweep);
-    const cloak=alpha=>hanging("cape",lerp(move(neck,202,23),move(neck,193,11),sweep),
-      cape,209+27*sweep,151+44*sweep,mix(Math.sin(m.now/270)*6-.14*(cape+110),13,sweep),alpha);
-    cloak(1-back);
-    const hair=alpha=>hanging("hair",move(neck,145-55*sweep,46),value("hair",-134)+61*sweep,
-      64+29*sweep,55+39*sweep,Math.sin(m.now/164)*10,alpha);
-    hair(1-back);
+    // Switch draw order edge-on, with the face tucked under the brim.
+    const back=p.f<=0;
+    const profile=1-ease((p.f-.04)/.54);
+    const collar=lerp(move(neck,202,23),move(neck,193,11),sweep);
+    const low=ease((225-collar[1])/123);
+    const free=value("cape",-110);
+    const cape=mix(mix(free,-174+(free+130)*.24,low),-41+.26*(free+110),sweep);
+    const cloak=()=>hanging("cape",collar,cape,209+27*sweep,151+44*sweep,
+      mix(Math.sin(m.now/270)*6-.14*(free+110)-5*low,13,sweep));
+    const hair=()=>hanging("hair",move(neck,145-55*sweep,46),value("hair",-134)+85*sweep,
+      64+45*sweep,55+44*sweep,Math.sin(m.now/164)*10);
+    if(!back) { cloak(); hair(); }
     const leg = (front,x,y) => {
       const extend = front ? 0 : ease((y-50)/110)*ease((x-41)/105);
       const kick = 86*extend;
@@ -253,8 +282,9 @@ export class Figure {
     hanging("body",hip,-90-p.ln,b.spine*.41,137,p.cv*.09);
     // The folded legs occlude the standing legs through the midpoint.
     sprite("seat",[hip[0],84],0,.72,.48,ease((sit-.26)/.22));
-    hanging("tie",hip,value("belt",-100)-9,62,20,-8,1-sit);
-    hanging("sash",hip,value("belt",-100)+8,71,21,6,1-sit);
+    const tuck=ease((91-hip[1])/40);
+    hanging("tie",hip,value("belt",-100)-9-46*tuck,62,20,-8,1-sit);
+    hanging("sash",hip,value("belt",-100)+8-57*tuck,71,21,6-14*tuck,1-sit);
     sprite("case",sheath,tilt-90,.43,.43);
     const weapon=()=>{
       const sword=cells.sword, [[gx,gy],[,ty],[px,py]]=sword.joints;
@@ -290,10 +320,10 @@ export class Figure {
     // Keep both sleeves behind the head through the whole overhead arc.
     if(inFront && grip>=.5) farArm();
     weapon();
-    cloak(back);
+    if(back) cloak();
     sprite("hat",hat,roll,.68,.61);
-    sprite("face"+m.face,neck,p.hd,-.6,.56-.102*turn,1-back);
-    hair(back);
+    if(back) hair();
+    else sprite("face"+m.face,move(neck,90,10*profile),p.hd,-.6+.27*profile,.56-.102*turn);
     const hc=cells.hat, [[cx,cy]]=hc.joints;
     strip("hat",28,t=>{
       const u=t*hc.w, top=move(hat,roll,(u-cx)*.68);

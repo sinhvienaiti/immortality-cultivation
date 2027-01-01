@@ -3,6 +3,7 @@ import { crc32, inflateSync, deflateSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 
 export const root = new URL("../../../tmp/shots/scripture/kiem-khach/", import.meta.url);
+export const bones = { head:100, spine:120, thigh:74, shin:72, upper:74, fore:72, blade:170, hilt:45 };
 const png = Buffer.from("89504e470d0a1a0a", "hex");
 function chunk(type, bytes) {
   const data = Buffer.concat([Buffer.from(type), bytes]), out = Buffer.alloc(data.length + 8);
@@ -108,7 +109,6 @@ function pack() {
   const height = 2048;
   if(y+row+pad>height) throw Error('Atlas overflow');
   save(new URL("manh/atlas.png",root),width,height,pixels);
-  const bones = { head:100, spine:120, thigh:74, shin:72, upper:74, fore:72, blade:170, hilt:45 };
   writeFileSync(new URL("manh/atlas.json",root), JSON.stringify({width,height,bones,cells},null,2));
   console.log(width,height,Object.keys(cells).length);
 }

@@ -88,8 +88,9 @@ const LEAD = { hx: .76, hy: .72, ln: .32, cv: .26, hd: -.39, ra: -.14, sw: -.78,
 const unit = t => Math.max(0, Math.min(t, 1));
 const smooth = t => (t = unit(t), t*t*(3-2*t));
 
-// A1 rig. Use the same shoulder and wrist for the return path and the mesh.
-export function swordArm(p, reach) {
+// A1 rig. Use both wrists for the return path and the mesh. The second
+// hand can travel much farther when it reaches across to join the grip.
+export function swordArm(p, reach=146, hilt=45) {
   const deg=Math.PI/180, lean=(p.ln+p.cv*.12)*deg, yaw=p.ln*.65*deg;
   const chest=[p.hx+82*Math.sin(lean),p.hy+82*Math.cos(lean)];
   const reachForward=smooth((p.rr-.64)/.34)*(1-unit(p.lg));
@@ -98,27 +99,36 @@ export function swordArm(p, reach) {
   const length=reach*Math.max(.25,unit(p.rr)), turn=.52*(1-unit(Math.abs(p.f)));
   const hand=[shoulder[0]+length*Math.cos(p.ra*deg),shoulder[1]+length*Math.sin(p.ra*deg)];
   for(let j=0;j<2;j++) hand[j]+=(chest[j]+32*j-hand[j])*turn;
-  return {chest,shoulder,hand,reachForward};
+  const far=[chest[0]+(37-65*reachForward)*Math.cos(yaw),chest[1]-(37-65*reachForward)*Math.sin(yaw)];
+  const span=reach*Math.max(.24,unit(p.lr));
+  const free=[far[0]+span*Math.cos(p.la*deg),far[1]+span*Math.sin(p.la*deg)];
+  const dx=Math.cos(p.sw*deg),dy=Math.sin(p.sw*deg);
+  hand[1]=Math.max(hand[1],12-Math.min(13*dy,(13-hilt)*dy));
+  const other=free.map((v,j)=>{
+    const grip=v+(hand[j]+(21-hilt)*(j?dy:dx)-v)*unit(p.lg);
+    const tucked=chest[j]+56*(j?Math.sin(-80*deg):Math.cos(-80*deg));
+    return grip+(tucked-grip)*.5*(1-unit(Math.abs(p.f)));
+  });
+  return {chest,shoulder,hand,far,other,free};
 }
 
-// Residual weight transfer and wrist roll. A low blade has little room
-// below it, so it continues forward instead of turning into the floor.
+// Residual weight transfer and wrist roll. Near the floor the drop
+// extends forward, while the low cut draws back towards the hip.
 //                 hips   lean   arm   wrist   reach
 const CARRY = {
   kesa:   [2,-2, 2,-2, -2.8,0],
   rise:   [-2,2,-2,2,2.6,0],
   thrust: [2,1,2,2,2.7,0],
   spin:   [-2,-1,-2,2,2.8,0],
-  low:    [2,-1,2,1,2,.01],
+  low:    [2,-1,2,-2,-2.7,-.078],
   leap:   [2,2,-2,2,2.6,0],
-  drop:   [2,-2,2,-2,-2.8,0],
+  drop:   [2,-2,2,2,2.8,.02],
   kick:   [-1,-2,2,2,2.7,0],
   finish: [2,-2,2,-2,-2.8,0],
   draw:   [2,2,1,2,2.8,0],
 };
 const DELAY={hx:0,hy:0,ln:5,cv:5,hd:12,ra:11,rr:11,sw:17,la:10,lr:10,lg:11,f:5};
 const BODY=Object.keys(DELAY);
-const RETURN=BODY.filter(c=>c!=="sw");
 function recoveryTime(c,ms,duration) {
   const delay=DELAY[c];
   return smooth((ms-delay)/(duration-17));
@@ -129,14 +139,20 @@ function recoveryTime(c,ms,duration) {
 function prepare(a,b,duration) {
   const full={...b}, pose={...a};
   const fit=scale=>{
-    for(const c of RETURN) b[c]=a[c]+(full[c]-a[c])*scale;
-    let last=swordArm(a,146).hand;
+    for(const c of BODY) {
+      // A one-handed cut can cock the blade independently of the arm.
+      const weight=c==="sw" && !a.lg && !full.lg ? 1 : scale;
+      b[c]=a[c]+(full[c]-a[c])*weight;
+    }
+    let last=swordArm(a);
     const stride=duration/32;
     for(let i=1;i<=32;i++) {
-      for(const c of RETURN) pose[c]=a[c]+(b[c]-a[c])*recoveryTime(c,i*stride,duration);
-      const hand=swordArm(pose,146).hand;
-      if(Math.hypot(hand[0]-last[0],hand[1]-last[1])>2.06*stride) return false;
-      last=hand;
+      for(const c of BODY) pose[c]=a[c]+(b[c]-a[c])*recoveryTime(c,i*stride,duration);
+      const next=swordArm(pose);
+      for(const c of ["hand","other"]) {
+        if(Math.hypot(next[c][0]-last[c][0],next[c][1]-last[c][1])>2.06*stride) return false;
+      }
+      last=next;
     }
     return true;
   };
