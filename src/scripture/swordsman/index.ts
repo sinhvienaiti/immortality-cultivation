@@ -4,6 +4,7 @@ import { stage, type Picture } from "./stage.js";
 
 export type { Atlas };
 export interface Swordsman {
+  reset(seed: number): void;
   key(wordEnd: boolean): void;
   miss(): void;
   word(left: number): void;
@@ -32,6 +33,7 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
   const actor = new Frames(atlas);
   let started = false;
   return {
+    reset: seed => actor.reset(seed),
     key: wordEnd => actor.key(wordEnd),
     miss: () => actor.miss(),
     word: left => actor.word(left),

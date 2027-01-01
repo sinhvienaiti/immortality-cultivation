@@ -1,26 +1,30 @@
 import { Motion } from "./motion.js";
 
 const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-const contactCell = name => name+(name==="nhay"?5:4);
-function blade(m, id, time, impact=false) {
-  const {point}=m.transform(id,time,impact), cell=m.atlas.cells[id];
+function blade(m, id, time, impact=false, pose=null) {
+  const {point}=pose ?? m.transform(id,time,impact), cell=m.atlas.cells[id];
   return {t:time,tip:point(cell.tip),grip:point(cell.grip)};
 }
 
 // Aim and impact share one point on the cutting edge. Keep the measured
 // tip for the sweep, but meet the rising cut before it clears the hat.
-function target(move,{grip,tip}) {
+function target({kind,sheet:move},{grip,tip}) {
+  if(kind==="kick") return tip;
+  if(kind==="wave") return [tip[0]+185,tip[1]];
   return between(grip,tip,move==="hat" ? .62 : move==="nhay" ? .58 : .84);
 }
 
 function strike(m,big) {
   const {move,contact,gap}=m;
-  const start=blade(m,move+3,0);
-  const hit=blade(m,contactCell(move),contact,true);
-  const end=blade(m,move+(move==="nhay"?6:5),m.follow);
+  const {stroke,beat,last}=m;
+  const start=blade(m,m.start,0,false,m.lead);
+  const hit=blade(m,stroke.hit,contact,true);
   const keys=[start];
-  if(move==="nhay") keys.push(blade(m,move+4,contact*.48));
-  keys.push(hit,end);
+  if(move==="nhay") keys.push(blade(m,"nhay4",contact*.48));
+  keys.push(hit);
+  // The wave leaves the blade, then reaches its target on a separate clock.
+  const arrival=contact+(stroke.kind==="wave" ? 185/420*220 : 0);
+  keys.push(blade(m,stroke.back[0],m.follow));
   // Rotate the measured blade around its moving guard. Never cut across the
   // arc with a chord, except on a thrust. Include the exact contact sample.
   const path=[start];
@@ -32,19 +36,19 @@ function strike(m,big) {
     const n=Math.ceil((b.t-a.t)/4);
     for(let j=1;j<n;j++) {
       const f=j/n, grip=between(a.grip,b.grip,f), r=length(a)*(1-f)+length(b)*f;
-      const tip=move==="dam" ? between(a.tip,b.tip,f) :
+      const tip=stroke.kind==="thrust" ? between(a.tip,b.tip,f) :
         [grip[0]+r*Math.cos(theta+turn*f),grip[1]+r*Math.sin(theta+turn*f)];
       path.push({t:a.t+(b.t-a.t)*f,tip,grip});
     }
     path.push(b);
   }
   const prev=path[path.indexOf(hit)-1].tip;
-  return {contact,path,hit:target(move,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
+  return {move,kind:stroke.kind,beat,last,release:contact,contact:arrival,path,hit:target(stroke,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
 }
 
 export class Frames {
-  constructor(atlas) {
-    this.m=new Motion(atlas);
+  constructor(atlas,seed) {
+    this.m=new Motion(atlas,seed);
     this.energyState=[0,1];
     this.seated=false;
     this.hold=0;
@@ -61,10 +65,17 @@ export class Frames {
     this.send("rest",this.seated);
     this.aim();
   }
+  reset(seed) {
+    this.wake();
+    this.last=null;
+    this.fresh=false;
+    this.m.reset(seed);
+  }
   aim() {
-    const m=this.m;
-    const move=m.plan();
-    this.send("aim",target(move,blade(m,contactCell(move),0,true)),m.left===1,m.left);
+    if(!this.show) return;
+    const m=this.m, s=m.peek(), c=m.atlas.cells[s.hit];
+    const {point}=m.predict(s);
+    this.send("aim",target(s,{grip:point(c.grip),tip:point(c.tip)}),m.left===1,m.left);
   }
   word(left) {
     this.m.left=left;
@@ -72,6 +83,9 @@ export class Frames {
   }
   energy(fill,flow) {
     this.energyState=[fill,flow];
+    const boosted=this.m.deck.high;
+    this.m.deck.energy(flow);
+    if(!!boosted!==this.m.deck.high) this.aim();
     this.send("energy",fill,flow);
   }
   wake() {
@@ -84,7 +98,9 @@ export class Frames {
     this.m.key(big);
     this.fresh=true;
     this.stopped=false;
-    this.send("strike",strike(this.m,big));
+    const blow=strike(this.m,big);
+    this.arrival=blow.contact;
+    this.send("strike",blow);
     this.aim();
   }
   miss() {
@@ -101,7 +117,7 @@ export class Frames {
     this.hold=Math.max(0,this.hold-held);
     m.step(ms,held);
     this.send("step",ms-held);
-    if(this.show && m.mode==="fight" && m.age>=m.contact && !this.stopped) {
+    if(this.show && m.mode==="fight" && m.age>=this.arrival && !this.stopped) {
       this.hold=this.show.hold || 0;
       this.stopped=this.hold>0;
     }
@@ -113,7 +129,7 @@ export class Frames {
   }
 
   draw(night=false,still=false) {
-    const m=this.m, id=still ? m.moves[0]+1 : m.pose();
+    const m=this.m, id=still ? m.guard : m.pose();
     const pose=still ? new Motion(m.atlas).transform(id) : m.transform(id);
     const batches=[];
     const quad=({id,point},opacity=1,rim=0,dx=0,dy=0)=>{

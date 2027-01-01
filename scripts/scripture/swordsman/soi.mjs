@@ -24,9 +24,9 @@ function review(pair) {
     m.next=next;
     m.age=m.ready;
   }
-  const bridge=next && m.pose()!==next+2;
-  const times=next ? [m.follow,m.recover,...(bridge?[m.ready]:[]),m.bridge,0,m.contact] : [];
-  const frames=join ? [name+6,next+2] : next ? times : Array.from({length:6},(_,i)=>name+(i+1));
+  const bridge=next && m.pose()!==next+3;
+  const times=next ? [m.follow,m.recover,...(bridge?[m.ready]:[]),m.ready+16,0,m.contact] : [];
+  const frames=join ? [name+6,next+3] : next ? times : Array.from({length:6},(_,i)=>name+(i+1));
   for(const [i,id] of frames.entries()) {
     if(i%2===0) {
       board=document.createElement("canvas");
@@ -36,7 +36,7 @@ function review(pair) {
       ctx.fillStyle="#f1f5fe"; ctx.fillRect(0,0,board.width,h);
     }
     if(join) {
-      m.age=i===0 ? m.ready-1 : m.bridge;
+      m.age=i===0 ? m.ready-1 : m.ready;
     } else if(next) {
       if(i===frames.length-2) begin(next);
       m.age=i===frames.length-1 ? m.contact : times[i];
@@ -70,8 +70,42 @@ function review(pair) {
 export default async function(page) {
   await page.send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   await page.viewport(1440,850,2);
-  await page.goto(pathToFileURL("tmp/shots/scripture/kiem-khach/go-thu.html").href);
+  const url=process.env.LOCAL ? new URL("go-thu.html",import.meta.url) : pathToFileURL("tmp/shots/scripture/kiem-khach/go-thu.html");
+  await page.goto(url.href);
   await page.eval("Promise.all(pictures.map(p=>p.decode())).then(()=>true)");
+  if(process.env.SOI==="combos") {
+    return page.eval(`(async()=>{
+      const select=document.getElementById("combo"), loop=document.getElementById("loop");
+      const inspect=document.getElementById("inspect"), status=document.getElementById("status");
+      const rows=[];
+      for(const option of [...select.options].slice(1)) {
+        select.value=option.value;
+        select.dispatchEvent(new Event("change"));
+        if(inspect.getAttribute("aria-expanded")!=="true") inspect.click();
+        const board=document.querySelector("#review canvas");
+        const ctx=board.getContext("2d");
+        const w=board.width/strings[option.value].length;
+        const ink=strings[option.value].flatMap((s,i)=>[s.hit,...s.back].map((id,j)=>{
+          const bytes=ctx.getImageData(i*w,j*760,w,760).data;
+          let count=0;
+          for(let k=0;k<bytes.length;k+=4) if(bytes[k]<140 && bytes[k+1]<140) count++;
+          if(count<4000) throw Error(id+" missing ink: "+count);
+          return count;
+        }));
+        rows.push({name:option.value,frames:ink.length,min:Math.min(...ink)});
+      }
+      if(!rows.length) throw Error("No combos");
+      inspect.click();
+      select.value=select.options[1].value; select.dispatchEvent(new Event("change"));
+      loop.click();
+      await new Promise(resolve=>setTimeout(resolve,520));
+      const playing=status.textContent;
+      select.value=""; select.dispatchEvent(new Event("change"));
+      await new Promise(resolve=>setTimeout(resolve,380));
+      loop.click();
+      return {rows,playing,random:select.value==="",stopped:loop.getAttribute("aria-pressed")==="false"};
+    })()`);
+  }
   await page.eval("document.querySelector('#night').click()");
   for(const selector of ["#miss","#end","#rest","[data-wpm='130']","#slow"]) {
     await page.eval("document.querySelector("+JSON.stringify(selector)+").click()");

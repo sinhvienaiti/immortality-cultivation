@@ -67,12 +67,13 @@ void main(){
   if(k<1.5){
     // Lớp mực, lửa và lưỡi cắt cùng dùng một miền quét.
     float v=mix(y,abs(2.*y-1.),d);
+    float seed=k-1.;
     float cool=smoothstep(60.,145.,b);
     float loss=smoothstep(90.,220.,b);
     // Đầu đậm của cọ 1 nằm bên trái tờ tranh. Đọc ngược để lưỡi
     // lửa vuốt về phía sau, chỉ cho vân trong lòng trượt theo thời gian.
     float u=.015+.68*(1.-x);
-    float n=turbulence(vec2(u*.52+b*.0016,v*.46));
+    float n=turbulence(vec2(u*.52+b*.0016+seed,v*.46));
     vec4 paint=tex(brush,vec2(u,.04+v*.93+.024*n));
     float streak=grain(vec2(u+.0024*b,.09+.78*v+.034*n));
     float flames=paint.a*(.75+.25*paint.r);
@@ -81,7 +82,7 @@ void main(){
     float outer=max(core,flames);
     float ink=layers.x*outer*(1.-cool);
     float fire=layers.y*max(core,flames*.96);
-    float heat=.43+.34*paint.r*paint.a+.17*streak+.17*(1.-v)+.047*n;
+    float heat=.43+seed*.22+.34*paint.r*paint.a+.17*streak+.17*(1.-v)+.047*n;
     float erosion=loss*1.54+.22*v+.12*n-.28*x-.12*streak;
     float fade=smoothstep(0.,.17,x)*(1.-smoothstep(.40,.76,erosion));
     float blade=layers.z*(1.-smoothstep(.121,.172,v))*(1.-smoothstep(36.,60.,b));
@@ -150,6 +151,32 @@ void main(){
     float f=sin(3.14*x);
     col=ramp(.26+.48*x+.11*turbulence(vec2(x-clock,y)));
     a*=tex(box,vec2(1.-x,y)).a*smoothstep(0.,.49,x)*(.64+.36*f);
+  }else if(k>9. && k<10.){
+    float w=tex(box,vec2(1.-x,y)).a;
+    float rim=1.-smoothstep(.08,.38,y);
+    col=mix(vec3(.22,.43,.68),vec3(1.),rim+.48*w);
+    if(d<.5) col=mix(col,ramp(.7),.15*y);
+    a*=max(w,rim*.69)*(1.-smoothstep(49.,152.,b))*smoothstep(0.,.33,x);
+  }else if(k>=10.){
+    // Đọc dọc cọ, cho thân tách thành sợi rồi xói từ đuôi.
+    float seed=k-10.;
+    float u=abs(2.*x-1.);
+    float drift=b*.003+seed;
+    float n=turbulence(vec2(x+.09*drift+.13*y,y*1.27-drift));
+    float vein=grain(vec2(1.35*x+drift,y+.06*n));
+    float flame=tex(brush,vec2(y,.04+.91*x+.03*n)).a;
+    float depth=.165+.043*n+.061*vein+.05*flame;
+    float mantle=1.-smoothstep(depth-.035,depth+.02,y);
+    float strands=flame*smoothstep(.39,.74,vein+.19*n)*(1.-y);
+    float erosion=smoothstep(164.,220.,b);
+    float fade=1.-smoothstep(.91,1.04,y*.86+erosion*1.05+.075*n+.14*u);
+    float edge=layers.z*(1.-smoothstep(.022,.044,y));
+    float core=layers.y*max(mantle,strands);
+    float heat=.71+.21*vein+.14*n+.06*seed-1.27*y;
+    col=mix(ramp(.32),ramp(max(.36,heat)),min(1.,core*2.));
+    col=mix(col,vec3(1.,1.,.98),edge);
+    col=mix(col,ramp(.32),(1.-night)*(1.-smoothstep(.003,.012,y)));
+    a*=fade*max(edge,max(core,layers.x*mantle))*(1.-smoothstep(207.,220.,b));
   }else{
     col=c.rrr;
     a*=c.a;

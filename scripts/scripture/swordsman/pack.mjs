@@ -1,7 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { read, root, save } from "./atlas.mjs";
 
-const output = new URL("../../../public/assets/scripture/swordsman/", import.meta.url);
+import { airborne, legacy, strings } from "../../../src/scripture/swordsman/strings.js";
+
+// --local builds a self-contained rehearsal next to the lab, leaving release art alone.
+const output = new URL(process.argv.includes("--local") ? "./" : "../../../public/assets/scripture/swordsman/", import.meta.url);
 const json = url => JSON.parse(readFileSync(url, "utf8"));
 // Overrides are in original 512px cell coordinates, before trimming.
 const edits = json(new URL("frames.meta.json", import.meta.url));
@@ -38,7 +41,8 @@ const soles={
 const hips={nhay3:[219,262],nhay4:[247,269]};
 const W = 512;
 const tiles = [];
-const names = ["chem-cheo", "hat", "dam", "xoay", "thap", "nhay", "ket", "choang", "thien"];
+const newSheets=new Set(Object.values(strings).flat().filter(s=>!s.wind).map(s=>s.sheet));
+const names=[...legacy.map(s=>s.sheet),"choang","thien",...newSheets];
 
 // Find whole silhouettes before using the grid to name them. A sword can
 // cross a seam in either direction. Coordinates stay relative to its own cell.
@@ -112,13 +116,13 @@ function sole({rgba,l,r,b,index}, guess) {
 
 function measure(id, cell, name, i) {
   const fix=edits[id] ?? {};
-  const guide=ext=>new URL("khung-2/"+id+ext,root);
+  const guide=ext=>new URL((newSheets.has(name)?"khung-3/":"khung-2/")+id+ext,root);
   const joints=existsSync(guide(".json")) ? json(guide(".json")).khop : null;
   const hip=hips[id] ?? (joints ? [(joints.hongP[0]+joints.hongT[0])/2,joints.hongP[1]] : [220,330]);
   // Low blades, touching sandals and crossed legs need a measured anchor.
   const foot=soles[id] ?? sole(cell,joints?.matCaP[0] ?? 150);
   let [grip,tip]=measured[id] ?? [];
-  if (joints && !grip && !(fix.grip && fix.tip)) {
+  if (joints && !grip && existsSync(guide(".draw"))) {
     const [x,y,u,v]=readFileSync(guide(".draw"),"utf8").split(/\r?\n/)[0].match(/-?\d+/g).map(Number);
     const len=Math.hypot(u-x,v-y), dx=(u-x)/len, dy=(v-y)/len;
     // Slide the guide perpendicular to its axis to find a long, light blade.
@@ -145,13 +149,15 @@ function measure(id, cell, name, i) {
     grip ??= [x,y]; tip ??= [u,v];
   }
   if(!(fix.tip ?? tip) || !(fix.grip ?? grip)) throw Error("Missing blade guide for "+id);
-  return {foot,hip,air:name==="nhay" && (i===2 || i===3),grip,tip,...fix};
+  const width=edits.brims[name]?.[i] ?? edits.brims[name]?.[0];
+  const scale=width ? edits.brims["chem-cheo"][0]/width : 1;
+  return {foot,hip,air:airborne.includes(id),grip,tip,scale,...fix};
 }
 
 function tile(id, {rgba,l,t,r,b,index}, pins) {
   // A replacement painting can move the blade away from a hand-tuned pin.
   // Report it during packing, before opening the overlay in Chrome.
-  for(const key of ["tip","grip","foot"]) {
+  for(const key of ["tip","grip",pins.air?"hip":"foot"]) {
     const [x,y]=pins[key];
     let found=false;
     for(let v=Math.max(t,Math.ceil(y-7));v<=Math.min(b,y+7) && !found;v++)
@@ -166,12 +172,20 @@ function tile(id, {rgba,l,t,r,b,index}, pins) {
   }
   const local=([x,y])=>[x-l+4,y-t+4];
   const {foot,hip,air,grip,tip}=pins;
-  tiles.push({id,data,w,h,marks:{origin:[l-4,t-4],foot:local(foot),hip:local(hip),air,grip:local(grip),tip:local(tip)}});
+  // The kick strikes with the sandal, while the sword stays behind the body.
+  // Retain both measured blade pins for inspection.
+  const marks={scale:pins.scale,origin:[l-4,t-4],foot:local(foot),hip:local(hip),air,grip:local(grip),tip:local(tip)};
+  if(pins.toe && pins.knee) {
+    marks.sword={grip:marks.grip,tip:marks.tip};
+    marks.grip=local(pins.knee);
+    marks.tip=local(pins.toe);
+  }
+  tiles.push({id,data,w,h,marks});
 }
 
 const moves=[];
 for (const name of names) {
-  const url=new URL((name==="chem-cheo"?"lien-1/":"bo-2/")+name+".png",root);
+  const url=new URL((name==="chem-cheo"?"lien-1/":newSheets.has(name)?"bo-3/":"bo-2/")+name+".png",root);
   if(!existsSync(url)) continue;
   const sheet=read(url);
   if(sheet.w!==1536 || sheet.h!==1024) throw Error(name+": expected 1536x1024");
@@ -200,10 +214,10 @@ let page=0, x=0, y=0, row=0;
 for(const {id,w,h,marks} of tiles) {
   if(x+w>width) { x=0; y+=row; row=0; }
   if(y+h>2048) { page++; x=y=row=0; }
-  if(page>1) throw Error("More than two pages");
+  if(page>2) throw Error("More than three pages");
   cells[id]={page,x,y,w,h,...marks};
   x+=w; row=Math.max(row,h);
-  pages[page]={file:page?"frames-2.png":"frames.png",width,height:2**Math.ceil(Math.log2(y+row))};
+  pages[page]={file:page?"frames-"+(page+1)+".png":"frames.png",width,height:2**Math.ceil(Math.log2(y+row))};
 }
 for(const [i,{file,width,height}] of pages.entries()) {
   const pixels=Buffer.alloc(width*height*4);

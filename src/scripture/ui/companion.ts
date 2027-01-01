@@ -44,6 +44,7 @@ export class Companion {
   private readonly reached: number[] = [];
   private key?: Extract<EngineEvent, { type: "key" }>;
   private finished = false;
+  private seed?: number;
   private remaining = 0;
   private refreshWord = false;
   private fill = 0;
@@ -60,16 +61,19 @@ export class Companion {
     const fill = config.mode === "time" ? Math.min(1, activeMs / (config.size * 1000))
       : config.mode === "zen" ? 0 : Math.min(1, (index + fraction) / words.length);
     const flow = FLOW[flowTier(chain)]!.x;
-    const changed = left !== this.remaining || this.refreshWord;
+    const newRun = this.seed !== config.seed;
+    this.seed = config.seed;
+    const changed = newRun || left !== this.remaining || this.refreshWord;
     this.refreshWord = false;
-    const energy = fill !== this.fill || flow !== this.flow;
+    const energy = newRun || fill !== this.fill || flow !== this.flow;
     this.remaining = left;
     this.fill = fill;
     this.flow = flow;
     if (!this.actor || this.reduced) return;
     try {
-      if (changed) this.actor.word(left);
+      if (newRun) this.actor.reset(config.seed);
       if (energy) this.actor.energy(fill, flow);
+      if (changed) this.actor.word(left);
     } catch { this.fail(); }
   }
 
@@ -80,6 +84,7 @@ export class Companion {
   }
 
   reset(): void {
+    this.seed = undefined;
     this.reached.length = 0;
     this.key = undefined;
     this.finished = false;
@@ -135,8 +140,9 @@ export class Companion {
   }
 
   private updateActor(actor: Swordsman): void {
-    actor.word(this.remaining);
+    if (this.seed !== undefined) actor.reset(this.seed);
     actor.energy(this.fill, this.flow);
+    actor.word(this.remaining);
   }
 
   private readonly refresh = (): void => {

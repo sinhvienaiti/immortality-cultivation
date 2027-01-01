@@ -14,6 +14,9 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
 <nav>
 <label>Target <select id="target"><option value="on"></option><option value="off">None</option></select></label>
 <label>Move <select id="move"><option value="">Combo</option></select></label>
+<label>Kind <select id="kind"><option value="">Auto</option></select></label>
+<label>Wave <select id="direction"><option value="0">Horizontal</option><option value="1">Vertical</option><option value="2">Rising</option></select></label>
+<a href="#sheet" onclick="location.hash='sheet';location.reload();return false">Sheet</a>
 <button id="hit">Strike</button><button id="fin">Finisher</button>
 <select id="rate"><option value="0">Manual</option><option>45 WPM</option><option>80 WPM</option><option>130 WPM</option></select>
 <select id="power"><option value="1">Vermilion</option><option value="2">Gold</option><option value="3">Jade</option></select>
@@ -49,12 +52,30 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
   })))
   const {gl,paint}=stage(cv,images)
   const moves={ "chem-cheo":"Downward", hat:"Rising", xoay:"Spin", thap:"Low", dam:"Thrust", nhay:"Jump", ket:"Final" }
+  const poses={cut:"chem-cheo",thrust:"dam",ring:"xoay",wave:"xoay",slam:"nhay",plunge:"nhay",dash:"dam",kick:"hat"}
+  for(const kind of Object.keys(poses)) $("kind").add(new Option(kind,kind))
+  function sample(blow){
+    const kind=$("kind").value
+    if(!kind) return blow
+    const beat=keys%3
+    const hit={...blow,kind,beat,last:beat===2 || blow.big}
+    if(kind==="wave" && blow.kind!=="wave"){
+      const angle=[0,.05,.49][+$("direction").value]
+      const {tip}=blow.path.find(p=>p.t===blow.contact)??blow.path.at(-1)
+      hit.release=blow.contact
+      hit.hit=[tip[0]+190*Math.cos(angle),tip[1]+190*Math.sin(angle)]
+      hit.contact+=190*220/420
+    }
+    return hit
+  }
   let actor,show,paused=false,remaining=0,keys=0,mask=1023
   $("target").options[0].textContent=defaultTarget.label
   function restart(){
     show?.dispose()
     actor=new Frames(frames)
     show=new Show(gl,art,{...map,target:$("target").value==="off"?null:defaultTarget})
+    const send=show.strike.bind(show)
+    show.strike=blow=>send(sample(blow))
     show.mask=mask
     actor.attach(show)
     actor.word(5)
@@ -62,13 +83,21 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
     plan()
   }
   function plan(){
-    if($("move").value) actor.m.next=$("move").value
+    const kind=$("kind").value
+    const selected=$("move").value || (kind==="wave"?["xoay","chem-cheo","hat"][+$("direction").value]:poses[kind])
+    const matches=actor.m.deck.singles.filter(c=>c.beats[0].kind===kind)
+    const spins=matches.filter(c=>!c.beats[0].wind)
+    const exact=kind==="wave"?matches[+$("direction").value]:
+      kind==="ring" && spins.length>=4?spins[1+keys%3]:matches[0]
+    if(!$("move").value && exact) actor.m.forced=exact
+    else if(selected && actor.m.moves.includes(selected)) actor.m.next=selected
+    else actor.m.forced=undefined
     actor.aim()
   }
   restart()
   for(const name of actor.m.moves) $("move").add(new Option(moves[name]||name,name))
   $("target").onchange=restart
-  $("move").onchange=plan
+  $("move").onchange=$("kind").onchange=$("direction").onchange=plan
   function key(big){
     plan()
     actor.key(big)
@@ -91,16 +120,39 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
   function advance(dt){actor.advance(dt)}
   function render(){paint(actor,$("night").checked)}
   window.lab={get show(){return show},key,advance,render}
+  // Đo cả việc nộp lệnh GL. Đợi GPU ngoài khoảng đo để tránh
+  // nhầm thời gian chờ hàng đợi của SwiftShader với CPU dựng vệt.
+  if(location.hash==="#bench"){
+    const names=Object.keys(poses),dt=2000/130,cost=[],pixel=new Uint8Array(4)
+    for(let i=0;i<360;i++){
+      if(i%6===0){
+        $("kind").value=names[(i/6)%names.length]
+        key(i%30===0)
+      }
+      const start=performance.now()
+      advance(dt)
+      show.back(false);show.front(false)
+      if(i>=72) cost.push(performance.now()-start)
+      gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
+      if(gl.getError() || actor.show!==show) throw Error("WebGL benchmark failed")
+    }
+    cost.sort((a,b)=>a-b)
+    document.body.textContent="CPU ms p95 "+cost[Math.floor(cost.length*.95)]+" median "+cost[cost.length/2]
+    return
+  }
   // Dải đối chiếu trong bộ nhớ, không ghi khung rời.
   if(location.hash.startsWith("#sheet")){
     const strip=document.createElement("canvas"),ctx=strip.getContext("2d")
     const stress=location.hash.includes("combo")
-    const names=stress?["",""]:actor.m.moves.filter(name=>name!=="thien")
+    const waves=location.hash.includes("waves")
+    const names=stress?["wave","ring"]:waves?["wave","wave","wave"]:
+      location.hash.includes("landing")?["plunge","dash","kick"]:Object.keys(poses)
     const w=400,h=340
     strip.width=4*w;strip.height=names.length*h
     cv.style.width="2400px"
     for(const [row,name] of names.entries()){
-      $("move").value=name
+      $("kind").value=name
+      $("direction").value=waves?row:location.hash.includes("rise")?2:location.hash.includes("vertical")?1:0
       $("target").value=location.hash.includes("none")?"off":"on"
       restart()
       actor.energy(.6,Number($("power").value))
@@ -111,23 +163,24 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
         advance(16);advance(gap-16)
       }
       actor.m.previous=actor.m.clock-gap
-      key(stress || name==="ket")
+      key(false)
       let last=0
-      const times=location.hash.includes("late")?[0,16,55,105]:[12,32,78,137]
+      const times=name==="wave"?[14,51,117,199]:location.hash.includes("late")?[0,16,55,105]:[12,32,78,137]
       for(const [col,time] of (stress?[16,60,90,140]:times).entries()){
         advance(time-last);last=time
-        const night=stress?row===1:(col%2===1)!==location.hash.includes("reverse")
+        const night=(col%2===1)!==location.hash.includes("reverse")
         $("night").checked=night
         render()
         if(!actor.show || gl.getError()) throw Error("WebGL draw failed")
         ctx.fillStyle=night?"#171b33":"#f2f6ff"
         ctx.fillRect(col*w,row*h,w,h)
-        const x=name==="thap" || name==="dam"?-178:-239
-        const width=name==="nhay"?530:name==="ket"?480:442
+        const x=name==="wave"?-180:name==="dash"?-237:-253
+        const width=name==="wave"?750:name==="plunge"?644:name==="dash" || name==="slam"?580:510
         ctx.drawImage(cv,cv.width*(800+x)/1600,cv.height*(1-width*h/w/680),cv.width*width/1600,cv.height*width*h/w/680,col*w,row*h,w,h)
       }
     }
-    document.body.textContent=strip.toDataURL("image/jpeg",.96)
+    if(location.hash.includes("data")) document.body.textContent=strip.toDataURL("image/jpeg",.91)
+    else document.body.replaceChildren(strip)
     return
   }
   let last=performance.now()

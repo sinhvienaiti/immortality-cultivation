@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 // @ts-ignore The same ES module runs standalone in Node.
-import { check, checkArt, geometry, hasArt, host, pressure } from "../../scripts/scripture/swordsman/vfx/check.mjs"
+import { check, checkArt, geometry, randomPaths, overlap, flurry, hasArt, host, pressure } from "../../scripts/scripture/swordsman/vfx/check.mjs"
 
 it("keeps the blade, targets and fire deterministic at three frame rates", () => {
   expect(check()).toHaveLength(12)
@@ -21,3 +21,8 @@ it.skipIf(!hasArt("frames") || !hasArt("vfx"))("locks all seven tips to drawn po
   expect(rows.sort((a:{length:number},b:{length:number})=>b.length-a.length)[0].name).toBe("nhay")
   expect(rows.sort((a:{width:number},b:{width:number})=>b.width-a.width)[0].name).toBe("ket")
 })
+it("orders delayed hits and melee at 130 WPM at three render rates", flurry)
+it("keeps two waves flying and yields the oldest trail on the fourth strike", overlap)
+it("checks 200 paths per kind at 30, 60 and 240 Hz", () => {
+  expect(randomPaths()).toHaveLength(8)
+}, 30000)

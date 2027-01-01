@@ -20,6 +20,10 @@ nav { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; font-size:1
 .sa button { padding:.55em 1.1em; }
 button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .sa button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); }
+#review { width:min(96vw,1100px); overflow:auto; max-height:80vh; }
+#review canvas { width:auto; aspect-ratio:auto; }
+#review h2 { position:sticky; left:0; font:600 18px var(--head); }
+#combo { font:inherit; padding:.4em; }
 .sa #miss { color:var(--wrong); }
 @keyframes tap { 45% { transform:translateY(-.1em) scale(1.09); } }
 @keyframes float { 50% { transform:translateY(-1.6px); } }
@@ -33,10 +37,14 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   <div id="line" aria-label="Type this line"></div>
   <canvas width="1600" height="680" aria-label="The wandering swordsman"></canvas>
   <nav aria-label="Practice controls">
+    <select id="combo" aria-label="Combo"><option value="">Random</option></select>
+    <button id="loop" aria-pressed="false">Loop at 80 WPM</button>
+    <button id="inspect" aria-expanded="false">3× frames</button>
     <button data-wpm="45">45 WPM</button><button data-wpm="80">80 WPM</button><button data-wpm="130">130 WPM</button>
     <button id="end">Word end</button><button id="rest">Rest</button><button id="miss">Mistake</button><button id="slow" aria-pressed="false">¼ speed</button><button id="night" aria-pressed="false">Night</button>
   </nav>
   <output id="status" role="status"></output>
+  <div id="review" hidden></div>
 </main>
 <script>
 "use strict";
@@ -54,6 +62,78 @@ function start(loaded) {
   if(!loaded) canvas.style.display="none";
   const paint=loaded ? stage(canvas,pictures).paint : null;
   const figure=loaded ? new Frames(atlas) : null;
+  const combo=document.querySelector("#combo"), loop=document.querySelector("#loop");
+  const labels={lien:"Triple thrust",thaptu:"Cross cut",khi:"Sword wave",lon:"Somersault",loc:"Whirlwind",cam:"Plunge",rut:"Quick draw",vu:"Sword dance"};
+  const review=document.querySelector("#review");
+  const inspect=document.querySelector("#inspect");
+  for(const name of figure?.m.combos ?? []) combo.add(new Option(labels[name] ?? name,name));
+  combo.onchange=()=>{
+    figure?.m.select(combo.value);
+    delay=0;
+    combo.blur();
+    if(!review.hidden) boards();
+  };
+  loop.onclick=()=>auto(loop.getAttribute("aria-pressed")==="true"?0:80,true);
+  inspect.onclick=()=>{
+    review.hidden=!review.hidden;
+    inspect.setAttribute("aria-expanded",String(!review.hidden));
+    boards();
+  };
+  function boards() {
+    review.replaceChildren();
+    review.scrollTo(0,0);
+    if(!figure || review.hidden) return;
+    // Render once at three times the normal lab's 960px display width.
+    const capture=document.createElement("canvas");
+    const ratio=Math.min(2,devicePixelRatio || 1);
+    capture.style.cssText="position:fixed;visibility:hidden;width:"+2880/ratio+"px;height:"+1224/ratio+"px";
+    document.body.append(capture);
+    const renderer=stage(capture,pictures);
+    // Keep only one full-resolution board in memory. Random inspects
+    // the current combo, or the first available combo before playback.
+    const name=combo.value || (strings[figure.m.combo] ? figure.m.combo : figure.m.combos[0]);
+    if(name) {
+      const actor=new Frames(atlas), m=actor.m;
+      m.select(name);
+      const title=document.createElement("h2");
+      title.textContent=(labels[name] ?? name)+" · contact / recovery";
+      const board=document.createElement("canvas");
+      const frames=strings[name].map(s=>[s.hit,...s.back]);
+      const w=800,h=760, scale=capture.clientWidth*ratio/1600;
+      board.width=w*frames.length;
+      board.height=h*Math.max(...frames.map(row=>row.length));
+      const ctx=board.getContext("2d");
+      ctx.fillStyle="#eef1fa"; ctx.fillRect(0,0,board.width,board.height);
+      ctx.font="24px sans-serif";
+      frames.forEach((row,i)=>{
+        m.key(false);
+        row.forEach((id,j)=>{
+          m.age=[m.contact,m.follow,m.recover][j];
+          actor.last=null;
+          renderer.paint(actor,false);
+          const dx=i*w, dy=j*h;
+          const center=m.offset*scale;
+          ctx.drawImage(capture,1440-w/2+center,1195-h+38,w,h,dx,dy,w,h);
+          const cell=atlas.cells[id], {point}=m.transform(id);
+          for(const [k,color] of [[cell.air?"hip":"foot","#ed205a"],["grip","#0484cc"],["tip","#f02f16"]]) {
+            const [x,y]=point(cell[k]);
+            if(cell.sword?.[k]) {
+              const [u,v]=point(cell.sword[k]);
+              ctx.fillStyle=color;
+              ctx.beginPath(); ctx.arc(dx+w/2-center+u*scale,dy+h-38-v*scale,4,0,2*Math.PI); ctx.fill();
+            }
+            ctx.fillStyle=color;
+            ctx.beginPath(); ctx.arc(dx+w/2-center+x*scale,dy+h-38-y*scale,5,0,2*Math.PI); ctx.fill();
+          }
+          ctx.fillStyle="#243252"; ctx.fillText(id,dx+15,dy+30);
+        });
+        m.age=0; m.step(150);
+      });
+      review.append(title,board);
+    }
+    renderer.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    capture.remove();
+  }
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   reduced.addEventListener("change",()=>{dirty=true;});
   const line=document.querySelector("#line");
@@ -68,9 +148,10 @@ function start(loaded) {
     }));
     line.children[0].className="next";
   }
-  function auto(wpm) {
+  function auto(wpm,repeat=false) {
+    loop.setAttribute("aria-pressed",String(repeat && !!wpm));
     speed=wpm; delay=0;
-    for (const btn of speeds) btn.setAttribute("aria-pressed",String(+btn.dataset.wpm===speed));
+    for (const btn of speeds) btn.setAttribute("aria-pressed",String(!repeat && +btn.dataset.wpm===speed));
     statusText.textContent=(speed?"Auto · "+speed+" WPM · Press Esc to stop":"Manual · Press Space between words")+
       (reduced.matches?" · Reduced motion":"");
   }
@@ -82,8 +163,9 @@ function start(loaded) {
     }
     if (figure && !reduced.matches) {
       const end=phrases[phrase].indexOf(" ",pos);
-      figure.word((end<0 ? phrases[phrase].length : end+1)-pos);
-      figure.key(key===" " || pos===phrases[phrase].length-1);
+      figure.word(combo.value?0:(end<0 ? phrases[phrase].length : end+1)-pos);
+      figure.key(!combo.value && (key===" " || pos===phrases[phrase].length-1));
+      statusText.textContent=(speed?speed+" WPM":"Manual")+" · "+(labels[figure.m.combo] ?? figure.m.combo)+" · "+(figure.m.beat+1);
     }
     if (pos>0) line.children[pos-1].className="done";
     current.className="done hit";
@@ -109,7 +191,7 @@ function start(loaded) {
   window.addEventListener("keydown",e=>{
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (e.key==="Escape") return auto(0);
-    if (e.key.length!==1 || (e.key===" " && e.target.tagName==="BUTTON")) return;
+    if (e.target.tagName==="SELECT" || e.key.length!==1 || (e.key===" " && e.target.tagName==="BUTTON")) return;
     e.preventDefault();
     if (!e.repeat) { if(speed) auto(0); type(e.key.toLowerCase()); }
   });

@@ -99,7 +99,9 @@ export class Show {
   strike(blow){
     this.advance(true)
     const s=this.slashes[this.id%this.slashes.length]
-    s.load(blow,this.now,++this.id)
+    const previous=this.id?this.slashes[(this.id-1)%8]:null
+    if(previous) previous.retired=this.now
+    s.load(blow,this.now,++this.id,previous)
     this.missed=-1e6
     if(blow.contact===0) this.impactAt(s)
   }
@@ -109,6 +111,7 @@ export class Show {
     if(s.big) this.stop=35
     let h=this.halves[0]
     for(let i=1;i<3;i++) if(this.halves[i].start<h.start) h=this.halves[i]
+    h.last=s.last
     h.start=s.contact; h.big=s.big; h.x=s.x; h.y=s.y
     h.angle=s.angle; h.direction=s.direction; h.id=s.id
     h.life=Math.min(480,Math.max(155,s.gap*2.65))
@@ -150,11 +153,28 @@ export class Show {
     const t=this.now
     this.flow=mix(this.fromTone,this.tone,ease((t-this.shift)/400))
     this.level=mix(this.base,this.fill,ease((t-this.rise)/320))
-    for(let i=0;i<this.slashes.length;i++){
-      const s=this.slashes[i]
-      if(!s.done && s.contact<=t+1e-7) this.impactAt(s)
+    // Một nhát cận chiến có thể tới trước kiếm khí đã phóng trước nó.
+    // Xử lý theo giờ chạm, kể cả khi con trỏ kho vừa quay về ô đầu.
+    for(;;){
+      let next
+      for(const s of this.slashes){
+        if(s.done || s.contact>t+1e-7) continue
+        if(!next || s.contact<next.contact || (s.contact===next.contact && s.id<next.id)) next=s
+      }
+      if(!next) break
+      this.launchThrough(next.contact)
+      this.impactAt(next)
     }
-    // Phát đúng thứ tự cả khi một bước đi qua nhiều lần chạm.
+    this.launchThrough(t)
+    this.lights=0
+    for(let i=0;i<8;i++) {
+      const f=this.flights[i]
+      if(f.end>t+1e-7) this.lights++
+      else if(!f.received && f.end!==-Infinity) this.catch(f)
+    }
+    this.place()
+  }
+  launchThrough(t){
     while(this.read<this.write) {
       let f=this.flights[0], j=this.read
       const n=this.queue.length
@@ -187,13 +207,6 @@ export class Show {
       f.received=false
       this.sent++
     }
-    this.lights=0
-    for(let i=0;i<8;i++) {
-      const f=this.flights[i]
-      if(f.end>t+1e-7) this.lights++
-      else if(!f.received && f.end!==-Infinity) this.catch(f)
-    }
-    this.place()
   }
   catch(f) {
     f.received=true
@@ -249,9 +262,11 @@ export class Show {
       }
     }
     if(this.mask&128) this.bottle()
-    if(this.id){
-      const sweep=this.slashes[(this.id-1)%8]
-      if(sweep.move==="xoay") sweep.paint(b,t,this.mask,true)
+    for(let id=Math.max(0,this.id-3);id<this.id;id++){
+      const sweep=this.slashes[id%8]
+      if(sweep.kind==="ring") sweep.paint(b,t,this.mask,true)
+      if(sweep.kind==="dash" || t-sweep.start>=60) sweep.paint(b,t,this.mask)
+      if(sweep.kind==="wave") sweep.wave(this,t)
     }
     b.flush(t,this.flow,night,this.mask)
   }
@@ -288,8 +303,8 @@ export class Show {
     }
     this.glow(h.x,h.y,230*size,190*size,.92*Math.exp(-dt*.023),.78)
     this.glow(h.x,1,260*size,49,.52*(1-p))
-    if(h.big && dt<50 && (this.mask&4)) b.quad(this.cells.flare||this.cells.wind,h.x,h.y,347,9,0,7,1-ease(dt/50),1)
-    for(let i=0;i<24;i++) {
+    if((h.big || h.last) && dt<50 && (this.mask&4)) b.quad(this.cells.flare||this.cells.wind,h.x,h.y,347,9,0,7,1-ease(dt/50),1)
+    for(let i=0;i<(h.last?32:24);i++) {
       if(dt<8 && i%7===0) continue
       const seed=h.id*89+i, s=random(seed), q=random(seed*37)
       const v=(64+s*149)*size, a=h.direction+(q-.5)*(i%3?1.62:5.6)
@@ -336,8 +351,8 @@ export class Show {
   front(night) {
     const b=this.batch,t=this.now
     b.reset()
-    const sweep=this.id?this.slashes[(this.id-1)%8]:null
-    if(sweep) sweep.ground(this,t)
+    const oldest=Math.max(0,this.id-3)
+    for(let id=oldest;id<this.id;id++) this.slashes[id%8].ground(this,t)
     for(let i=0;i<3;i++) {
       const h=this.halves[i],dt=t-h.start
       if(dt>=0 && dt<h.life) this.debris(h,dt)
@@ -346,9 +361,10 @@ export class Show {
       const f=this.flights[i]
       if(f.end>t && (this.mask&64)) this.flying(f)
     }
-    // Một nét duy nhất ở lớp trên cùng. Đòn trước chỉ còn tàn ở điểm chạm.
-    if(sweep){
-      sweep.paint(b,t,this.mask)
+    // Sau 60 ms chuyển nét vào sau người, kể cả khi vẫn đang bay.
+    for(let id=oldest;id<this.id;id++){
+      const sweep=this.slashes[id%8]
+      if(sweep.kind!=="dash" && t-sweep.start<60) sweep.paint(b,t,this.mask)
       if(this.mask&16) sweep.embers(this,t)
     }
     if(!this.resting && (this.mask&512) && t-this.impact>78){

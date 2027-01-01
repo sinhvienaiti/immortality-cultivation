@@ -6,7 +6,7 @@ import { Companion } from "../../src/scripture/ui/companion";
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function setup() {
-  const actor = { word: vi.fn(), energy: vi.fn(), frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
+  const actor = { reset: vi.fn(), word: vi.fn(), energy: vi.fn(), frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
   const factory = vi.fn(async (_canvas: HTMLCanvasElement, _signal: AbortSignal): Promise<Swordsman> => actor);
   const media = Object.assign(new EventTarget(), { matches: true });
   const canvas = Object.assign(new EventTarget(), {
@@ -227,4 +227,13 @@ it("keeps a broken frame out of the typing path", async () => {
   expect(h.frames.size).toBe(0);
   h.page().type("go a");
   expect(h.actor.key).not.toHaveBeenCalled();
+});
+
+it("seeds once per run, including a restart with the same text", async () => {
+  const h = setup();
+  await h.start();
+  h.page().type("go ");
+  h.page().type("go");
+  h.page({ seed: 27 }).type("g");
+  expect(h.actor.reset.mock.calls).toEqual([[42], [42], [27]]);
 });

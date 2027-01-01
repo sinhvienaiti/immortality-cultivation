@@ -55,32 +55,30 @@ function bands(img,byY,from,to){
   }
   return groups.filter(([l,r])=>r-l>=8)
 }
-// Làn A có thể bắt đầu path ở thế 3. Chỉ bổ sung thế 2 khi khớp
-// mũi kiếm đầu tiên, để không nối nhầm một đường mới hay đường đã đủ.
-function starts(){
-  const file=new URL("frames.json",dest)
+// Đo từng thế chạm bằng chính Motion. Khóa theo vectơ lưỡi để
+// nhận ra hình đã dịch ngang khi lướt hoặc nâng lên khi nhảy.
+export function starts(base=dest){
+  const file=new URL("frames.json",base)
   if(!existsSync(file)) return []
-  const atlas=JSON.parse(readFileSync(file,"utf8")), motion=new Motion(atlas)
-  return motion.moves.map(move=>{
-    motion.next=move
+  const atlas=JSON.parse(readFileSync(file,"utf8"))
+  return new Motion(atlas).deck.singles.map(card=>{
+    const motion=new Motion(atlas), stroke=card.beats[0]
+    motion.forced=card
     motion.key(false)
-    const id=move+2, cell=atlas.cells[id]
-    const {point}=motion.transform(id,motion.ready)
-    const next=motion.transform(move+3,0).point(atlas.cells[move+3].tip)
-    // path nội suy giữa các hình, còn người giữ nguyên hình tới lần đổi
-    // thế. Đo từng hình riêng để không nội suy qua bước nhảy của mũi kiếm.
-    const track=[]
-    const cuts=move==="nhay"?[0,.48,1]:[0,1]
-    for(let i=1;i<cuts.length;i++){
-      motion.age=cuts[i-1]*motion.contact
-      const frame=motion.pose(), blade=atlas.cells[frame]
-      for(let j=0;j<=4;j++){
-        const u=cuts[i-1]+(cuts[i]-cuts[i-1])*j/4
-        const pose=motion.transform(frame,u*motion.contact)
-        track.push(u,...[...pose.point(blade.tip),...pose.point(blade.grip)].map(x=>+x.toFixed(3)))
-      }
+    const blade=atlas.cells[stroke.hit]
+    const {point}=motion.transform(stroke.hit,motion.contact,true)
+    const end=point(blade.tip),guard=point(blade.grip)
+    if(!stroke.wind){
+      if(!blade.air || !motion.flight) return {end,guard}
+      const base=motion.transform(stroke.hit,0,true).point(blade.tip)[1]
+      const peak=motion.transform(stroke.hit,motion.flight.end/2,true).point(blade.tip)[1]-base
+      return {end,guard,base,peak,carry:atlas.cells[stroke.back.at(-1)].air}
     }
-    return {move,tip:point(cell.tip),grip:point(cell.grip),next,track}
+    const wind=motion.transform(stroke.wind,0)
+    const next=wind.point(atlas.cells[stroke.wind].tip)
+    const id=stroke.sheet+2, cell=atlas.cells[id]
+    const pose=motion.transform(id,motion.ready)
+    return {end,guard,next,tip:pose.point(cell.tip),grip:pose.point(cell.grip)}
   })
 }
 export function pack(preview=false){

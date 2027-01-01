@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Frames } from "../../../src/scripture/swordsman/frames.js";
-import { attacks } from "../../../src/scripture/swordsman/motion.js";
+import { airborne, strings, finishers } from "../../../src/scripture/swordsman/strings.js";
+import { attacks, Motion } from "../../../src/scripture/swordsman/motion.js";
 
-const url=new URL("../../../public/assets/scripture/swordsman/frames.json",import.meta.url);
+const url=new URL(process.argv.includes("--local") ? "frames.json" : "../../../public/assets/scripture/swordsman/frames.json",import.meta.url);
 export const atlas=existsSync(url) ? JSON.parse(readFileSync(url,"utf8")) : undefined;
 
-function checkCells() {
-  assert(atlas.pages.length>=1 && atlas.pages.length<=2);
+export function checkCells(atlas) {
+  assert(atlas.pages.length>=1 && atlas.pages.length<=3);
+  assert.equal(new Set(atlas.pages.map(p=>p.file)).size,atlas.pages.length);
   for(const {width,height} of atlas.pages) {
     assert(width<=4096 && height<=2048 && !(width&(width-1)) && !(height&(height-1)));
   }
@@ -21,6 +23,9 @@ function checkCells() {
     for(const pin of [c.foot,c.tip,c.grip,c.hip]) assert(pin.every(Number.isFinite),id);
     for(const [x,y] of [c.grip,c.tip]) assert(x>=0 && x<c.w && y>=0 && y<c.h,id);
     assert.equal(typeof c.air,"boolean");
+    if(c.scale) assert(c.scale>.7 && c.scale<1.4,id);
+    const [ax,ay]=c.air?c.hip:c.foot;
+    assert(ax>=0 && ax<c.w && ay>=0 && ay<c.h,id);
   }
 }
 
@@ -31,17 +36,16 @@ function run(data,gap,dt) {
     const big=k%5===4;
     actor.word(5-k%5);
     actor.key(big);
-    if(big && data.moves.includes("ket")) assert.equal(m.move,"ket");
-    if(m.moves.length>1) assert.notEqual(m.move,history.at(-1));
-    history.push(m.move);
+    assert.equal(m.pose(),m.stroke.hit);
+    history.push(m.combo+"/"+m.stroke.hit);
     let t=0, first=Infinity, hold=0;
-    const impact=m.move+(m.move==="nhay"?5:4);
+    const impact=m.stroke.hit;
     while(t<gap-1e-6) {
       const delta=Math.min(dt,gap-t);
       actor.advance(delta);
       const id=m.pose(), cell=data.cells[id];
       assert(cell,id);
-      if(!t) assert.equal(id,m.move+3);
+      if(!t) assert.equal(id,impact);
       if(id===impact) { first=Math.min(first,t); hold+=delta; }
       const batches=actor.draw();
       const vertices=batches.at(-1).vertices.slice(-36);
@@ -50,18 +54,18 @@ function run(data,gap,dt) {
         // Recover the sole from the actual triangle vertices, including shear.
         const [u,v]=[cell.foot[0]/cell.w,cell.foot[1]/cell.h];
         const at=i=>vertices[i]*(1-u-v)+vertices[i+6]*u+vertices[i+12]*v;
-        drift=Math.max(drift,Math.hypot(at(0)+112,at(1)));
+        drift=Math.max(drift,Math.hypot(at(0)+112-m.offset,at(1)));
       }
       t+=delta;
     }
-    assert(first+dt<=50.001,"contact latency "+(first+dt));
-    worst=Math.max(worst,first+dt);
+    assert(first<=16,"contact latency "+(first));
+    worst=Math.max(worst,first);
     minHold=Math.min(minHold,hold/gap);
     assert(hold>=gap/3-1e-6,"contact hold "+hold+"/"+gap);
   }
   assert(drift<=1);
   actor.advance(400);
-  assert.equal(m.pose(),m.plan()+2);
+  assert(data.cells[m.pose()]);
   const before=actor.draw();
   actor.advance(125);
   assert.notDeepEqual(actor.draw(),before);
@@ -76,7 +80,7 @@ function run(data,gap,dt) {
   assert(data.cells[m.pose()]);
   actor.key(false);
   actor.advance(dt);
-  assert.equal(m.pose(),m.move+3);
+  assert.equal(m.pose(),m.stroke.hit);
   return {gap,dt,worst,minHold,drift,history};
 }
 
@@ -88,22 +92,19 @@ export function fixture(names=attacks) {
   for(const name of names) for(let i=1;i<=6;i++) {
     cells[name+i]={...rect,origin:[0,0],foot:[88,480],hip:[220,320],
       grip:[205+22*i,180+20*i],tip:[320+21*i,45+55*i],
-      air:name==="nhay" && (i===3 || i===4)};
+      air:airborne.includes(name+i)};
   }
   return {moves:names,cells,pages:[{file:"",width:512,height:512}]};
 }
 
 function missingSheets() {
-  const optional=[...attacks.slice(1),"choang","thien"];
+  const optional=[...attacks.slice(1,7),"choang","thien"];
   for(let mask=0;mask<2**optional.length;mask++) {
     const art=fixture(["chem-cheo",...optional.filter((_,i)=>mask&(1<<i))]);
     const actor=new Frames(art), m=actor.m;
     for(let k=0;k<12;k++) {
-      const prev=m.move;
       actor.key(k%4===3);
-      if(m.moves.length>1) assert.notEqual(m.move,prev);
-      if(prev && ["chem-cheo","dam","thap","nhay"].includes(prev) && m.moves.includes("hat") && k%4!==3)
-        assert.equal(m.move,"hat");
+      assert.equal(m.pose(),m.stroke.hit);
       for(const ms of [0,16,69,24,20,70]) {
         actor.advance(ms);
         assert(art.cells[m.pose()]);
@@ -120,12 +121,12 @@ function missingSheets() {
     actor.draw();
     if(art.moves.includes("thien")) assert.equal(m.pose(),"thien4");
     actor.key(false);
-    assert.equal(m.pose(),m.move+3);
+    assert.equal(m.pose(),m.stroke.hit);
   }
 }
 
 export function check(data=atlas) {
-  if(data && data===atlas) checkCells();
+  if(data && data===atlas) checkCells(data);
   missingSheets();
   const rows=[];
   for(const gap of [12000/45,150,12000/130,60]) for(const dt of [1000/120,1000/90,1000/60]) {
@@ -138,4 +139,46 @@ export function check(data=atlas) {
   }
   return rows;
 }
-if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) console.table(check());
+// The actual practice passage, including spaces and punctuation. The last
+// word ends on its last letter, all others on their trailing separator.
+const source=readFileSync(new URL("../../../src/scripture/data/fallback.ts",import.meta.url),"utf8");
+const words=[...source.split("FALLBACK_TEXT =")[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]).join("").trim().split(/\s+/);
+export function simulate(data,seed=1904) {
+  const m=new Motion(data,seed), seen=new Map(), blocks=[], recent=[], cards=new Set();
+  let minGap=Infinity, repeat=0, opening, openRepeat=0, keys=0, starts=0, substitutes=0;
+  let previousComboStart, adjacent=0;
+  for(let w=0;keys<5000;w=(w+1)%words.length) {
+    for(let left=words[w].length+Number(w<words.length-1);left>0 && keys<5000;left--) {
+      m.left=left;
+      m.deck.energy(keys%1000>=500 ? 1.5 : 1);
+      m.key(left===1);
+      const {hit}=m.stroke;
+      if(recent.includes(hit)) repeat++;
+      recent.push(hit);
+      if(recent.length>6) recent.shift();
+      if(!m.beat) {
+        if(opening===hit) openRepeat++;
+        opening=hit;
+        if(strings[m.combo]) {
+          if(previousComboStart===hit) adjacent++;
+          previousComboStart=hit;
+          if(seen.has(m.combo)) minGap=Math.min(minGap,keys-seen.get(m.combo));
+          seen.set(m.combo,keys);
+          starts++;
+        }
+      }
+      if(left===1 && !finishers.includes(m.stroke)) substitutes++;
+      if(strings[m.combo]) cards.add(m.combo);
+      assert(data.cells[m.pose()]);
+      m.step(150);
+      if(++keys%100===0) { blocks.push(cards.size); cards.clear(); }
+    }
+  }
+  return {keys,starts,unique:seen.size,blocks,minGap,repeat,openRepeat,adjacent,substitutes};
+}
+
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  console.table(check());
+  if(atlas) console.log("Packed",simulate(atlas));
+  console.log("Full fixture",simulate(fixture()));
+}
