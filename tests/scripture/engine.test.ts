@@ -1,0 +1,239 @@
+import { describe, expect, it } from "vitest";
+import { Engine, type EngineConfig, type EngineEvent, type EngineInput } from "../../src/scripture/sim/engine";
+import { GOLDEN, MAX_EXTRA, SURGE } from "../../src/scripture/rules";
+import { config as runConfig } from "../../scripts/scripture/measure";
+import { typeRun } from "../../scripts/scripture/typist";
+
+const make = (words: string, over: Partial<EngineConfig> = {}) =>
+  new Engine({ seed: 1, mode: "words", size: words.split(" ").length, textId: null, usual: null, more: 1, repeat: 1, words: words.split(" "), ...over });
+
+/** Types text at 100 ms a key; "<" is Backspace, "#" deletes the word. */
+function hands(engine: Engine, start = 0) {
+  let t = start;
+  const events: EngineEvent[] = [];
+  return {
+    events,
+    get t() { return t; },
+    type(text: string, step = 100) {
+      for (const c of text) {
+        t += step;
+        events.push(...engine.input(c === "<" ? { k: "back", t } : c === "#" ? { k: "backWord", t } : { k: "char", c, t }));
+      }
+    },
+    send(input: EngineInput) { t = input.t; events.push(...engine.input(input)); },
+  };
+}
+const summaryOf = (events: readonly EngineEvent[]) => {
+  const ends = events.filter((event) => event.type === "end");
+  expect(ends).toHaveLength(1);
+  return (ends[0] as Extract<EngineEvent, { type: "end" }>).summary;
+};
+
+describe("scripture engine: typing", () => {
+  it("ends with the last letter and measures the run", () => {
+    const engine = make("the cat sat");
+    const hand = hands(engine);
+    hand.type("the cat sat");
+    const run = summaryOf(hand.events);
+    // 9 letters + 2 spaces over 1 s (the clock starts at the first key).
+    expect(run).toMatchObject({ words: 3, cleanWords: 3, bestChain: 3, accuracy: 100, ms: 1000, missed: [] });
+    expect(run.wpm).toBeCloseTo((11 / 5) * 60);
+    expect(run.raw).toBeCloseTo(run.wpm);
+    expect(run.inkRaw).toBe(9);
+    expect(run.ink).toBe(14);
+  });
+
+  it("a fixed slip keeps its wrong key, pays the word, adds nothing to the chain", () => {
+    const engine = make("the cat sat");
+    const hand = hands(engine);
+    hand.type("the cx<at sat");
+    const run = summaryOf(hand.events);
+    expect(run).toMatchObject({ words: 3, cleanWords: 2, bestChain: 2, missed: ["cat"] });
+    expect(run.accuracy).toBeCloseTo((11 / 12) * 100);
+  });
+
+  it("counts extra, missing and early-space mistakes", () => {
+    const engine = make("the cat sat on");
+    const hand = hands(engine);
+    hand.type("thee c sat on");
+    const run = summaryOf(hand.events);
+    expect(run.words).toBe(2);
+    // Wrong keys: the extra "e" and the early space.
+    expect(run.accuracy).toBeCloseTo((11 / 13) * 100);
+    expect(run.missed).toEqual(["the", "cat"]);
+  });
+
+  it("keeps a limited number of extra letters", () => {
+    const engine = make("a b");
+    hands(engine).type("a" + "x".repeat(30));
+    expect(engine.words[0]!.typed).toHaveLength(1 + MAX_EXTRA);
+  });
+
+  it("goes back to a wrong word only, and deletes whole words", () => {
+    const engine = make("the cat sat");
+    const hand = hands(engine);
+    hand.type("the <");
+    expect(engine.index).toBe(1);
+    hand.type("cot <");
+    expect(engine.index).toBe(1);
+    expect(engine.words[1]!.typed).toBe("cot");
+    hand.type("#cat ");
+    expect(engine.words[1]).toMatchObject({ correct: true, slipped: true });
+    hand.type("sax");
+    hand.type("#");
+    expect(engine.words[2]!.typed).toBe("");
+    hand.type("# ");
+    expect(engine.index).toBe(2);
+  });
+
+  it("ignores a space or Backspace before the run and on an empty word", () => {
+    const engine = make("the cat");
+    const hand = hands(engine);
+    hand.type(" <");
+    expect(engine.started).toBe(false);
+    hand.type("the  ");
+    expect(engine.index).toBe(1);
+    expect(engine.accuracy).toBe(100);
+  });
+
+  it("a wrong last word ends with Space", () => {
+    const engine = make("the cat");
+    const hand = hands(engine);
+    hand.type("the cax");
+    expect(engine.ended).toBe(false);
+    hand.type(" ");
+    expect(summaryOf(hand.events).words).toBe(1);
+  });
+});
+
+describe("scripture engine: clock", () => {
+  it("ends a time run at its exact time and keeps a finished last word", () => {
+    const engine = make("the cat sat on", { mode: "time", size: 2 });
+    const hand = hands(engine);
+    hand.type("the cat");
+    hand.send({ k: "char", c: "x", t: 9_000 });
+    const run = summaryOf(hand.events);
+    expect(run).toMatchObject({ ms: 2000, words: 2, accuracy: 100 });
+  });
+  it("stands still when away and after five idle seconds", () => {
+    const engine = make("the cat sat", { mode: "time", size: 60 });
+    const hand = hands(engine);
+    hand.type("the");
+    expect(engine.activeMs).toBe(200);
+    hand.send({ k: "blur", t: 400 });
+    hand.send({ k: "tick", t: 50_000 });
+    expect(engine.activeMs).toBe(300);
+    hand.type(" ");
+    expect(engine.activeMs).toBe(300);
+    hand.send({ k: "tick", t: 100_000 });
+    expect(engine.activeMs).toBe(5300);
+    expect(engine.running).toBe(false);
+    hand.type("c");
+    expect(engine.activeMs).toBe(5300);
+  });
+});
+
+describe("scripture engine: rewards", () => {
+  const long = Array.from({ length: 400 }, () => "word").join(" ");
+
+  it("a wrong word costs one tier; reopening and fixing it gives the tier back", () => {
+    const engine = make(long);
+    const hand = hands(engine);
+    hand.type("word ".repeat(16));
+    expect(engine.chain).toBe(16);
+    hand.type("wory ");
+    expect(engine.chain).toBe(5);
+    const paid = engine.ink;
+    hand.type("<");
+    expect(engine.chain).toBe(16);
+    expect(engine.ink).toBe(paid);
+    hand.type("<d ");
+    expect(engine.chain).toBe(16);
+    expect(engine.ink).toBe(paid + 6);
+  });
+
+  it("golden words come 8–15 s apart, with three words of notice, and pay five times", () => {
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const engine = make(long, { seed, mode: "time", size: 60 });
+      let t = 0;
+      let current = 0;
+      let last = 0;
+      let won = 0;
+      const gaps: number[] = [];
+      while (!engine.ended) for (const c of "word ") {
+        t += 100;
+        for (const event of engine.input({ k: "char", c, t })) {
+          if (event.type === "word") current = event.word + 1;
+          if (event.type === "golden" && event.phase === "shown") expect(event.word - current).toBeGreaterThanOrEqual(3);
+          if (event.type === "golden" && event.phase === "won") { gaps.push(engine.activeMs - last); last = engine.activeMs; won += 1; }
+          if (event.type === "word" && event.golden && !event.surge) {
+            expect(event.ink % GOLDEN.x === 0 || event.ink > 20).toBe(true);
+          }
+        }
+      }
+      expect(won).toBeGreaterThanOrEqual(3);
+      for (const gap of gaps) { expect(gap).toBeGreaterThanOrEqual(GOLDEN.minMs - 500); expect(gap).toBeLessThanOrEqual(GOLDEN.maxMs + 1000); }
+    }
+  });
+
+  it("a slipped golden word is lost and pays the plain amount", () => {
+    const engine = make(long, { mode: "time", size: 60 });
+    const hand = hands(engine);
+    while (engine.golden === null) hand.type("word ");
+    while (engine.index < engine.golden!) hand.type("word ");
+    const before = engine.ink;
+    hand.type("x<word ");
+    expect(engine.ink - before).toBeLessThan(10);
+    expect(hand.events.some((event) => event.type === "golden" && event.phase === "lost")).toBe(true);
+  });
+
+  it("Surge needs the chain, lasts eight seconds and doubles words", () => {
+    const engine = make(long, { mode: "time", size: 60 });
+    const hand = hands(engine);
+    while (!hand.events.some((event) => event.type === "surge")) hand.type("word ");
+    const from = engine.activeMs;
+    expect(from).toBeGreaterThanOrEqual(SURGE.minMs);
+    expect(engine.chain).toBeGreaterThanOrEqual(SURGE.chain);
+    while (engine.surgeEnd !== null) hand.type("word ");
+    expect(engine.activeMs - from).toBeLessThan(SURGE.lengthMs + 600);
+
+    const slow = make(long, { mode: "time", size: 60 });
+    const sloppy = hands(slow);
+    while (!slow.ended) sloppy.type("wxrd word ");
+    expect(sloppy.events.some((event) => event.type === "surge")).toBe(false);
+  });
+
+  it("mistakes never take ink away", () => {
+    const { events } = typeRun(runConfig(3, 60, 40), { wpm: 60, accuracy: 80, seed: 9 });
+    let total = 0;
+    for (const event of events) if (event.type === "word") { expect(event.total).toBeGreaterThanOrEqual(total); total = event.total; }
+  });
+
+  it("holds the reward above 250 WPM but keeps the result", () => {
+    const engine = make(Array.from({ length: 50 }, () => "word").join(" "));
+    const hand = hands(engine);
+    hand.type(Array.from({ length: 50 }, () => "word").join(" "), 30);
+    const run = summaryOf(hand.events);
+    expect(run.wpm).toBeGreaterThan(250);
+    expect(run).toMatchObject({ ink: 0, chest: 0, words: 50 });
+  });
+});
+
+describe("scripture engine: replay", () => {
+  it("same seed and keys give the same run, whatever the frame rate", () => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const setup = runConfig(seed, 60, 45);
+      const first = typeRun(setup, { wpm: 50, accuracy: 93, seed });
+      for (const frame of [7, 16, 250]) {
+        const engine = new Engine(setup);
+        const events: EngineEvent[] = [];
+        let now = 0;
+        for (const input of first.inputs) {
+          for (; now < input.t; now += frame) events.push(...engine.input({ k: "tick", t: now }));
+          events.push(...engine.input(input));
+        }
+        expect(events).toEqual(first.events);
+      }
+    }
+  });
+});

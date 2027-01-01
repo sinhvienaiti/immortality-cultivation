@@ -1,0 +1,78 @@
+/**
+ * Every number of Scripture Ascent (CHE_DO_GO_THUONG.md section 5). All of
+ * them are trial values: change them here, then run scripts/scripture/balance.ts.
+ */
+export const SIZES = {
+  time: [15, 30, 60, 120],
+  words: [10, 25, 50, 100],
+} as const;
+
+/** Chain of clean words → flow multiplier (5.2). */
+export const FLOW = [
+  { chain: 0, x: 1 },
+  { chain: 5, x: 1.2 },
+  { chain: 15, x: 1.5 },
+  { chain: 30, x: 1.9 },
+  { chain: 60, x: 2.4 },
+  { chain: 100, x: 3 },
+] as const;
+
+/** WPM of the last 10 s over the player's own usual WPM → pace multiplier (5.2). `below` is exclusive. */
+export const PACE = [
+  { below: 0.8, x: 0.9 },
+  { below: 1, x: 1 },
+  { below: 1.1, x: 1.15 },
+  { below: 1.2, x: 1.3 },
+  { below: Infinity, x: 1.5 },
+] as const;
+export const PACE_WINDOW_MS = 10_000;
+/** Before this much active time the window is too short to judge speed: pace stays 1. */
+export const PACE_MIN_MS = 5_000;
+export const USUAL_RUNS = 10;
+
+/** Accuracy (percent, `from` inclusive) → settlement multiplier (5.3). */
+export const SETTLE = [
+  { from: 98, x: 1.5 },
+  { from: 95, x: 1.2 },
+  { from: 90, x: 1 },
+  { from: 85, x: 0.6 },
+  { from: 70, x: 0.25 },
+  { from: 0, x: 0 },
+] as const;
+
+export const GOLDEN = { minMs: 8_000, maxMs: 15_000, notice: 3, minLetters: 3, search: 4, x: 5 } as const;
+export const SURGE = { minMs: 25_000, maxMs: 40_000, lengthMs: 8_000, chain: 15, x: 2 } as const;
+
+/**
+ * Chest tier 1–4 by settled ink over the player's own par (letters they would
+ * type at their usual speed in the same time), so a slow typist earns chests
+ * as well as a fast one.
+ */
+export const CHEST = {
+  ratio: [0.15, 1.1, 2, 3.4],
+  /** Fewer correct words than this: no chest at all. */
+  minWords: 10,
+  /** Fewer correct words than this: tier 1 at most, so 10-word runs are no chest farm. */
+  smallRunWords: 20,
+  options: 3,
+  /** A scroll fragment moves the lifetime count this many words per chest tier. */
+  fragmentWords: 15,
+} as const;
+
+/** "One more page": each run in a row adds `step`, up to `max`; a longer rest than `restMs` resets it. */
+export const MORE = { step: 0.1, max: 0.5, restMs: 10 * 60_000 } as const;
+/** The same passage on the same day: 1st, 2nd, 3rd, then the last value. */
+export const REPEAT = [1, 0.6, 0.3, 0.1] as const;
+
+export const IDLE_MS = 5_000;
+export const MAX_REWARD_WPM = 250;
+/** Extra letters kept on a word; further ones only count as wrong keys. */
+export const MAX_EXTRA = 8;
+export const LINE_CHARS = 62;
+export const REST_REMINDER_MS = 40 * 60_000;
+export const HISTORY_RUNS = 200;
+/** The live goal names the next Page when it is this close, otherwise the next flow step. */
+export const PAGE_GOAL_WORDS = 60;
+
+/** Lifetime words that open each Scripture Page (names and unlocks: data/treasures.ts). */
+export const PAGE_WORDS = [500, 1_500, 4_000, 8_000, 14_000, 22_000, 32_000, 45_000] as const;
