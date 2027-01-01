@@ -1,5 +1,7 @@
 # Nhân vật ra đòn theo phím: ý tưởng, chưa làm
 
+**Đã chọn hướng A (01/01/2027).** Dạng người, trạng thái và cách làm chuyển động mới: [NHAN_VAT_DANG.md](NHAN_VAT_DANG.md), thay mục "Cách làm đề nghị" và dòng "Gõ sai" dưới đây.
+
 Chủ dự án, 01/01/2027: một nhân vật ít màu nhưng cuốn hút, ra một chuỗi combo liên tục khi người chơi gõ, như con khỉ của Monkeytype nhưng là của riêng mình.
 
 ## Học từ game khác (đọc bài viết, chưa xem phim)
