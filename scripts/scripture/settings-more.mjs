@@ -1,0 +1,96 @@
+/** The settings that came after stage 5: own sizes, letters, Backspace, limits, what is on the page, units, search, backup. */
+import { checks, hands, LINE, OUT } from "./hands.mjs";
+
+export default async function (page) {
+  const hand = hands(page);
+  const { out, check } = checks();
+  const open = (options, save = {}) => hand.open({ options: { mode: "words", words: 10, wordLevel: 2, textSize: 100, motion: "full", specials: false, swordsman: false, ...options }, ...save });
+  const option = (name) => page.eval("JSON.parse(localStorage.getItem('immortality-cultivation:scripture:v1')).options." + name);
+  const click = (text, where = ".sa-pane:not([hidden]) label") => page.eval(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(where)})].find((n) => n.textContent === ${JSON.stringify(text)}); if (!b) throw Error(${JSON.stringify("no " + text)}); b.click(); })()`);
+  const style = (selector, name) => page.eval(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).getPropertyValue(${JSON.stringify(name)})`);
+  const text = { text: "calm water here under the quiet tree" };
+
+  // A size of one's own, from the panel to the page and the bar.
+  await open({});
+  await hand.press("Escape");
+  await page.sleep(250);
+  await click("My own");
+  check("own size: a number field comes", (await option("words")) === 75 && await page.eval("!!document.querySelector('.sa-pane:not([hidden]) .sa-level input[max=\"500\"]')"));
+  await click("Back", "dialog[open] .sa-actions button");
+  await page.sleep(300);
+  check("own size: the page and the bar have it", (await hand.text()).split(" ").length === 75 && await page.eval("[...document.querySelectorAll('.sa-chip[aria-pressed=true]')].some((n) => n.textContent === '75')"));
+
+  await open({ letters: "upper" });
+  const line = await hand.text();
+  check("capitals", line === line.toUpperCase() && /[A-Z]/.test(line));
+
+  // Rules.
+  await open({ mode: "custom", strict: true }, text);
+  await hand.type("ca ", 200);
+  check("a space too early stays on the word", await page.eval("document.querySelector('.sa-now').textContent === 'calm' && !!document.querySelector('.sa-held')"));
+  await open({ mode: "custom", erase: "off" }, text);
+  await hand.type("cx", 200);
+  await hand.press("Backspace");
+  check("Backspace off", (await page.eval("document.querySelectorAll('.sa-no').length")) === 1);
+  await open({ mode: "custom", stop: "word", erase: "off" }, text);
+  await hand.type("cx", 200);
+  await hand.press("Backspace");
+  check("Backspace works where the page waits for it", (await page.eval("document.querySelectorAll('.sa-no').length")) === 0);
+  await open({ mode: "custom", minAccuracy: 100 }, { text: Array(12).fill("calm water").join(" ") });
+  await hand.type("cxlm water calm water calm water calm water calm water ", 72);
+  await page.sleep(300);
+  check("lowest accuracy ends the page and says so", (await hand.view()) === "end" && /below 100% accuracy/.test(await page.eval("document.querySelector('.sa-end').textContent")), await hand.view());
+
+  // One key for a new page; the same page again.
+  await open({ restart: "tab" });
+  const before = await hand.text();
+  await hand.press("Tab");
+  await page.sleep(300);
+  check("Tab alone: a new page under the fingers", before !== (await hand.text()) && await page.eval("document.activeElement.classList.contains('sa-stage')"));
+  await open({});
+  const same = await page.eval(LINE);
+  await hand.type(same, 300);
+  await page.sleep(900);
+  check("time on the results", await page.eval("[...document.querySelectorAll('.sa-end dt')].some((n) => n.textContent === 'Time' && /^\\d+s$/.test(n.nextSibling.textContent))"));
+  await click("Same page again", "button");
+  await page.sleep(300);
+  check("same page again", same === (await page.eval(LINE)) && (await hand.view()) === "write");
+
+  // What is on the page.
+  await open({ showLeft: false, showFlow: false, showInk: false, showGoal: false, hints: false, liveSpeed: true, liveAccuracy: true, unit: "cpm", decimals: true });
+  await hand.type((await hand.text()).slice(0, 12), 100);
+  await page.sleep(700);
+  const cells = await page.eval("[...document.querySelectorAll('.sa-hud > *')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent)");
+  check("only the numbers asked for", cells.length === 2 && /^\d+\.\d\dcpm$/.test(cells[0]) && /^100\.00%$/.test(cells[1]), cells);
+  check("no key hints", await page.eval("document.querySelector('.sa-keys').offsetWidth === 0"));
+  for (const [done, seen] of [["faded", 0.38], ["hidden", 0]]) {
+    await open({ mode: "custom", done, highlight: "next" }, text);
+    await hand.type("calm wa", 200);
+    await page.sleep(300);
+    check("written words: " + done, Math.abs(+(await style(".sa-done", "opacity")) - seen) < 0.01);
+  }
+  const colours = await page.eval("[...document.querySelectorAll('.sa-word')].slice(2, 4).map((n) => getComputedStyle(n).color)");
+  check("the next word stands out", colours[0] !== colours[1], colours);
+  const wide = {};
+  for (const width of ["narrow", "normal", "wide"]) { await open({ words: 50, width }); wide[width] = await page.eval("document.querySelector('.sa-lines').offsetWidth"); }
+  check("line width", wide.narrow < wide.normal && wide.normal < wide.wide, wide);
+
+  // The search and the backup.
+  await open({});
+  await hand.press("Escape");
+  await page.sleep(250);
+  await page.eval("(() => { const s = document.querySelector('.sa-search'); s.value = 'caret'; s.dispatchEvent(new Event('input')); })()");
+  check("search: found on any tab", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()") === "Caret,Pace caret", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()"));
+  await page.shot(OUT + "/search.png");
+  await page.eval("(() => { const s = document.querySelector('.sa-search'); s.value = 'zzz'; s.dispatchEvent(new Event('input')); })()");
+  check("search: nothing found is said", await page.eval("[...document.querySelectorAll('.sa-panes .sa-quiet')].some((n) => n.offsetWidth > 0 && /No setting/.test(n.textContent))"));
+  for (const tab of ["Screen", "Rules", "Chase", "Backup"]) { await click(tab, ".sa-tab"); await page.sleep(250); await page.shot(OUT + "/tab-" + tab.toLowerCase() + ".png"); }
+  await page.eval("(() => { document.querySelector('.sa-own textarea').value = JSON.stringify({ scripture: 1, options: { theme: 'night', unit: 'cpm' } }); })()");
+  await click("Use pasted settings", "button");
+  check("backup: pasted settings are used", (await option("theme")) === "night" && (await option("unit")) === "cpm" && (await page.eval("document.querySelector('.sa').dataset.theme")) === "night");
+  await click("Reset all settings", "button");
+  check("reset asks first", (await option("theme")) === "night");
+  await click("Press again to reset", "button");
+  check("reset", (await option("theme")) === "day" && (await option("unit")) === "wpm");
+  return out;
+}

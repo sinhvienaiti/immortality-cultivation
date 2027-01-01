@@ -5,7 +5,7 @@ export default async function (page) {
   const hand = hands(page);
   const { out, check } = checks();
   const waitFor = async (code) => { for (let i = 0; i < 60; i += 1) { if (await page.eval(code)) return true; await page.sleep(50); } return false; };
-  const open = (options, save = {}) => hand.open({ options: { mode: "words", words: 10, wordLevel: 2, textSize: 100, motion: "full", specials: false, ...options }, ...save });
+  const open = (options, save = {}) => hand.open({ options: { mode: "words", words: 10, wordLevel: 2, textSize: 100, motion: "full", specials: false, chase: false, ...options }, ...save });
   const click = (text, where = "button") => page.eval(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(where)})].find((n) => n.textContent === ${JSON.stringify(text)}); b.click(); })()`);
   const style = (selector, name) => page.eval(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).getPropertyValue(${JSON.stringify(name)})`);
   const option = (name) => page.eval("JSON.parse(localStorage.getItem('immortality-cultivation:scripture:v1')).options." + name);
@@ -87,11 +87,12 @@ export default async function (page) {
   await open({});
   await hand.press("Escape");
   await page.sleep(300);
-  for (const tab of ["Page", "Rules", "Learning", "Sound", "Screen", "Look"]) {
+  for (const tab of ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "Backup"]) {
     await click(tab, ".sa-tab");
     const fit = await page.eval("(() => { const p = [...document.querySelectorAll('.sa-pane')].filter((n) => !n.hidden); return p.length === 1 && p[0].scrollWidth <= p[0].clientWidth; })()");
     check("tab " + tab, fit);
   }
+  await click("Look", ".sa-tab");
   for (const [label, name, value] of [["Night", "color-scheme", "dark"], ["Day", "color-scheme", "light"]]) { await click(label, ".sa-pane:not([hidden]) label"); check("Light: " + label, (await style(".sa", name)) === value); }
   for (const label of ["Book", "Typewriter", "Clean"]) {
     await click(label, ".sa-pane:not([hidden]) label");

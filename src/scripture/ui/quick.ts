@@ -18,9 +18,11 @@ export class QuickBar {
     };
     const { mode } = options;
     const sized = mode === "time" || mode === "words";
+    // A size of the player's own stands beside the usual ones.
+    const sizes: readonly number[] = !sized ? [] : (SIZES[mode] as readonly number[]).includes(options[mode]) ? SIZES[mode] : [...SIZES[mode], options[mode]].sort((a, b) => a - b);
     this.root.replaceChildren(
       el("div", "", ...MODE_NAMES.filter(([id]) => id !== "everyday" || everyday).map(([id, text]) => item(text, id === mode, { mode: id }))),
-      ...(!sized ? [] : [el("div", "", ...SIZES[mode].map((n) => item(String(n), options[mode] === n, { [mode]: n })))]),
+      ...(!sized ? [] : [el("div", "", ...sizes.map((n) => item(String(n), options[mode] === n, { [mode]: n })))]),
       ...(!sized || practiceOf(options) !== null ? [] : [el("div", "", item("Punctuation", options.punctuation, { punctuation: !options.punctuation }), item("Numbers", options.numbers, { numbers: !options.numbers }))]),
     );
   }

@@ -1,6 +1,5 @@
 /** The line of a Zen page: what is written, its last rows, the caret after it. */
 import type { Engine } from "../sim/engine";
-import { LINE_CHARS } from "../rules";
 import { el, setText } from "./dom";
 
 export class FreeLine {
@@ -12,12 +11,14 @@ export class FreeLine {
   private engine: Engine | null = null;
   private width = 0;
   private shown = 3;
+  private chars = 0;
 
   constructor() { this.root.setAttribute("aria-hidden", "true"); this.root.append(this.text); }
 
-  setRun(engine: Engine | null, rows: number): void {
+  setRun(engine: Engine | null, rows: number, chars: number): void {
     this.engine = engine;
     this.shown = rows;
+    this.chars = chars;
     this.layout();
   }
 
@@ -26,7 +27,7 @@ export class FreeLine {
     const style = getComputedStyle(this.root);
     this.context.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
     this.context.fontKerning = "none";
-    this.width = Math.min(this.root.clientWidth - 8, this.context.measureText("n").width * LINE_CHARS);
+    this.width = Math.min(this.root.clientWidth - 8, this.context.measureText("n").width * this.chars);
     this.root.parentElement?.style.setProperty("--row", "100%");
     this.starts = [0];
     for (let i = 1; i < this.engine.words.length; i += 1) this.wrap(i);

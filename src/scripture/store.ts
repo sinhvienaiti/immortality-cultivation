@@ -3,10 +3,10 @@ import { gameStorage } from "../app/storage";
 import type { ScriptureResult } from "./contract";
 import { BASE_LOOKS, lookOf, PAGES, type LookKind } from "./data/treasures";
 import { SHELVES } from "./data/load";
-import { CUSTOM, FLEE, HISTORY_RUNS, MORE, SIZES, USUAL_RUNS } from "./rules";
+import { CUSTOM, FLEE, FLOOR, HISTORY_RUNS, LINE_CHARS, MORE, OWN_SIZE, USUAL_RUNS } from "./rules";
 import { moreX, pagesOpen, repeatX, type ChestOption } from "./sim/reward";
 import { noteOutcomes, reviewable, type ReviewDeck } from "./sim/review";
-import type { Difficulty, Fix, Mistakes, StopOn } from "./sim/engine";
+import type { Difficulty, Erase, Fix, Mistakes, StopOn } from "./sim/engine";
 import type { SpecialKind } from "./sim/special";
 import { TYPING_FX_INTENSITIES, TYPING_FX_STYLES, type TypingFxIntensity, type TypingFxStyle } from "../kit/feedback/typing-fx/settings";
 import { median } from "./sim/score";
@@ -24,6 +24,21 @@ export const STOPS: readonly StopOn[] = ["off", "letter", "word"];
 export const DIFFICULTIES: readonly Difficulty[] = ["normal", "expert", "master"];
 export const MISTAKES: readonly Mistakes[] = ["all", "once", "forgive"];
 export const FIXES: readonly Fix[] = ["retype", "back"];
+export const ERASES: readonly Erase[] = ["word", "here", "off"];
+/** Letters as the text has them, or all small, or all capitals. */
+export const CASES = ["written", "lower", "upper"] as const;
+/** What the new page key is: Tab then Enter, or Tab alone. */
+export const RESTARTS = ["enter", "tab"] as const;
+export const UNITS = ["wpm", "cpm"] as const;
+/** What stands out on the line: nothing, the word in hand, that and the next one. */
+export const HIGHLIGHTS = ["off", "word", "next"] as const;
+export type Width = keyof typeof LINE_CHARS;
+export const WIDTHS: readonly Width[] = ["narrow", "normal", "wide"];
+export const GLIDES = ["off", "fast", "normal", "slow"] as const;
+/** What becomes of a word once it is written. */
+export const DONES = ["shown", "faded", "hidden"] as const;
+/** How much of the scenery is seen, percent. */
+export const SCENERIES = [100, 70, 45] as const;
 /** How a page is worked: copied, or its words found. Which of them a mode has: practiceOf(). */
 export const PRACTICES = ["copy", "recall", "listen", "cloze", "order"] as const;
 export type Practice = (typeof PRACTICES)[number];
@@ -37,7 +52,7 @@ export const READS = ["off", "word", "meaning", "page"] as const;
 export const READ_RATES = [0.8, 1, 1.2] as const;
 export const LANGUAGES = ["en", "vi"] as const;
 export type Motion = "system" | "full" | "reduce";
-export const TEXT_SIZES = [100, 115, 130, 150] as const;
+export const TEXT_SIZES = [100, 115, 130, 150, 175] as const;
 
 export interface Options {
   mode: PlayMode;
@@ -83,8 +98,8 @@ export interface Options {
   fix: Fix;
   theme: (typeof THEMES)[number];
   font: (typeof FONTS)[number];
-  /** The caret glides from letter to letter instead of jumping. */
-  glide: boolean;
+  /** How the caret goes from letter to letter; off: it jumps. */
+  glide: (typeof GLIDES)[number];
   pace: (typeof PACES)[number];
   liveSpeed: boolean;
   liveAccuracy: boolean;
@@ -92,6 +107,29 @@ export interface Options {
   effect: TypingFxStyle;
   strength: TypingFxIntensity;
   readVolume: number;
+  letters: (typeof CASES)[number];
+  strict: boolean;
+  erase: Erase;
+  /** The page ends below these; 0: no limit. */
+  minWpm: number;
+  minAccuracy: number;
+  restart: (typeof RESTARTS)[number];
+  unit: (typeof UNITS)[number];
+  decimals: boolean;
+  showLeft: boolean;
+  showFlow: boolean;
+  showInk: boolean;
+  showGoal: boolean;
+  caps: boolean;
+  hints: boolean;
+  highlight: (typeof HIGHLIGHTS)[number];
+  /** Letters typed past the end of a word. */
+  extra: boolean;
+  width: Width;
+  done: (typeof DONES)[number];
+  scenery: number;
+  /** A wrong key has its own sound. */
+  slip: boolean;
 }
 export const ROLES = ["swordsman", "bandit"] as const;
 export const ROWS = [3, 1] as const;
@@ -136,7 +174,9 @@ export function freshSave(): Save {
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
-      practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: true, pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100 },
+      practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: "normal", pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
+      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: true, showGoal: true,
+      caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, slip: true },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
     worn: { ink: "ink-jade", caret: "caret-needle", aura: "aura-moon", title: "title-novice" },
@@ -149,6 +189,7 @@ const isObject = (value: unknown): value is Loose => typeof value === "object" &
 const count = (value: unknown, fallback = 0): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback);
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback);
 const level = (value: unknown, max: number, fallback: number) => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max ? (value as number) : fallback);
+const within = (value: unknown, [min, max]: readonly [number, number], fallback: number): number => (Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : fallback);
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
 const name = (value: unknown, fallback: string): string => (typeof value === "string" && /^[a-z][a-z.-]*$/.test(value) ? value : fallback);
 const counts = (value: unknown): Record<string, number> => (isObject(value) ? Object.fromEntries(Object.entries(value).filter(([, n]) => count(n) > 0)) as Record<string, number> : {});
@@ -174,8 +215,8 @@ export function upgrade(value: unknown): Save | null {
     v: 1,
     options: {
       mode: mode === "custom" && text.trim() === "" ? base.options.mode : mode,
-      time: pick<number>(options.time, SIZES.time, base.options.time),
-      words: pick<number>(options.words, SIZES.words, base.options.words),
+      time: within(options.time, OWN_SIZE.time, base.options.time),
+      words: within(options.words, OWN_SIZE.words, base.options.words),
       wordLevel: level(options.wordLevel, 100, base.options.wordLevel),
       passageLevel: level(options.passageLevel, 20, base.options.passageLevel),
       textSize: pick<number>(options.textSize, TEXT_SIZES, 100),
@@ -208,13 +249,34 @@ export function upgrade(value: unknown): Save | null {
       fix: pick(options.fix, FIXES, "retype"),
       theme: pick(options.theme, THEMES, "day"),
       font: pick(options.font, FONTS, "clean"),
-      glide: flag(options.glide, true),
+      // It was on or off at first.
+      glide: options.glide === false ? "off" : pick(options.glide, GLIDES, "normal"),
       pace: pick(options.pace, PACES, "off"),
       liveSpeed: flag(options.liveSpeed, false),
       liveAccuracy: flag(options.liveAccuracy, false),
       effect: pick(options.effect, TYPING_FX_STYLES, base.options.effect),
       strength: pick(options.strength, TYPING_FX_INTENSITIES, base.options.strength),
       readVolume: pick<number>(options.readVolume, VOLUMES, 100),
+      letters: pick(options.letters, CASES, "written"),
+      strict: flag(options.strict, false),
+      erase: pick(options.erase, ERASES, "word"),
+      minWpm: within(options.minWpm, FLOOR.wpm, 0),
+      minAccuracy: within(options.minAccuracy, FLOOR.accuracy, 0),
+      restart: pick(options.restart, RESTARTS, "enter"),
+      unit: pick(options.unit, UNITS, "wpm"),
+      decimals: flag(options.decimals, false),
+      showLeft: flag(options.showLeft, true),
+      showFlow: flag(options.showFlow, true),
+      showInk: flag(options.showInk, true),
+      showGoal: flag(options.showGoal, true),
+      caps: flag(options.caps, true),
+      hints: flag(options.hints, true),
+      highlight: pick(options.highlight, HIGHLIGHTS, "word"),
+      extra: flag(options.extra, true),
+      width: pick(options.width, WIDTHS, "normal"),
+      done: pick(options.done, DONES, "shown"),
+      scenery: pick<number>(options.scenery, SCENERIES, 100),
+      slip: flag(options.slip, true),
     },
     runs: (Array.isArray(value.runs) ? value.runs : []).filter((row): row is RunRow =>
       isObject(row) && typeof row.id === "string" && typeof row.kind === "string" && [row.at, row.wpm, row.accuracy, row.ink].every((n) => typeof n === "number" && Number.isFinite(n))).slice(-HISTORY_RUNS),
@@ -249,6 +311,18 @@ export function writeSave(save: Save, store: Store = disk): void {
   store.setItem(KEY, JSON.stringify(save));
 }
 
+/** The choices as text, to keep or to take to another machine. */
+export const optionsText = (save: Save): string => JSON.stringify({ scripture: 1, options: save.options });
+
+/** Takes choices written by optionsText(); false when the text holds none. Anything unknown in it falls back. */
+export function takeOptions(save: Save, text: string): boolean {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return false; }
+  if (!isObject(value) || value.scripture !== 1 || !isObject(value.options)) return false;
+  Object.assign(save.options, upgrade({ v: 1, options: value.options, text: save.text })!.options);
+  return true;
+}
+
 // ── Rules over the save ─────────────────────────────────────────────────────
 
 /** Runs compare only with runs of the same kind; "+p" and "+n": with punctuation, with numbers. */
@@ -264,6 +338,13 @@ export const inARow = (save: Save, now: number): number => (now - save.more.last
 export const moreAt = (save: Save, now: number): number => moreX(inARow(save, now));
 export const repeatAt = (save: Save, textId: string | null, now: number): number =>
   textId === null ? 1 : repeatX(save.repeats.day === dayOf(now) ? save.repeats.played[textId] ?? 0 : 0);
+
+/** A page typed again from choice pays as its second time, even when it was never counted. */
+export function playedOnce(save: Save, textId: string, now: number): void {
+  const day = dayOf(now);
+  if (save.repeats.day !== day) save.repeats = { day, played: {} };
+  save.repeats.played[textId] ??= 1;
+}
 
 export interface RunNews { readonly newBest: boolean; readonly best: number; readonly usual: number | null; readonly pages: readonly number[] }
 

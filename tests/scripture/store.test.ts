@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptureResult } from "../../src/scripture/contract";
-import { BACKUP, dayOf, freshSave, KEY, kindOf, loadSave, moreAt, recordRun, repeatAt, takeChest, upgrade, usualWpm, writeSave, type Store } from "../../src/scripture/store";
+import { BACKUP, dayOf, freshSave, KEY, kindOf, loadSave, moreAt, optionsText, playedOnce, recordRun, repeatAt, takeChest, takeOptions, upgrade, usualWpm, writeSave, type Store } from "../../src/scripture/store";
 
 const memory = (): Store & { data: Map<string, string> } => {
   const data = new Map<string, string>();
@@ -40,7 +40,7 @@ describe("scripture store", () => {
   it("repairs odd values and refuses other versions", () => {
     expect(upgrade({ v: 2 })).toBeNull();
     expect(upgrade([])).toBeNull();
-    const save = upgrade({ v: 1, options: { mode: "haiku", stop: "never", read: 3, topic: "../x", rows: 2, blind: "yes", time: 17, textSize: 500, wordLevel: -3, practice: "guess", mistakes: 2, fix: "", theme: "neon", font: "comic", glide: 1, pace: "fast", effect: "boom", strength: "mega", readVolume: 7 }, lifetime: 600, ink: "x", owned: ["nope", "ink-lapis"], worn: { ink: "ink-plum" }, runs: [{}, null], pending: [{ kind: "treasure", id: "nope" }] })!;
+    const save = upgrade({ v: 1, options: { mode: "haiku", stop: "never", read: 3, topic: "../x", rows: 2, blind: "yes", time: 2, words: 9000, letters: "odd", erase: 1, minWpm: -4, minAccuracy: 400, unit: "kph", width: 3, done: "", scenery: 12, textSize: 500, wordLevel: -3, practice: "guess", mistakes: 2, fix: "", theme: "neon", font: "comic", glide: 3, pace: "fast", effect: "boom", strength: "mega", readVolume: 7 }, lifetime: 600, ink: "x", owned: ["nope", "ink-lapis"], worn: { ink: "ink-plum" }, runs: [{}, null], pending: [{ kind: "treasure", id: "nope" }] })!;
     expect(save.options).toEqual(freshSave().options);
     expect(save.ink).toBe(0);
     expect(save.owned).toContain("ink-lapis");
@@ -56,6 +56,30 @@ describe("scripture store", () => {
     expect(options({ role: "crow", hunter: 9000 }).role).toBe("swordsman");
     expect(options({ hunter: 9000 }).hunter).toBeLessThanOrEqual(200);
     expect(options({ hunter: "fast" }).hunter).toBe(0);
+  });
+  it("keeps sizes of the player's own and the old caret choice", () => {
+    expect(upgrade({ v: 1, options: { time: 45, words: 75, glide: false } })!.options).toMatchObject({ time: 45, words: 75, glide: "off" });
+    expect(upgrade({ v: 1, options: { glide: true } })!.options.glide).toBe("normal");
+  });
+  it("settings go out as text and come back; nothing else comes with them", () => {
+    const save = freshSave();
+    Object.assign(save.options, { theme: "night", erase: "off", minWpm: 45 });
+    const text = optionsText(save);
+    const other = { ...freshSave(), ink: 9, lifetime: 30 };
+    expect(takeOptions(other, text)).toBe(true);
+    expect(other.options).toEqual(save.options);
+    expect([other.ink, other.lifetime]).toEqual([9, 30]);
+    for (const bad of ["", "{}", "[1]", "null", '{"scripture":2,"options":{}}']) expect(takeOptions(other, bad)).toBe(false);
+    expect(other.options.theme).toBe("night");
+  });
+  it("the same page again pays as its second time", () => {
+    const save = freshSave();
+    expect(repeatAt(save, "text-a", NOW)).toBe(1);
+    playedOnce(save, "text-a", NOW);
+    expect(repeatAt(save, "text-a", NOW)).toBeLessThan(1);
+    const once = repeatAt(save, "text-a", NOW);
+    playedOnce(save, "text-a", NOW);
+    expect(repeatAt(save, "text-a", NOW)).toBe(once);
   });
   it("usual speed is the median of the last ten runs of the same kind", () => {
     const save = freshSave();

@@ -5,7 +5,6 @@
  */
 import { letterState, type Engine } from "../sim/engine";
 import type { Special } from "../sim/special";
-import { LINE_CHARS } from "../rules";
 import { el } from "./dom";
 
 const MARKS = { "": "", ok: "sa-ok", part: "sa-part", no: "sa-no", miss: "sa-miss" } as const;
@@ -54,6 +53,7 @@ export class LineView {
   private rowHeight = 0;
   private top = 0;
   private shown = 3;
+  private chars = 0;
   private special: Special | null = null;
   /** The rows moved up by this many px. */
   onLift: (px: number) => void = () => {};
@@ -65,9 +65,11 @@ export class LineView {
     this.root.append(this.track);
   }
 
-  setRun(engine: Engine, rows: number, special: Special | null): void {
+  /** `chars`: the most characters on one row. */
+  setRun(engine: Engine, rows: number, special: Special | null, chars: number): void {
     this.engine = engine;
     this.shown = rows;
+    this.chars = chars;
     this.special = special;
     this.layout();
   }
@@ -83,7 +85,7 @@ export class LineView {
     const measure = (text: string) => this.context.measureText(text).width;
     const words = engine.words.map((word) => word.target);
     const room = (this.root.parentElement?.clientWidth ?? 0) - 2 * EDGE;
-    this.rows = breakRows(words, LINE_CHARS, room, measure).map((row) => ({ ...row, node: null }));
+    this.rows = breakRows(words, this.chars, room, measure).map((row) => ({ ...row, node: null }));
     // As wide as its longest row, so the block sits in the middle of the page.
     const longest = this.rows.reduce((most, row) => Math.max(most, measure(words.slice(row.first, row.last + 1).join(" "))), 0);
     const wide = Math.min(room, Math.ceil(longest) + 2) + 2 * EDGE + "px";
@@ -222,7 +224,7 @@ export class LineView {
       letter.className = mark;
     });
     const { foe, index, traps } = this.engine!;
-    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : traps.some((trap) => !trap.hidden && trap.word === i) ? " sa-trap" : "") + (word.done && !word.correct ? " sa-bad" : "") + (i === index ? " sa-now" : "");
+    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : traps.some((trap) => !trap.hidden && trap.word === i) ? " sa-trap" : "") + (word.done ? (word.correct ? " sa-done" : " sa-done sa-bad") : "") + (i === index ? " sa-now" : "");
     if (view.node.className !== name) view.node.className = name;
     const extra = word.typed.slice(word.target.length);
     if (extra !== view.extraText) {

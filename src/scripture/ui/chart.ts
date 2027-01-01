@@ -1,6 +1,7 @@
 /** Speed and mistakes over the seconds of one run: one WPM axis, a crosshair, a table for readers who want numbers. */
 import type { RunSummary } from "../sim/engine";
 import { el } from "./dom";
+import { inUnit, unitName } from "./units";
 
 const NS = "http://www.w3.org/2000/svg";
 const W = 720;
@@ -23,12 +24,15 @@ export function axisTop(max: number): number {
 const dayText = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 /** Speed of page after page of one kind; the pages themselves are in the table under it. */
-export function historyChart(runs: readonly { readonly at: number; readonly wpm: number; readonly accuracy: number }[]): HTMLElement {
+export function historyChart(pages: readonly { readonly at: number; readonly wpm: number; readonly accuracy: number }[]): HTMLElement {
+  const runs = pages.map((page) => ({ ...page, wpm: inUnit(page.wpm) }));
+  const unit = unitName();
+  const long = unit === "CPM" ? "Characters per minute" : "Words per minute";
   const top = axisTop(Math.max(10, ...runs.map((run) => run.wpm)));
   const last = Math.max(1, runs.length - 1);
   const x = (i: number) => (runs.length === 1 ? W / 2 : PAD.left + 6 + (i / last) * (W - PAD.left - PAD.right - 12));
   const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom);
-  const chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Words per minute of each page, oldest first" });
+  const chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": long + " of each page, oldest first" });
   for (let n = 0; n <= 3; n += 1) {
     const v = (top / 3) * n;
     chart.append(svg("line", { class: "sa-grid", x1: PAD.left, x2: W - PAD.right, y1: y(v), y2: y(v) }), svg("text", { class: "sa-tick", x: PAD.left - 8, y: y(v) + 4, "text-anchor": "end" }, String(v)));
@@ -50,14 +54,16 @@ export function historyChart(runs: readonly { readonly at: number; readonly wpm:
     const run = runs[i]!;
     for (const [key, value] of [["cx", x(i)], ["cy", y(run.wpm)], ["visibility", "visible"]] as const) mark.setAttribute(key, String(value));
     tip.hidden = false;
-    tip.textContent = Math.round(run.wpm) + " WPM · " + Math.round(run.accuracy) + "% · " + dayText(run.at);
+    tip.textContent = Math.round(run.wpm) + " " + unit + " · " + Math.round(run.accuracy) + "% · " + dayText(run.at);
     tip.style.left = Math.min(78, Math.max(22, (x(i) / W) * 100)) + "%";
   });
   plot.addEventListener("pointerleave", () => { tip.hidden = true; mark.setAttribute("visibility", "hidden"); });
-  return el("figure", "sa-chart", el("figcaption", "sa-legend", "Words per minute, page by page"), plot);
+  return el("figure", "sa-chart", el("figcaption", "sa-legend", long + ", page by page"), plot);
 }
 
-export function runChart(seconds: RunSummary["seconds"]): HTMLElement {
+export function runChart(run: RunSummary["seconds"]): HTMLElement {
+  const seconds = run.map((s) => ({ ...s, raw: inUnit(s.raw), wpm: inUnit(s.wpm) }));
+  const unit = unitName();
   const box = el("figure", "sa-chart");
   // Three-second means: single seconds of raw speed are mostly noise.
   const raw = seconds.map((_, i) => { const part = seconds.slice(Math.max(0, i - 1), i + 2); return part.reduce((a, s) => a + s.raw, 0) / part.length; });
@@ -65,7 +71,7 @@ export function runChart(seconds: RunSummary["seconds"]): HTMLElement {
   const last = Math.max(1, seconds.length - 1);
   const x = (i: number) => PAD.left + (i / last) * (W - PAD.left - PAD.right);
   const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom);
-  const chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Speed in words per minute and mistakes for each second of the page" });
+  const chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Speed in " + unit + " and mistakes for each second of the page" });
   for (let n = 0; n <= 3; n += 1) {
     const v = (top / 3) * n;
     chart.append(svg("line", { class: "sa-grid", x1: PAD.left, x2: W - PAD.right, y1: y(v), y2: y(v) }), svg("text", { class: "sa-tick", x: PAD.left - 8, y: y(v) + 4, "text-anchor": "end" }, String(v)));
@@ -91,12 +97,12 @@ export function runChart(seconds: RunSummary["seconds"]): HTMLElement {
     cross.setAttribute("x2", String(x(i)));
     cross.setAttribute("visibility", "visible");
     tip.hidden = false;
-    tip.textContent = "Second " + (i + 1) + " · " + Math.round(s.wpm) + " WPM · raw " + Math.round(raw[i]!) + (s.errors > 0 ? " · " + s.errors + (s.errors === 1 ? " mistake" : " mistakes") : "");
+    tip.textContent = "Second " + (i + 1) + " · " + Math.round(s.wpm) + " " + unit + " · raw " + Math.round(raw[i]!) + (s.errors > 0 ? " · " + s.errors + (s.errors === 1 ? " mistake" : " mistakes") : "");
     tip.style.left = Math.min(78, Math.max(22, (x(i) / W) * 100)) + "%";
   });
   plot.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
-  const legend = el("figcaption", "sa-legend", el("span", "sa-key-wpm", "WPM so far"), el("span", "sa-key-raw", "Raw speed"), el("span", "sa-key-error", "Mistake"));
-  const table = el("table", "", el("thead", "", el("tr", "", ...["Second", "WPM", "Raw", "Mistakes"].map((t) => el("th", "", t)))),
+  const legend = el("figcaption", "sa-legend", el("span", "sa-key-wpm", unit + " so far"), el("span", "sa-key-raw", "Raw speed"), el("span", "sa-key-error", "Mistake"));
+  const table = el("table", "", el("thead", "", el("tr", "", ...["Second", unit, "Raw", "Mistakes"].map((t) => el("th", "", t)))),
     el("tbody", "", ...seconds.map((s, i) => el("tr", "", ...[i + 1, Math.round(s.wpm), Math.round(raw[i]!), s.errors].map((v) => el("td", "", String(v)))))));
   box.append(legend, plot, el("details", "sa-table", el("summary", "", "Show as a table"), el("div", "", table)));
   return box;

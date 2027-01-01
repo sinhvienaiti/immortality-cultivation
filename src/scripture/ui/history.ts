@@ -2,6 +2,7 @@
 import type { RunRow } from "../store";
 import { historyChart } from "./chart";
 import { button, el } from "./dom";
+import { inUnit, speedText, unitName } from "./units";
 
 const MODES: Record<string, string> = { time: "Time", words: "Words", passage: "Passage", custom: "My text", "custom-vi": "My text, Vietnamese", review: "Review", zen: "Zen", everyday: "Everyday", cloze: "Fill the gaps", order: "Order the words", recall: "Recall", listen: "Listen" };
 
@@ -43,11 +44,11 @@ export class HistoryPanel {
       el("h2", "", "History"),
       ...(rows.length === 0 ? [el("p", "sa-quiet", "No pages yet. A page counts from ten right words and 70% accuracy.")] : [
         el("label", "sa-level", el("span", "", "Pages"), select),
-        el("dl", "sa-small", fact("Pages", String(rows.length)), fact("Best WPM", String(Math.round(Math.max(...wpm)))), fact("Last ten WPM", String(Math.round(mean(wpm.slice(-10))))), fact("Accuracy", Math.round(mean(rows.map((run) => run.accuracy)) * 10) / 10 + "%")),
+        el("dl", "sa-small", fact("Pages", String(rows.length)), fact("Best " + unitName(), String(Math.round(inUnit(Math.max(...wpm))))), fact("Last ten " + unitName(), String(Math.round(inUnit(mean(wpm.slice(-10)))))), fact("Accuracy", Math.round(mean(rows.map((run) => run.accuracy)) * 10) / 10 + "%")),
         // Speeds of different kinds of page do not belong on one line.
         kind === "" ? "" : historyChart(rows),
-        el("table", "sa-runs", el("thead", "", el("tr", "", ...["When", "Page", "WPM", "Accuracy", "Ink"].map((name) => el("th", "", name)))),
-          el("tbody", "", ...[...rows].reverse().map((run) => el("tr", "", ...[new Date(run.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }), kindName(run.kind), String(Math.round(run.wpm)), Math.round(run.accuracy * 10) / 10 + "%", String(run.ink)].map((text) => el("td", "", text)))))),
+        el("table", "sa-runs", el("thead", "", el("tr", "", ...["When", "Page", unitName(), "Accuracy", "Ink"].map((name) => el("th", "", name)))),
+          el("tbody", "", ...[...rows].reverse().map((run) => el("tr", "", ...[new Date(run.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }), kindName(run.kind), speedText(run.wpm), Math.round(run.accuracy * 10) / 10 + "%", String(run.ink)].map((text) => el("td", "", text)))))),
       ]),
       el("div", "sa-actions", button("sa-main", "Back", () => this.hide())),
     );

@@ -11,14 +11,14 @@ import { loadGlosses } from "../data/gloss";
 import { CHEST_LOOKS, lookOf, PAGES } from "../data/treasures";
 import { learningEvents, Learning } from "../learn";
 import type { ScriptureMode } from "../contract";
-import { CHASE, CUSTOM, FLEE, MORE, REVIEW, REST_REMINDER_MS, SPECIAL } from "../rules";
-import { Engine, type EngineEvent, type EngineInput, type Outcome, type RunSummary } from "../sim/engine";
+import { CHASE, CUSTOM, FLEE, LINE_CHARS, MORE, REVIEW, REST_REMINDER_MS, SPECIAL } from "../rules";
+import { Engine, type EngineEvent, type EngineInput, type Erase, type Outcome, type Reason, type RunSummary, type StopOn } from "../sim/engine";
 import { chestOptions, nextGoal, type ChestOption } from "../sim/reward";
 import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/review";
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
 import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode, type RunNews } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, playedOnce, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
@@ -35,6 +35,7 @@ import { resultsView } from "./results";
 import { SettingsPanel } from "./settings";
 import { KeySounds } from "./sound";
 import { Tiles } from "./tiles";
+import { setUnits, speedText, unitName } from "./units";
 import "./style.css";
 
 const OFFLINE = "The library did not load. This is the page kept inside the game.";
@@ -57,6 +58,13 @@ const chaseLine = (outcome: Outcome, metres: number): string => ({
   caught: "The swordsman caught you and took the lady back.",
   free: "You got away with " + metres + " m to spare.",
 })[outcome];
+/** Why a page ended early, in the player's own terms. */
+const endedLine = (reason: Reason, options: Options): string => ({
+  key: "A Master page ends at the first wrong key.",
+  word: "An Expert page ends at the first wrong word.",
+  speed: "You asked the page to end below " + speedText(options.minWpm) + " " + unitName() + ".",
+  accuracy: "You asked the page to end below " + options.minAccuracy + "% accuracy.",
+})[reason] + " What you wrote before it still counts.";
 /** Words made for a time run: more than 300 WPM can use. */
 const WORDS_PER_SECOND = 5;
 
@@ -204,8 +212,18 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.theme = options.theme === "system" ? (dark.matches ? "night" : "day") : options.theme;
     syncCompanion();
     app.dataset.font = options.font;
-    app.dataset.glide = options.glide ? "on" : "off";
-    meter.live(options.liveSpeed, options.liveAccuracy);
+    app.dataset.glide = options.glide;
+    app.dataset.highlight = options.highlight;
+    app.dataset.done = options.done;
+    app.dataset.width = options.width;
+    app.dataset.extra = options.extra ? "on" : "off";
+    app.style.setProperty("--sa-scenery", String(options.scenery / 100));
+    keys.hidden = !options.hints;
+    if (!options.caps) caps.hidden = true;
+    setUnits(options);
+    meter.live(options);
+    if (engine !== null) meter.paint();
+    hints();
     effects.choose(options.effect, options.blind ? "off" : options.strength, app.dataset.motion === "reduce");
     quick.render(options, lessons.length > 0 || options.mode === "everyday");
     setPace();
@@ -236,7 +254,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const signature = () => {
     const { options } = save;
     const mode = playMode();
-    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
+    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, options.letters, options.strict, options.erase, options.minWpm, options.minAccuracy, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
   const vietnamese = () => plan?.vietnamese === true;
@@ -340,8 +358,30 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     start();
   }
 
-  /** A new run on the spot: everything it needs is already in memory. `next`: draw another passage. */
-  function start(next = false): void {
+  /** The keys that do something on this page. */
+  function hints(): void {
+    if (plan === null) return;
+    const kind = plan.special?.kind;
+    keys.replaceChildren(...(plan.mode === "zen" ? [key("Enter", el("span", "", "finish"))] : []), ...(kind === "listen" ? [key("←", el("span", "", "hear again"))] : []), ...(kind !== undefined ? [key("→", el("span", "", "show a letter"))] : []),
+      save.options.restart === "tab" ? key("Tab", el("span", "", "new page")) : key("Tab", "Enter", el("span", "", "new page")), key("Esc", el("span", "", "settings")));
+  }
+
+  /** What Backspace may do: where the page waits for a correction, it has to work. */
+  function eraseOf(stop: StopOn): Erase {
+    const { erase, fix } = save.options;
+    return erase === "off" && (vietnamese() || plan?.mode === "zen" || stop === "word" || (stop === "letter" && fix === "back" && plan?.special === null)) ? "here" : erase;
+  }
+
+  /** The words just typed, once more. */
+  function same(): void {
+    if (plan === null || source === null) return start();
+    plan = { ...plan, textId: plan.textId ?? textIdOf(plan.words) };
+    playedOnce(save, plan.textId!, Date.now());
+    start(false, true);
+  }
+
+  /** A new run on the spot: everything it needs is already in memory. `next`: draw another passage. `kept`: the page as it is. */
+  function start(next = false, kept = false): void {
     if (next && playMode() === "everyday" && source?.key === sourceKey() && nextPassage() >= source.passages.length) {
       // The lesson is finished: on to the one after it, or back to the first.
       save.lessons[save.options.lesson] = 0;
@@ -358,7 +398,11 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     chest = null;
     seed = random();
     const rng = new RngStream(seed);
-    plan = planPage(mode, source, next, rng);
+    if (!kept || plan === null) {
+      plan = planPage(mode, source, next, rng);
+      const { letters } = options;
+      if (letters !== "written" && plan.special === null && !plan.vietnamese) plan.words = plan.words.map((word) => (letters === "upper" ? word.toUpperCase() : word.toLowerCase()));
+    }
     const { special: hard, kind } = plan;
     made = signature();
     rate = repeatAt(save, plan.textId, now);
@@ -368,7 +412,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const road = hard === null && mode !== "zen" && !options.blind && !options.keyboard && companion.lively(options.swordsman);
     const flee = road && options.role === "bandit" ? { flee: options.hunter || Math.round(Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], usual ?? CHASE.firstWpm))) } : {};
     const chase = road && options.role === "swordsman" && options.chase;
+    const copied = hard === null && mode !== "zen";
     engine = new Engine({ seed, chase, ...flee, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual, more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
+      strict: copied && !plan.vietnamese && options.strict, erase: eraseOf(stop), minWpm: copied ? options.minWpm : 0, minAccuracy: copied ? options.minAccuracy : 0,
       stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
     curtain();
     view = "write";
@@ -381,8 +427,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     spoken.textContent = plan.words.map((word, i) => (hard?.hidden.has(i) === true ? "blank" : word)).join(" ");
     spoken.lang = line.root.lang = plan.vietnamese ? "vi" : "en";
     setText(note, [source.offline ? OFFLINE : "", news, plan.about].filter(Boolean).join(" "));
-    keys.replaceChildren(...(mode === "zen" ? [key("Enter", el("span", "", "finish"))] : []), ...(hard?.kind === "listen" ? [key("←", el("span", "", "hear again"))] : []), ...(hard !== null ? [key("→", el("span", "", "show a letter"))] : []),
-      key("Tab", "Enter", el("span", "", "new page")), key("Esc", el("span", "", "settings")));
+    hints();
     news = "";
     replayed.clear();
     setPace();
@@ -437,8 +482,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   /** Breaks the rows of whichever line is in use. */
   function layLine(): void {
     if (engine === null) return;
-    if (engine.config.mode === "zen") free.setRun(engine, save.options.rows);
-    else line.setRun(engine, save.options.rows, plan!.special);
+    const chars = LINE_CHARS[save.options.width];
+    if (engine.config.mode === "zen") free.setRun(engine, save.options.rows, chars);
+    else line.setRun(engine, save.options.rows, plan!.special, chars);
     effects.fit();
   }
 
@@ -459,7 +505,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     endedAt = performance.now();
     if (save.options.read === "page") reader.stop();
     const now = Date.now();
-    const { ms: _ms, inkRaw: _inkRaw, strict: _strict, seconds: _seconds, failed, outcome, outcomeX: _outcomeX, ...rest } = summary;
+    const { ms: _ms, inkRaw: _inkRaw, strict: _strict, seconds: _seconds, reason: _reason, failed, outcome, outcomeX: _outcomeX, ...rest } = summary;
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
     settleWords();
     const told = recordRun(save, result, rate, page.kind, !failed && outcome !== "caught");
@@ -495,7 +541,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const current = engine!;
     const page = plan!;
     const now = Date.now();
-    const { failed, outcome } = summary;
+    const { reason, outcome } = summary;
     endedAt = performance.now();
     view = "end";
     app.dataset.view = view;
@@ -511,11 +557,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     results.replaceChildren(resultsView(summary, told, {
       title: lookOf(save.worn.title)?.name ?? "",
       chase: outcome === null ? null : chaseLine(outcome, Math.round(current.gapM)),
-      ended: failed ? (save.options.difficulty === "master" ? "A Master page ends at the first wrong key." : "An Expert page ends at the first wrong word.") + " What you wrote before it still counts." : null,
+      ended: reason === null ? null : endedLine(reason, save.options),
       reward: el("div", "sa-reward", inkLine(summary, current.config.more, rate, current.config.bonus), ...told.pages.map(pageLine), chest?.root ?? el("p", "sa-note", noChest(summary))),
       actions: el("div", "sa-actions", button("sa-main", "One more page" + ahead + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()),
         slips.length === 0 ? null : button("", "Retype " + slips.length + (slips.length === 1 ? " slip" : " slips") + review(slips.length), () => { side = { k: "retype", words: slips }; start(); }),
         dueNow <= slips.length ? null : button("", "Review " + dueNow + (dueNow === 1 ? " word" : " words") + review(dueNow), () => { side = { k: "review" }; start(); }),
+        page.mode === "zen" ? null : button("", "Same page again", same),
         button("", "Settings", () => openSettings()), button("", "History", openHistory), goal),
       meaningOf: (word) => meaning.glosses.entries.get(word)?.vi ?? null,
       rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
@@ -595,7 +642,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       guide();
       meter.paint();
     }
-    sounds.play(events, save.options.blind);
+    sounds.play(events, save.options.blind || !save.options.slip);
     if (input.k !== "tick" && input.k !== "blur" && engine.started) calm(true);
     if (fresh && engine.started && save.options.read === "page" && plan!.special === null && plan!.words.length > 0)
       reader.read(pieces(plan!.words).map((text) => ({ text, vietnamese: vietnamese() })), save.options.readRate, save.options.readVolume / 100);
@@ -668,7 +715,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   function onKey(event: KeyboardEvent): void {
     if (!app.isConnected || settings.open || history.open || event.defaultPrevented) return;
     sounds.wake();
-    const capital = event.getModifierState("CapsLock");
+    const capital = save.options.caps && event.getModifierState("CapsLock");
     if (caps.hidden === capital) caps.hidden = !capital;
     if (event.key !== "Control") tapped = null;
     else if (!event.repeat) tapped = event.timeStamp;
@@ -684,7 +731,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (event.key === "Escape") { event.preventDefault(); return openSettings(); }
     if (event.key === "Tab") {
-      if (onLine() || document.activeElement === document.body) { event.preventDefault(); again.focus(); }
+      if (!onLine() && document.activeElement !== document.body) return;
+      event.preventDefault();
+      if (save.options.restart === "tab" && !event.shiftKey) { if (!event.repeat) again.click(); } else again.focus();
       return;
     }
     if (onButton && (event.key === "Enter" || event.key === " ")) return;

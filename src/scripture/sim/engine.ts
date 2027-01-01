@@ -6,7 +6,7 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { CHASE, FLEE, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
+import { CHASE, FLEE, FLOOR, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
@@ -20,6 +20,10 @@ export type Difficulty = "normal" | "expert" | "master";
 export type Mistakes = "all" | "once" | "forgive";
 /** Held at a wrong letter: press the right one, or take the wrong one back first. */
 export type Fix = "retype" | "back";
+/** What Backspace reaches: back into a wrong word, the word in hand, nothing. */
+export type Erase = "word" | "here" | "off";
+/** The mistake or the limit that ended a page early. */
+export type Reason = "word" | "key" | "speed" | "accuracy";
 
 export interface EngineConfig {
   readonly seed: number;
@@ -42,6 +46,12 @@ export interface EngineConfig {
   readonly fix?: Fix;
   /** Foes stand in the way and the gourd can be drunk. */
   readonly chase?: boolean;
+  /** A space before the end of a word is a wrong key and goes nowhere. */
+  readonly strict?: boolean;
+  readonly erase?: Erase;
+  /** The page ends below these; 0 asks for nothing. */
+  readonly minWpm?: number;
+  readonly minAccuracy?: number;
   /** The player is the bandit: average WPM of the swordsman behind. */
   readonly flee?: number;
   /** The page is Vietnamese: words arrive whole from an input method ("text" inputs). */
@@ -89,8 +99,9 @@ export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly inkRaw: number;
   /** Accuracy with every mistake in it: what the ink is settled by. */
   readonly strict: number;
-  /** An Expert or Master page that ended at a mistake. */
+  /** The page was ended by one of the player's own rules. */
   readonly failed: boolean;
+  readonly reason: Reason | null;
   readonly outcome: Outcome | null;
   /** What the chase made of the ink. */
   readonly outcomeX: number;
@@ -181,7 +192,7 @@ export class Engine {
   private readonly missed = new Set<string>();
   private readonly written = new Set<string>();
   private readonly zen: boolean;
-  private failed = false;
+  private reason: Reason | null = null;
   private out: EngineEvent[] = [];
 
   constructor(readonly config: EngineConfig) {
@@ -242,7 +253,11 @@ export class Engine {
       this.out.push({ type: "surge", phase: "end" });
     }
     if (this.hasteEnd !== null && this.activeMs >= this.hasteEnd) this.sober();
-    if (this.caught || this.activeMs >= this.limitMs) this.finish();
+    if (this.caught || this.activeMs >= this.limitMs) return this.finish();
+    const { minWpm = 0, minAccuracy = 0 } = this.config;
+    if (this.zen || this.activeMs < FLOOR.graceMs) return;
+    if (this.wpm < minWpm) this.fail("speed");
+    else if (this.accuracy < minAccuracy) this.fail("accuracy");
   }
 
   /** Metres the swordsman behind has run by then. */
@@ -431,7 +446,7 @@ export class Engine {
     if (this.zen) word.target += c;
     const ok = word.target[pos] === c;
     this.press(ok, pos);
-    if (!ok && this.config.difficulty === "master") return this.fail();
+    if (!ok && this.config.difficulty === "master") return this.fail("key");
     this.held = !ok && letters;
     if ((this.held && !back) || pos >= word.target.length + MAX_EXTRA) return;
     word.typed += c;
@@ -473,7 +488,7 @@ export class Engine {
         wrong = true;
       }
     }
-    if (wrong && this.config.difficulty === "master") return this.fail();
+    if (wrong && this.config.difficulty === "master") return this.fail("key");
     this.last(word);
   }
 
@@ -490,26 +505,32 @@ export class Engine {
     if (name !== "") this.missed.add(name);
   }
 
-  private fail(): void {
-    this.failed = true;
+  private fail(reason: Reason): void {
+    this.reason = reason;
     this.finish();
   }
 
   private space(): void {
     const word = this.words[this.index]!;
+    const { stop = "off", difficulty = "normal", strict = false } = this.config;
+    if (strict && !this.zen && word.typed.length < word.target.length) {
+      this.press(false, word.typed.length);
+      if (difficulty === "master") return this.fail("key");
+      this.held = true;
+      return;
+    }
     if (word.typed === "") return;
-    const { stop = "off", difficulty = "normal" } = this.config;
     const right = this.right(word);
     // A space is right only where the word is complete; too early it is a wrong key. Where mistakes stop the caret, a wrong word is not complete.
     // Marks are judged here, so on a Vietnamese page a wrong word is a wrong space too.
     const ok = stop === "off" && this.config.vietnamese !== true ? word.typed.length >= word.target.length : right;
     this.press(ok, word.typed.length);
-    if (!ok && difficulty === "master") return this.fail();
+    if (!ok && difficulty === "master") return this.fail("key");
     this.held = !right && stop !== "off";
     if (this.held) return;
     this.close(true);
     if (this.zen) this.words.push(wordOf(""));
-    if (!right && difficulty !== "normal") return this.fail();
+    if (!right && difficulty !== "normal") return this.fail("word");
     if (this.index === this.words.length) this.finish();
   }
 
@@ -628,8 +649,11 @@ export class Engine {
   }
 
   private back(whole: boolean): void {
+    const { erase = "word" } = this.config;
+    if (erase === "off") return;
     let word = this.words[this.index]!;
     if (word.typed === "") {
+      if (erase === "here") return;
       const before = this.words[this.index - 1];
       // Only a wrong word can be reopened; it was never paid, so nothing is taken back.
       if (before === undefined || before.correct) return;
@@ -651,7 +675,7 @@ export class Engine {
     if (this.ended) return;
     const last = this.words[this.index];
     // The bell may ring between the last letter and the space: the word still counts.
-    if (last !== undefined && last.typed !== "" && !this.failed && this.right(last)) this.close(false);
+    if (last !== undefined && last.typed !== "" && this.reason === null && this.right(last)) this.close(false);
     this.ended = true;
     this.running = false;
     if (this.surgeEnd !== null) {
@@ -670,7 +694,7 @@ export class Engine {
     const wpm = wpmOf(this.goodChars, ms);
     const { accuracy, strict } = this;
     // Zen has nothing to be right about: its ink is settled as it stands.
-    const outcome = this.failed ? null : config.flee !== undefined ? (this.caught ? "caught" : "free") : config.chase === true ? (this.reached ? "won" : "away") : null;
+    const outcome = this.reason !== null ? null : config.flee !== undefined ? (this.caught ? "caught" : "free") : config.chase === true ? (this.reached ? "won" : "away") : null;
     const outcomeX = this.outcomeX(outcome);
     const ink = settleInk(this.ink, { accuracy: zen ? PLAIN_ACCURACY : strict, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus * outcomeX });
     const seconds: RunSummary["seconds"][number][] = [];
@@ -685,7 +709,7 @@ export class Engine {
       wpm, raw: rawOf(this.allKeys, ms), accuracy, consistency: consistencyOf(this.keysAt, ms),
       words: this.correctWords, cleanWords: this.cleanWords, bestChain: this.bestChain,
       ink, chest: zen ? 0 : chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
-      missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.failed, outcome, outcomeX, seconds,
+      missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.reason !== null, reason: this.reason, outcome, outcomeX, seconds,
     };
   }
 

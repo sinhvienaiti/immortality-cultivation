@@ -6,6 +6,10 @@ export const SIZES = {
   time: [15, 30, 60, 120],
   words: [10, 25, 50, 100],
 } as const;
+/** A size of the player's own, in seconds or words. */
+export const OWN_SIZE = { time: [5, 600], words: [5, 500] } as const;
+/** Pages that end below a speed or an accuracy the player sets: nothing is judged before `graceMs`. */
+export const FLOOR = { graceMs: 8_000, wpm: [5, 200], accuracy: [50, 100] } as const;
 
 /** Chain of clean words → flow multiplier (5.2). */
 export const FLOW = [
@@ -105,7 +109,7 @@ export const IDLE_MS = 5_000;
 export const MAX_REWARD_WPM = 250;
 /** Extra letters kept on a word; further ones only count as wrong keys. */
 export const MAX_EXTRA = 8;
-export const LINE_CHARS = 62;
+export const LINE_CHARS = { narrow: 42, normal: 62, wide: 86 } as const;
 export const REST_REMINDER_MS = 40 * 60_000;
 export const HISTORY_RUNS = 200;
 /** The live goal names the next Page when it is this close, otherwise the next flow step. */

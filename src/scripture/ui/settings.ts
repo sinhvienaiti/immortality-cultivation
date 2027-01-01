@@ -1,11 +1,11 @@
 /** The choice panel (Esc): what to type, how it looks, what is worn. A native dialog keeps the keyboard inside. */
 import { lookOf, type LookKind } from "../data/treasures";
 import { loadCatalog, loadLessons, PASSAGE_LEVELS, WORD_LEVELS, type Catalog, type Lesson, type Shelf, type ShelfKind } from "../data/load";
-import { CUSTOM, FLEE, SIZES } from "../rules";
+import { CUSTOM, FLEE, FLOOR, OWN_SIZE, SIZES } from "../rules";
 import { toWords } from "../sim/texts";
 import { toVietnameseWords } from "../sim/vietnamese";
 import { TYPING_FX_INTENSITIES, TYPING_FX_INTENSITY_NAMES, TYPING_FX_STYLE_NAMES, TYPING_FX_STYLES } from "../../kit/feedback/typing-fx/settings";
-import { practiceOf, practicesOf, READ_RATES, ROWS, TEXT_SIZES, VOLUMES, type Options, type Practice, type Save } from "../store";
+import { freshSave, optionsText, practiceOf, practicesOf, READ_RATES, ROWS, SCENERIES, takeOptions, TEXT_SIZES, VOLUMES, type Options, type Practice, type Save } from "../store";
 import { button, el, setText } from "./dom";
 import { MODE_NAMES } from "./quick";
 import type { KeySounds } from "./sound";
@@ -129,9 +129,53 @@ const PRACTICE_NAMES: Record<Practice, readonly [string, string]> = {
   cloze: ["Fill the gaps", "Some words are missing. Their meaning is the clue; → shows a letter."],
   order: ["Order the words", "Put each sentence together from its words."],
 };
-const TABS = ["Page", "Rules", "Learning", "Sound", "Screen", "Look"] as const;
+const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "Backup"] as const;
 type Tab = (typeof TABS)[number];
 const hint = (text: string) => el("p", "sa-quiet sa-hintline", text);
+
+/** The usual sizes, and one of the player's own. */
+function sizes(label: string, kind: keyof typeof OWN_SIZE, value: number, pick: (value: number) => void): HTMLElement[] {
+  const usual: readonly number[] = SIZES[kind];
+  const own = !usual.includes(value);
+  const [min, max] = OWN_SIZE[kind];
+  return [
+    choice(label, [...usual.map((n) => [n, String(n)] as const), [0, "My own"] as const], own ? 0 : value, (n) => pick(n === 0 ? (kind === "time" ? 45 : 75) : n)),
+    ...(own ? [level("My own", max, value, pick, min)] : []),
+  ];
+}
+/** A limit that is off until the player asks for one. */
+function floor(label: string, unit: string, [min, max]: readonly [number, number], first: number, value: number, pick: (value: number) => void): HTMLElement[] {
+  return [
+    choice(label, [[0, "Off"], [1, "End the page below"]] as const, value === 0 ? 0 : 1, (on) => pick(on === 0 ? 0 : first)),
+    ...(value === 0 ? [] : [level(unit, max, value, pick, min)]),
+  ];
+}
+
+/** Keeps the choices as text, takes them back, or starts over. Pages, ink and looks are never touched. */
+function backup(save: Save, changed: () => void): HTMLElement[] {
+  const area = el("textarea");
+  area.rows = 4;
+  area.spellcheck = false;
+  area.placeholder = "Paste settings here";
+  const told = el("span", "sa-quiet");
+  told.setAttribute("role", "status");
+  const copy = button("", "Copy my settings", () => {
+    const text = optionsText(save);
+    navigator.clipboard.writeText(text).then(() => setText(told, "Copied."), () => { area.value = text; area.select(); setText(told, "Copy the text from the box."); });
+  });
+  const take = button("", "Use pasted settings", () => {
+    if (takeOptions(save, area.value)) return changed();
+    setText(told, "These are not Scripture Ascent settings.");
+    area.focus();
+  });
+  let asked = false;
+  const reset = button("", "Reset all settings", () => {
+    if (!asked) { asked = true; setText(reset, "Press again to reset"); return; }
+    Object.assign(save.options, freshSave().options);
+    changed();
+  });
+  return [el("p", "sa-note", "Only settings are kept here. Your pages, ink, looks and text stay as they are."), el("label", "sa-own", el("span", "", "Settings as text"), area, told), el("div", "sa-backup", copy, take, reset)];
+}
 
 const SHELF_NAMES: Record<ShelfKind, string> = { topic: "Topic", type: "Word type", grammar: "Grammar" };
 
@@ -140,9 +184,15 @@ export class SettingsPanel {
   private catalog: Catalog | null = null;
   private lessons: readonly Lesson[] = [];
   private tab: Tab = "Page";
+  private readonly search = el("input", "sa-search");
+  private readonly none = el("p", "sa-quiet", "No setting by that name.");
 
   constructor(private readonly actions: SettingsActions) {
     this.dialog.setAttribute("aria-label", "Settings");
+    this.search.type = "search";
+    this.search.placeholder = "Find a setting";
+    this.search.setAttribute("aria-label", "Find a setting");
+    this.search.addEventListener("input", () => this.find());
     this.dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       // What is still being edited commits on blur.
@@ -150,7 +200,7 @@ export class SettingsPanel {
       actions.close(false);
     });
     this.dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.target instanceof HTMLButtonElement || (event.target instanceof HTMLTextAreaElement && !event.ctrlKey)) return;
+      if (event.key !== "Enter" || event.target === this.search || event.target instanceof HTMLButtonElement || (event.target instanceof HTMLTextAreaElement && !event.ctrlKey)) return;
       event.preventDefault();
       // A number still being edited commits on blur.
       (document.activeElement as HTMLElement | null)?.blur();
@@ -162,6 +212,7 @@ export class SettingsPanel {
 
   show(save: Save): void {
     this.tab = "Page";
+    this.search.value = "";
     this.render(save);
     if (!this.dialog.open) this.dialog.showModal();
     this.dialog.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
@@ -170,7 +221,7 @@ export class SettingsPanel {
       this.catalog = catalog;
       this.lessons = lessons;
       // Only while nothing is being written here.
-      if (!(document.activeElement instanceof HTMLTextAreaElement)) this.render(save, true);
+      if (!(document.activeElement instanceof HTMLTextAreaElement) && document.activeElement !== this.search) this.render(save, true);
     });
   }
   hide(): void { this.dialog.close(); }
@@ -186,7 +237,7 @@ export class SettingsPanel {
   private render(save: Save, focus = false): void {
     const { options } = save;
     const at = focus ? this.controls().indexOf(document.activeElement as HTMLElement) : -1;
-    const top = this.dialog.querySelector(".sa-pane:not([hidden])")?.scrollTop ?? 0;
+    const top = this.dialog.querySelector(".sa-panes")?.scrollTop ?? 0;
     const set = (change: Partial<Options>, again = false) => {
       Object.assign(options, change);
       this.actions.changed();
@@ -213,9 +264,10 @@ export class SettingsPanel {
           passage,
         ] : source();
     const vietnamese = options.mode === "everyday" || (options.mode === "custom" && options.textLanguage === "vi");
-    const size = options.mode === "time" ? choice("Seconds", SIZES.time.map((n) => [n, String(n)] as const), options.time, (time) => set({ time }))
-      : options.mode === "words" ? choice("Words", SIZES.words.map((n) => [n, String(n)] as const), options.words, (words) => set({ words }))
+    const size = options.mode === "time" ? sizes("Seconds", "time", options.time, (time) => set({ time }, true))
+      : options.mode === "words" ? sizes("Words", "words", options.words, (words) => set({ words }, true))
         : null;
+    const bandit = options.role === "bandit";
     const { sounds } = this.actions;
     const practices = practicesOf(options.mode);
     const practice = practiceOf(options) ?? "copy";
@@ -227,12 +279,17 @@ export class SettingsPanel {
         this.mistakes(options, set),
         choice("Difficulty", [["normal", "Normal"], ["expert", "Expert"], ["master", "Master"]] as const, options.difficulty, (difficulty) => set({ difficulty }, true)),
         options.difficulty === "normal" ? "" : hint(options.difficulty === "expert" ? "The page ends at the first wrong word." : "The page ends at the first wrong key."),
+        choice("Backspace", [["word", "Back to a wrong word"], ["here", "This word only"], ["off", "Off"]] as const, options.erase, (erase) => set({ erase })),
+        vietnamese ? "" : toggles("Space", [["Too early is a mistake and stays on the word", options.strict, (strict) => set({ strict })]]),
+        ...floor("Lowest speed", "WPM", FLOOR.wpm, 30, options.minWpm, (minWpm) => set({ minWpm }, true)),
+        ...floor("Lowest accuracy", "Percent", FLOOR.accuracy, 90, options.minAccuracy, (minAccuracy) => set({ minAccuracy }, true)),
       ];
     const panes: Record<Tab, readonly (Node | string | null)[]> = {
       Page: [
         choice("Mode", MODE_NAMES.filter(([id]) => id !== "everyday" || this.lessons.length > 0), options.mode, (mode) => set({ mode }, true)),
-        size, ...text,
+        ...(size ?? []), ...text,
         size === null || practice !== "copy" ? null : toggles("With", [["Punctuation", options.punctuation, (punctuation) => set({ punctuation })], ["Numbers", options.numbers, (numbers) => set({ numbers })]]),
+        options.mode === "zen" || vietnamese || practice !== "copy" ? null : choice("Letters", [["written", "As written"], ["lower", "small"], ["upper", "CAPITALS"]] as const, options.letters, (letters) => set({ letters })),
         practices.length < 2 ? null : choice("Practice", practices.map((id) => [id, PRACTICE_NAMES[id][0]] as const), practice, (next) => set({ practice: next }, true)),
         practice === "copy" ? null : hint(PRACTICE_NAMES[practice][1]),
         options.mode === "review" ? hint("Words you slipped on, and words due in your learning record. A full page of them pays 25% more ink.") : null,
@@ -240,6 +297,19 @@ export class SettingsPanel {
       Rules: [
         ...rules,
         toggles("Also", [["Blind: mistakes show only at the end", options.blind, (blind) => set({ blind })], ["Special page after every three", options.specials, (specials) => set({ specials })]]),
+        choice("New page", [["enter", "Tab, then Enter"], ["tab", "Tab alone"]] as const, options.restart, (restart) => set({ restart })),
+      ],
+      Chase: [
+        toggles("On the page", [["Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)]]),
+        ...(!options.swordsman ? [] : [
+          choice("You run as", [["swordsman", "The swordsman"], ["bandit", "The bandit"]] as const, options.role, (role) => set({ role }, true)),
+          bandit ? choice("The swordsman runs at", [[0, "My usual speed"], [1, "A speed I set"]] as const, options.hunter === 0 ? 0 : 1, (own) => set({ hunter: own === 0 ? 0 : 40 }, true)) : null,
+          bandit && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
+          bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]),
+          !bandit && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
+          options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
+          choice("Scenery", SCENERIES.map((n) => [n, n === 100 ? "Full" : n === 70 ? "Dimmed" : "Faint"] as const), options.scenery, (scenery) => set({ scenery })),
+        ]),
       ],
       Learning: [
         choice("Meaning", [["always", "Under the line"], ["hold", "Hold Ctrl or point"], ["off", "Off"]] as const, options.meaning, (meaning) => set({ meaning })),
@@ -250,25 +320,32 @@ export class SettingsPanel {
       Sound: sounds.choices.length < 2 ? [hint("The key sounds are not on this server, so the page is silent.")] : [
         soundChoice(sounds, options.sound, (sound) => { options.sound = sound; this.actions.heard(); }),
         choice("Key volume", VOLUMES.map((n) => [n, n + "%"] as const), options.volume, (volume) => { options.volume = volume; this.actions.heard(); }),
+        toggles("Mistakes", [["A wrong key has its own sound", options.slip, (slip) => set({ slip })]]),
       ],
       Screen: [
         toggles("While typing", [
+          ["Time or words left", options.showLeft, (showLeft) => set({ showLeft })],
           ["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })],
           ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })],
-          ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
-          ["Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)],
+          ["Flow", options.showFlow, (showFlow) => set({ showFlow })],
+          ["Ink", options.showInk, (showInk) => set({ showInk })],
+          ["Next goal", options.showGoal, (showGoal) => set({ showGoal })],
         ]),
-        options.swordsman ? choice("You run as", [["swordsman", "The swordsman"], ["bandit", "The bandit"]] as const, options.role, (role) => set({ role }, true)) : null,
-        options.swordsman && options.role === "bandit" ? choice("The swordsman runs at", [[0, "My usual speed"], [1, "A speed I set"]] as const, options.hunter === 0 ? 0 : 1, (own) => set({ hunter: own === 0 ? 0 : 40 }, true)) : null,
-        options.swordsman && options.role === "bandit" && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
-        options.swordsman && options.role === "bandit" ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : null,
-        options.swordsman && options.role === "swordsman" ? toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]) : null,
-        options.swordsman && options.role === "swordsman" && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. " + "A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
-        options.swordsman && options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
+        toggles("Help", [
+          ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
+          ["Key hints", options.hints, (hints) => set({ hints })],
+          ["Caps Lock warning", options.caps, (caps) => set({ caps })],
+        ]),
+        choice("Speed in", [["wpm", "Words a minute"], ["cpm", "Characters a minute"]] as const, options.unit, (unit) => set({ unit })),
+        toggles("Numbers", [["Two decimals", options.decimals, (decimals) => set({ decimals })]]),
         choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
+        choice("Line width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]] as const, options.width, (width) => set({ width })),
+        choice("Stands out", [["off", "Nothing"], ["word", "This word"], ["next", "This word and the next"]] as const, options.highlight, (highlight) => set({ highlight })),
+        choice("Written words", [["shown", "Stay"], ["faded", "Fade"], ["hidden", "Vanish"]] as const, options.done, (done) => set({ done })),
+        toggles("Extra letters", [["Shown under the word", options.extra, (extra) => set({ extra })]]),
+        choice("Caret", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual speed"], ["best", "My best"]] as const, options.pace, (pace) => set({ pace }, true)),
         options.pace === "off" ? null : hint("A second, pale caret runs ahead at that speed. It needs one finished page of the same kind."),
-        toggles("Caret", [["Glides from letter to letter", options.glide, (glide) => set({ glide })]]),
       ],
       Look: [
         choice("Light", [["day", "Day"], ["night", "Night"], ["system", "As system"]] as const, options.theme, (theme) => set({ theme })),
@@ -282,6 +359,7 @@ export class SettingsPanel {
           return owned.length < 2 ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
         }),
       ],
+      Backup: backup(save, () => set({}, true)),
     };
     const tabs = TABS.map((name) => {
       const tab = button("sa-tab", name, () => this.turn(name));
@@ -301,20 +379,20 @@ export class SettingsPanel {
       tabs[next]!.focus();
     });
     this.dialog.replaceChildren(
-      el("h2", "", "Settings"),
+      el("div", "sa-head", el("h2", "", "Settings"), this.search),
       list,
-      ...TABS.map((name) => {
+      el("div", "sa-panes", ...TABS.map((name) => {
         const pane = el("section", "sa-pane", ...panes[name].filter((part) => part !== null && part !== ""));
         pane.dataset.tab = name;
         pane.setAttribute("role", "tabpanel");
         pane.setAttribute("aria-label", name);
         return pane;
-      }),
+      }), this.none),
       el("div", "sa-actions", button("sa-main", "Start", () => this.start()), button("", "Back", () => this.actions.close(false)),
         button("sa-quiet-button", "History", () => this.actions.history()), button("sa-quiet-button", "Game settings", () => this.actions.gameSettings()), button("sa-quiet-button", "Leave", () => this.actions.exit())),
     );
-    this.turn(this.tab);
-    this.dialog.querySelector(".sa-pane:not([hidden])")!.scrollTop = top;
+    this.find();
+    this.dialog.querySelector(".sa-panes")!.scrollTop = top;
     if (at >= 0) {
       const controls = this.controls();
       controls[Math.min(at, controls.length - 1)]?.focus({ preventScroll: true });
@@ -331,11 +409,26 @@ export class SettingsPanel {
   /** Shows one tab; the others keep their state. */
   private turn(tab: Tab): void {
     this.tab = tab;
+    if (this.search.value !== "") { this.search.value = ""; return this.find(); }
     for (const node of this.dialog.querySelectorAll<HTMLElement>("[data-tab]")) {
       const on = node.dataset.tab === tab;
       if (node.classList.contains("sa-pane")) node.hidden = !on;
       else { node.setAttribute("aria-selected", String(on)); node.tabIndex = on ? 0 : -1; }
     }
+  }
+
+  /** Every setting whose words hold what is looked for, whichever tab it is on. */
+  private find(): void {
+    const wish = this.search.value.trim().toLowerCase();
+    const panes = [...this.dialog.querySelectorAll<HTMLElement>(".sa-pane")];
+    const found = (text: string | null) => text !== null && text.toLowerCase().includes(wish);
+    for (const pane of panes) for (const part of pane.children as Iterable<Element>) (part as HTMLElement).hidden = wish !== "" && !found(pane.dataset.tab!) && !found(part.textContent);
+    this.dialog.classList.toggle("sa-finding", wish !== "");
+    this.none.hidden = true;
+    if (wish === "") return this.turn(this.tab);
+    for (const pane of panes) pane.hidden = [...pane.children].every((part) => (part as HTMLElement).hidden);
+    for (const tab of this.dialog.querySelectorAll(".sa-tab")) tab.setAttribute("aria-selected", "false");
+    this.none.hidden = panes.some((pane) => !pane.hidden);
   }
 
   private controls(): HTMLElement[] { return [...this.dialog.querySelectorAll<HTMLElement>(".sa-pane:not([hidden]) :is(input, select, textarea)")]; }

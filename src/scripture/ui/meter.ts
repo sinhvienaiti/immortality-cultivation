@@ -3,7 +3,9 @@ import { PAGES } from "../data/treasures";
 import { CHASE, CHEST, FLEE, FLOW, SURGE, TRAP } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
+import type { Options } from "../store";
 import { el, setText } from "./dom";
+import { percentText, speedText, unitName } from "./units";
 
 const STREAKS = 5;
 /** Reading speed for the vessel's size before the player has a usual one. */
@@ -27,7 +29,8 @@ export class Meter {
   private readonly inkBar = el("i");
   private readonly vessel = el("div", "sa-vessel", this.inkBar);
   private readonly speed = el("strong");
-  private readonly speedCell = el("div", "sa-cell sa-live", this.speed, el("span", "sa-label", "wpm"));
+  private readonly speedLabel = el("span", "sa-label");
+  private readonly speedCell = el("div", "sa-cell sa-live", this.speed, this.speedLabel);
   private readonly accuracy = el("strong");
   private readonly accuracyCell = el("div", "sa-cell sa-live sa-live-accuracy", this.accuracy);
   /** Half seconds of the run: the speed is written once in each. */
@@ -43,11 +46,14 @@ export class Meter {
   private readonly slip = el("span", "sa-loss");
   private readonly chase = el("div", "sa-cell sa-chase", this.gap, this.gapLabel, this.slip, el("span", "sa-road", this.road));
   private readonly goal = el("p", "sa-goal");
+  private readonly leftCell = el("div", "sa-cell", this.left, this.leftLabel, this.loss);
+  private readonly flowCell = el("div", "sa-cell sa-flow", this.flow, this.flowLabel);
+  private readonly inkCell = el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink"));
   readonly root = el("header", "sa-hud",
-    el("div", "sa-cell", this.left, this.leftLabel, this.loss),
+    this.leftCell,
     this.speedCell, this.accuracyCell,
-    el("div", "sa-cell sa-flow", this.flow, this.flowLabel),
-    el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink")),
+    this.flowCell,
+    this.inkCell,
     this.chase, this.gourd,
     this.goal, this.vessel);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
@@ -64,9 +70,16 @@ export class Meter {
     this.streaks.setAttribute("aria-hidden", "true");
   }
 
-  live(speed: boolean, accuracy: boolean): void {
-    this.speedCell.hidden = !speed;
-    this.accuracyCell.hidden = !accuracy;
+  /** Which of the numbers are on the page. */
+  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "showFlow" | "showInk" | "showGoal">): void {
+    this.speedCell.hidden = !shown.liveSpeed;
+    this.accuracyCell.hidden = !shown.liveAccuracy;
+    this.leftCell.hidden = !shown.showLeft;
+    this.flowCell.hidden = !shown.showFlow;
+    this.inkCell.hidden = this.vessel.hidden = !shown.showInk;
+    this.goal.hidden = !shown.showGoal;
+    setText(this.speedLabel, unitName().toLowerCase());
+    this.beat = -1;
   }
 
   begin(engine: Engine, lifetime: number): void {
@@ -102,9 +115,9 @@ export class Meter {
     if (beat !== this.beat) {
       this.beat = beat;
       // The first second says nothing about speed yet.
-      setText(this.speed, beat < 2 ? "–" : String(Math.round(engine.wpm)));
+      setText(this.speed, beat < 2 ? "–" : speedText(engine.wpm));
     }
-    setText(this.accuracy, engine.started ? Math.round(engine.accuracy) + "%" : "–");
+    setText(this.accuracy, engine.started ? percentText(engine.accuracy) : "–");
     this.scale(this.inkBar, Math.min(1, engine.ink / this.full));
     setText(this.goal, goalText(nextGoal(this.lifetime + engine.correctWords * engine.config.repeat, engine.chain, engine.config.repeat, !zen)));
     this.mark("tier", String(tier));
@@ -120,7 +133,7 @@ export class Meter {
   }
 
   on(event: EngineEvent, at: { x: number; y: number } | null): void {
-    if (event.type === "word" && event.ink > 0 && at !== null) this.pour(at, event.golden);
+    if (event.type === "word" && event.ink > 0 && at !== null && !this.vessel.hidden) this.pour(at, event.golden);
     else if (event.type === "foe" && event.phase === "bite") {
       if (this.engine.config.mode === "time") this.lose(this.loss, this.left);
       this.slipped(CHASE.biteM);

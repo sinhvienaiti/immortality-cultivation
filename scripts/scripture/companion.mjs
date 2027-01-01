@@ -104,8 +104,7 @@ async function open(page, options, pose = false) {
 async function toggle(hand, page, name = "Swordsman") {
   await hand.press("Escape");
   await page.eval(`(() => {
-    document.querySelector('.sa-tab[data-tab="Screen"]').click();
-    const label = [...document.querySelectorAll('.sa-pane[data-tab="Screen"] label')].find(l => l.textContent === ${JSON.stringify(name)});
+    const label = [...document.querySelectorAll('.sa-pane label')].find(l => l.textContent === ${JSON.stringify(name)});
     label.querySelector('input').click();
     [...document.querySelectorAll('dialog[open] .sa-actions button')].find(b => b.textContent === "Back").click();
   })()`);

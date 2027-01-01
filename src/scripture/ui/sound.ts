@@ -60,15 +60,15 @@ export class KeySounds {
     });
   }
 
-  /** One key gives one sound: the word's when it ends a word, else the key's. `blind`: a mistake sounds like any key. */
-  play(events: readonly EngineEvent[], blind: boolean): void {
+  /** One key gives one sound: the word's when it ends a word, else the key's. `plain`: a mistake sounds like any key. */
+  play(events: readonly EngineEvent[], plain: boolean): void {
     if (!this.awake || this.loaded === "off") return;
     this.sounds.resume();
     const word = events.find((event) => event.type === "word");
-    if (word !== undefined && blind) return this.sounds.space();
+    if (word !== undefined && plain) return this.sounds.space();
     if (word !== undefined) return word.correct ? this.sounds.complete(word.clean, word.chain) : this.sounds.space();
     const key = events.find((event) => event.type === "key");
-    if (key !== undefined) { if (key.ok || blind) this.sounds.key(key.pos); else this.sounds.wrong(); }
+    if (key !== undefined) { if (key.ok || plain) this.sounds.key(key.pos); else this.sounds.wrong(); }
   }
 
   dispose(): void {

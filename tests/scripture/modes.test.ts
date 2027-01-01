@@ -68,6 +68,38 @@ describe("scripture: difficulty", () => {
   });
 });
 
+describe("scripture: rules the player asks for", () => {
+  it("a space too early is a wrong key and stays on the word", () => {
+    const engine = make("the cat", { strict: true });
+    type(engine, "th ");
+    expect([engine.index, engine.words[0]!.typed, engine.held]).toEqual([0, "th", true]);
+    type(engine, "e  ");
+    expect([engine.index, engine.words[1]!.typed, engine.held]).toEqual([1, "", true]);
+    expect(endOf(type(engine, "cat"))!.accuracy).toBeCloseTo((7 / 9) * 100);
+  });
+  it("Backspace goes as far as it may", () => {
+    const at = (erase: EngineConfig["erase"]) => { const engine = make("the cat sat", { erase }); type(engine, "thx c<<"); return [engine.index, engine.words[engine.index]!.typed]; };
+    expect(at("word")).toEqual([0, "thx"]);
+    expect(at("here")).toEqual([1, ""]);
+    expect(at("off")).toEqual([1, "c"]);
+  });
+  it("ends below the speed or the accuracy asked for, not in the first seconds", () => {
+    const words = Array.from({ length: 60 }, () => "calm").join(" ");
+    const slow = (over: Partial<EngineConfig>, keys: string, gap: number) => {
+      const engine = make(words, over);
+      let t = 0;
+      for (const c of keys) { const run = endOf(engine.input({ k: "char", c, t: t += gap })); if (run !== undefined) return run; }
+      return null;
+    };
+    const text = words.slice(0, 120);
+    expect(slow({ minWpm: 60 }, text, 300)).toMatchObject({ failed: true, reason: "speed" });
+    expect(slow({ minWpm: 60 }, text, 300)!.ms).toBeGreaterThanOrEqual(8_000);
+    expect(slow({ minWpm: 30 }, text, 300)).toBeNull();
+    expect(slow({ minAccuracy: 95 }, text.replaceAll("calm", "cxlm"), 150)).toMatchObject({ failed: true, reason: "accuracy" });
+    expect(slow({ minAccuracy: 95 }, text, 150)).toBeNull();
+  });
+});
+
 describe("scripture: Zen", () => {
   it("takes any word, pays each new one once, ignores speed", () => {
     const engine = make("", { mode: "zen", usual: 10 });
