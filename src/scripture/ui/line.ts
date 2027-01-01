@@ -1,12 +1,14 @@
 /**
- * The typing line: three rows, a gliding caret, its own scrolling. Rows are
+ * The typing line: three rows or one, a gliding caret, its own scrolling. Rows are
  * broken once per run, so nothing typed can move a letter; only the rows
  * near the caret are in the page, and letter positions are measured once.
  */
-import type { Engine, WordState } from "../sim/engine";
+import { letterState, type Engine } from "../sim/engine";
+import type { Special } from "../sim/special";
 import { LINE_CHARS } from "../rules";
 import { el } from "./dom";
 
+const MARKS = { "": "", ok: "sa-ok", part: "sa-part", no: "sa-no", miss: "sa-miss" } as const;
 /** Side room for the caret (style.css .sa-track). */
 const EDGE = 4;
 
@@ -39,6 +41,11 @@ export class LineView {
   readonly root = el("div", "sa-lines");
   private readonly track = el("div", "sa-track");
   private readonly caret = el("div", "sa-caret");
+  /** Runs at the player's own speed (pace()). */
+  private readonly ghost = el("div", "sa-caret sa-pace");
+  /** Characters before each word, and the word the pace is on. */
+  private starts: number[] = [];
+  private paced = 0;
   private readonly context = document.createElement("canvas").getContext("2d")!;
   private engine: Engine | null = null;
   private rows: Row[] = [];
@@ -46,15 +53,22 @@ export class LineView {
   private readonly views = new Map<number, WordView>();
   private rowHeight = 0;
   private top = 0;
+  private shown = 3;
+  private special: Special | null = null;
+  /** The rows moved up by this many px. */
+  onLift: (px: number) => void = () => {};
 
   constructor() {
     this.root.setAttribute("aria-hidden", "true");
-    this.track.append(this.caret);
+    this.ghost.hidden = true;
+    this.track.append(this.caret, this.ghost);
     this.root.append(this.track);
   }
 
-  setRun(engine: Engine): void {
+  setRun(engine: Engine, rows: number, special: Special | null): void {
     this.engine = engine;
+    this.shown = rows;
+    this.special = special;
     this.layout();
   }
 
@@ -72,11 +86,18 @@ export class LineView {
     this.rows = breakRows(words, LINE_CHARS, room, measure).map((row) => ({ ...row, node: null }));
     // As wide as its longest row, so the block sits in the middle of the page.
     const longest = this.rows.reduce((most, row) => Math.max(most, measure(words.slice(row.first, row.last + 1).join(" "))), 0);
-    this.root.style.width = Math.min(room, Math.ceil(longest) + 2) + 2 * EDGE + "px";
+    const wide = Math.min(room, Math.ceil(longest) + 2) + 2 * EDGE + "px";
+    this.root.style.width = wide;
+    // The row of numbers and the meaning start where the text starts.
+    this.root.parentElement?.style.setProperty("--row", wide);
     this.rowOf = [];
     this.rows.forEach((row, r) => { for (let i = row.first; i <= row.last; i += 1) this.rowOf[i] = r; });
     this.views.clear();
-    this.track.replaceChildren(this.caret);
+    let chars = 0;
+    this.starts = words.map((word) => { const at = chars; chars += word.length + 1; return at; });
+    this.paced = 0;
+    this.ghost.hidden = true;
+    this.track.replaceChildren(this.caret, this.ghost);
     this.root.classList.add("sa-still");
     this.place();
     // One style flush with transitions off, so a new run does not glide in from the old place.
@@ -92,12 +113,40 @@ export class LineView {
     this.place();
   }
 
+  /** Puts the pace caret after `chars` characters of the page; null hides it. */
+  pace(chars: number | null): void {
+    while (chars !== null && this.paced + 1 < this.starts.length && this.starts[this.paced + 1]! <= chars) this.paced += 1;
+    const view = chars === null ? undefined : this.views.get(this.paced);
+    this.ghost.hidden = view === undefined;
+    if (view === undefined) return;
+    const at = chars! - this.starts[this.paced]!;
+    const i = Math.min(Math.floor(at), view.x.length - 1);
+    const from = view.x[i]!;
+    const x = from + ((view.x[i + 1] ?? from) - from) * (at - Math.floor(at));
+    this.ghost.style.transform = "translate3d(" + x.toFixed(1) + "px," + this.rowOf[this.paced]! * this.rowHeight + "px,0)";
+  }
+
+  /** A letter and its centre inside the line; null when its row is not shown or it is past the word's end. */
+  spot(word: number, pos: number): { node: HTMLElement; x: number; y: number } | null {
+    const view = this.views.get(word);
+    const node = view?.letters[pos];
+    return view === undefined || node === undefined ? null : { node, x: EDGE + (view.x[pos]! + view.x[pos + 1]!) / 2, y: this.middle(word) };
+  }
+
+  /** The letters of a word and their centres inside the line. */
+  centres(word: number): { text: string; x: number[]; y: number } | null {
+    const view = this.views.get(word);
+    return view === undefined || view.letters.length === 0 ? null : { text: this.engine!.words[word]!.target, x: view.letters.map((_, i) => EDGE + (view.x[i]! + view.x[i + 1]!) / 2), y: this.middle(word) };
+  }
+
+  private middle(word: number): number { return (this.rowOf[word]! - this.top + 0.5) * this.rowHeight; }
+
   /** Centre of a word in the page, for effects; null when its row is not shown. */
   centre(word: number): { x: number; y: number } | null {
     const view = this.views.get(word);
     if (view === undefined) return null;
     const box = this.root.getBoundingClientRect();
-    return { x: box.left + EDGE + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + (this.rowOf[word]! - this.top + 0.5) * this.rowHeight };
+    return { x: box.left + EDGE + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + this.middle(word) };
   }
 
   /** The word under a point of the page, or null between rows and past the ends. */
@@ -116,7 +165,9 @@ export class LineView {
     const engine = this.engine!;
     const index = Math.min(engine.index, engine.words.length - 1);
     const row = this.rowOf[index]!;
-    this.top = Math.max(0, Math.min(row - 1, this.rows.length - 3));
+    const { top } = this;
+    this.top = Math.max(0, Math.min(this.shown === 1 ? row : row - 1, this.rows.length - this.shown));
+    if (this.top !== top) this.onLift((this.top - top) * this.rowHeight);
     for (let r = 0; r < this.rows.length; r += 1) {
       const near = r >= this.top - 1 && r <= this.top + 3;
       if (near && this.rows[r]!.node === null) this.build(r);
@@ -126,6 +177,7 @@ export class LineView {
     const typed = engine.index > index ? view.letters.length : Math.min(engine.words[index]!.typed.length, view.letters.length);
     this.track.style.transform = "translate3d(0," + -this.top * this.rowHeight + "px,0)";
     this.caret.style.transform = "translate3d(" + view.x[typed]! + "px," + row * this.rowHeight + "px,0)";
+    this.caret.classList.toggle("sa-held", engine.held);
   }
 
   private build(r: number): void {
@@ -164,12 +216,12 @@ export class LineView {
     const word = this.engine!.words[i];
     if (view === undefined || word === undefined) return;
     view.letters.forEach((letter, pos) => {
-      const mark = markOf(word, pos);
+      const mark = this.mark(i, pos);
       if (view.marks[pos] === mark) return;
       view.marks[pos] = mark;
       letter.className = mark;
     });
-    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (word.done && !word.correct ? " sa-bad" : "");
+    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (word.done && !word.correct ? " sa-bad" : "") + (i === this.engine!.index ? " sa-now" : "");
     if (view.node.className !== name) view.node.className = name;
     const extra = word.typed.slice(word.target.length);
     if (extra !== view.extraText) {
@@ -178,10 +230,12 @@ export class LineView {
       view.extra.textContent = extra;
     }
   }
-}
 
-function markOf(word: WordState, pos: number): string {
-  const typed = word.typed[pos];
-  if (typed === undefined) return word.done ? "sa-miss" : "";
-  return typed === word.target[pos] ? "sa-ok" : "sa-no";
+  private mark(i: number, pos: number): string {
+    const word = this.engine!.words[i]!;
+    const state = letterState(word, pos, this.engine!.config.vietnamese === true);
+    // A word the player has to find keeps its letters to itself, except the ones a hint has shown.
+    if (state === "" && this.special?.hidden.has(i) === true) return pos < word.hint ? "sa-hint" : this.special.kind === "order" ? "sa-later" : "sa-gap";
+    return MARKS[state];
+  }
 }

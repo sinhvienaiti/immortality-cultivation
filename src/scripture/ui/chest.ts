@@ -13,14 +13,15 @@ export const optionName = (option: ChestOption): string => (option.kind === "tre
 /** How the ink was settled, in the order it was multiplied. */
 export function inkLine(run: RunSummary, more: number, repeat: number, bonus: number): HTMLElement {
   const part = (label: string, x: number) => (x === 1 ? "" : "  × " + String(Math.round(x * 100) / 100) + " " + label);
-  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", settleX(run.accuracy)) + part("pages in a row", more) + part("text seen today", repeat) + part("review", bonus)));
+  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", run.mode === "zen" ? 1 : settleX(run.strict)) + part("pages in a row", more) + part("text seen today", repeat) + part("review", bonus)));
 }
 
 /** Why there is no chest, or null. */
 export function noChest(run: RunSummary): string | null {
   if (run.chest > 0) return null;
+  if (run.mode === "zen") return "Zen fills the ink and turns the Pages. Chests wait on the other pages.";
   if (run.wpm > MAX_REWARD_WPM) return "Faster than " + MAX_REWARD_WPM + " WPM: the result is kept, without a reward.";
-  if (settleX(run.accuracy) === 0) return "Under 70% accuracy the ink runs dry. Slow down a little and let each word land.";
+  if (settleX(run.strict) === 0) return "Under 70% accuracy the ink runs dry. Slow down a little and let each word land.";
   if (run.words < CHEST.minWords) return CHEST.minWords + " right words open a chest.";
   return "Not enough ink for a chest this time.";
 }

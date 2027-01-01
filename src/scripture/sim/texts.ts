@@ -1,5 +1,6 @@
 /** Text choice: a shuffle bag that never repeats an item until all were drawn. Pure. */
 import type { RngStream } from "../../kit/platform/rng";
+import { DRESS } from "../rules";
 
 export interface BagState { readonly left: readonly string[]; readonly last: string | null }
 export const EMPTY_BAG: BagState = { left: [], last: null };
@@ -39,14 +40,33 @@ export function randomWords(pool: readonly string[], count: number, rng: RngStre
   return out.slice(0, count);
 }
 
+export interface Dress { readonly punctuation: boolean; readonly numbers: boolean }
+
+/** Puts numbers among random words and writes them as sentences. */
+export function dressWords(words: readonly string[], dress: Dress, rng: RngStream): string[] {
+  const length = () => rng.int(DRESS.sentence[0], DRESS.sentence[1]);
+  let left = length();
+  let first = true;
+  return words.map((plain, i) => {
+    const word = dress.numbers && rng.int(1, DRESS.numberEvery) === 1 ? String(rng.int(0, 10 ** rng.int(1, 4) - 1)) : plain;
+    if (!dress.punctuation) return word;
+    const start = first ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+    left -= 1;
+    first = left <= 0 || i === words.length - 1;
+    if (first) { left = length(); return start + "...?!"[rng.int(0, 4)]!; }
+    const roll = rng.int(1, 30);
+    return roll <= 4 ? start + "," : roll === 5 ? start + ";" : roll === 6 ? start + ":" : roll === 7 ? '"' + start + '"' : roll === 8 ? "(" + start + ")" : start;
+  });
+}
+
 /** A word as the dictionary and the review list know it: lower case, no punctuation around it. */
-export const bare = (word: string): string => word.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+export const bare = (word: string): string => word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
 /** The same words always give the same id, so the same-day repeat rule also holds for the player's own text. */
 export function textIdOf(words: readonly string[]): string {
   let hash = 0x811c9dc5;
   for (const c of words.join(" ")) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193);
-  return "custom-" + (hash >>> 0).toString(36);
+  return "text-" + (hash >>> 0).toString(36);
 }
 
 /** Plain keyboard characters only, single spaces: everything left can be typed on a US layout. */

@@ -6,43 +6,75 @@
 import { isComposingKey, vietnameseInputSign } from "../../kit/input/keys";
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureHost, ScriptureResult } from "../contract";
-import { loadPassages, loadWords, type Passage } from "../data/load";
+import { loadLesson, loadLessons, loadPassages, loadShelf, loadWords, type Lesson, type Passage } from "../data/load";
 import { loadGlosses } from "../data/gloss";
 import { CHEST_LOOKS, lookOf, PAGES } from "../data/treasures";
 import { learningEvents, Learning } from "../learn";
-import { CUSTOM, MORE, REVIEW, REST_REMINDER_MS } from "../rules";
+import type { ScriptureMode } from "../contract";
+import { CUSTOM, MORE, REVIEW, REST_REMINDER_MS, SPECIAL } from "../rules";
 import { Engine, type EngineEvent, type EngineInput, type RunSummary } from "../sim/engine";
 import { chestOptions, nextGoal } from "../sim/reward";
-import { dueWords, outcomes, reviewPage, reviewShare } from "../sim/review";
-import { drawFromBag, randomWords, textIdOf, toWords } from "../sim/texts";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode } from "../store";
+import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/review";
+import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
+import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
+import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { button, el, setText } from "./dom";
+import { LetterEffects } from "./effects";
+import { FreeLine } from "./free";
+import { HistoryPanel } from "./history";
+import { KeyboardRow } from "./keyboard";
 import { LineView } from "./line";
 import { MeaningRow } from "./meaning";
 import { goalText, Meter } from "./meter";
+import { pieces, Reader } from "./reader";
+import { QuickBar } from "./quick";
 import { resultsView } from "./results";
 import { SettingsPanel } from "./settings";
 import { KeySounds } from "./sound";
+import { Tiles } from "./tiles";
 import "./style.css";
 
 const OFFLINE = "The library did not load. This is the page kept inside the game.";
 const NOTHING_DUE = "Nothing to review today. Words you slip on wait here; this page is fresh.";
+const TELEX = "Type with your Vietnamese input method on, Telex or VNI.";
+const SPECIALS: Record<SpecialKind, { readonly name: string; readonly about: string }> = {
+  recall: { name: "recall", about: "Write the English word for each meaning. → shows a letter." },
+  listen: { name: "listen", about: "Write the words you hear. ← says the word again, Ctrl shows its meaning, → shows a letter." },
+  cloze: { name: "fill the gaps", about: "Find the missing words. The meaning under the line is your clue, and → shows a letter." },
+  order: { name: "order the words", about: "Put the words below in order. → shows a letter." },
+};
+/** UniKey rewrites a word with Backspaces and letters in one burst; the pieces of it arrive closer together than this. */
+const BURST_MS = 20;
 /** Keys typed past the bell must not press anything on the results. */
 const RESULT_GUARD_MS = 700;
 /** Words made for a time run: more than 300 WPM can use. */
 const WORDS_PER_SECOND = 5;
 
 interface Source { readonly key: string; readonly passages: readonly Passage[]; readonly pool: readonly string[]; readonly offline: boolean }
+/** One page apart from the chosen mode: due words, the slips of the last page, or a special page. */
+type Side = { readonly k: "review" } | { readonly k: "retype"; readonly words: readonly string[] } | { readonly k: "special"; readonly kind: SpecialKind };
+/** What a page is made of. */
+interface Plan { mode: ScriptureMode; words: readonly string[]; size: number; textId: string | null; kind: string; bonus: number; about: string; vietnamese: boolean; special: Special | null; passage: string }
+/** A page with words to find; null when this text has none that fit. */
+type Hard = { readonly special: Special; readonly textId: string; readonly passage: string } | null;
+const key = (...parts: readonly (Node | string)[]) => el("span", "sa-key", ...parts.map((part) => (typeof part === "string" ? el("kbd", "", part) : part)));
 
 export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispose(): void } {
   const save = loadSave();
   const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
   const abort = new AbortController();
   const { signal } = abort;
 
   const line = new LineView();
+  const effects = new LetterEffects(line);
+  line.onLift = (px) => effects.lift(px);
+  const free = new FreeLine();
+  const tiles = new Tiles();
+  const keyboard = new KeyboardRow();
   const meaning = new MeaningRow();
   const sounds = new KeySounds();
   const learning = new Learning();
@@ -50,28 +82,44 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const meter = new Meter(app);
   const veilText = el("p");
   const veil = el("div", "sa-veil", veilText);
-  const stage = el("div", "sa-stage", meter.aura, line.root, meaning.root, veil);
+  /** Takes the typing on Vietnamese pages: an input method writes only into a field. */
+  const ime = el("input", "sa-ime");
+  ime.setAttribute("aria-label", "Type the page here");
+  for (const name of ["autocomplete", "autocorrect", "autocapitalize"]) ime.setAttribute(name, "off");
+  ime.spellcheck = false;
+  const caps = el("p", "sa-caps", "Caps Lock is on");
+  caps.hidden = true;
+  const stage = el("div", "sa-stage", meter.aura, effects.canvas, meter.root, line.root, free.root, meaning.root, tiles.root, ime, caps, veil);
   stage.tabIndex = 0;
   stage.setAttribute("role", "group");
   const spoken = el("p", "sa-spoken");
-  const again = button("sa-again", "New page", () => start());
+  const again = button("sa-again", "New page", () => { if (side !== null && side.k !== "review") side = null; start(); });
   const note = el("p", "sa-message");
   note.setAttribute("role", "status");
-  const foot = el("footer", "sa-foot", again, button("", "Choose", () => openSettings()), el("span", "sa-keys", "Tab then Enter: new page · Esc: choose"));
-  const write = el("main", "sa-write", meter.root, stage, spoken, note, foot);
+  const reader = new Reader((text) => setText(note, text));
+  const keys = el("span", "sa-keys");
+  const quick = new QuickBar((change) => { Object.assign(save.options, change); side = null; store(); begin(); });
+  const top = el("header", "sa-top", el("h1", "", "Scripture Ascent"), quick.root,
+    el("div", "", button("sa-quiet-button", "History", () => history.show(save.runs)), button("sa-quiet-button", "Settings", () => openSettings())));
+  const foot = el("footer", "sa-foot", again, keys);
+  const write = el("main", "sa-write", top, stage, spoken, keyboard.root, note, foot);
+  const sky = el("div", "sa-sky");
+  sky.setAttribute("aria-hidden", "true");
   const results = el("main", "sa-end");
   results.tabIndex = -1;
-  app.append(write, results, meter.streaks);
+  app.append(sky, write, results, meter.streaks);
   const settings = new SettingsPanel({
     changed: () => { look(); store(); },
     sounds,
     heard: () => { sounds.wake(); sounds.set(save.options.sound, save.options.volume, true); store(); },
     worn: (kind, id) => { save.worn[kind] = id; look(); store(); },
     close: closeSettings,
+    history: () => history.show(save.runs),
     gameSettings: () => host.openSettings(),
     exit: () => { settings.hide(); host.exit(); },
   });
-  app.append(settings.dialog);
+  const history = new HistoryPanel(() => { if (settings.open) return; if (view === "end") results.focus({ preventScroll: true }); else { focusLine(); veilNow(); } });
+  app.append(settings.dialog, history.dialog);
   root.append(app);
 
   let engine: Engine | null = null;
@@ -88,14 +136,23 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let disposed = false;
   /** One line for the next page's message row. */
   let news = "";
-  /** One Review page asked for from the results, without changing the chosen mode. */
-  let detour = false;
+  let side: Side | null = null;
+  let plan: Plan | null = null;
+  /** What the page on screen was made with (signature()). */
+  let made = "";
+  /** Ordinary pages since the last special one, and which comes next. */
+  let special = { since: 0, next: "cloze" as SpecialKind };
+  let lessons: readonly Lesson[] = [];
   /** Words the portal says are due, less the ones typed clean since. */
   let portalDue: readonly string[] = [];
   let portalAsked: Promise<void> | null = null;
   /** Word under the mouse, and whether Ctrl is held: both can call up a meaning. */
   let pointed: number | null = null;
   let held = false;
+  /** Speed of the pace caret, or null. */
+  let pace: number | null = null;
+  /** Places of a listening page heard again. */
+  const replayed = new Set<number>();
 
   const store = () => writeSave(save);
 
@@ -106,35 +163,154 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.ink = save.worn.ink;
     app.dataset.caret = save.worn.caret;
     app.dataset.aura = save.worn.aura;
-    line.layout();
+    app.dataset.blind = options.blind ? "on" : "off";
+    app.style.setProperty("--sa-rows", String(options.rows));
+    app.dataset.theme = options.theme === "system" ? (dark.matches ? "night" : "day") : options.theme;
+    app.dataset.font = options.font;
+    app.dataset.glide = options.glide ? "on" : "off";
+    meter.live(options.liveSpeed, options.liveAccuracy);
+    effects.choose(options.effect, options.blind ? "off" : options.strength, app.dataset.motion === "reduce");
+    quick.render(options, lessons.length > 0 || options.mode === "everyday");
+    setPace();
+    layLine();
+    guide();
     sounds.set(options.sound, options.volume);
     explain();
   }
 
+  /** The pace caret's speed for the page on screen; words to find have no pace to keep. */
+  function setPace(): void {
+    const wish = save.options.pace;
+    pace = plan === null || plan.special !== null || plan.mode === "zen" || wish === "off" ? null : wish === "best" ? save.best[plan.kind] ?? null : usualWpm(save, plan.kind);
+  }
+
   // ── Runs ──────────────────────────────────────────────────────────────────
 
-  const playMode = (): PlayMode => (detour ? "review" : save.options.mode);
+  const playMode = (): PlayMode => (side === null ? save.options.mode : side.k === "special" ? "passage" : "review");
   const sourceKey = () => {
+    const { options } = save;
     const mode = playMode();
-    return mode === "custom" ? "custom" : mode === "passage" ? "p" + save.options.passageLevel : "w" + save.options.wordLevel;
+    return mode === "custom" || mode === "zen" ? "none" : mode === "everyday" ? "e" + options.lesson : mode === "passage" ? "p" + options.passageLevel
+      : options.source === "level" ? "w" + options.wordLevel : options.source + ":" + options[options.source];
   };
+  const own = () => (save.options.textLanguage === "vi" ? toVietnameseWords(save.text) : toWords(save.text)).slice(0, CUSTOM.words);
+  const nextPassage = () => save.lessons[save.options.lesson] ?? 0;
+  /** Everything that, once changed, needs another page. */
+  const signature = () => {
+    const { options } = save;
+    const mode = playMode();
+    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
+      (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
+  };
+  const vietnamese = () => plan?.vietnamese === true;
+  const onLine = () => stage.contains(document.activeElement);
+  const focusLine = () => (vietnamese() ? ime : stage).focus({ preventScroll: true });
   const due = () => [...new Set([...dueWords(save.review, Date.now()), ...portalDue])];
 
   async function prepare(): Promise<void> {
     const key = sourceKey();
     if (source?.key !== key || source.offline) {
-      const passage = playMode() === "passage";
-      const got = key === "custom" ? { items: [], offline: false } : passage ? await loadPassages(save.options.passageLevel) : await loadWords(save.options.wordLevel);
+      const { options } = save;
+      const mode = playMode();
+      let passages: readonly Passage[] = [];
+      let pool: readonly string[] = [];
+      let offline = false;
+      if (mode === "everyday") {
+        lessons = await loadLessons();
+        if (disposed || key !== sourceKey()) return;
+        const lesson = lessons.find((item) => item.id === options.lesson) ?? lessons[0];
+        const got = lesson === undefined ? [] : (await loadLesson(lesson.id)).items;
+        if (disposed || key !== sourceKey()) return;
+        if (got.length === 0) {
+          options.mode = "time";
+          news = "The Everyday lessons are not on this server. Here is a page of words instead.";
+          return prepare();
+        }
+        options.lesson = lesson!.id;
+        source = { key: sourceKey(), passages: got, pool, offline };
+        return start();
+      }
+      if (mode === "passage") ({ items: passages, offline } = await loadPassages(options.passageLevel));
+      else if (key !== "none") ({ items: pool, offline } = await (options.source === "level" ? loadWords(options.wordLevel) : loadShelf(options.source, options[options.source])));
       if (disposed || key !== sourceKey()) return;
-      source = { key, offline: got.offline, passages: passage ? got.items as readonly Passage[] : [], pool: passage ? [] : got.items as readonly string[] };
+      source = { key, offline, passages, pool };
     }
     if (playMode() === "review") await (portalAsked ??= learning.due().then((words) => { portalDue = words; }));
     if (disposed || key !== sourceKey()) return;
     start();
   }
 
+  /** The words and rules of the next page. */
+  function planPage(mode: PlayMode, from: Source, next: boolean, rng: RngStream): Plan {
+    const { options } = save;
+    const page = (over: Partial<Plan> & { words: readonly string[]; mode: ScriptureMode }): Plan =>
+      ({ size: over.words.length, textId: null, kind: kindOf(over.mode, over.words.length), bonus: 1, about: "", vietnamese: false, special: null, passage: "", ...over });
+    const found = (kind: SpecialKind): Hard => {
+      for (const { id, words, targets } of shuffled(from.passages, rng)) {
+        const special = kind === "cloze" ? clozePage(words, targets, rng) : orderPage(words, rng);
+        if (special !== null) return { special, textId: kind + ":" + id + ":" + textIdOf(special.words), passage: id };
+      }
+      return null;
+    };
+    const practice = practiceOf(options, mode);
+    const wanted = side?.k === "special" ? side.kind : mode === "passage" ? practice : null;
+    if (wanted !== null) {
+      const hard = found(wanted);
+      if (hard !== null) return page({ mode: "passage", words: hard.special.words, kind: wanted, about: (side === null ? "" : "A special page. ") + SPECIALS[wanted].about, ...hard });
+      if (side !== null) { side = null; return planPage("passage", from, next, rng); }
+    }
+    /** Random words as the chosen practice has them; the built-in words have no meanings to find them by. */
+    const worked = (over: Partial<Plan> & { words: readonly string[]; mode: ScriptureMode }): Plan =>
+      page(side?.k === "retype" || from.offline || (practice !== "recall" && practice !== "listen") ? over : { ...over, kind: practice, special: findPage(practice, over.words), about: [over.about, SPECIALS[practice].about].filter(Boolean).join(" ") });
+    if (mode === "zen") return page({ mode, words: [], about: "Write whatever you like. Enter ends the page." });
+    if (mode === "everyday") {
+      let at = nextPassage();
+      if (at >= from.passages.length) at = 0;
+      save.lessons[options.lesson] = at;
+      const { id, words, title } = from.passages[at]!;
+      return page({ mode: "passage", words, textId: id, kind: "everyday", vietnamese: true, about: title + " · " + (at + 1) + " of " + from.passages.length + ". " + TELEX });
+    }
+    if (mode === "passage") {
+      const ids = from.passages.map((item) => item.id);
+      const current = plan?.textId;
+      let id = current !== null && current !== undefined && ids.includes(current) && !next ? current : null;
+      if (id === null) {
+        const drawn = drawFromBag(ids, save.bags[from.key] ?? emptyBag, rng);
+        save.bags[from.key] = drawn.bag;
+        id = drawn.id;
+        store();
+      }
+      return page({ mode, words: from.passages.find((item) => item.id === id)!.words, textId: id });
+    }
+    if (mode === "custom") {
+      const words = own();
+      const vi = options.textLanguage === "vi";
+      return page({ mode, words, textId: textIdOf(words), kind: vi ? "custom-vi" : "custom", vietnamese: vi, about: vi ? TELEX : "" });
+    }
+    if (mode === "review") {
+      const back = side?.k === "retype" ? side.words : due();
+      return worked({ mode, words: reviewPage(back, from.pool, rng), bonus: 1 + REVIEW.bonus * reviewShare(back.length), about: back.length === 0 ? NOTHING_DUE : "" });
+    }
+    const size = mode === "time" ? options.time : options.words;
+    const plain = randomWords(from.pool, mode === "time" ? options.time * WORDS_PER_SECOND : options.words, rng);
+    const words = practice === null || from.offline ? dressWords(plain, options, rng) : plain;
+    return worked({ mode, words, size, kind: kindOf(mode, size, options) });
+  }
+
+  /** A page for choices just made: another source may have to load first. */
+  function begin(): void {
+    if (save.options.mode === "custom" && own().length === 0) { quick.render(save.options, lessons.length > 0); return openSettings(); }
+    start();
+  }
+
   /** A new run on the spot: everything it needs is already in memory. `next`: draw another passage. */
   function start(next = false): void {
+    if (next && playMode() === "everyday" && source?.key === sourceKey() && nextPassage() >= source.passages.length) {
+      // The lesson is finished: on to the one after it, or back to the first.
+      save.lessons[save.options.lesson] = 0;
+      save.options.lesson = (lessons[lessons.findIndex((item) => item.id === save.options.lesson) + 1] ?? lessons[0]!).id;
+      store();
+    }
     const mode = playMode();
     if (source === null || source.key !== sourceKey() || (mode === "review" && portalAsked === null)) return void prepare();
     settleWords();
@@ -145,63 +321,105 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     chest = null;
     seed = random();
     const rng = new RngStream(seed);
-    let words: readonly string[];
-    let textId: string | null = null;
-    let size = mode === "time" ? options.time : options.words;
-    let bonus = 1;
-    let about = "";
-    if (mode === "passage") {
-      const ids = source.passages.map((item) => item.id);
-      const current = engine?.config.textId;
-      let id = current !== null && current !== undefined && ids.includes(current) && !next ? current : null;
-      if (id === null) {
-        const drawn = drawFromBag(ids, save.bags[source.key] ?? emptyBag, rng);
-        save.bags[source.key] = drawn.bag;
-        id = drawn.id;
-        store();
-      }
-      const passage = source.passages.find((item) => item.id === id)!;
-      words = passage.words;
-      textId = id;
-      size = words.length;
-    } else if (mode === "custom") {
-      words = toWords(save.text).slice(0, CUSTOM.words);
-      textId = textIdOf(words);
-      size = words.length;
-    } else if (mode === "review") {
-      const back = due();
-      words = reviewPage(back, source.pool, rng);
-      size = words.length;
-      bonus = 1 + REVIEW.bonus * reviewShare(back.length);
-      about = back.length === 0 ? NOTHING_DUE : "";
-    } else words = randomWords(source.pool, mode === "time" ? options.time * WORDS_PER_SECOND : options.words, rng);
-    rate = repeatAt(save, textId, now);
-    engine = new Engine({ seed, mode, size, textId, words, usual: usualWpm(save, kindOf(mode, size)), more: moreAt(save, now), repeat: rate, bonus });
+    plan = planPage(mode, source, next, rng);
+    const { special: hard, kind } = plan;
+    made = signature();
+    rate = repeatAt(save, plan.textId, now);
+    // An input method has already written the letter: it can be held at the word, not at the letter.
+    const stop = hard !== null ? "letter" : plan.vietnamese && options.stop === "letter" ? "word" : options.stop;
+    engine = new Engine({ seed, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual: usualWpm(save, kind), more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
+      stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
     view = "write";
     app.dataset.view = view;
     results.replaceChildren();
-    spoken.textContent = words.join(" ");
-    setText(note, source.offline ? OFFLINE : [news, about].filter(Boolean).join(" "));
+    app.dataset.page = plan.vietnamese ? "vietnamese" : hard?.kind ?? (mode === "zen" ? "zen" : "");
+    spoken.textContent = plan.words.map((word, i) => (hard?.hidden.has(i) === true ? "blank" : word)).join(" ");
+    spoken.lang = line.root.lang = plan.vietnamese ? "vi" : "en";
+    setText(note, [source.offline ? OFFLINE : "", news, plan.about].filter(Boolean).join(" "));
+    keys.replaceChildren(...(mode === "zen" ? [key("Enter", el("span", "", "finish"))] : []), ...(hard?.kind === "listen" ? [key("←", el("span", "", "hear again"))] : []), ...(hard !== null ? [key("→", el("span", "", "show a letter"))] : []),
+      key("Tab", "Enter", el("span", "", "new page")), key("Esc", el("span", "", "settings")));
     news = "";
-    line.setRun(engine);
+    replayed.clear();
+    setPace();
+    quick.render(options, lessons.length > 0 || options.mode === "everyday");
+    calm(false);
+    // The new page comes up under the caret; keys count from the first frame.
+    if (app.dataset.motion !== "reduce") stage.animate([{ opacity: 0.2, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 190, easing: "cubic-bezier(.2,.8,.2,1)" });
+    reader.stop();
+    clearTimeout(burst);
+    english = null;
+    ime.value = "";
+    ime.hidden = !plan.vietnamese;
+    line.root.hidden = mode === "zen";
+    free.root.hidden = mode !== "zen";
+    layLine();
+    tiles.begin(hard);
+    guide();
     pointed = null;
     meaning.begin();
     const current = engine;
-    void loadGlosses(words).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; explain(); } });
+    if (!plan.vietnamese && mode !== "zen") void loadGlosses(plan.words).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; openKnown(); explain(); } });
     meter.begin(engine, save.lifetime);
-    if (!settings.open) stage.focus({ preventScroll: true });
+    if (!settings.open) focusLine();
     veilNow();
     run();
+    call();
+  }
+
+  /** A word without a meaning cannot be recalled from it: it is put in the open. */
+  function openKnown(): void {
+    const hard = plan?.special;
+    if (plan === null || hard?.kind !== "recall") return;
+    const hidden = new Set([...hard.hidden].filter((i) => (meaning.glosses.spans[i] ?? null) !== null));
+    if (hidden.size === hard.hidden.size) return;
+    plan.special = { ...hard, hidden };
+    layLine();
+  }
+
+  /** Listening pages say the word to be written. */
+  function call(again = false): void {
+    if (engine === null || plan?.special?.kind !== "listen" || view !== "write" || !plan.special.hidden.has(engine.index)) return;
+    if (again) replayed.add(engine.index);
+    reader.read([{ text: bare(engine.words[engine.index]!.target), vietnamese: false }], save.options.readRate, save.options.readVolume / 100);
+  }
+
+  /** While the keys run, everything but the line steps back; the mouse brings it again. */
+  function calm(on: boolean): void {
+    const value = on ? "on" : "off";
+    if (app.dataset.calm !== value) app.dataset.calm = value;
+  }
+
+  /** Breaks the rows of whichever line is in use. */
+  function layLine(): void {
+    if (engine === null) return;
+    if (engine.config.mode === "zen") free.setRun(engine, save.options.rows);
+    else line.setRun(engine, save.options.rows, plan!.special);
+    effects.fit();
+  }
+
+  /** The small keyboard: the next key, unless finding it is the point of the page. */
+  function guide(): void {
+    const word = engine?.words[engine.index];
+    const fits = plan !== null && !plan.vietnamese && plan.mode !== "zen";
+    keyboard.root.hidden = !save.options.keyboard || !fits;
+    if (keyboard.root.hidden || engine === null || word === undefined) return;
+    const pos = word.typed.length;
+    const secret = plan!.special?.hidden.has(engine.index) === true && pos >= word.hint && pos < word.target.length;
+    keyboard.next(secret ? null : word.target[pos] ?? " ");
   }
 
   function finish(summary: RunSummary): void {
     const current = engine!;
+    const page = plan!;
     endedAt = performance.now();
+    if (save.options.read === "page") reader.stop();
     const now = Date.now();
-    const { ms: _ms, inkRaw: _inkRaw, seconds: _seconds, ...rest } = summary;
+    const { ms: _ms, inkRaw: _inkRaw, strict: _strict, seconds: _seconds, failed, ...rest } = summary;
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
     settleWords();
-    const told = recordRun(save, result, rate);
+    const told = recordRun(save, result, rate, page.kind, !failed);
+    if (page.kind === "everyday" && !failed) save.lessons[save.options.lesson] = nextPassage() + 1;
+    if (side === null) special.since += 1;
     const options = chestOptions(result.chest, CHEST_LOOKS, save.owned, new RngStream(current.config.seed ^ 0x6d2b79f5));
     save.pending = options.length > 0 ? options : null;
     store();
@@ -210,14 +428,20 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.view = view;
     chest = options.length > 0 ? new ChestView(result.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
     const bonus = Math.round((moreAt(save, now) - 1) * 100);
+    const slips = page.vietnamese ? [] : summary.missed.filter(reviewable);
     const waiting = due().length;
+    const review = (n: number) => " · +" + Math.round(REVIEW.bonus * reviewShare(n) * 100) + "% ink";
+    const ahead = specialNext() ? " (" + SPECIALS[special.next].name + ")" : "";
     const tired = !sitting.told && now - sitting.from >= REST_REMINDER_MS;
     if (tired) sitting.told = true;
     results.replaceChildren(resultsView(summary, told, {
       title: lookOf(save.worn.title)?.name ?? "",
+      ended: failed ? (save.options.difficulty === "master" ? "A Master page ends at the first wrong key." : "An Expert page ends at the first wrong word.") + " What you wrote before it still counts." : null,
       reward: el("div", "sa-reward", inkLine(summary, current.config.more, rate, current.config.bonus), ...told.pages.map(pageLine), chest?.root ?? el("p", "sa-note", noChest(summary))),
-      actions: el("div", "sa-actions", button("sa-main", "One more page" + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()),
-        waiting === 0 ? null : button("", "Review " + waiting + (waiting === 1 ? " word" : " words") + " · +" + Math.round(REVIEW.bonus * reviewShare(waiting) * 100) + "% ink", () => { detour = true; start(); }), button("", "Choose", () => openSettings()), goal),
+      actions: el("div", "sa-actions", button("sa-main", "One more page" + ahead + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()),
+        slips.length === 0 ? null : button("", "Retype " + slips.length + (slips.length === 1 ? " slip" : " slips") + review(slips.length), () => { side = { k: "retype", words: slips }; start(); }),
+        waiting <= slips.length ? null : button("", "Review " + waiting + (waiting === 1 ? " word" : " words") + review(waiting), () => { side = { k: "review" }; start(); }),
+        button("", "Settings", () => openSettings()), button("", "History", () => history.show(save.runs)), goal),
       meaningOf: (word) => meaning.glosses.entries.get(word)?.vi ?? null,
       rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
     }));
@@ -227,26 +451,44 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     try { host.onResult(result); } catch (error) { console.error("scripture: the host refused the result", error); }
   }
 
-  function nextRun(): void { detour = false; start(true); }
+  /** Is the page after this one a special one? */
+  const specialNext = () => save.options.specials && practiceOf(save.options) === null && ["time", "words", "passage"].includes(save.options.mode) && special.since >= SPECIAL.every;
+
+  function nextRun(): void {
+    side = specialNext() ? { k: "special", kind: special.next } : null;
+    if (side !== null) special = { since: 0, next: special.next === "cloze" ? "order" : "cloze" };
+    start(true);
+  }
 
   /** Words typed so far go to the review list and the portal, once per page, also when the page is left early. */
   function settleWords(): void {
     if (engine === null || settled === engine || !engine.started) return;
     settled = engine;
     const now = Date.now();
-    const typed = outcomes(engine.words);
+    // The review list and the portal learn English words the page asked for.
+    if (plan === null || plan.vietnamese || plan.mode === "zen") return;
+    // On an order page a slip is about the sentence, not about the spelling.
+    const typed = plan.special?.kind === "order" ? new Map<string, boolean>() : outcomes(engine.words);
     noteWords(save, typed, now);
     portalDue = portalDue.filter((word) => typed.get(word) !== true);
     store();
-    learning.send(learningEvents(engine.words, meaning.glosses, meaning.hinted, new Date(now).toISOString()));
+    learning.send(learningEvents(engine.words, meaning.glosses, meaning.hinted, new Date(now).toISOString(), plan.special, plan.passage, replayed));
   }
 
   /** Shows the meaning the player's setting asks for: of the pointed word, else of the word being typed. */
   function explain(): void {
     if (engine === null || view !== "write") return;
     const wish = save.options.meaning;
-    const place = wish === "off" ? null : pointed ?? (wish === "always" || held ? engine.index : null);
-    meaning.show(place, place === null ? "" : engine.words[place]?.target ?? "");
+    const hard = plan?.special ?? null;
+    // Where the meaning is the question it is always there; on an order page it would be the answer.
+    const asked = hard?.kind === "cloze" || hard?.kind === "recall";
+    const always = wish === "always" || held || asked;
+    // A word being listened for keeps its meaning to itself; the one just written shows its own.
+    const at = hard?.kind === "listen" && !held ? engine.index - 1 : engine.index;
+    const place = wish === "off" && !asked ? null : pointed ?? (always && at >= 0 ? at : null);
+    const word = place === null ? undefined : engine.words[place];
+    const secret = place !== null && hard?.hidden.has(place) === true && word?.done === false;
+    meaning.show(secret && (hard?.kind === "order" || (hard?.kind === "listen" && !held)) ? null : place, word?.target ?? "", secret);
   }
 
   const goal = el("p", "sa-goal");
@@ -270,37 +512,98 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   function feed(input: EngineInput): void {
     if (engine === null || view !== "write") return;
+    const fresh = !engine.started;
     const events = engine.input(input);
     if (events.length > 0 || input.k !== "tick") {
-      line.update(events.flatMap((event) => ("word" in event ? [event.word] : [])));
+      if (engine.config.mode === "zen") free.update();
+      else line.update(events.flatMap((event) => ("word" in event ? [event.word] : [])));
+      tiles.show(engine.index);
+      guide();
       meter.paint();
     }
-    sounds.play(events);
+    sounds.play(events, save.options.blind);
+    if (input.k !== "tick" && input.k !== "blur" && engine.started) calm(true);
+    if (fresh && engine.started && save.options.read === "page" && plan!.special === null && plan!.words.length > 0)
+      reader.read(pieces(plan!.words).map((text) => ({ text, vietnamese: vietnamese() })), save.options.readRate, save.options.readVolume / 100);
     for (const event of events) on(event);
     if (input.k !== "tick" && input.k !== "blur") { pointed = null; explain(); }
   }
 
   function on(event: EngineEvent): void {
     if (event.type === "end") return finish(event.summary);
+    if (event.type === "word") { say(event.word); call(); }
+    if (plan?.mode !== "zen") effects.on(event, engine!.chain);
     // Effects read positions: in the next frame, so the key itself never waits for a layout.
     if ((event.type === "word" || event.type === "chain") && app.dataset.motion !== "reduce") {
       requestAnimationFrame(() => { if (view === "write" && !disposed) meter.on(event, event.type === "word" ? line.centre(event.word) : null); });
     }
   }
 
+  /** Reads the word just finished, a phrase at its last word. */
+  function say(place: number): void {
+    const { read, readRate, readVolume } = save.options;
+    // On a listening page the next word is about to be said.
+    if ((read !== "word" && read !== "meaning") || plan?.special?.kind === "listen") return;
+    const span = meaning.glosses.spans[place] ?? null;
+    if (span !== null && span.exact && place < span.to) return;
+    const entry = span === null ? undefined : meaning.glosses.entries.get(span.key);
+    const text = span?.exact === true && entry !== undefined ? entry.en : bare(engine!.words[place]!.target);
+    if (text === "") return;
+    reader.read([{ text, vietnamese: vietnamese() }, ...(read === "meaning" && entry !== undefined ? [{ text: entry.vi, vietnamese: true }] : [])], readRate, readVolume / 100);
+  }
+
+  /**
+   * The field holds the word an input method is writing. It is only read, and
+   * emptied between words: changing it under the method would lose its place.
+   */
+  function readField(t: number, composing: boolean, settled = false): void {
+    clearTimeout(burst);
+    if (engine === null || view !== "write" || !vietnamese()) return;
+    const text = ime.value.normalize("NFC");
+    const space = text.search(/\s/);
+    const at = engine.index;
+    const now = space < 0 ? text : text.slice(0, space);
+    const { target } = engine.words[at]!;
+    if (english?.at !== at) english = { at, word: isPlain(target) ? new EnglishWord(target) : null, raw: "", shrunk: false };
+    if (english.word !== null) {
+      // Halfway through a rewrite the text means nothing yet.
+      english.shrunk ||= now.length < english.raw.length;
+      english.raw = now;
+      if (english.shrunk && !settled && space < 0 && !composing) { burst = setTimeout(() => readField(performance.now(), false, true), BURST_MS); return; }
+      english.shrunk = false;
+    }
+    feed({ k: "text", s: english.word === null ? now : english.word.read(now), t });
+    if (space < 0 || composing || engine.ended) return;
+    feed({ k: "char", c: " ", t });
+    // A refused space leaves the word as it was typed.
+    ime.value = engine.index === at ? text.slice(0, space) : text.slice(space + 1).trimStart();
+    if (engine.index !== at && ime.value !== "") readField(t, false);
+  }
+
+  let burst: ReturnType<typeof setTimeout> | undefined;
+  /** The English word of a Vietnamese page that is being written, and what the field last held of it. */
+  let english: { at: number; word: EnglishWord | null; raw: string; shrunk: boolean } | null = null;
+
   function onKey(event: KeyboardEvent): void {
-    if (!app.isConnected || settings.open || event.defaultPrevented) return;
+    if (!app.isConnected || settings.open || history.open || event.defaultPrevented) return;
     sounds.wake();
+    const capital = event.getModifierState("CapsLock");
+    if (caps.hidden === capital) caps.hidden = !capital;
     if (event.key === "Control" && !held) { held = true; explain(); }
     if (view === "end") return onResultKey(event);
+    if (vietnamese() && isComposingKey(event)) { if (!onLine()) focusLine(); return; }
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (event.key === "Escape") { event.preventDefault(); return openSettings(); }
     if (event.key === "Tab") {
-      if (document.activeElement === stage || document.activeElement === document.body) { event.preventDefault(); again.focus(); }
+      if (onLine() || document.activeElement === document.body) { event.preventDefault(); again.focus(); }
       return;
     }
     if (onButton && (event.key === "Enter" || event.key === " ")) return;
+    if (event.key === "Enter" && plan?.mode === "zen") { event.preventDefault(); return feed({ k: "end", t: event.timeStamp }); }
+    if (event.key === "ArrowRight" && plan !== null && plan.special !== null) { event.preventDefault(); return feed({ k: "hint", t: event.timeStamp }); }
+    if (event.key === "ArrowLeft" && plan?.special?.kind === "listen") { event.preventDefault(); return call(true); }
     const back = event.key === "Backspace";
+    if (vietnamese()) return onFieldKey(event, back);
     if (vietnameseInputSign(event)) {
       if (!isComposingKey(event)) event.preventDefault();
       setText(note, "A Vietnamese input method is on. Switch it to English to type here.");
@@ -314,8 +617,21 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       return;
     }
     event.preventDefault();
-    if (document.activeElement !== stage) stage.focus({ preventScroll: true });
+    if (!onLine()) focusLine();
     feed(back ? { k: command ? "backWord" : "back", t: event.timeStamp } : { k: "char", c: event.key, t: event.timeStamp });
+  }
+
+  /** Vietnamese pages: the field takes the keys; only what it cannot do is done here. */
+  function onFieldKey(event: KeyboardEvent, back: boolean): void {
+    if (back && ime.value === "") {
+      event.preventDefault();
+      feed({ k: event.ctrlKey || event.altKey || event.metaKey ? "backWord" : "back", t: event.timeStamp });
+      ime.value = engine?.words[engine.index]?.typed ?? "";
+      english = null;
+    } else if (event.key.length === 1 && event.repeat) event.preventDefault();
+    // Moving inside the word would only confuse the input method.
+    else if (/^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
+    if (!onLine() && (back || event.key.length === 1)) focusLine();
   }
 
   function onResultKey(event: KeyboardEvent): void {
@@ -331,14 +647,15 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   /** Away from the line the clock stands still and the line is dimmed. */
   function veilNow(): void {
-    const here = document.hasFocus() && document.activeElement === stage;
+    const here = document.hasFocus() && onLine();
     if (!here && held) { held = false; explain(); }
-    if (!here) feed({ k: "blur", t: performance.now() });
+    if (!here) { feed({ k: "blur", t: performance.now() }); calm(false); }
     veil.hidden = here;
     setText(veilText, document.activeElement === again && document.hasFocus() ? "Press Enter for a new page, or keep typing." : "Click here or keep typing to go on.");
   }
 
   function openSettings(): void {
+    calm(false);
     feed({ k: "blur", t: performance.now() });
     settings.show(save);
   }
@@ -346,15 +663,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   function closeSettings(begin: boolean): void {
     settings.hide();
     const { options } = save;
-    const current = engine?.config;
-    if (begin) detour = false;
+    if (begin) side = null;
     // Left without a text: there is nothing to type in that mode.
-    if (options.mode === "custom" && toWords(save.text).length === 0) { options.mode = "time"; store(); }
-    const mode = playMode();
-    const same = current !== undefined && source?.key === sourceKey() && current.mode === mode
-      && (mode === "time" ? current.size === options.time : mode === "words" ? current.size === options.words : mode !== "custom" || current.textId === textIdOf(toWords(save.text).slice(0, CUSTOM.words)));
+    if (options.mode === "custom" && own().length === 0) { options.mode = "time"; store(); }
+    const same = made === signature();
     if (begin || (!same && view === "write")) start(view === "end");
-    else if (view === "write") { stage.focus({ preventScroll: true }); veilNow(); }
+    else if (view === "write") { focusLine(); veilNow(); }
     else results.focus({ preventScroll: true });
   }
 
@@ -367,6 +681,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       frame = requestAnimationFrame(step);
       if (engine?.running) feed({ k: "tick", t: now });
       if (view === "write" && engine?.running) meter.paint();
+      if (pace !== null && engine?.started === true) line.pace((pace * 5 * engine.activeMs) / 60_000);
     };
     frame = requestAnimationFrame(step);
   }
@@ -374,22 +689,32 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   window.addEventListener("keydown", onKey, { signal });
   window.addEventListener("keyup", (event) => { if (event.key === "Control" && held) { held = false; explain(); } }, { signal });
   window.addEventListener("pointerdown", () => sounds.wake(), { signal });
+  window.addEventListener("pointermove", (event) => { if (Math.abs(event.movementX) + Math.abs(event.movementY) > 2) calm(false); }, { signal });
   const point = (place: number | null) => { if (place !== pointed) { pointed = place; explain(); } };
   stage.addEventListener("pointermove", (event) => point(line.at(event.clientX, event.clientY)), { signal });
   stage.addEventListener("pointerleave", () => point(null), { signal });
   window.addEventListener("blur", veilNow, { signal });
-  window.addEventListener("focus", () => { if (view === "write" && !settings.open && document.activeElement === document.body) stage.focus({ preventScroll: true }); veilNow(); }, { signal });
+  window.addEventListener("focus", () => { if (view === "write" && !settings.open && !history.open && document.activeElement === document.body) focusLine(); veilNow(); }, { signal });
   write.addEventListener("focusin", veilNow, { signal });
   write.addEventListener("focusout", () => queueMicrotask(() => { if (!disposed) veilNow(); }), { signal });
-  veil.addEventListener("pointerdown", (event) => { event.preventDefault(); stage.focus({ preventScroll: true }); }, { signal });
+  veil.addEventListener("pointerdown", (event) => { event.preventDefault(); focusLine(); }, { signal });
+  stage.addEventListener("focus", () => { if (vietnamese()) focusLine(); }, { signal });
+  ime.addEventListener("input", (event) => readField(event.timeStamp, (event as InputEvent).isComposing), { signal });
+  ime.addEventListener("compositionend", (event) => readField(event.timeStamp, false), { signal });
+  // A page is typed, not pasted.
+  ime.addEventListener("beforeinput", (event) => { if (/^insertFrom(Paste|Drop)/.test(event.inputType)) event.preventDefault(); }, { signal });
   reduced.addEventListener("change", look, { signal });
-  const resize = new ResizeObserver(() => { line.layout(); });
+  dark.addEventListener("change", look, { signal });
+  const resize = new ResizeObserver(layLine);
   resize.observe(stage);
-  void document.fonts.ready.then(() => { if (!disposed) line.layout(); });
+  void document.fonts.ready.then(() => { if (!disposed) layLine(); });
+  // A font's Vietnamese letters load only once a page has some.
+  document.fonts.addEventListener("loadingdone", layLine, { signal });
 
   app.dataset.view = view;
   look();
   void prepare();
+  void loadLessons().then((found) => { if (disposed || found.length === 0) return; lessons = found; quick.render(save.options, true); });
 
   return {
     dispose() {
@@ -398,10 +723,14 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       disposed = true;
       learning.dispose();
       sounds.dispose();
+      reader.dispose();
       abort.abort();
       resize.disconnect();
       cancelAnimationFrame(frame);
+      effects.clear();
+      clearTimeout(burst);
       if (settings.open) settings.hide();
+      if (history.open) history.hide();
       app.remove();
     },
   };

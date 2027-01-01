@@ -43,15 +43,15 @@ export default async function (page) {
   await hand.type("ease open the window and bring water for every student.", 200);
   await page.sleep(900);
   await page.shot(OUT + "/learn-results.png");
-  const buttons = await page.eval("[...document.querySelectorAll('.sa-actions button')].map((b) => b.textContent).filter((t) => /Review/.test(t))");
-  check("the slipped word waits, with an honest bonus", buttons[0] === "Review 1 word · +3% ink", buttons);
+  const buttons = await page.eval("[...document.querySelectorAll('.sa-actions button')].map((b) => b.textContent).filter((t) => /Retype/.test(t))");
+  check("the slipped word waits, with an honest bonus", buttons[0] === "Retype 1 slip · +3% ink", buttons);
   check("its meaning is on the results", /please/.test(await page.eval("document.querySelector('.sa-missed').textContent")), await page.eval("document.querySelector('.sa-missed').textContent"));
   const queue = await page.eval(read("immortality-cultivation:scripture:learning-queue:v1"));
   const ids = queue.map((e) => e.entityId + ":" + e.result);
   check("learning events queued", ids.includes("please:wrong") && ids.includes("window:correct") && queue.every((e) => e.gameId === "immortality-cultivation"), ids);
 
   // Review now: the word is on the page twice; typed clean it goes away.
-  await page.eval("[...document.querySelectorAll('.sa-actions button')].find((b) => /Review/.test(b.textContent)).click()");
+  await page.eval("[...document.querySelectorAll('.sa-actions button')].find((b) => /Retype/.test(b.textContent)).click()");
   check("Review opens", await waitFor("document.querySelector('.sa').dataset.view === 'write'"));
   await page.sleep(200);
   const review = await hand.text();

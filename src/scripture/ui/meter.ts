@@ -1,4 +1,4 @@
-/** The top row and the light behind the line: flow, ink, one goal. Listens to the run, computes nothing of its own. */
+/** The quiet row over the line and the light behind the line: flow, ink, one goal. Listens to the run, computes nothing of its own. */
 import { PAGES } from "../data/treasures";
 import { CHEST, FLOW, SURGE } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
@@ -8,6 +8,8 @@ import { el, setText } from "./dom";
 const STREAKS = 5;
 /** Reading speed for the vessel's size before the player has a usual one. */
 const FIRST_WPM = 40;
+/** A Zen page has no end to measure by. */
+const ZEN_LETTERS = 300;
 const count = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
 
 export function goalText(goal: Goal): string {
@@ -19,18 +21,24 @@ export function goalText(goal: Goal): string {
 export class Meter {
   private readonly left = el("strong", "sa-left");
   private readonly leftLabel = el("span", "sa-label");
-  private readonly flowLabel = el("span", "sa-label", "Flow");
+  private readonly flowLabel = el("span", "sa-label", "flow");
   private readonly flow = el("strong");
-  private readonly flowBar = el("i");
   private readonly ink = el("strong");
   private readonly inkBar = el("i");
   private readonly vessel = el("div", "sa-vessel", this.inkBar);
+  private readonly speed = el("strong");
+  private readonly speedCell = el("div", "sa-cell sa-live", this.speed, el("span", "sa-label", "wpm"));
+  private readonly accuracy = el("strong");
+  private readonly accuracyCell = el("div", "sa-cell sa-live sa-live-accuracy", this.accuracy);
+  /** Half seconds of the run: the speed is written once in each. */
+  private beat = -1;
   private readonly goal = el("p", "sa-goal");
   readonly root = el("header", "sa-hud",
-    el("div", "sa-cell", this.leftLabel, this.left),
-    el("div", "sa-cell sa-flow", this.flowLabel, this.flow, el("div", "sa-steps", this.flowBar)),
-    el("div", "sa-cell sa-ink", el("span", "sa-label", "Ink"), this.ink, this.vessel),
-    this.goal);
+    el("div", "sa-cell", this.left, this.leftLabel),
+    this.speedCell, this.accuracyCell,
+    el("div", "sa-cell sa-flow", this.flow, this.flowLabel),
+    el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink")),
+    this.goal, this.vessel);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
   /** Over the page: the ink that runs from a word to the vessel. */
   readonly streaks = el("div", "sa-streaks", ...Array.from({ length: STREAKS }, () => el("i")));
@@ -44,11 +52,17 @@ export class Meter {
     this.streaks.setAttribute("aria-hidden", "true");
   }
 
+  live(speed: boolean, accuracy: boolean): void {
+    this.speedCell.hidden = !speed;
+    this.accuracyCell.hidden = !accuracy;
+  }
+
   begin(engine: Engine, lifetime: number): void {
     this.engine = engine;
+    this.beat = -1;
     this.lifetime = lifetime;
     const { config } = engine;
-    const letters = config.mode === "time" ? ((config.usual ?? FIRST_WPM) * 5 * config.size) / 60 : config.words.reduce((sum, word) => sum + word.length + 1, 0);
+    const letters = config.mode === "zen" ? ZEN_LETTERS : config.mode === "time" ? ((config.usual ?? FIRST_WPM) * 5 * config.size) / 60 : config.words.reduce((sum, word) => sum + word.length + 1, 0);
     // A full vessel is about what the best chest asks for.
     this.full = letters * CHEST.ratio[CHEST.ratio.length - 1]!;
     this.paint();
@@ -58,18 +72,24 @@ export class Meter {
   paint(): void {
     const { engine } = this;
     const time = engine.config.mode === "time";
-    setText(this.leftLabel, time ? "Seconds" : "Words left");
-    setText(this.left, String(time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));
+    const zen = engine.config.mode === "zen";
+    setText(this.leftLabel, time ? "seconds" : zen ? "words" : "words left");
+    setText(this.left, String(zen ? engine.index : time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));
     const tier = flowTier(engine.chain);
     const step = FLOW[tier]!;
-    const up = FLOW[tier + 1];
     const surge = engine.surgeEnd !== null;
-    setText(this.flowLabel, surge ? "Flow · Surge ×" + SURGE.x : "Flow");
+    setText(this.flowLabel, surge ? "flow · Surge ×" + SURGE.x : "flow");
     setText(this.flow, "×" + step.x.toFixed(1));
-    this.scale(this.flowBar, up === undefined ? 1 : (engine.chain - step.chain) / (up.chain - step.chain));
     setText(this.ink, String(engine.ink));
+    const beat = Math.floor(engine.activeMs / 500);
+    if (beat !== this.beat) {
+      this.beat = beat;
+      // The first second says nothing about speed yet.
+      setText(this.speed, beat < 2 ? "–" : String(Math.round(engine.wpm)));
+    }
+    setText(this.accuracy, engine.started ? Math.round(engine.accuracy) + "%" : "–");
     this.scale(this.inkBar, Math.min(1, engine.ink / this.full));
-    setText(this.goal, goalText(nextGoal(this.lifetime + engine.correctWords * engine.config.repeat, engine.chain, engine.config.repeat, true)));
+    setText(this.goal, goalText(nextGoal(this.lifetime + engine.correctWords * engine.config.repeat, engine.chain, engine.config.repeat, !zen)));
     this.mark("tier", String(tier));
     this.mark("surge", surge ? "on" : "off");
   }
@@ -90,7 +110,7 @@ export class Meter {
     for (const old of streak.getAnimations()) old.cancel();
     streak.animate([
       { transform: `translate(${from.x}px,${from.y}px) rotate(${turn}) scaleX(.3)`, opacity: 0 },
-      { transform: `translate(${from.x + (x - from.x) * 0.35}px,${from.y + (y - from.y) * 0.35}px) rotate(${turn}) scaleX(1)`, opacity: 0.8, offset: 0.4 },
+      { transform: `translate(${from.x + (x - from.x) * 0.35}px,${from.y + (y - from.y) * 0.35}px) rotate(${turn}) scaleX(1)`, opacity: 0.4, offset: 0.4 },
       { transform: `translate(${x}px,${y}px) rotate(${turn}) scaleX(.25)`, opacity: 0 },
     ], { duration: 460, easing: "ease-in" });
   }

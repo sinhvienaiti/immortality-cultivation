@@ -6,10 +6,20 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { GOLDEN, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SURGE } from "../rules";
+import { GOLDEN, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
+import { baseAt, fits, sameWord } from "./vietnamese";
+
+/** Where a mistake holds the caret: nowhere, at the letter, at the end of the word. */
+export type StopOn = "off" | "letter" | "word";
+/** Expert pages end at the first wrong word, Master pages at the first wrong key. */
+export type Difficulty = "normal" | "expert" | "master";
+/** What mistakes cost in accuracy: every one, one a letter however often it is missed, none in a word that ends up right. */
+export type Mistakes = "all" | "once" | "forgive";
+/** Held at a wrong letter: press the right one, or take the wrong one back first. */
+export type Fix = "retype" | "back";
 
 export interface EngineConfig {
   readonly seed: number;
@@ -26,14 +36,24 @@ export interface EngineConfig {
   readonly repeat: number;
   /** Review multiplier; 1 on every other page. */
   readonly bonus: number;
+  readonly stop?: StopOn;
+  readonly difficulty?: Difficulty;
+  readonly mistakes?: Mistakes;
+  readonly fix?: Fix;
+  /** The page is Vietnamese: words arrive whole from an input method ("text" inputs). */
+  readonly vietnamese?: boolean;
 }
 
 export type EngineInput =
   | { readonly k: "char"; readonly c: string; readonly t: number }
-  | { readonly k: "back" | "backWord" | "blur" | "tick"; readonly t: number };
+  /** What the current word reads now, as an input method wrote it. */
+  | { readonly k: "text"; readonly s: string; readonly t: number }
+  /** "hint" shows one more letter of a hidden word; "end" closes a Zen page. */
+  | { readonly k: "back" | "backWord" | "blur" | "tick" | "hint" | "end"; readonly t: number };
 
 export interface WordState {
-  readonly target: string;
+  /** On a Zen page this is whatever was typed. */
+  target: string;
   typed: string;
   /** Any wrong key ever pressed on this word. */
   slipped: boolean;
@@ -43,12 +63,25 @@ export interface WordState {
   chainBefore: number;
   /** Active ms of each typed character. */
   times: number[];
+  /** Letters shown by hints. */
+  hint: number;
+  /** Input method pages: places already counted as right. */
+  counted: boolean[];
+  /** The wrong letter last pressed at each place. */
+  wrong: string[];
+  /** Mistakes that cost accuracy. */
+  errors: number;
 }
+const wordOf = (target: string): WordState => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [], hint: 0, counted: [], wrong: [], errors: 0 });
 
 export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly ms: number;
   /** Before settlement. */
   readonly inkRaw: number;
+  /** Accuracy with every mistake in it: what the ink is settled by. */
+  readonly strict: number;
+  /** An Expert or Master page that ended at a mistake. */
+  readonly failed: boolean;
   readonly seconds: readonly { readonly raw: number; readonly wpm: number; readonly errors: number }[];
 };
 
@@ -59,6 +92,16 @@ export type EngineEvent =
   | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number }
   | { readonly type: "surge"; readonly phase: "start" | "end" }
   | { readonly type: "end"; readonly summary: RunSummary };
+
+export const PLAIN_ACCURACY = SETTLE.find((step) => step.x === 1)!.from;
+
+/** How a letter of a word stands: not typed, right, on its way to right (marks still to come), wrong, left out. */
+export function letterState(word: WordState, pos: number, vietnamese: boolean): "" | "ok" | "part" | "no" | "miss" {
+  const typed = word.typed[pos];
+  if (typed === undefined) return word.done ? "miss" : "";
+  if (typed === word.target[pos] || (word.done && word.correct)) return "ok";
+  return vietnamese && !word.done && fits(word.typed, word.target, pos) ? "part" : "no";
+}
 
 export class Engine {
   readonly words: WordState[];
@@ -73,6 +116,8 @@ export class Engine {
   correctWords = 0;
   cleanWords = 0;
   golden: number | null = null;
+  /** The last key was refused: stop-on-mistake holds the caret. */
+  held = false;
   /** Active ms the surge ends at, or null. */
   surgeEnd: number | null = null;
 
@@ -83,6 +128,10 @@ export class Engine {
   private lastKey = 0;
   private rightKeys = 0;
   private allKeys = 0;
+  /** Mistakes taken out of the accuracy again. */
+  private forgiven = 0;
+  /** Mistakes never counted in it: the same letter missed again. */
+  private repeated = 0;
   private goodChars = 0;
   private readonly keysAt: number[] = [];
   private readonly errorsAt: number[] = [];
@@ -92,11 +141,15 @@ export class Engine {
   private nextGolden: number;
   private nextSurge: number;
   private readonly missed = new Set<string>();
+  private readonly written = new Set<string>();
+  private readonly zen: boolean;
+  private failed = false;
   private out: EngineEvent[] = [];
 
   constructor(readonly config: EngineConfig) {
-    if (config.words.length === 0) throw new Error("engine: no words");
-    this.words = config.words.map((target) => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [] }));
+    if (config.words.length === 0 && config.mode !== "zen") throw new Error("engine: no words");
+    this.zen = config.mode === "zen";
+    this.words = this.zen ? [wordOf("")] : config.words.map(wordOf);
     this.goldenRng = new RngStream(Math.imul(config.seed ^ 0x51ed270b, 0x9e3779b1));
     this.surgeRng = new RngStream(Math.imul(config.seed ^ 0x2f0b4c47, 0x85ebca6b));
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
@@ -107,7 +160,8 @@ export class Engine {
   get leftMs(): number { return Math.max(0, this.limitMs - this.activeMs); }
   get wordsLeft(): number { return this.words.length - this.index; }
   get wpm(): number { return wpmOf(this.goodChars, this.activeMs); }
-  get accuracy(): number { return accuracyOf(this.rightKeys, this.allKeys); }
+  get accuracy(): number { return accuracyOf(this.rightKeys, this.allKeys - this.forgiven - this.repeated); }
+  private get strict(): number { return accuracyOf(this.rightKeys, this.allKeys); }
 
   input(input: EngineInput): EngineEvent[] {
     this.out = [];
@@ -136,8 +190,10 @@ export class Engine {
   }
 
   private key(input: EngineInput, t: number): void {
-    if (!this.started && input.k !== "char") return;
-    if (input.k === "char" && !this.started && input.c === " ") return;
+    if (input.k === "hint") return this.hint();
+    if (input.k === "end") { if (this.zen && this.started) this.finish(); return; }
+    if (!this.started && ((input.k !== "char" && input.k !== "text") || (input.k === "char" ? input.c === " " : input.s === ""))) return;
+    this.held = false;
     this.started = true;
     this.running = true;
     // A frame may already have moved the clock past an event that waited in the queue.
@@ -146,7 +202,8 @@ export class Engine {
     if (input.k === "char") {
       if (input.c === " ") this.space();
       else this.letter(input.c);
-    } else this.back(input.k === "backWord");
+    } else if (input.k === "text") this.text(input.s);
+    else this.back(input.k === "backWord");
   }
 
   private press(ok: boolean, pos: number): void {
@@ -158,31 +215,112 @@ export class Engine {
       this.errorsAt[second] = (this.errorsAt[second] ?? 0) + 1;
       const word = this.words[this.index]!;
       word.slipped = true;
-      const name = bare(word.target);
-      if (name !== "") this.missed.add(name);
+      if (this.config.mistakes === "once" && word.wrong[pos] !== undefined) this.repeated += 1;
+      else word.errors += 1;
+      word.wrong[pos] ??= "";
+      this.miss(word);
     }
     this.out.push({ type: "key", ok, word: this.index, pos });
+  }
+
+  /** Is the word as the page has it? */
+  private right(word: WordState): boolean {
+    return this.config.vietnamese === true ? sameWord(word.typed, word.target) : word.typed === word.target;
   }
 
   private letter(c: string): void {
     const word = this.words[this.index]!;
     const pos = word.typed.length;
-    this.press(word.target[pos] === c, pos);
-    if (pos >= word.target.length + MAX_EXTRA) return;
+    const letters = this.config.stop === "letter";
+    const back = letters && this.config.fix === "back";
+    if (back && pos > 0 && word.typed[pos - 1] !== word.target[pos - 1]) {
+      // The wrong letter is still there: nothing goes past it.
+      this.press(false, pos - 1);
+      this.held = true;
+      return;
+    }
+    if (this.zen) word.target += c;
+    const ok = word.target[pos] === c;
+    this.press(ok, pos);
+    if (!ok && this.config.difficulty === "master") return this.fail();
+    this.held = !ok && letters;
+    if ((this.held && !back) || pos >= word.target.length + MAX_EXTRA) return;
     word.typed += c;
     word.times.push(this.activeMs);
-    if (this.index === this.words.length - 1 && word.typed === word.target) {
-      this.close(false);
-      this.finish();
+    if (!this.zen) this.last(word);
+  }
+
+  /** The last word ends the page by itself. */
+  private last(word: WordState): void {
+    if (this.index !== this.words.length - 1 || !this.right(word)) return;
+    this.close(false);
+    this.finish();
+  }
+
+  /**
+   * An input method rewrites letters it already wrote, so a place of the word
+   * counts as one right key however often it is rewritten, and a wrong letter
+   * once, whatever marks it gets. Marks are judged at the end of the word.
+   */
+  private text(written: string): void {
+    const word = this.words[this.index]!;
+    const s = written.slice(0, word.target.length + MAX_EXTRA);
+    const old = word.typed;
+    if (s === old) return;
+    let same = 0;
+    while (same < s.length && s[same] === old[same]) same += 1;
+    word.typed = s;
+    word.times.length = Math.min(word.times.length, s.length);
+    while (word.times.length < s.length) word.times.push(this.activeMs);
+    let wrong = false;
+    for (let pos = same; pos < s.length; pos += 1) {
+      const ok = fits(s, word.target, pos);
+      if (ok) {
+        if (word.counted[pos] !== true) this.press(true, pos);
+        word.counted[pos] = true;
+      } else if (word.wrong[pos] !== baseAt(s, pos)) {
+        this.press(false, pos);
+        word.wrong[pos] = baseAt(s, pos);
+        wrong = true;
+      }
     }
+    if (wrong && this.config.difficulty === "master") return this.fail();
+    this.last(word);
+  }
+
+  private hint(): void {
+    const word = this.words[this.index];
+    if (word === undefined || word.typed.length >= word.target.length) return;
+    word.hint = Math.max(word.hint, word.typed.length + 1);
+    word.slipped = true;
+    this.miss(word);
+  }
+
+  private miss(word: WordState): void {
+    const name = bare(word.target);
+    if (name !== "") this.missed.add(name);
+  }
+
+  private fail(): void {
+    this.failed = true;
+    this.finish();
   }
 
   private space(): void {
     const word = this.words[this.index]!;
     if (word.typed === "") return;
-    // A space is right only where the word is complete; too early it is a wrong key.
-    this.press(word.typed.length >= word.target.length, word.typed.length);
+    const { stop = "off", difficulty = "normal" } = this.config;
+    const right = this.right(word);
+    // A space is right only where the word is complete; too early it is a wrong key. Where mistakes stop the caret, a wrong word is not complete.
+    // Marks are judged here, so on a Vietnamese page a wrong word is a wrong space too.
+    const ok = stop === "off" && this.config.vietnamese !== true ? word.typed.length >= word.target.length : right;
+    this.press(ok, word.typed.length);
+    if (!ok && difficulty === "master") return this.fail();
+    this.held = !right && stop !== "off";
+    if (this.held) return;
     this.close(true);
+    if (this.zen) this.words.push(wordOf(""));
+    if (!right && difficulty !== "normal") return this.fail();
     if (this.index === this.words.length) this.finish();
   }
 
@@ -190,7 +328,8 @@ export class Engine {
   private close(space: boolean): void {
     const i = this.index;
     const word = this.words[i]!;
-    const correct = word.typed === word.target;
+    if (this.zen) return this.closeZen(word, space);
+    const correct = this.right(word);
     const clean = correct && !word.slipped;
     const from = flowTier(this.chain);
     word.done = true;
@@ -201,6 +340,7 @@ export class Engine {
     const surge = this.surgeEnd !== null;
     let ink = 0;
     if (correct) {
+      if (this.config.mistakes === "forgive") { this.forgiven += word.errors; word.errors = 0; }
       this.correctWords += 1;
       if (clean) {
         this.cleanWords += 1;
@@ -213,8 +353,7 @@ export class Engine {
       this.ink += ink;
     } else {
       this.chain = dropChain(this.chain);
-      const name = bare(word.target);
-      if (name !== "") this.missed.add(name);
+      this.miss(word);
     }
     this.out.push({ type: "word", word: i, correct, clean, ink, total: this.ink, golden: golden && clean, surge: surge && correct, chain: this.chain });
     this.chainMoved(from);
@@ -229,6 +368,25 @@ export class Engine {
       this.nextSurge = this.activeMs + this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
       this.out.push({ type: "surge", phase: "start" });
     }
+  }
+
+  /** Free writing: a word pays its letters once a page; no chain, no speed. */
+  private closeZen(word: WordState, space: boolean): void {
+    word.done = true;
+    word.correct = true;
+    for (const at of word.times) this.good(at);
+    if (space) this.good(this.activeMs);
+    const name = bare(word.typed);
+    const fresh = name.length >= ZEN_MIN_LETTERS && !this.written.has(name);
+    const ink = fresh ? name.length : 0;
+    if (fresh) {
+      this.written.add(name);
+      this.correctWords += 1;
+      this.cleanWords += 1;
+      this.ink += ink;
+    }
+    this.out.push({ type: "word", word: this.index, correct: true, clean: true, ink, total: this.ink, golden: false, surge: false, chain: 0 });
+    this.index += 1;
   }
 
   private chainMoved(from: number): void {
@@ -285,13 +443,14 @@ export class Engine {
     const keep = whole ? 0 : word.typed.length - 1;
     word.typed = word.typed.slice(0, keep);
     word.times.length = keep;
+    if (this.zen) word.target = word.typed;
   }
 
   private finish(): void {
     if (this.ended) return;
     const last = this.words[this.index];
     // The bell may ring between the last letter and the space: the word still counts.
-    if (last !== undefined && last.typed === last.target) this.close(false);
+    if (last !== undefined && last.typed !== "" && !this.failed && this.right(last)) this.close(false);
     this.ended = true;
     this.running = false;
     if (this.surgeEnd !== null) {
@@ -302,13 +461,14 @@ export class Engine {
   }
 
   private summary(): RunSummary {
-    const { config } = this;
+    const { config, zen } = this;
     const ms = this.activeMs;
     for (const at of this.goodTimes) this.goodOld(at);
     this.goodTimes = [];
     const wpm = wpmOf(this.goodChars, ms);
-    const accuracy = this.accuracy;
-    const ink = settleInk(this.ink, { accuracy, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus });
+    const { accuracy, strict } = this;
+    // Zen has nothing to be right about: its ink is settled as it stands.
+    const ink = settleInk(this.ink, { accuracy: zen ? PLAIN_ACCURACY : strict, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus });
     const seconds: RunSummary["seconds"][number][] = [];
     let sum = 0;
     for (let i = 0; i < Math.ceil(ms / 1000); i += 1) {
@@ -317,11 +477,11 @@ export class Engine {
       seconds.push({ raw: rawOf(this.keysAt[i] ?? 0, Math.max(500, end - i * 1000)), wpm: wpmOf(sum, end), errors: this.errorsAt[i] ?? 0 });
     }
     return {
-      mode: config.mode, size: config.size, textId: config.textId,
+      mode: config.mode, size: zen ? this.correctWords : config.size, textId: config.textId,
       wpm, raw: rawOf(this.allKeys, ms), accuracy, consistency: consistencyOf(this.keysAt, ms),
       words: this.correctWords, cleanWords: this.cleanWords, bestChain: this.bestChain,
-      ink, chest: chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
-      missed: [...this.missed], ms, inkRaw: this.ink, seconds,
+      ink, chest: zen ? 0 : chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
+      missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.failed, seconds,
     };
   }
 }

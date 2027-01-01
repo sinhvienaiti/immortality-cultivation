@@ -20,14 +20,15 @@ export class MeaningRow {
     this.show(null, "");
   }
 
-  show(place: number | null, target: string): void {
+  /** `secret`: the word is the player's to find, so only its meaning is shown. */
+  show(place: number | null, target: string, secret = false): void {
     const span = place === null ? null : this.glosses.spans[place] ?? null;
     const entry = span === null ? undefined : this.glosses.entries.get(span.key);
     this.root.classList.toggle("sa-blank", entry === undefined);
     if (span === null || entry === undefined) return;
     for (let i = span.from; i <= span.to; i += 1) this.hinted.add(i);
-    setText(this.word, span.exact ? entry.en : bare(target) + " → " + entry.en);
+    setText(this.word, secret ? "?" : span.exact ? entry.en : bare(target) + " → " + entry.en);
     setText(this.vi, entry.vi);
-    setText(this.ipa, entry.ipa);
+    setText(this.ipa, secret ? "" : entry.ipa);
   }
 }

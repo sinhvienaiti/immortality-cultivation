@@ -1,6 +1,6 @@
 # Việc cần máy chính làm cho Scripture Ascent
 
-Ghi ngày 01/01/2027, cập nhật sau chặng 4. Nhánh `feat/scripture-ascent` không sửa tệp nào ngoài phạm vi; các mục dưới đây nằm ở tệp bị cấm.
+Ghi ngày 01/01/2027, cập nhật sau chặng 5. Nhánh `feat/scripture-ascent` không sửa tệp nào ngoài phạm vi; các mục dưới đây nằm ở tệp bị cấm.
 
 ## 1. Để chế độ vào được bản phát hành
 - `tools/vite-release.ts`: thêm `scripture: join(root, "scripture.html")` vào `rollupOptions.input` nếu muốn giữ trang riêng. Bản `pnpm build` hiện **không** có `scripture.html`; `pnpm dev` thì mở được ngay.
@@ -11,7 +11,7 @@ Ghi ngày 01/01/2027, cập nhật sau chặng 4. Nhánh `feat/scripture-ascent`
 - Mục Settings: `host.openSettings()` và `host.exit()` đã có nút trong bảng chọn (Esc).
 
 ## 3. Phông chữ
-Chế độ gọi `Be Vietnam Pro` (chữ gõ) và `Cormorant Garamond` (tên màn) nhưng không tự nạp, vì mục 2 chỉ cho import `src/kit` và `gameStorage`. Trong game thì dùng phông game đã nạp; ở `scripture.html` mở riêng thì rơi về Segoe UI và Georgia. Nếu muốn trang riêng giống game: cho phép `@fontsource/*` trong `tests/scripture/boundary.test.ts`.
+`scripture.html` tự nạp Be Vietnam Pro và Cormorant Garamond. Khi gắn vào game thì dùng phông game đã nạp; cần có đủ nét 400, 500, 600 của Be Vietnam Pro. Kiểu Typewriter dùng phông có sẵn trong máy (Cascadia Mono, Consolas, Menlo). Muốn giống Monkeytype hơn thì thêm một phông đơn cách có tiếng Việt qua `@fontsource`; nhánh này không được thêm thư viện.
 
 ## 4. Tranh (đang để nền màu phẳng)
 | Chỗ | Cần |
@@ -38,8 +38,16 @@ Vitest của repo dùng Unix socket đặt trong thư mục repo, nên không ch
 - **Trang Review:** từ sai tới hạn ngay; gõ sạch đúng hạn thì chờ 1, 3, 7, 16 ngày rồi ra khỏi danh sách. Mỗi từ xuất hiện hai lần, trang tối thiểu 20 từ. Thưởng +25 % khi cả trang là từ ôn, ít từ ôn thì giảm theo tỉ lệ.
 - **Sự kiện học:** mỗi từ có trong từ điển gửi một lần mỗi trang, tính lần gõ đầu; `hintUsed` là đúng khi nghĩa đang hiện. Dạng biến đổi ("helped") có hiện nghĩa của từ gốc nhưng không gửi. Chơi ngoài trang chủ thì chờ trong hàng đợi riêng `immortality-cultivation:scripture:learning-queue:v1`.
 
-## 8. Everyday chưa vào được
-Cả 178 bài Everyday (`games/monkeytype/adobe_commerce_lessons_1_180_package`) viết bằng **tiếng Việt**, nên phải chờ phần gõ Telex/VNI (P2, chặng 5). Khi làm cũng cần đưa kho bài vào `shared/typing-texts`, vì game không đọc được thư mục của Monkeytype.
+## 8. Everyday cần chép bài vào kho chung
+Chạy trong repo cha: `node scripts/scripture/everyday.mjs games/monkeytype/adobe_commerce_lessons_1_180_package/02_Typing_Files shared/typing-texts/everyday`. Không có thì nút Everyday không hiện.
 
 ## 9. Từ điển thiếu từ thường gặp
 Trong 300 bài, khoảng 46 % lượt từ không có đúng dạng trong `shared/vocabulary`. Nhiều nhất là từ chức năng (the, a, and, to, was, could, because, every) và dạng biến đổi (became, children, students). Dạng có quy tắc đã được suy về từ gốc; số còn lại để trống dòng nghĩa. Muốn hiện đủ thì bổ sung vào `shared/vocabulary`.
+
+## 10. Chặng 5: tự chọn, và chưa kiểm được
+- Zen chỉ đổ mực, không có rương. Trang hỏng (Expert, Master) giữ mực nhưng không vào lịch sử. Trang đặc biệt tới sau mỗi ba trang, tắt được.
+- Hiệu ứng chữ mặc định là Minimal: các kiểu khác che chữ khi gõ nhanh (chủ dự án chê rối ngày 01/01/2027).
+- Màu chữ ba mức: đã gõ, từ đang gõ (rõ nhất), từ sau. Nên ghi vào `docs/games/OWNER_TASTE.md`: khen Monkeytype thoáng, chê vòng hiệu ứng chồng lên chữ.
+- **Gõ tiếng Việt thật** chưa thử: xem `TIENG_VIET.md`. Máy này không có giọng đọc tiếng Việt.
+- **Khựng lúc đầu:** lần gõ đầu của một Chrome vừa mở có vài khung dài 50–300 ms, kể cả khi tắt hiệu ứng, chuyển động hay nền. Trang mở lại trong cùng Chrome thì không thấy nữa. Chưa rõ nguyên nhân; cần đo trên máy chính.
+- Nhân vật ra đòn theo phím: `NHAN_VAT_COMBO.md`.

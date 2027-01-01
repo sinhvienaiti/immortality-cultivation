@@ -20,6 +20,43 @@ export function axisTop(max: number): number {
   return step * 3;
 }
 
+const dayText = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** Speed of page after page of one kind; the pages themselves are in the table under it. */
+export function historyChart(runs: readonly { readonly at: number; readonly wpm: number; readonly accuracy: number }[]): HTMLElement {
+  const top = axisTop(Math.max(10, ...runs.map((run) => run.wpm)));
+  const last = Math.max(1, runs.length - 1);
+  const x = (i: number) => (runs.length === 1 ? W / 2 : PAD.left + 6 + (i / last) * (W - PAD.left - PAD.right - 12));
+  const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom);
+  const chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Words per minute of each page, oldest first" });
+  for (let n = 0; n <= 3; n += 1) {
+    const v = (top / 3) * n;
+    chart.append(svg("line", { class: "sa-grid", x1: PAD.left, x2: W - PAD.right, y1: y(v), y2: y(v) }), svg("text", { class: "sa-tick", x: PAD.left - 8, y: y(v) + 4, "text-anchor": "end" }, String(v)));
+  }
+  chart.append(svg("text", { class: "sa-tick", x: PAD.left, y: H - 6 }, dayText(runs[0]!.at)));
+  if (runs.length > 1) chart.append(svg("text", { class: "sa-tick", x: W - PAD.right, y: H - 6, "text-anchor": "end" }, dayText(runs.at(-1)!.at)));
+  chart.append(svg("path", { class: "sa-wpm", d: runs.map((run, i) => (i === 0 ? "M" : "L") + x(i).toFixed(1) + " " + y(run.wpm).toFixed(1)).join("") }));
+  // Past this many the marks would touch.
+  if (runs.length <= 60) runs.forEach((run, i) => chart.append(svg("circle", { class: "sa-dot", cx: x(i), cy: y(run.wpm), r: 4 })));
+  const mark = svg("circle", { class: "sa-dot sa-dot-on", r: 6, visibility: "hidden" });
+  chart.append(mark);
+  const tip = el("div", "sa-tip");
+  tip.hidden = true;
+  const plot = el("div", "sa-plot", chart as unknown as Node, tip);
+  plot.addEventListener("pointermove", (event) => {
+    const rect = plot.getBoundingClientRect();
+    const at = ((event.clientX - rect.left) / rect.width) * W;
+    const i = Math.min(runs.length - 1, Math.max(0, Math.round(((at - x(0)) / Math.max(1, x(last) - x(0))) * last)));
+    const run = runs[i]!;
+    for (const [key, value] of [["cx", x(i)], ["cy", y(run.wpm)], ["visibility", "visible"]] as const) mark.setAttribute(key, String(value));
+    tip.hidden = false;
+    tip.textContent = Math.round(run.wpm) + " WPM · " + Math.round(run.accuracy) + "% · " + dayText(run.at);
+    tip.style.left = Math.min(78, Math.max(22, (x(i) / W) * 100)) + "%";
+  });
+  plot.addEventListener("pointerleave", () => { tip.hidden = true; mark.setAttribute("visibility", "hidden"); });
+  return el("figure", "sa-chart", el("figcaption", "sa-legend", "Words per minute, page by page"), plot);
+}
+
 export function runChart(seconds: RunSummary["seconds"]): HTMLElement {
   const box = el("figure", "sa-chart");
   // Three-second means: single seconds of raw speed are mostly noise.

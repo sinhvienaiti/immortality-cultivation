@@ -11,3 +11,9 @@
 - Nghĩa Việt và phiên âm: `shared/vocabulary`, qua `src/kit/vocab`.
 - Tiếng phím: `src/kit/feedback/typing-fx/audio.ts`, bộ âm của Typing Feel. Không có âm tổng hợp nào trong repo.
 - Ghi nhớ học: `src/kit/learning`, `gameId` là `immortality-cultivation`.
+
+## Chặng 5
+- Đọc thêm để hiểu luật, chỉ các tệp chủ dự án tự viết: `learning/context-cloze.ts`, `learning/sentence-builder.ts` (phần đầu), `input/vietnamese-ime/*`, `input/ime-debug.ts` (phần đầu), `custom/en-vn-translation/{speech,text-reader,store,runtime-enhancements,index}.ts` (một phần), `custom/everyday-*.ts` và `custom/typing-text-library.ts` (phần đầu), `custom/typing-feel/{fx-layer.ts,kit/settings.ts,TypingFeelSettings.tsx}` (một phần), `docs/CUSTOM_VIETNAMESE_IME_ACCEPTANCE.md`, `docs/CUSTOM_TYPING_FEEL.md`, và hai tệp kiểm `input/vietnamese-ime/safe-mode.spec.ts`, `input/handlers/insert-text.spec.ts` (một phần).
+- Của Monkeytype gốc chỉ đọc **tên và mô tả** setting trong `config/metadata.tsx` và nhãn của `CustomTextModal.tsx`. Xem trang monkeytype.com và ảnh màn gõ chủ dự án gửi. Không chép code, CSS hay danh sách từ.
+- Hiệu ứng chữ: `src/kit/feedback/typing-fx`. Phông: `@fontsource` đã có trong repo.
+- Ý tưởng combo: unrealengine.com (phỏng vấn Hi-Fi Rush), gamedeveloper.com (Combat Canceled: God of War; phỏng vấn Silver Dollar Games), gamewith.net (Devil May Cry 5), tvtropes.org (Shadow Fight 2).

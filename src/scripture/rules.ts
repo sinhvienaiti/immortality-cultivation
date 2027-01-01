@@ -66,6 +66,15 @@ export const REPEAT = [1, 0.6, 0.3, 0.1] as const;
 
 /** Review pages: `bonus` ink when every word is due (less as fresh words fill the page); days a clean word waits, step by step. */
 export const REVIEW = { bonus: 0.25, words: 25, minWords: 20, days: [1, 3, 7, 16], keep: 300 } as const;
+/**
+ * Special pages: one after every `every` ordinary pages, in turn. A cloze page has about `clozeWords` words with
+ * `clozeShare` of them hidden (the lesson's own words first, then words of `longWord` letters or more).
+ */
+export const SPECIAL = { every: 3, clozeWords: 45, clozeShare: 0.14, longWord: 5, order: { min: 5, max: 10, sentences: 3 } } as const;
+/** Random words with numbers or punctuation: one number in `numberEvery` words, sentences of `sentence` words. */
+export const DRESS = { numberEvery: 9, sentence: [5, 11] } as const;
+/** Zen pays one ink a letter for each new word of at least this many letters. */
+export const ZEN_MIN_LETTERS = 2;
 /** The player's own text. */
 export const CUSTOM = { chars: 20_000, words: 2_000 } as const;
 

@@ -2,13 +2,14 @@
 export const URL_ = process.env.URL ?? "http://127.0.0.1:3018/scripture.html";
 export const OUT = process.env.OUT_DIR ?? "tmp/shots/scripture";
 
+/** Other characters get the code of "a character, no key": by their number, "." would be the Delete key. */
 export function hands(page) {
   const named = { Enter: "\r", Tab: undefined, Escape: undefined, Backspace: undefined };
   const keyCode = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowRight: 39, ArrowLeft: 37 };
   return {
     async press(key, modifiers = 0) {
       const text = key in named ? named[key] : key.length === 1 && modifiers === 0 ? key : undefined;
-      const base = { key, code: key, modifiers, windowsVirtualKeyCode: keyCode[key] ?? key.toUpperCase().charCodeAt(0) };
+      const base = { key, code: key, modifiers, windowsVirtualKeyCode: keyCode[key] ?? (/^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 231) };
       await page.send("Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", text, ...base });
       await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
     },
@@ -37,4 +38,12 @@ export function hands(page) {
       await page.sleep(300);
     },
   };
+}
+
+/** A page's answers, read from the line itself: on a special page the spoken text keeps the hidden words back. */
+export const LINE = "[...document.querySelectorAll('.sa-word')].map((w) => [...w.children].filter((c) => c.className !== 'sa-extra').map((c) => c.textContent).join('')).join(' ')";
+/** Names a check and keeps its result, for the scenario's report. */
+export function checks() {
+  const out = {};
+  return { out, check: (name, ok, detail) => { out[name] = (ok ? "ok" : "FAIL") + (detail === undefined ? "" : " " + JSON.stringify(detail)); } };
 }

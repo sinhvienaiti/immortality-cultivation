@@ -31,7 +31,7 @@ describe("scripture store", () => {
   it("repairs odd values and refuses other versions", () => {
     expect(upgrade({ v: 2 })).toBeNull();
     expect(upgrade([])).toBeNull();
-    const save = upgrade({ v: 1, options: { mode: "zen", time: 17, textSize: 500, wordLevel: -3 }, lifetime: 600, ink: "x", owned: ["nope", "ink-lapis"], worn: { ink: "ink-plum" }, runs: [{}, null], pending: [{ kind: "treasure", id: "nope" }] })!;
+    const save = upgrade({ v: 1, options: { mode: "haiku", stop: "never", read: 3, topic: "../x", rows: 2, blind: "yes", time: 17, textSize: 500, wordLevel: -3, practice: "guess", mistakes: 2, fix: "", theme: "neon", font: "comic", glide: 1, pace: "fast", effect: "boom", strength: "mega", readVolume: 7 }, lifetime: 600, ink: "x", owned: ["nope", "ink-lapis"], worn: { ink: "ink-plum" }, runs: [{}, null], pending: [{ kind: "treasure", id: "nope" }] })!;
     expect(save.options).toEqual(freshSave().options);
     expect(save.ink).toBe(0);
     expect(save.owned).toContain("ink-lapis");
