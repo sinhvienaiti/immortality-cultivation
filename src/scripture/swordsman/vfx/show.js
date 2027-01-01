@@ -80,6 +80,7 @@ export class Show {
     this.batch.wide=wide
     this.batch.hush=page?.9:0
     this.arc=page?.2:1
+    this.edge=left
     this.props.left=Math.max(800,left)
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
@@ -437,7 +438,7 @@ export class Show {
     const size=mix(74*(1-.14*sin),72,sip)
     // Lúc đánh hoặc ngã nó lùi về sau vai, không che người và quái.
     const back=this.aside??0, bob=7*Math.sin(t*.0031)
-    const x=mix(mix(-88+172*Math.cos(a),-262+14*Math.cos(a),back),64,sip), y=mix(mix(166+98*sin,214+12*sin,back)+bob,158,sip)
+    const x=mix(mix(-88+172*Math.cos(a),Math.max(-262,55-(this.edge??800))+14*Math.cos(a),back),64,sip), y=mix(mix(166+98*sin,176+12*sin,back)+bob,158,sip)
     this.jar={x,y,h:size/(1-r.lip),rot:mix(.13*Math.sin(t*.0017),2.1,sip)}
     this.ahead=sip>.02 || (sin<0 && back<.3)
     mouthX=x-Math.sin(this.jar.rot)*size*.5
