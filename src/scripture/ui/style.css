@@ -114,6 +114,15 @@
 .sa-key { display: inline-flex; align-items: center; gap: 5px; }
 .sa-key span { margin-left: 4px; }
 .sa-key kbd { font: 500 .88em/1.5 var(--body); padding: .08em .6em; border: 1px solid var(--rule); border-radius: 6px; background: var(--lift); color: var(--ink); }
+/* On a phone the chips wrap under the name, so they never push the line off the page. */
+@media (width < 820px) {
+  .sa-write { grid-template-columns: minmax(0, 1fr); }
+  .sa-top { grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .sa-quick { grid-row: 2; grid-column: 1 / -1; grid-template-columns: 1fr; }
+  .sa-quick > div { flex-wrap: wrap; justify-content: center; }
+  .sa-quick > div:nth-child(n) { grid-column: 1; justify-self: center; margin-left: 0; }
+  .sa-keys { display: none; }
+}
 .sa-message { min-height: 2.2em; text-align: center; color: var(--ink-2); }
 
 /* One quiet row: a number and its unit, starting where the text starts. */

@@ -137,6 +137,14 @@ function lift({pixels}){
   }
 }
 
+// Đoạn dây thẳng trong hình dây leo, xếp nối nhau để treo các cành.
+function rope(vine){
+  const [x,y,w,h]=[.26,.15,.121,.245].map((v,i)=>Math.round(v*(i%2?vine.h:vine.w)))
+  const pixels=Buffer.alloc(w*h*4)
+  for(let v=0;v<h;v++) vine.pixels.copy(pixels,v*w*4,((y+v)*vine.w+x)*4,((y+v)*vine.w+x+w)*4)
+  return {name:"rope",w,h,foot:1,pixels}
+}
+
 export function packWorld(dir,map){
   const base=read(new URL("vfx.png",dest))
   const props=[], scenery=[], absent=[]
@@ -152,6 +160,8 @@ export function packWorld(dir,map){
     }catch(e){throw Error(file+": "+e.message)}
   }
   const preview=!scenery.length
+  const vine=props.find(p=>p.name==="vine2")
+  if(vine) props.push(rope(vine))
   // Vẫn nhận PNG rời, ưu tiên các tờ tranh mới.
   scenery.push(mistTile(base,map.cells.dust))
   const weather=["sky","moon","beast","flash"]

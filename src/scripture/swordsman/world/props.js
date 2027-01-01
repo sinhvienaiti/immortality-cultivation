@@ -4,6 +4,8 @@ import { defaultTarget } from "../vfx/target.js"
 const lowKinds=["grass","bush","fern","mushroom"]
 const highKinds=["branch","vine","crow"]
 const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:118,spirit:150,root:150}
+// Chỗ buộc dây trên từng cành, tính từ góc trên bên trái của tranh.
+const knots={vine:[.64,.13],vine2:[.3,.04]}
 const limitRate=v=>Math.max(.75,Math.min(1.25,v))
 
 // Tích phân smoothstep theo quãng đường, không tăng vận tốc theo từng khung.
@@ -27,6 +29,7 @@ export class Props {
     this.target=target
     this.seed=seed
     this.items=[]
+    this.ropes=[] // dây còn lại sau khi cành bị chém
     this.serial=0
     this.next=0
     this.preview=415
@@ -38,13 +41,16 @@ export class Props {
   make(kind,lane,big,x,y,distance){
     const lamp=kind==="lantern", spec=lamp && (big?this.target?.large:this.target?.small)
     const id=spec?spec.cell:kind
-    const r=(!spec && this.serial%2 && this.cells[id+"2"]) || this.cells[id]
+    let r=(!spec && this.serial%2 && this.cells[id+"2"]) || this.cells[id]
     if(!r) return
     const w=(spec?spec.width:(propWidths[kind]||90)*(big?1.52:1))*
       (big?1+.032*Math.min(9,this.length-1):1)
-    const h=w*r.h/r.w
+    const h=w*r.h/r.w, knot=this.cells.rope && knots[r===this.cells[kind+"2"]?kind+"2":kind]
+    // Cành vẽ rủ xuống được lật lại, mọc từ đất như cây con.
+    const rooted=kind==="branch"
+    if(rooted) r={...r,y:r.y+r.h-1,h:2-r.h}
     const p={kind,lane,big,r,w,h,spec,start:x,origin:distance,rate:1,goal:1,ramp:1,
-      y:lamp?Math.max(y,h/2+2):lane==="high"?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed}
+      y:lamp?Math.max(y,h/2+2):lane==="high" && !rooted?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed,knot}
     this.items.push(p)
     return p
   }
@@ -109,6 +115,10 @@ export class Props {
     const index=this.items.indexOf(p)
     if(index<0) return
     this.items.splice(index,1)
+    if(p.knot){
+      this.ropes.push({...p,start:offset(p,distance),origin:distance,rate:1,goal:1,cut:time})
+      if(this.ropes.length>8) this.ropes.shift()
+    }
     return this.pose(p,distance,time)
   }
   travel(distance){
@@ -138,11 +148,25 @@ export class Props {
       }
     }
   }
+  hang(show,p,distance){
+    const r=this.cells.rope, w=p.big?17:12, h=w*r.h/r.w
+    const age=(show.now-p.cut)*.001
+    const swing=p.cut===undefined?0:.16*Math.sin(age*11)*Math.exp(-age*2.2)
+    const x=offset(p,distance)+(p.knot[0]-.5)*p.w, from=p.y+(.5-p.knot[1])*p.h
+    // Vòm lá che phần trên; gần vùng chữ dây tự mờ hết.
+    const top=400, n=Math.ceil((top-from)/h)
+    for(let i=0;i<n;i++){
+      const y=from+(i+.5)*h, fade=Math.min(1,Math.max(0,(top-20-y)/130))*(p.cut===undefined?1:Math.max(0,1-age/.45))
+      if(fade) show.batch.quad(r,x+Math.sin(swing)*(top-y),y,w,i%2?-h:h,-swing,9,fade)
+    }
+  }
   draw(show,distance){
+    for(const p of this.ropes) this.hang(show,p,distance)
     for(const p of this.items){
       this.pose(p,distance,show.now)
       const alpha=p.preview ? .48*Math.min(1,Math.max(0,(p.x-70)/255)) : 1
       if(!alpha) continue
+      if(p.knot) this.hang(show,p,distance)
       if(p.spec) show.drawTarget(p.cx,p.cy,p.big,show.now*.004+p.phase,alpha,p.w,p.rot)
       else show.batch.quad(p.r,p.cx,p.cy,p.w,p.h,p.rot,9,1)
     }
