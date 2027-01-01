@@ -92,7 +92,12 @@ async function toggle(hand, page, name = "Swordsman") {
 }
 
 // The canvas has transparent headroom. Only the part inside the clip can cover text.
-function watchLayout() {
+async function watchLayout() {
+  // Let the stage entrance finish without waiting for animations on its children.
+  const stage = document.querySelector(".sa-stage");
+  const entrance = document.getAnimations().filter(a => a.effect?.target === stage);
+  await Promise.allSettled(entrance.map(a => a.finished));
+
   const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
   const positions = () => [".sa-lines", ".sa-meaning", ".sa-word"].flatMap(selector => {
     const r = rect(selector);

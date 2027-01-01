@@ -1,15 +1,19 @@
 # Ghép kiếm khách vào màn gõ · 01/01/2027
 
-Làn 2 · Phiếu `gpt-6.3-astra` high.
+Làn 2 · Vòng 3 · Phiếu `gpt-6.3-astra` high.
 
-- `src/scripture/ui/companion.ts` tải riêng mã kiếm khách và hai tệp atlas. Mất WebGL hoặc tải hỏng thì gỡ canvas. Khi ẩn tab hay mở bảng, vòng vẽ dừng. Giảm chuyển động chỉ hiện hình tĩnh.
-- `ui/page.ts` gom sự kiện theo phím, bỏ qua lần sửa và chỉ ra một đòn khi bộ gõ chốt chữ. Blind giấu đòn báo sai. `ui/style.css` giữ vị trí chữ cố định khi bật tắt, giới hạn hình dưới dòng nghĩa và nhường chỗ cho Keyboard.
-- `ui/settings.ts` và `store.ts` thêm Swordsman trong Screen, mặc định bật cả với bản lưu cũ. Hai đường dẫn cần đẩy lên kho media ở mục 11 của `CAN_MAY_CHINH.md`.
+## Kết quả trên máy chính
 
-## Đã kiểm
+Người điều phối xác nhận kiếm khách hiện đúng, `tsc` không báo lỗi và các bài kiểm thử của làn 2 đều đạt. Kịch bản Chrome `companion.mjs` đạt **17/18** trước vòng sửa này. Gõ sai khiến kiếm khách choáng, nghỉ 7 giây thì vào thiền. Blind giấu lỗi đúng cách. Khi giảm chuyển động, kiếm khách hiện tĩnh và chỉ vẽ một lần.
 
-Node chạy động cơ thật với kiếm khách giả, kiểm phím, bộ gõ mô phỏng, chuyển nền, dừng, dọn và bản lưu. Đã kiểm đường dẫn với hai tệp thật, mô phỏng lỗi tải, giải mã và mất WebGL. Đã chạy thử luồng lệnh Chrome với trình duyệt giả.
+## Sửa phép đo
 
-## Cần máy chính
+Chỉ `day-1440x900` trượt. Kịch bản lấy mốc khi hiệu ứng vào trang trong `page.ts` còn dịch cả vùng gõ 5 px trong 190 ms, nên tính nhầm phần dịch này vào `shift`.
 
-Chưa chạy Vitest (`tests/scripture/companion.test.ts`, `store.test.ts`), tsc hoặc Chrome trong hộp cát. Chạy `node src/kit/tools/cdp-run.mjs scripts/scripture/companion.mjs` để lấy sáu ảnh và số đo 80/130 WPM. Cần xem cả hai nền, nhất là đòn nhảy ở 1280 × 720, và thử bộ gõ tiếng Việt thật. Trên Windows đang giảm chuyển động, chọn **Look → Motion → Full** để xem đòn.
+Trong `scripts/scripture/companion.mjs`, `watchLayout` giờ chờ các hiệu ứng trên chính `.sa-stage` kết thúc rồi mới ghi vị trí chữ. Giữ nguyên ngưỡng `shift < 0,5 px` và mã trò chơi.
+
+Node kiểm tra cú pháp đạt. Khi mô phỏng hiệu ứng chạy xong, bị hủy hoặc không chạy, cả ba trường hợp đều phát hiện chữ dịch thêm 1 px sau khi lấy mốc.
+
+## Xác nhận
+
+Người điều phối đã chạy lại trong Chrome sau khi sửa: **18/18 đạt**, chữ dịch 0 px ở cả sáu cảnh, trung vị khung hình 4,2 ms khi có và không có kiếm khách. Chưa thử bộ gõ tiếng Việt thật.
