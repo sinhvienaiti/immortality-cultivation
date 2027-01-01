@@ -50,7 +50,7 @@ export default async function (page) {
   await page.sleep(100);
   await page.shot(OUT + "/mistakes.png");
   check("letters never move", at === (await page.eval(places)));
-  const gap = "(() => { const c = document.querySelector('.sa-caret').getBoundingClientRect(); const w = [...document.querySelectorAll('.sa-word')][2].children[2].getBoundingClientRect(); return [c.left + 1 - w.left, c.top - w.top].map(Math.round); })()";
+  const gap = "(() => { const c = document.querySelector('.sa-caret').getBoundingClientRect(); const word = [...document.querySelectorAll('.sa-word')][2]; const w = word.children[1].getBoundingClientRect(); return [c.left + 1 - w.right, c.top - w.top].map(Math.round); })()";
   const off = await page.eval(gap);
   check("caret stands before the next letter", Math.abs(off[0]) <= 2 && Math.abs(off[1]) < 30, off);
   await hand.press("Backspace", 2);

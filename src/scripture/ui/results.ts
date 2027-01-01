@@ -6,7 +6,7 @@ import { el } from "./dom";
 
 const one = (value: number) => (Math.round(value * 10) / 10).toString();
 
-export function resultsView(run: RunSummary, news: RunNews, slots: { title: string; reward: HTMLElement; actions: HTMLElement; rest: HTMLElement | null }): HTMLElement {
+export function resultsView(run: RunSummary, news: RunNews, slots: { title: string; reward: HTMLElement; actions: HTMLElement; rest: HTMLElement | null; meaningOf(word: string): string | null }): HTMLElement {
   const big = (label: string, value: string, note: string) => el("div", "sa-big", el("span", "sa-label", label), el("strong", "", value), el("span", "sa-note", note));
   const small = (label: string, value: string) => el("div", "", el("dt", "", label), el("dd", "", value));
   const own = news.usual === null ? "your first page of this kind" : news.newBest ? "a new best" : "your best " + Math.round(news.best) + " · usual " + Math.round(news.usual);
@@ -21,7 +21,12 @@ export function resultsView(run: RunSummary, news: RunNews, slots: { title: stri
     slots.reward,
     slots.actions,
     slots.rest,
+    run.missed.length === 0 ? null : el("p", "sa-missed", el("span", "sa-label", "Look again at "), ...run.missed.slice(0, 14).flatMap((word, i) => {
+      const vi = slots.meaningOf(word);
+      const gloss = el("span", "sa-note", " " + (vi ?? ""));
+      gloss.lang = "vi";
+      return [i === 0 ? "" : " · ", el("strong", "", word), ...(vi === null ? [] : [gloss])];
+    })),
     runChart(run.seconds),
-    run.missed.length === 0 ? null : el("p", "sa-missed", el("span", "sa-label", "Look again at "), run.missed.slice(0, 14).join(", ")),
   );
 }

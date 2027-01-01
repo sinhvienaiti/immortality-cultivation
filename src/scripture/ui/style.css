@@ -46,6 +46,11 @@
 .sa-caret { position: absolute; left: -1px; top: 0; width: 3px; height: 1.9em; transition: transform 70ms linear; will-change: transform; z-index: 1; }
 .sa-caret::before { content: ""; position: absolute; left: 0; top: .32em; width: 3px; height: 1.26em; border-radius: 2px; background: var(--caret); }
 .sa-still, .sa-still * { transition: none !important; }
+/* One row, always there, so a meaning coming or going moves nothing. */
+.sa-meaning { position: relative; z-index: 1; height: 1.6em; margin-top: .5em !important; font-size: max(1.15em, calc(var(--line-size) * .58)); line-height: 1.6; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.sa-meaning strong { margin-right: .7em; font-weight: 600; color: var(--ink); }
+.sa-ipa { margin-left: .9em; font-size: .85em; }
+.sa-blank { visibility: hidden; }
 .sa-veil { position: absolute; inset: -12px; display: grid; place-items: center; background: rgb(240 245 254 / .72); backdrop-filter: blur(5px); cursor: pointer; }
 .sa-veil p { font: 600 1.5em var(--head); }
 .sa-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -55,7 +60,7 @@
 .sa-keys { margin-left: auto; color: var(--ink-2); }
 .sa button { font: 600 1em var(--body); color: var(--ink); background: rgb(255 255 255 / .6); border: 1px solid var(--rule); border-radius: 6px; padding: .55em 1.1em; cursor: pointer; }
 .sa button:hover { background: #fff; }
-.sa :is(button, input, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.sa :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sa button.sa-main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .sa button.sa-main:hover { background: #33488f; }
 .sa button.sa-quiet-button { background: none; border-color: transparent; text-decoration: underline; text-underline-offset: .2em; font-weight: 400; }
@@ -167,6 +172,10 @@
 .sa-choice input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sa-level { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .sa-level input { width: 5em; font: inherit; color: inherit; padding: .3em .5em; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+.sa-level select { font: inherit; color: inherit; padding: .3em .5em; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+.sa-own { display: grid; gap: 6px; margin: 8px 0; }
+.sa-own > span:first-child { color: var(--ink-2); }
+.sa-own textarea { width: 100%; font: inherit; color: inherit; line-height: 1.5; padding: .6em .8em; border: 1px solid var(--rule); border-radius: 6px; background: #fff; resize: vertical; }
 .sa-quiet { color: var(--ink-2); }
 .sa-settings .sa-actions { margin-top: 20px; }
 

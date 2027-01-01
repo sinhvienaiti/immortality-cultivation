@@ -11,7 +11,7 @@ export const ACCURACIES = [80, 90, 96, 99] as const;
 const POOL = toWords(FALLBACK_TEXT).map((word) => word.toLowerCase().replace(/[^a-z]/g, "")).filter((word) => word.length > 1);
 
 export const config = (seed: number, seconds: number, usual: number | null): EngineConfig => ({
-  seed, mode: "time", size: seconds, textId: null, usual, more: 1, repeat: 1,
+  seed, mode: "time", size: seconds, textId: null, usual, more: 1, repeat: 1, bonus: 1,
   words: randomWords(POOL, seconds * 6, new RngStream(seed)),
 });
 

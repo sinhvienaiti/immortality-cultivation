@@ -9,6 +9,7 @@ import type { ScriptureMode, ScriptureResult } from "../contract";
 import { GOLDEN, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SURGE } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
+import { bare } from "./texts";
 
 export interface EngineConfig {
   readonly seed: number;
@@ -23,6 +24,8 @@ export interface EngineConfig {
   readonly more: number;
   /** Same-day repeat multiplier. */
   readonly repeat: number;
+  /** Review multiplier; 1 on every other page. */
+  readonly bonus: number;
 }
 
 export type EngineInput =
@@ -56,8 +59,6 @@ export type EngineEvent =
   | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number }
   | { readonly type: "surge"; readonly phase: "start" | "end" }
   | { readonly type: "end"; readonly summary: RunSummary };
-
-const bare = (word: string): string => word.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
 
 export class Engine {
   readonly words: WordState[];
@@ -307,7 +308,7 @@ export class Engine {
     this.goodTimes = [];
     const wpm = wpmOf(this.goodChars, ms);
     const accuracy = this.accuracy;
-    const ink = settleInk(this.ink, { accuracy, wpm, more: config.more, repeat: config.repeat });
+    const ink = settleInk(this.ink, { accuracy, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus });
     const seconds: RunSummary["seconds"][number][] = [];
     let sum = 0;
     for (let i = 0; i < Math.ceil(ms / 1000); i += 1) {

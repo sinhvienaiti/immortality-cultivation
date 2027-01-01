@@ -15,8 +15,9 @@ describe("scripture reward tables", () => {
   });
   it("settles on accuracy", () => {
     expect([100, 98, 97.9, 95, 90, 85, 70, 69.9, 0].map(settleX)).toEqual([1.5, 1.5, 1.2, 1.2, 1, 0.6, 0.25, 0, 0]);
-    expect(settleInk(100, { accuracy: 98, wpm: 60, more: 1.2, repeat: 0.6 })).toBe(108);
-    expect(settleInk(100, { accuracy: 100, wpm: 251, more: 1, repeat: 1 })).toBe(0);
+    expect(settleInk(100, { accuracy: 98, wpm: 60, more: 1.2, repeat: 0.6, bonus: 1 })).toBe(108);
+    expect(settleInk(100, { accuracy: 90, wpm: 60, more: 1, repeat: 1, bonus: 1.25 })).toBe(125);
+    expect(settleInk(100, { accuracy: 100, wpm: 251, more: 1, repeat: 1, bonus: 1 })).toBe(0);
   });
   it("word ink is letters × flow × pace × boosts", () => {
     expect(wordInk(6, 15, 1.15, 1)).toBe(10);

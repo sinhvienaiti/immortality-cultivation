@@ -5,7 +5,7 @@ import { config as runConfig } from "../../scripts/scripture/measure";
 import { typeRun } from "../../scripts/scripture/typist";
 
 const make = (words: string, over: Partial<EngineConfig> = {}) =>
-  new Engine({ seed: 1, mode: "words", size: words.split(" ").length, textId: null, usual: null, more: 1, repeat: 1, words: words.split(" "), ...over });
+  new Engine({ seed: 1, mode: "words", size: words.split(" ").length, textId: null, usual: null, more: 1, repeat: 1, bonus: 1, words: words.split(" "), ...over });
 
 /** Types text at 100 ms a key; "<" is Backspace, "#" deletes the word. */
 function hands(engine: Engine, start = 0) {

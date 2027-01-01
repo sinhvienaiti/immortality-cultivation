@@ -39,6 +39,16 @@ export function randomWords(pool: readonly string[], count: number, rng: RngStre
   return out.slice(0, count);
 }
 
+/** A word as the dictionary and the review list know it: lower case, no punctuation around it. */
+export const bare = (word: string): string => word.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+
+/** The same words always give the same id, so the same-day repeat rule also holds for the player's own text. */
+export function textIdOf(words: readonly string[]): string {
+  let hash = 0x811c9dc5;
+  for (const c of words.join(" ")) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193);
+  return "custom-" + (hash >>> 0).toString(36);
+}
+
 /** Plain keyboard characters only, single spaces: everything left can be typed on a US layout. */
 export function toWords(text: string): string[] {
   return text

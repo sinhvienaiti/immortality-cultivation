@@ -100,6 +100,18 @@ export class LineView {
     return { x: box.left + EDGE + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + (this.rowOf[word]! - this.top + 0.5) * this.rowHeight };
   }
 
+  /** The word under a point of the page, or null between rows and past the ends. */
+  at(x: number, y: number): number | null {
+    const box = this.root.getBoundingClientRect();
+    const row = y < box.top || y >= box.bottom ? undefined : this.rows[Math.floor((y - box.top) / this.rowHeight) + this.top];
+    const px = x - box.left - EDGE;
+    for (let i = row?.first ?? 0; i <= (row?.last ?? -1); i += 1) {
+      const view = this.views.get(i);
+      if (view !== undefined && px >= view.x[0]! && px < view.x[view.x.length - 1]!) return i;
+    }
+    return null;
+  }
+
   private place(): void {
     const engine = this.engine!;
     const index = Math.min(engine.index, engine.words.length - 1);

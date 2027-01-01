@@ -2,15 +2,20 @@
 import { gameStorage } from "../app/storage";
 import type { ScriptureResult } from "./contract";
 import { BASE_LOOKS, lookOf, PAGES, type LookKind } from "./data/treasures";
-import { HISTORY_RUNS, MORE, SIZES, USUAL_RUNS } from "./rules";
+import { CUSTOM, HISTORY_RUNS, MORE, SIZES, USUAL_RUNS } from "./rules";
 import { moreX, pagesOpen, repeatX, type ChestOption } from "./sim/reward";
+import { noteOutcomes, reviewable, type ReviewDeck } from "./sim/review";
 import { median } from "./sim/score";
 import { EMPTY_BAG, type BagState } from "./sim/texts";
 
 export const KEY = "immortality-cultivation:scripture:v1";
 export const BACKUP = KEY + ":bak";
 
-export type PlayMode = "time" | "words" | "passage";
+export const PLAY_MODES = ["time", "words", "passage", "custom", "review"] as const;
+export type PlayMode = (typeof PLAY_MODES)[number];
+export const MEANINGS = ["always", "hold", "off"] as const;
+export type Meaning = (typeof MEANINGS)[number];
+export const VOLUMES = [25, 50, 75, 100] as const;
 export type Motion = "system" | "full" | "reduce";
 export const TEXT_SIZES = [100, 115, 130, 150] as const;
 
@@ -22,6 +27,11 @@ export interface Options {
   passageLevel: number;
   textSize: number;
   motion: Motion;
+  /** The Vietnamese meaning under the line. */
+  meaning: Meaning;
+  /** A keyboard sound id, "off", or null for the catalogue's own default. */
+  sound: string | null;
+  volume: number;
 }
 export interface RunRow { id: string; at: number; kind: string; wpm: number; accuracy: number; ink: number }
 export interface Save {
@@ -38,6 +48,9 @@ export interface Save {
   more: { count: number; last: number };
   repeats: { day: string; played: Record<string, number> };
   bags: Record<string, BagState>;
+  /** The player's own text, as written. */
+  text: string;
+  review: ReviewDeck;
   /** A chest shown but not chosen from yet. */
   pending: ChestOption[] | null;
 }
@@ -48,11 +61,11 @@ const disk: Store = { getItem: (key) => gameStorage.getItem?.(key) ?? null, setI
 export function freshSave(): Save {
   return {
     v: 1,
-    options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system" },
+    options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75 },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
     worn: { ink: "ink-jade", caret: "caret-needle", aura: "aura-moon", title: "title-novice" },
-    more: { count: 0, last: 0 }, repeats: { day: "", played: {} }, bags: {}, pending: null,
+    more: { count: 0, last: 0 }, repeats: { day: "", played: {} }, bags: {}, text: "", review: {}, pending: null,
   };
 }
 
@@ -76,18 +89,23 @@ export function upgrade(value: unknown): Save | null {
     const id = value.worn[kind];
     if (typeof id === "string" && owned.has(id) && lookOf(id)?.kind === kind) worn[kind] = id;
   }
+  const text = typeof value.text === "string" ? value.text.slice(0, CUSTOM.chars) : "";
+  const mode = pick(options.mode, PLAY_MODES, base.options.mode);
   const more = isObject(value.more) ? value.more : {};
   const repeats = isObject(value.repeats) ? value.repeats : {};
   return {
     v: 1,
     options: {
-      mode: pick(options.mode, ["time", "words", "passage"] as const, base.options.mode),
+      mode: mode === "custom" && text.trim() === "" ? base.options.mode : mode,
       time: pick<number>(options.time, SIZES.time, base.options.time),
       words: pick<number>(options.words, SIZES.words, base.options.words),
       wordLevel: level(options.wordLevel, 100, base.options.wordLevel),
       passageLevel: level(options.passageLevel, 20, base.options.passageLevel),
       textSize: pick<number>(options.textSize, TEXT_SIZES, 100),
       motion: pick(options.motion, ["system", "full", "reduce"] as const, "system"),
+      meaning: pick(options.meaning, MEANINGS, "always"),
+      sound: typeof options.sound === "string" ? options.sound : null,
+      volume: pick<number>(options.volume, VOLUMES, base.options.volume),
     },
     runs: (Array.isArray(value.runs) ? value.runs : []).filter((row): row is RunRow =>
       isObject(row) && typeof row.id === "string" && typeof row.kind === "string" && [row.at, row.wpm, row.accuracy, row.ink].every((n) => typeof n === "number" && Number.isFinite(n))).slice(-HISTORY_RUNS),
@@ -100,6 +118,9 @@ export function upgrade(value: unknown): Save | null {
     repeats: { day: typeof repeats.day === "string" ? repeats.day : "", played: counts(repeats.played) },
     bags: isObject(value.bags) ? Object.fromEntries(Object.entries(value.bags).flatMap(([key, bag]) =>
       isObject(bag) && Array.isArray(bag.left) ? [[key, { left: bag.left.filter((id): id is string => typeof id === "string"), last: typeof bag.last === "string" ? bag.last : null } satisfies BagState]] : [])) : {},
+    text,
+    review: isObject(value.review) ? Object.fromEntries(Object.entries(value.review).flatMap(([word, card]) =>
+      isObject(card) && reviewable(word) ? [[word, { step: Math.floor(count(card.step)), due: count(card.due), wrong: count(card.wrong, 1) }]] : [])) : {},
     pending: Array.isArray(value.pending) ? value.pending.filter((o): o is ChestOption =>
       isObject(o) && ((o.kind === "treasure" && typeof o.id === "string" && lookOf(o.id) !== undefined) || (o.kind === "fragment" && count(o.words) > 0))) : null,
   };
@@ -121,7 +142,7 @@ export function writeSave(save: Save, store: Store = disk): void {
 // ── Rules over the save ─────────────────────────────────────────────────────
 
 /** Runs compare only with runs of the same kind. */
-export const kindOf = (mode: string, size: number): string => (mode === "passage" ? "passage" : mode + ":" + size);
+export const kindOf = (mode: string, size: number): string => (mode === "time" || mode === "words" ? mode + ":" + size : mode);
 export const usualWpm = (save: Save, kind: string): number | null => median(save.runs.filter((run) => run.kind === kind).slice(-USUAL_RUNS).map((run) => run.wpm));
 
 export function dayOf(now: number): string {
@@ -158,6 +179,11 @@ export function recordRun(save: Save, result: ScriptureResult, rate: number): Ru
     save.repeats.played[result.textId] = (save.repeats.played[result.textId] ?? 0) + 1;
   }
   return { newBest: newBest && before !== undefined, best: save.best[kind] ?? result.wpm, usual, pages: pagesFrom(save, pagesBefore) };
+}
+
+/** Slipped words come back; clean ones wait longer. */
+export function noteWords(save: Save, typed: ReadonlyMap<string, boolean>, now: number): void {
+  save.review = noteOutcomes(save.review, typed, now);
 }
 
 const pagesFrom = (save: Save, before: number): number[] => Array.from({ length: pagesOpen(save.lifetime) - before }, (_, i) => before + i);

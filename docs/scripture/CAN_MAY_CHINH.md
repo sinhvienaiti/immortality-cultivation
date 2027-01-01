@@ -1,6 +1,6 @@
 # Việc cần máy chính làm cho Scripture Ascent
 
-Ghi ngày 01/01/2027, sau chặng 3. Nhánh `feat/scripture-ascent` không sửa tệp nào ngoài phạm vi; các mục dưới đây nằm ở tệp bị cấm.
+Ghi ngày 01/01/2027, cập nhật sau chặng 4. Nhánh `feat/scripture-ascent` không sửa tệp nào ngoài phạm vi; các mục dưới đây nằm ở tệp bị cấm.
 
 ## 1. Để chế độ vào được bản phát hành
 - `tools/vite-release.ts`: thêm `scripture: join(root, "scripture.html")` vào `rollupOptions.input` nếu muốn giữ trang riêng. Bản `pnpm build` hiện **không** có `scripture.html`; `pnpm dev` thì mở được ngay.
@@ -21,8 +21,10 @@ Chế độ gọi `Be Vietnam Pro` (chữ gõ) và `Cormorant Garamond` (tên m�
 | Bốn rương (Wooden, Jade, Silver, Golden) | hiện chỉ có tên |
 | Tám Trang Kinh | hiện chỉ có tên |
 
-## 5. Âm thanh (chưa có tiếng nào)
-Repo cấm tổng hợp tiếng, và tiếng phím thuộc chặng 4. Cần tệp thu thật cho: từ xong (cao dần theo bậc chuỗi 0–5), từ vàng, mở Surge, mở rương, và các lớp nhạc theo bậc chuỗi. Chỗ nghe: sự kiện `word`, `chain`, `golden`, `surge`, `end` của `src/scripture/sim/engine.ts`.
+## 5. Âm thanh
+**Tiếng phím** đã nối vào Typing Feel qua kit, nhưng chỉ kêu khi bản chạy có `VITE_TYPING_FEEL_ORIGIN` (ví dụ `https://feel.typing-game.local`) và máy chủ đó có đủ tệp OGG. Cần đặt biến này trong lệnh `dev:tutien:app` và `build:tutien` của `package.json` ở repo cha. Không có thì trang im lặng và mục Key sound không hiện. Ở máy Dell chỉ có danh mục, chưa có OGG, nên mới thử bằng âm giả; **chưa ai nghe bộ âm thật trong chế độ này**.
+
+**Tiếng thưởng** chưa có; repo cấm tổng hợp tiếng. Cần tệp thu thật cho: từ xong (cao dần theo bậc chuỗi 0–5), từ vàng, mở Surge, mở rương, và các lớp nhạc theo bậc chuỗi. Chỗ nghe: sự kiện `word`, `chain`, `golden`, `surge`, `end` của `src/scripture/sim/engine.ts`.
 
 ## 6. Hướng dẫn chạy trên Windows + WSL
 Vitest của repo dùng Unix socket đặt trong thư mục repo, nên không chạy được trên `/mnt/d` (`Operation not supported`). Phải chạy từ bản sao nằm trong ổ của WSL. Sửa tận gốc: đặt socket vào thư mục tạm của hệ thống trong `scripts/checks/watch.ts`.
@@ -33,3 +35,11 @@ Vitest của repo dùng Unix socket đặt trong thư mục repo, nên không ch
 - **Dấu cách** tính là một phím: đúng khi từ đã đủ chữ, sai khi bấm sớm.
 - **Mục tiêu gần nhất** là Trang Kinh khi còn từ 60 từ trở xuống, còn lại là bậc chuỗi kế tiếp.
 - Từ trọn đời chỉ tính lượt có Linh Mặc; bài lặp trong ngày tính theo cùng hệ số.
+- **Trang Review:** từ sai tới hạn ngay; gõ sạch đúng hạn thì chờ 1, 3, 7, 16 ngày rồi ra khỏi danh sách. Mỗi từ xuất hiện hai lần, trang tối thiểu 20 từ. Thưởng +25 % khi cả trang là từ ôn, ít từ ôn thì giảm theo tỉ lệ.
+- **Sự kiện học:** mỗi từ có trong từ điển gửi một lần mỗi trang, tính lần gõ đầu; `hintUsed` là đúng khi nghĩa đang hiện. Dạng biến đổi ("helped") có hiện nghĩa của từ gốc nhưng không gửi. Chơi ngoài trang chủ thì chờ trong hàng đợi riêng `immortality-cultivation:scripture:learning-queue:v1`.
+
+## 8. Everyday chưa vào được
+Cả 178 bài Everyday (`games/monkeytype/adobe_commerce_lessons_1_180_package`) viết bằng **tiếng Việt**, nên phải chờ phần gõ Telex/VNI (P2, chặng 5). Khi làm cũng cần đưa kho bài vào `shared/typing-texts`, vì game không đọc được thư mục của Monkeytype.
+
+## 9. Từ điển thiếu từ thường gặp
+Trong 300 bài, khoảng 46 % lượt từ không có đúng dạng trong `shared/vocabulary`. Nhiều nhất là từ chức năng (the, a, and, to, was, could, because, every) và dạng biến đổi (became, children, students). Dạng có quy tắc đã được suy về từ gốc; số còn lại để trống dòng nghĩa. Muốn hiện đủ thì bổ sung vào `shared/vocabulary`.

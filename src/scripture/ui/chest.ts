@@ -11,9 +11,9 @@ const KINDS: Record<LookKind, string> = { ink: "Ink colour", caret: "Caret", aur
 export const optionName = (option: ChestOption): string => (option.kind === "treasure" ? lookOf(option.id)!.name : "Scroll fragment");
 
 /** How the ink was settled, in the order it was multiplied. */
-export function inkLine(run: RunSummary, more: number, repeat: number): HTMLElement {
+export function inkLine(run: RunSummary, more: number, repeat: number, bonus: number): HTMLElement {
   const part = (label: string, x: number) => (x === 1 ? "" : "  × " + String(Math.round(x * 100) / 100) + " " + label);
-  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", settleX(run.accuracy)) + part("pages in a row", more) + part("text seen today", repeat)));
+  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", settleX(run.accuracy)) + part("pages in a row", more) + part("text seen today", repeat) + part("review", bonus)));
 }
 
 /** Why there is no chest, or null. */

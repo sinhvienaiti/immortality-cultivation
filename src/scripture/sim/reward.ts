@@ -31,9 +31,9 @@ export function wordInk(letters: number, chain: number, pace: number, boost: num
   return Math.round(letters * flowX(chain) * pace * boost);
 }
 
-export function settleInk(ink: number, run: { accuracy: number; wpm: number; more: number; repeat: number }): number {
+export function settleInk(ink: number, run: { accuracy: number; wpm: number; more: number; repeat: number; bonus: number }): number {
   if (run.wpm > MAX_REWARD_WPM) return 0;
-  return Math.round(ink * settleX(run.accuracy) * run.more * run.repeat);
+  return Math.round(ink * settleX(run.accuracy) * run.more * run.repeat * run.bonus);
 }
 
 export function chestTier(ink: number, run: { words: number; wpm: number; usual: number | null; ms: number }): ChestTier {

@@ -64,6 +64,11 @@ export const MORE = { step: 0.1, max: 0.5, restMs: 10 * 60_000 } as const;
 /** The same passage on the same day: 1st, 2nd, 3rd, then the last value. */
 export const REPEAT = [1, 0.6, 0.3, 0.1] as const;
 
+/** Review pages: `bonus` ink when every word is due (less as fresh words fill the page); days a clean word waits, step by step. */
+export const REVIEW = { bonus: 0.25, words: 25, minWords: 20, days: [1, 3, 7, 16], keep: 300 } as const;
+/** The player's own text. */
+export const CUSTOM = { chars: 20_000, words: 2_000 } as const;
+
 export const IDLE_MS = 5_000;
 export const MAX_REWARD_WPM = 250;
 /** Extra letters kept on a word; further ones only count as wrong keys. */
