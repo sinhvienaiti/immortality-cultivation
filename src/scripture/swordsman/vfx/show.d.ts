@@ -1,3 +1,4 @@
+import type { Target } from "./target.js"
 import type { Blow, Effects } from "../frames.js"
 import type { Point } from "../motion.js"
 
@@ -5,6 +6,8 @@ export interface VfxMap {
   width: number
   height: number
   cells: Record<string,{x:number; y:number; w:number; h:number; lip?:number; center?:number}>
+  target?: Target | null
+  starts?: { move:string; tip:Point; grip:Point; next:Point; track?:number[] }[]
   missing: string[]
 }
 export declare class Show implements Effects {

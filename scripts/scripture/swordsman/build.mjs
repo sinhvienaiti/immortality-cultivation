@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { root } from "./atlas.mjs";
 
 const source = name => readFileSync(new URL(name,import.meta.url),"utf8");
@@ -9,8 +9,10 @@ const theme=css.slice(0,css.indexOf(".sa[data-font")).concat(
 const modules=["motion.js","frames.js","stage.js"].map(file=>
   source("../../../src/scripture/swordsman/"+file).replace(/^import .*;\r?$/gm,"").replace(/^export /gm,"")).join("\n");
 const assets=new URL("../../../public/assets/scripture/swordsman/",import.meta.url);
-const atlas=JSON.parse(readFileSync(new URL("frames.json",assets)));
-const images=atlas.pages.map(({file})=>readFileSync(new URL(file,assets)).toString("base64"));
+const manifest=new URL("frames.json",assets);
+const atlas=existsSync(manifest) ? JSON.parse(readFileSync(manifest)) : null;
+const images=atlas?.pages.every(({file})=>existsSync(new URL(file,assets)))
+  ? atlas.pages.map(({file})=>readFileSync(new URL(file,assets)).toString("base64")) : [];
 const html=source("lab.html")
   .replace("/* THEME */",()=>theme)
   .replace("/* MODULES */",()=>modules)

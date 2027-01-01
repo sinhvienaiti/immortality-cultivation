@@ -178,7 +178,11 @@ async function reactions(page, hand, check) {
 
   const blind = await stroke(page, hand, "x", true);
   await capture(page, `${OUT}/companion-blind.png`);
-  check("Blind strikes instead of stunning", !!blind && blind === hit && blind !== miss);
+  // Sparks differ from run to run, so compare how much of the picture changed.
+  const apart = (a, b) => [...(a ?? "")].reduce((n, c, i) => n + (c !== b?.[i]), 0);
+  const near = apart(blind, hit);
+  const far = apart(blind, miss);
+  check("Blind strikes instead of stunning", !!blind && near * 4 < far, { near, far });
 
   await open(page, { motion: "reduce" });
   const ready = await waitFor(page, visible);
@@ -250,5 +254,18 @@ export default async function (page) {
   check("short screen", await waitFor(page, absent));
   await page.viewport(1440, 900);
   await reactions(page, hand, check);
+  const mock = await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `const originalFetch = window.fetch.bind(window);
+      window.fetch = (url, ...args) => {
+        if (!String(url).endsWith("/swordsman/frames.json")) return originalFetch(url, ...args);
+        window.atlasMissing = true;
+        return Promise.resolve(new Response(null, {status: 404}));
+      };`,
+  });
+  await open(page, {});
+  await page.send("Page.removeScriptToEvaluateOnNewDocument", mock);
+  const missing = await waitFor(page, "!!window.atlasMissing && " + absent);
+  await hand.press(text[0]);
+  check("typing survives missing frames.json", missing && await waitFor(page, "!!document.querySelector('.sa-word:first-child .sa-ok')"));
   return out;
 }

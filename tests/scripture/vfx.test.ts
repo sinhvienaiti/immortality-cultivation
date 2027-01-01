@@ -1,7 +1,23 @@
 import { expect, it } from "vitest"
 // @ts-ignore The same ES module runs standalone in Node.
-import { check } from "../../scripts/scripture/swordsman/vfx/check.mjs"
+import { check, checkArt, geometry, hasArt, host, pressure } from "../../scripts/scripture/swordsman/vfx/check.mjs"
 
-it("keeps the sword, lanterns and fire deterministic at three frame rates", () => {
+it("keeps the blade, targets and fire deterministic at three frame rates", () => {
   expect(check()).toHaveLength(12)
+})
+it("keeps a single flame per hit without a target, including finishers", () => {
+  expect(check(null)).toHaveLength(12)
+})
+it("leaves queue space at 130 WPM even with one-letter words", () => {
+  expect(pressure()).toBeLessThan(32)
+  for (const hz of [30, 60, 240]) expect(pressure(35 + 1000 / hz)).toBeLessThan(32)
+})
+it.skipIf(!hasArt("vfx"))("draws with the packed VFX map", checkArt)
+it.skipIf(!hasArt("frames"))("follows the packed actor's contact timing", host)
+it.skipIf(!hasArt("frames") || !hasArt("vfx"))("locks all seven tips to drawn poses and holds smooth arcs at impact", () => {
+  const rows=geometry()
+  expect(rows).toHaveLength(7)
+  expect(rows.map(({name}: {name:string})=>name).sort()).toEqual(["chem-cheo","dam","hat","ket","nhay","thap","xoay"])
+  expect(rows.sort((a:{length:number},b:{length:number})=>b.length-a.length)[0].name).toBe("nhay")
+  expect(rows.sort((a:{width:number},b:{width:number})=>b.width-a.width)[0].name).toBe("ket")
 })

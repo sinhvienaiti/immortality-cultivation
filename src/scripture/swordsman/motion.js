@@ -17,11 +17,12 @@ export class Motion {
     this.mode = "rest";
   }
 
-  choose(previous) {
+  choose(previous, wordEnd) {
     const others = this.moves.filter(name => name!==previous);
     let preferred = others.filter(name => name!=="ket");
     if (low.includes(previous) && preferred.includes("hat")) return "hat";
-    if (previous==="hat") {
+    // At a word boundary a fresh opening can also thrust, spin or jump.
+    if (previous==="hat" && !wordEnd) {
       const high = preferred.filter(name => name==="chem-cheo" || name==="thap");
       if (high.length) preferred = high;
     }
@@ -42,13 +43,15 @@ export class Motion {
     this.age = 0;
     this.mode = "fight";
     this.move = name;
-    this.next = this.choose(name);
+    this.next = this.choose(name,big);
     this.left = Math.max(0,this.left-1);
-    this.contact = Math.min(16,this.gap*.24);
+    this.contact = name==="nhay" ? 26 : Math.min(16,this.gap*.24);
     this.follow = this.contact + this.gap*.43;
-    this.recover = this.follow + this.gap*.16;
-    this.ready = this.recover + this.gap*.11;
-    this.bridge = this.ready + (this.gap>=130 ? this.gap*.105 : 0);
+    // Give both drawings time to settle even after a fast burst. A new
+    // key always interrupts these tails, so no catch-up queue is needed.
+    this.recover = this.follow + Math.max(54,this.gap*.25);
+    this.ready = this.recover + Math.max(68,this.gap*.32);
+    this.bridge = this.ready + 58;
   }
 
   miss() {
@@ -70,8 +73,16 @@ export class Motion {
       if (t<this.follow) return this.move+(this.move==="nhay" ? 5 : 4);
       if (t<this.recover) return this.move+(this.move==="nhay" ? 6 : 5);
       if (t<this.ready) return this.move+6;
-      if (t<this.bridge && this.plan()===this.move) return this.plan()+1;
-      return this.plan()+2;
+      // A low backswing ends over the rear foot. Use the extra drawing
+      // when the next guard would flip the blade across the whole body.
+      const next=this.plan();
+      if (t<this.bridge) {
+        if (this.move==="ket" && next==="chem-cheo") return "ket1";
+        if (next===this.move || this.move==="ket" ||
+            (next==="ket" && this.move!=="hat") ||
+            (this.move==="thap" && next==="hat")) return next+1;
+      }
+      return next+2;
     }
     if (this.mode==="sit" && this.atlas.moves.includes("thien"))
       return "thien"+Math.min(4,1+Math.floor((t-5600)/125));
@@ -84,26 +95,34 @@ export class Motion {
   transform(id, time=this.age, impact=false) {
     const c=this.atlas.cells[id];
     const air=c.air, [px,py]=air ? c.hip : c.foot;
-    let lean=0, stretch=0, x=-112, y=0;
+    let stretch=.006*Math.sin(this.clock*Math.PI/1450);
+    let lean=.008*Math.sin(this.clock*Math.PI/1800), x=-112, y=0;
     if (impact) {
       stretch=.035;
       lean=.042;
-    } else if (this.mode==="fight" && time<this.ready) {
+    } else if (this.mode==="fight" && time<this.ready+65) {
       const launch=1-ease(time/this.contact);
-      const hit=1-ease((time-this.contact)/(this.ready-this.contact));
-      stretch=.035*hit-.058*launch;
-      lean=.042*hit-.068*launch;
+      const hit=1-ease((time-this.contact)/(this.recover-this.contact));
+      const recoil=ease((time-this.follow)/(this.recover-this.follow)) *
+        (1-ease((time-this.recover)/(this.ready+65-this.recover)));
+      const settle=ease((time-this.ready)/65);
+      stretch=stretch*settle+.035*hit-.058*launch-.018*recoil;
+      lean=lean*settle+.042*hit-.068*launch-.044*recoil;
     } else if (this.mode==="dizzy") {
       const d=Math.max(0,time-115);
       lean=-.065*Math.sin(d/45)*Math.exp(-d/250);
-    } else {
-      stretch=.006*Math.sin(this.clock*Math.PI/1450);
-      lean=.008*Math.sin(this.clock*Math.PI/1800);
+    }
+    // The crossed feet meet under the hips rather than at the rear heel.
+    // The seat breathes in one drawing: blending two shows a double hat.
+    if (id==="thien4" || id==="thien5") {
+      x=-71;
+      stretch=-.013*(1-Math.cos((time-5975)*Math.PI/1450))/2;
+      lean=0;
     }
     if (air) {
       const u=clamp(time/this.contact);
       x=-62+30*u;
-      y=80+74*4*u*(1-u);
+      y=105+58*4*u*(1-u);
     }
     const sx=.54*(1+stretch), sy=.54*(1-stretch);
     return {id, point:([u,v])=>[x+(u-px)*sx+(py-v)*lean*.54,y+(py-v)*sy]};

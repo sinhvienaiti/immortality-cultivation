@@ -9,6 +9,9 @@
 - Chuỗi (flow) đổi lửa: ×1,0 cam son; từ ×1,5 vàng kim, lõi trắng; từ ×2,4 ngọc lam rực. Đổi dần 400 ms.
 - Bình đầy theo phần lượt đã xong, không thêm số, không đổi luật thưởng. Chữ vẫn là thứ rõ nhất màn hình.
 
+## Tách rời, để đổi được
+Chủ dự án, 01/01/2027 tối: các dạng chém là việc chính, vật chém sẽ chọn sau. Năm phần độc lập: **người** (tờ sáu thế, không vẽ vật gì), **vệt chém** (mã và nét cọ), **vật chém** (một tờ tranh và `vfx/target.js`), **lửa**, **bình**. Chúng chỉ gặp nhau ở điểm chạm. Đổi vật chém không vẽ lại người. Đèn lồng là vật tạm.
+
 ## Học từ game khác
 | Nguồn | Lấy |
 |---|---|

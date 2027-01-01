@@ -2,6 +2,9 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { root, read, save } from "../atlas.mjs"
 
+import { defaultTarget } from "../../../../src/scripture/swordsman/vfx/target.js"
+import { Motion } from "../../../../src/scripture/swordsman/motion.js"
+
 export const dest=new URL("../../../../public/assets/scripture/swordsman/",import.meta.url)
 const source=name=>new URL(name,root)
 const limit=x=>Math.min(1,Math.max(0,x))
@@ -52,6 +55,34 @@ function bands(img,byY,from,to){
   }
   return groups.filter(([l,r])=>r-l>=8)
 }
+// Làn A có thể bắt đầu path ở thế 3. Chỉ bổ sung thế 2 khi khớp
+// mũi kiếm đầu tiên, để không nối nhầm một đường mới hay đường đã đủ.
+function starts(){
+  const file=new URL("frames.json",dest)
+  if(!existsSync(file)) return []
+  const atlas=JSON.parse(readFileSync(file,"utf8")), motion=new Motion(atlas)
+  return motion.moves.map(move=>{
+    motion.next=move
+    motion.key(false)
+    const id=move+2, cell=atlas.cells[id]
+    const {point}=motion.transform(id,motion.ready)
+    const next=motion.transform(move+3,0).point(atlas.cells[move+3].tip)
+    // path nội suy giữa các hình, còn người giữ nguyên hình tới lần đổi
+    // thế. Đo từng hình riêng để không nội suy qua bước nhảy của mũi kiếm.
+    const track=[]
+    const cuts=move==="nhay"?[0,.48,1]:[0,1]
+    for(let i=1;i<cuts.length;i++){
+      motion.age=cuts[i-1]*motion.contact
+      const frame=motion.pose(), blade=atlas.cells[frame]
+      for(let j=0;j<=4;j++){
+        const u=cuts[i-1]+(cuts[i]-cuts[i-1])*j/4
+        const pose=motion.transform(frame,u*motion.contact)
+        track.push(u,...[...pose.point(blade.tip),...pose.point(blade.grip)].map(x=>+x.toFixed(3)))
+      }
+    }
+    return {move,tip:point(cell.tip),grip:point(cell.grip),next,track}
+  })
+}
 export function pack(preview=false){
   const tiles=new Map(), missing=[],sources={}
   function add(name,img,box,scale=1,meta={}){
@@ -72,16 +103,16 @@ export function pack(preview=false){
   }
   const old=read(source("manh/atlas.png"))
   const marks=JSON.parse(readFileSync(source("manh/atlas.json"),"utf8")).cells
-  for(const [name,original] of Object.entries({ink:"ink",wind:"fine",silk:"ink",spark:"fine",paper:"paper",dust:"dust"})){
+  for(const [name,original] of Object.entries({ink:"ink",wind:"fine",silk:"ink",spark:"fine",[defaultTarget.chips[0]]:"paper",dust:"dust"})){
     const {x,y,w,h}=marks[original]
     add(name,old,[x,y,x+w,y+h])
   }
-  for(const name of ["co","den","lua","binh"]){
+  for(const name of ["co",defaultTarget.sheet,"lua","binh"]){
     let path="vat/"+name+".png"
     if(!existsSync(source(path))){
       missing.push(name)
       if(!preview) continue
-      path="vat/thu-"+name+"-"+(name==="den"?2:1)+".png"
+      path="vat/thu-"+name+"-"+(name===defaultTarget.sheet?defaultTarget.preview:1)+".png"
       if(!existsSync(source(path))) continue
     }
     const img=key(read(source(path))),{w,h}=img
@@ -98,8 +129,8 @@ export function pack(preview=false){
       if(parts.length!==10) console.warn("Brush items",parts)
       for(const [i,[l,r]] of parts.entries()) if(ids[i]) add(ids[i],img,bounds(img,l,y,r,h),2)
     }
-    if(name==="den"){
-      for(const [j,id] of ["lamp","big"].entries())
+    if(name===defaultTarget.sheet){
+      for(const [j,id] of [defaultTarget.small.cell,defaultTarget.large.cell].entries())
         add(id,img,bounds(img,0,j*h/2,w/3|0,(j+1)*h/2),2)
     }
     if(name==="lua"){
@@ -128,7 +159,7 @@ export function pack(preview=false){
     const {x,y,w,h}=cells[name]
     for(let j=0;j<h;j++) pixels.set(tile.subarray(j*w*4,(j+1)*w*4),((y+j)*width+x)*4)
   }
-  const map={width,height,cells,missing,sources}
+  const map={width,height,cells,missing,sources,starts:starts()}
   mkdirSync(dest,{recursive:true})
   save(new URL("vfx.png",dest),width,height,pixels)
   writeFileSync(new URL("vfx.json",dest),JSON.stringify(map,null,2)+"\n")

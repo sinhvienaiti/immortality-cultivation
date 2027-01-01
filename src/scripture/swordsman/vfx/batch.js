@@ -20,6 +20,8 @@ uniform sampler2D atlas;
 uniform vec2 invSize;
 uniform vec4 layers,brush,frames[8];
 uniform vec3 scene;
+uniform vec2 material;
+uniform vec4 centers;
 #define clock scene.x
 #define flow scene.y
 #define night scene.z
@@ -64,29 +66,36 @@ void main(){
   vec4 c=tex(box,uv);
   if(k<1.5){
     // Lớp mực, lửa và lưỡi cắt cùng dùng một miền quét.
-    float age=b, thrust=d;
-    float taper=mix(.025+.975*pow(sat(x*1.36),.73),1.,thrust);
-    float v=mix(y,abs(2.*y-1.),thrust)/taper;
-    float u=x-clock*2.65;
-    float n=turbulence(vec2(u,v));
-    float dry=grain(vec2(u*1.37,.12+.69*v+.1*n));
-    float fibres=grain(vec2(u*.77+.08*n,.21+.57*v));
-    float loss=smoothstep(38.,260.,age);
-    float depth=.64+.16*n+.21*dry+.11*fibres-.095*loss;
-    float burn=.42*smoothstep(.925,1.,x)*smoothstep(0.,70.,age)+loss*(1.52-.42*x)+.48*v-.13*n-.11*dry;
-    float fade=smoothstep(0.,.11,x)*(1.-smoothstep(.82,1.,burn))*(1.-smoothstep(192.,260.,age));
-    float ink=layers.x*(1.-smoothstep(depth,depth+.08,v));
-    float fire=layers.y*(1.-smoothstep(depth-.18,depth-.09,v));
-    float blade=layers.z*(1.-smoothstep(.023,.079,v))*(1.-smoothstep(28.,60.,age));
-    float hot=.57-.55*v+.27*dry+.16*fibres+.21*n-.68*loss;
-    col=mix(vec3(.085,.046,.062),ramp(min(.87,hot)),fire);
-    col=mix(col,vec3(1.,1.,.985),blade);
-    a*=fade*max(max(ink,fire),blade)*mix(smoothstep(-.01,.035,v),1.,thrust);
+    float v=mix(y,abs(2.*y-1.),d);
+    float cool=smoothstep(60.,145.,b);
+    float loss=smoothstep(90.,220.,b);
+    // Đầu đậm của cọ 1 nằm bên trái tờ tranh. Đọc ngược để lưỡi
+    // lửa vuốt về phía sau, chỉ cho vân trong lòng trượt theo thời gian.
+    float u=.015+.68*(1.-x);
+    float n=turbulence(vec2(u*.52+b*.0016,v*.46));
+    vec4 paint=tex(brush,vec2(u,.04+v*.93+.024*n));
+    float streak=grain(vec2(u+.0024*b,.09+.78*v+.034*n));
+    float flames=paint.a*(.75+.25*paint.r);
+    float depth=.39+.27*x+.10*n+.14*streak;
+    float core=1.-smoothstep(depth-.085,depth,v);
+    float outer=max(core,flames);
+    float ink=layers.x*outer*(1.-cool);
+    float fire=layers.y*max(core,flames*.96);
+    float heat=.43+.34*paint.r*paint.a+.17*streak+.17*(1.-v)+.047*n;
+    float erosion=loss*1.54+.22*v+.12*n-.28*x-.12*streak;
+    float fade=smoothstep(0.,.17,x)*(1.-smoothstep(.40,.76,erosion));
+    float blade=layers.z*(1.-smoothstep(.121,.172,v))*(1.-smoothstep(36.,60.,b));
+    col=mix(ramp(.13),ramp(clamp(heat-.16*cool,.35,.91)),fire);
+    // Viền son ôm mép trắng để nét vẫn đọc được trên nền sáng.
+    float outline=(1.-smoothstep(.018,.047,v))*(1.-night)*layers.y*(1.-d);
+    col=mix(mix(col,vec3(1.),blade),ramp(.36),outline);
+    a*=fade*max(max(ink,fire),blade)*(1.-smoothstep(82.,155.,b));
   }else if(k<2.5){
-    float f=1.-smoothstep(90.,260.,b);
-    float w=grain(vec2(x*1.3-clock*1.8+d,.45));
-    a*=tex(box,vec2(1.-x,y)).a*f*smoothstep(.01,.28,x)*(1.-smoothstep(.89,1.,x))*(.50+.42*w);
-    col=ramp(.45+.37*w+.08*sin(d+clock*15.)-.28*(1.-f));
+    float smoke=smoothstep(85.,185.,b);
+    float w=grain(vec2(x*1.3-b*.002+d,.45));
+    float f=1.-smoothstep(98.,220.,b);
+    a*=tex(box,vec2(1.-x,y)).a*f*smoothstep(0.,.12,x)*(1.-smoothstep(.85,1.,x))*(.62+.36*w);
+    col=mix(ramp(.52+.30*w+.08*sin(d+clock*15.)),vec3(.29,.22,.27),smoke);
   }else if(k<3.5){
     // Ánh hắt, không cộng sáng vào nền.
     float r=length(uv*2.-1.);
@@ -94,19 +103,19 @@ void main(){
     a*=halo*halo*mix(.78,1.,night);
     col=ramp(b);
   }else if(k<4.5){
-    // Lồng đèn. Mặt cắt nằm trong hệ tọa độ tờ giấy trước khi văng.
+    // Giữ mặt cắt trong hệ tọa độ của vật trước khi văng.
     vec2 p=(uv-.5)*vec2(1.,-d);
     float s=dot(p,vec2(-sin(b),cos(b)));
-    float edge=abs(s);
+    vec2 center=(k>4.1?centers.zw:centers.xy)*vec2(1.,d);
     float j=turbulence(uv+clock*.07);
-    float glow=sat(1.-length(p*vec2(2.,1.9))+.12*j+.065*sin(clock*17.));
-    float paper=smoothstep(.09,.6,c.r);
-    col=mix(c.rrr,ramp(.28+.61*glow),paper*(.38+.62*glow));
+    float glow=sat(1.-length((p-center)*vec2(2.,1.9))+.12*j+.065*sin(clock*17.));
+    float surface=smoothstep(.09,.6,c.r);
+    col=mix(c.rrr,ramp(material.x+.61*glow),surface*(.38+.62*glow));
     if(abs(arg.y)>1.){
       float age=abs(arg.y)-2.;
       float cut=s*sign(arg.y)-age*age*1.3+.043*j*age;
       a=(1.-smoothstep(.58,1.,age))*smoothstep(-.011,.007,cut);
-      col=mix(col,ramp(1.-.5*age),1.-smoothstep(.012,.07+.05*age,abs(cut)));
+      col=mix(col,ramp(material.y-.5*age),1.-smoothstep(.012,.07+.05*age,abs(cut)));
     }
     a*=c.a;
   }else if(k<5.5){
@@ -122,10 +131,13 @@ void main(){
     float liquid=smoothstep(line-.008,line+.01,y)*smoothstep(0.,.045,b);
     float wave=1.-smoothstep(.004,.035,abs(y-line));
     float rim=smoothstep(.78,.98,c.r);
-    vec2 q=vec2(x*9.,y*11.+clock*.77);
-    vec2 cell=floor(q);
-    vec2 jitter=fract(sin(mat2(1.8,8.9,4.1,2.7)*cell)*352.7);
-    float motes=(1.-smoothstep(.012,.11,length(fract(q)-.18-.64*jitter)))*jitter.y;
+    float lane=floor(9.*x);
+    float drift=fract(sin(27.7*lane)*434.12);
+    vec2 q=vec2(x*9.,y*8.+clock*(.36+.68*drift)+drift*7.);
+    vec2 jitter=fract(sin(mat2(1.8,8.9,4.1,2.7)*floor(q))*352.7);
+    vec2 pos=fract(q)-.21-.58*jitter;
+    pos.x+=.072*sin(clock*2.+q.y+lane);
+    float motes=(1.-smoothstep(.012,.055+.085*jitter.x,length(pos)))*smoothstep(.38,.96,jitter.y);
     float shine=rim*pow(max(0.,cos(13.*(p+.24+.032*sin(y*15.)))),22.);
     vec3 glass=mix(c.rrr,vec3(.69,.75,.82)+.27*shine,rim);
     vec3 lava=ramp(.49+.22*sin(y*4.)+.21*wave+.14*b+.36*motes+.07*sin(clock*3.));
@@ -147,7 +159,7 @@ void main(){
 
 // Một lượt vẽ cho mỗi phía của nhân vật.
 export class Batch {
-  constructor(gl,picture,map) {
+  constructor(gl,picture,map,target) {
     this.cells=map.cells
     this.data=new Float32Array(12*16384)
     this.indices=new Uint16Array(6*8192)
@@ -169,6 +181,11 @@ export class Batch {
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
     gl.useProgram(p)
     this.attrs=["pt","rect","info"].map(name=>gl.getAttribLocation(p,name))
+    if(target){
+      gl.uniform2f(gl.getUniformLocation(p,"material"),target.tint,target.edge)
+      gl.uniform4f(gl.getUniformLocation(p,"centers"),target.small.fireX,target.small.fireY,
+        target.large.fireX,target.large.fireY)
+    }
     this.scene=gl.getUniformLocation(p,"scene")
     this.layers=gl.getUniformLocation(p,"layers")
     gl.uniform2f(gl.getUniformLocation(p,"invSize"),1/map.width,1/map.height)

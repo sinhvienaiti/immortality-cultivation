@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Spirit lanterns · Sword lab</title>
+<title>Sword lab</title>
 <style>
 body{margin:0;background:#f2f6ff;color:#252438;font:15px system-ui}
 body.dark{background:#171b33;color:#fff2dc}
@@ -12,7 +12,8 @@ button:hover{background:#a43929}input{accent-color:#b93714}
 canvas{width:100%;height:auto;display:block} output{color:#df603a}
 </style>
 <nav>
-<strong>Spirit lanterns</strong>
+<label>Target <select id="target"><option value="on"></option><option value="off">None</option></select></label>
+<label>Move <select id="move"><option value="">Combo</option></select></label>
 <button id="hit">Strike</button><button id="fin">Finisher</button>
 <select id="rate"><option value="0">Manual</option><option>45 WPM</option><option>80 WPM</option><option>130 WPM</option></select>
 <select id="power"><option value="1">Vermilion</option><option value="2">Gold</option><option value="3">Jade</option></select>
@@ -28,54 +29,52 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
 /* CODE */
 ;(async()=>{
   const $=id=>document.getElementById(id)
-  const cv=document.querySelector("canvas"), gl=cv.getContext("webgl",{antialias:true})
-  const map=/* MAP */, art=new Image(),hero=new Image()
-  art.src="data:image/png;base64,/* VFX */"
-  hero.src="data:image/png;base64,/* HERO */"
-  await Promise.all([art.decode(),hero.decode()])
-  const show=new Show(gl,art,map)
-  const c=document.createElement("canvas")
-  c.width=1536;c.height=1024
-  const ctx=c.getContext("2d")
-  ctx.drawImage(hero,0,0)
-  const data=ctx.getImageData(0,0,c.width,c.height),p=data.data
-  const bg=p[1]-p[0],foot=[],tiles=[]
-  for(let i=0;i<p.length;i+=4){
-    const a=sat(1-(p[i+1]-p[i])/bg)
-    p[i]=p[i+1]=p[i+2]=a>.06?p[i]/a:0
-    p[i+3]=a<.06?0:a>.94?255:255*a
+  const {Frames,stage}=(()=>{
+    /* ACTOR */
+    return {Frames,stage}
+  })()
+  const cv=document.querySelector("canvas")
+  const map=/* MAP */, frames=/* FRAMES */, pages=/* PAGES */
+  function picture(data){
+    const img=new Image()
+    img.hidden=true
+    img.src="data:image/png;base64,"+data
+    document.body.append(img)
+    return img
   }
-  ctx.putImageData(data,0,0)
-  for(let i=0;i<6;i++){
-    const x=i%3*512,y=Math.floor(i/3)*512
-    tiles.push({x,y,w:512,h:512})
-    let low=0,sx=0,n=0
-    for(let j=511;j>0&&!low;j--)for(let k=0;k<230;k++)if(p[((y+j)*1536+x+k)*4+3]>128){low=j;break}
-    for(let j=low-14;j<=low;j++)for(let k=0;k<230;k++)if(p[((y+j)*1536+x+k)*4+3]>128){sx+=k;n++}
-    foot.push([sx/n,low])
+  const art=picture("/* VFX */"), images=pages.map(picture)
+  await Promise.all([art,...images].map(i=>new Promise((resolve,reject)=>{
+    if(i.complete && i.naturalWidth) resolve()
+    else { i.onload=resolve; i.onerror=()=>reject(Error("Image load failed")) }
+  })))
+  const {gl,paint}=stage(cv,images)
+  const moves={ "chem-cheo":"Downward", hat:"Rising", xoay:"Spin", thap:"Low", dam:"Thrust", nhay:"Jump", ket:"Final" }
+  let actor,show,paused=false,remaining=0,keys=0,mask=1023
+  $("target").options[0].textContent=defaultTarget.label
+  function restart(){
+    show?.dispose()
+    actor=new Frames(frames)
+    show=new Show(gl,art,{...map,target:$("target").value==="off"?null:defaultTarget})
+    show.mask=mask
+    actor.attach(show)
+    actor.word(5)
+    keys=remaining=0
+    plan()
   }
-  const actor=new Batch(gl,c,{width:c.width,height:c.height,cells:{ink:tiles[0]}})
-  const scale=.54, X=x=>-112+(x-110)*scale,Y=y=>(498-y)*scale
-  let gap=150,age=1e6,hold=0,paused=false,remaining=0,keys=0
-  // go-thu-lien.html, cung qua ba mũi kiếm trên ảnh đã neo bàn chân.
-  function attack(big){
-    const k=Math.min(1,gap/150),path=[]
-    for(let i=0;i<=64;i++){
-      const f=i/64,deg=f<=.5?mix(124,-4.5,2*f):mix(-4.5,-28,2*f-1)
-      const a=deg*Math.PI/180
-      const point=r=>[X(180+r*Math.cos(a)),Y(316-r*Math.sin(a))]
-      path.push({t:k*(f<=.5?44*f:22+80*(f-.5)),tip:point(344),grip:point(187)})
-    }
-    return {gap,path,contact:22*k,hit:path[32].tip,angle:-94.5,big}
+  function plan(){
+    if($("move").value) actor.m.next=$("move").value
+    actor.aim()
   }
-  const target=attack(false).hit
-  show.aim(target,false,5)
+  restart()
+  for(const name of actor.m.moves) $("move").add(new Option(moves[name]||name,name))
+  $("target").onchange=restart
+  $("move").onchange=plan
   function key(big){
-    gap=parseInt($("rate").value)?12000/parseInt($("rate").value):150
-    age=hold=0
-    show.strike(attack(big))
-    keys++
-    show.aim(target,keys%5===4,5-keys%5)
+    plan()
+    actor.key(big)
+    actor.advance(0)
+    actor.word(5-++keys%5)
+    plan()
   }
   $("hit").onclick=()=>key(false)
   $("fin").onclick=()=>key(true)
@@ -83,34 +82,59 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
   $("night").onchange=()=>document.body.classList.toggle("dark",$("night").checked)
   $("pause").onclick=()=>{paused=!paused;$("pause").textContent=paused?"Resume":"Pause"}
   $("next").onclick=()=>{if(!paused)$("pause").click();advance(16)}
-  addEventListener("keydown",e=>{if(e.key.length===1&&!e.repeat){e.preventDefault();key(e.shiftKey)}})
-  ;["Ink","Flame","Edge","Wind","Sparks","Lanterns","Flight","Vessel","Light","Gather"].forEach((s,i)=>{
+  addEventListener("keydown",e=>{if(e.key.length===1&&!e.repeat&&e.target===document.body){e.preventDefault();key(e.shiftKey)}})
+  ;["Ink","Flame","Edge","Wind","Sparks","Target","Flight","Vessel","Light","Gather"].forEach((s,i)=>{
     const label=document.createElement("label"),box=document.createElement("input")
-    box.type="checkbox";box.checked=true;box.onchange=()=>show.mask^=1<<i
+    box.type="checkbox";box.checked=true;box.onchange=()=>show.mask=mask^=1<<i
     label.append(box,s);$("toggles").append(label)
   })
-  function advance(dt){
-    const held=Math.min(dt,hold)
-    hold-=held;age+=dt-held
-    show.step(dt-held)
-    hold+=show.hold
+  function advance(dt){actor.advance(dt)}
+  function render(){paint(actor,$("night").checked)}
+  window.lab={get show(){return show},key,advance,render}
+  // Dải đối chiếu trong bộ nhớ, không ghi khung rời.
+  if(location.hash.startsWith("#sheet")){
+    const strip=document.createElement("canvas"),ctx=strip.getContext("2d")
+    const stress=location.hash.includes("combo")
+    const names=stress?["",""]:actor.m.moves.filter(name=>name!=="thien")
+    const w=400,h=340
+    strip.width=4*w;strip.height=names.length*h
+    cv.style.width="2400px"
+    for(const [row,name] of names.entries()){
+      $("move").value=name
+      $("target").value=location.hash.includes("none")?"off":"on"
+      restart()
+      actor.energy(.6,Number($("power").value))
+      advance(500)
+      const gap=stress?12000/130:150
+      if(stress) for(let j=0;j<14;j++){
+        key(j%5===4)
+        advance(16);advance(gap-16)
+      }
+      actor.m.previous=actor.m.clock-gap
+      key(stress || name==="ket")
+      let last=0
+      const times=location.hash.includes("late")?[0,16,55,105]:[12,32,78,137]
+      for(const [col,time] of (stress?[16,60,90,140]:times).entries()){
+        advance(time-last);last=time
+        const night=stress?row===1:(col%2===1)!==location.hash.includes("reverse")
+        $("night").checked=night
+        render()
+        if(!actor.show || gl.getError()) throw Error("WebGL draw failed")
+        ctx.fillStyle=night?"#171b33":"#f2f6ff"
+        ctx.fillRect(col*w,row*h,w,h)
+        const x=name==="thap" || name==="dam"?-178:-239
+        const width=name==="nhay"?530:name==="ket"?480:442
+        ctx.drawImage(cv,cv.width*(800+x)/1600,cv.height*(1-width*h/w/680),cv.width*width/1600,cv.height*width*h/w/680,col*w,row*h,w,h)
+      }
+    }
+    document.body.textContent=strip.toDataURL("image/jpeg",.96)
+    return
   }
-  function render(){
-    const night=$("night").checked,k=Math.min(1,gap/150),t=age/k
-    const f=t<22?2:t<62?3:t<100?4:t<124?5:t<550?1:0
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    show.back(night)
-    actor.reset()
-    actor.quad(tiles[f],-112+(256-foot[f][0])*scale,(foot[f][1]-256)*scale,512*scale,512*scale,0,9)
-    actor.flush(show.now,1,night,0)
-    show.front(night)
-  }
-  window.lab={show,key,advance,render}
   let last=performance.now()
   function frame(now){
     const dt=Math.min(100,now-last)*($("slow").checked?.25:1)
     last=now
-    show.energy($("fill").value/100,+$("power").value)
+    actor.energy($("fill").value/100,+$("power").value)
     if(!paused){
       const rate=parseInt($("rate").value)
       if(rate&&remaining<=dt){
@@ -124,6 +148,6 @@ canvas{width:100%;height:auto;display:block} output{color:#df603a}
   }
   document.querySelector("output").textContent=map.missing.length?"Awaiting final art · "+map.missing.join(", "):"Type to strike · Shift for a finisher"
   frame(last)
-})().catch(e=>{document.querySelector("output").textContent=e.message;throw e})
+})().catch(e=>{document.body.textContent=e.stack;throw e})
 </script>
 </html>

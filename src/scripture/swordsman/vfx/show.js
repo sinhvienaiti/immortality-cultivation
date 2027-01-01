@@ -1,3 +1,4 @@
+import { defaultTarget } from "./target.js"
 import { Sweep, sat, mix, ease } from "./sweep.js"
 import { Batch } from "./batch.js"
 
@@ -9,8 +10,8 @@ const random = i => {
 }
 const slots=(n,make)=>Array.from({length:n},make)
 function flight(f,t) {
-  const u=sat((t-f.start-70)/f.duration)
-  const lift=ease((t-f.start)/70)
+  const u=sat((t-f.start-f.lift)/f.duration)
+  const lift=ease((t-f.start)/f.lift)
   const v=u*(.46+.54*u)
   f.x=mix(f.x0+f.side*lift,mouthX,v)+f.side*Math.sin(2*Math.PI*v)*.54
   f.y=mix(f.y0+lift*22,mouthY,v)+4*v*(1-v)*f.alt
@@ -19,7 +20,8 @@ function flight(f,t) {
 
 export class Show {
   constructor(gl,picture,map) {
-    this.batch=new Batch(gl,picture,map)
+    this.target=map.target===undefined?defaultTarget:map.target
+    this.batch=new Batch(gl,picture,map,this.target)
     this.cells=map.cells
     this.fireCells=slots(8,(_,i)=>map.cells["fire"+i])
     this.mask=1023
@@ -33,7 +35,7 @@ export class Show {
     this.level=this.fill=this.base=0
     this.flow=this.tone=this.fromTone=1
     this.rise=this.shift=0
-    this.slashes=slots(8,()=>new Sweep())
+    this.slashes=slots(8,()=>new Sweep(map.starts))
     this.halves=slots(3,()=>({start:-Infinity,life:0}))
     this.flights=slots(8,()=>({end:-Infinity}))
     // Các lần phóng chờ đến lượt, kể cả khi gõ liên tục nhiều từ một chữ.
@@ -41,8 +43,9 @@ export class Show {
     this.pending=0
     this.read=this.write=0
     this.sent=this.received=0
+    this.lastFan=-Infinity
     this.lights=this.particles=0
-    this.lamps=slots(6,()=>({x:0,y:0,sx:0,sy:0}))
+    this.targets=slots(6,()=>({x:0,y:0,sx:0,sy:0}))
     this.place()
   }
   get hold(){ return this.stop }
@@ -71,21 +74,23 @@ export class Show {
     }
   }
   place(){
+    if(!this.target) return
     const t=this.now, move=ease((t-this.move)/60), m=t-this.missed
     const shock=t-this.impact
     const sway=16*Math.sin(m*.035)*Math.exp(-m*.009)
     for(let i=0;i<6;i++){
-      const l=this.lamps[i], phase=t*.0034+i*2.3+this.id*2.3
+      const l=this.targets[i], phase=t*.0034+i*2.3+this.id*2.3
       const x=i?mix(this.x,860,i/5)+9*Math.sin(phase)+28*Math.sin(.024*shock)*Math.exp(-shock*.015):this.x
-      const y=i?this.y+24*Math.sin(phase*.74)+11*Math.cos(phase):this.y
+      const y=i?this.y+this.target.bob*(Math.sin(phase*.74)+.46*Math.cos(phase)):this.y
       l.x=mix(l.sx,x+(this.resting?230:0),move)+(i?0:sway)
       l.y=mix(l.sy,y,move)
     }
   }
   advance(shift) {
+    if(!this.target) return
     this.place()
     for(let i=0;i<6;i++) {
-      const l=this.lamps[i], prev=this.lamps[i+Number(shift)]
+      const l=this.targets[i], prev=this.targets[i+Number(shift)]
       l.sx=prev?prev.x:990
       l.sy=prev?prev.y:this.y
     }
@@ -96,9 +101,9 @@ export class Show {
     const s=this.slashes[this.id%this.slashes.length]
     s.load(blow,this.now,++this.id)
     this.missed=-1e6
-    if(blow.contact===0) this.breakLamp(s)
+    if(blow.contact===0) this.impactAt(s)
   }
-  breakLamp(s) {
+  impactAt(s) {
     s.done=true
     this.impact=s.contact
     if(s.big) this.stop=35
@@ -107,7 +112,24 @@ export class Show {
     h.start=s.contact; h.big=s.big; h.x=s.x; h.y=s.y
     h.angle=s.angle; h.direction=s.direction; h.id=s.id
     h.life=Math.min(480,Math.max(155,s.gap*2.65))
-    for(let i=0;i<(s.big?4:1);i++){
+    const fan=s.big && this.target!==null
+    const interval=s.contact-this.lastFan
+    this.lastFan=fan?s.contact:-Infinity
+    // Hai loạt bốn ngọn chiếm hết tám chỗ. Khi liên tiếp kết từ,
+    // co thời gian quanh điểm hiện tại để đường bay không bị nhảy.
+    const limit=fan?Math.max(32,interval*1.92):Infinity
+    if(limit<550){
+      for(let i=0;i<this.flights.length;i++){
+        const f=this.flights[i],life=f.lift+f.duration
+        if(f.end<=s.contact || !(life>limit)) continue
+        const ratio=limit/life
+        f.start=s.contact-(s.contact-f.start)*ratio
+        f.duration*=ratio
+        f.lift*=ratio
+        f.end=f.start+limit
+      }
+    }
+    for(let i=0;i<(fan?4:1);i++){
       this.pending++
       // Khi tốc độ gõ vượt sức chứa bền vững, gộp số lượt phóng
       // theo điểm chạm gần nhất. Mỗi lượt vẫn có đường bay và nhịp nuốt riêng.
@@ -116,7 +138,9 @@ export class Show {
         continue
       }
       const q=this.queue[this.write++%this.queue.length]
-      q.time=s.contact+i*52
+      q.time=s.contact+i*Math.min(42,s.gap*.23,limit*.115)
+      q.limit=limit
+      q.fan=fan?i-1.5:0
       q.x=s.x; q.y=s.y; q.id=s.id*13+i; q.gap=s.gap
     }
   }
@@ -128,7 +152,7 @@ export class Show {
     this.level=mix(this.base,this.fill,ease((t-this.rise)/320))
     for(let i=0;i<this.slashes.length;i++){
       const s=this.slashes[i]
-      if(!s.done && s.contact<=t+1e-7) this.breakLamp(s)
+      if(!s.done && s.contact<=t+1e-7) this.impactAt(s)
     }
     // Phát đúng thứ tự cả khi một bước đi qua nhiều lần chạm.
     while(this.read<this.write) {
@@ -150,10 +174,16 @@ export class Show {
       }
       if(!f.received && f.end!==-Infinity) this.catch(f)
       f.start=start; f.x0=q.x; f.y0=q.y; f.id=q.id
-      f.duration=480+Math.min(200,Math.max(0,q.gap-95)*1.1)*random(q.id)
-      f.end=start+70+f.duration
-      f.alt=186+105*random(q.id*47)
-      f.side=94*(random(q.id*29)-.5)
+      // Tám chỗ không đủ cho 130 WPM nếu mỗi lượt đều bay đủ 550 ms.
+      // Rút ngắn riêng lượt mới khi dồn hàng, giữ nguyên các đường đang bay.
+      const desired=550+Math.min(200,Math.max(0,q.gap-95)*1.1)*random(q.id)
+      const pressure=Math.max(0,start-q.time)/Math.max(60,q.gap)
+      const life=Math.min(q.limit,Math.max(48,desired/(1+.68*pressure)))
+      f.lift=Math.min(70,life*.24)
+      f.duration=life-f.lift
+      f.end=start+life
+      f.alt=q.fan?221-q.fan*69:186+105*random(q.id*47)
+      f.side=q.fan?60*q.fan:94*(random(q.id*29)-.5)
       f.received=false
       this.sent++
     }
@@ -177,28 +207,41 @@ export class Show {
     const frame=(this.now*.014+offset)%8
     this.batch.quad(this.fireCells[frame|0],x,y,h*.86,h,angle,5,a,frame,heat)
   }
-  lamp(x,y,big,phase,alpha) {
-    const r=big?this.cells.big:this.cells.lamp
-    if(!r || !(this.mask&32)) return
-    const w=big?103:65, h=w*r.h/r.w
-    const rot=.078*Math.sin(phase)+.35*Math.sin((this.now-this.missed)*.036)*Math.exp((this.missed-this.now)/130)
+  drawTarget(x,y,big,phase,alpha) {
+    const target=this.target
+    if(!target || !(this.mask&32)) return
+    const spec=big?target.large:target.small,r=this.cells[spec.cell]
+    if(!r) return
+    const w=spec.width, h=w*r.h/r.w
+    const rot=target.tilt*Math.sin(phase)+.35*Math.sin((this.now-this.missed)*.036)*Math.exp((this.missed-this.now)/130)
     this.glow(x,2,w*2.7,31,.38*alpha)
-    this.batch.quad(r,x,y,w,h,rot,4,alpha,0,h/w)
-    this.glow(x,y,w*1.5,w*1.7,.59*alpha)
-    this.fire(x,y,w*.56,rot,phase,alpha*.86,.09)
+    this.batch.quad(r,x,y,w,h,rot,big?4.25:4,alpha,0,h/w)
+    const fx=x+w*spec.fireX*Math.cos(rot)-h*spec.fireY*Math.sin(rot)
+    const fy=y+w*spec.fireX*Math.sin(rot)+h*spec.fireY*Math.cos(rot)
+    this.glow(fx,fy,w*1.5,w*1.7,.59*alpha)
+    this.fire(fx,fy,w*spec.fireSize,rot,phase,alpha*.86,.09)
   }
   back(night) {
     const b=this.batch,t=this.now
     b.reset()
     this.particles=0
-    for(let i=5;i>=0;i--){
-      const l=this.lamps[i]
-      this.lamp(l.x,l.y,i?this.left===i+1:this.big,t*.004+(i+this.id)*2.3,
-        (1-.075*i)*(1-.55*Math.exp((this.missed-t)/165)))
+    if(this.target) for(let i=5;i>=0;i--){
+      const l=this.targets[i]
+      let reveal=1
+      for(let j=0;j<this.halves.length;j++){
+        const h=this.halves[j],age=t-h.start
+        if(age>=h.life) continue
+        const spec=h.big?this.target.large:this.target.small
+        const distance=Math.hypot(h.x+spec.width*.8*ease(age/95)-l.x,h.y-l.y)
+        const clear=ease((distance-spec.width)/70)
+        reveal=Math.min(reveal,Math.max(clear,ease((age/h.life-.34)/.37)))
+      }
+      this.drawTarget(l.x,l.y,i?this.left===i+1:this.big,t*.004+(i+this.id)*2.3,
+        reveal*(1-.075*i)*(1-.55*Math.exp((this.missed-t)/165)))
     }
     for(let i=0;i<8;i++){
       const s=this.slashes[i]
-      if(s.start<=t && !s.done) this.lamp(s.x,s.y,s.big,t*.004+s.id*2.3,1)
+      if(s.start<=t && !s.done) this.drawTarget(s.x,s.y,s.big,t*.004+s.id*2.3,1)
       if(this.flights[i].end>t && (this.mask&64)){
         const f=this.flights[i]
         flight(f,t)
@@ -206,6 +249,10 @@ export class Show {
       }
     }
     if(this.mask&128) this.bottle()
+    if(this.id){
+      const sweep=this.slashes[(this.id-1)%8]
+      if(sweep.move==="xoay") sweep.paint(b,t,this.mask,true)
+    }
     b.flush(t,this.flow,night,this.mask)
   }
   bottle() {
@@ -226,40 +273,43 @@ export class Show {
     this.batch.quad(r,x,y,w,h,angle,7,a,heat)
   }
   debris(h,dt){
-    const p=dt/h.life, r=h.big?this.cells.big:this.cells.lamp
+    const p=dt/h.life, target=this.target
+    const spec=target && (h.big?target.large:target.small)
+    const r=spec && this.cells[spec.cell]
     const b=this.batch, size=h.big?1.5:1
     if(r && (this.mask&32)){
-      const w=h.big?103:65, z=w*r.h/r.w
+      const w=spec.width, z=w*r.h/r.w
       for(let sign=-1;sign<=1;sign+=2) {
         const sep=(1-Math.exp(-p*4))*51*sign*size
-        const x=h.x-Math.sin(h.angle)*sep+p*37
-        const y=h.y+Math.cos(h.angle)*sep+70*p-148*p*p
-        b.quad(r,x,y,w,z,sign*p*1.75,4,sign*(2+p),h.angle,z/w)
+        const x=h.x+(1.37-Math.sin(h.angle)*sign)*Math.abs(sep)+p*51
+        const y=h.y+(.22+.77*Math.cos(h.angle))*sep+76*p-143*p*p
+        b.quad(r,x,y,w,z,sign*p*1.75,h.big?4.25:4,sign*(2+p),h.angle,z/w)
       }
     }
     this.glow(h.x,h.y,230*size,190*size,.92*Math.exp(-dt*.023),.78)
     this.glow(h.x,1,260*size,49,.52*(1-p))
     if(h.big && dt<50 && (this.mask&4)) b.quad(this.cells.flare||this.cells.wind,h.x,h.y,347,9,0,7,1-ease(dt/50),1)
     for(let i=0;i<24;i++) {
+      if(dt<8 && i%7===0) continue
       const seed=h.id*89+i, s=random(seed), q=random(seed*37)
       const v=(64+s*149)*size, a=h.direction+(q-.5)*(i%3?1.62:5.6)
       const x=h.x+Math.cos(a)*v*p, y=h.y+(Math.sin(a)*v+103)*p-135*p*p
-      const paper=i%7===0
-      this.particle(paper?this.cells.paper:this.cells.spark,x,y,paper?10:5+22*(1-p)*q,paper?10:2.7,
-        paper?a+p*7:Math.atan2(Math.sin(a)*v+103-270*p,Math.cos(a)*v),1-ease(p),paper?.08:.96-.71*p)
+      const chip=target && (this.mask&32) && i%7===0 && this.cells[target.chips[i%target.chips.length]]
+      this.particle(chip||this.cells.spark,chip?Math.max(x,h.x):x,y,chip?10:5+22*(1-p)*q,chip?10:2.7,
+        chip?a+p*7:Math.atan2(Math.sin(a)*v+103-270*p,Math.cos(a)*v),1-ease(p),chip ? .08 : .96-.71*p)
       if(h.big && i<3) this.particle(this.cells.dust,(i-1)*(62+p*119)-55,17+p*11,78,35,0,.44*(1-p),.05)
     }
   }
   flying(f) {
-    const t=this.now,dt=t-f.start, tail=1-.065*(this.lights-1)
+    const t=this.now,dt=t-f.start, tail=1-.091*(this.lights-1)
     const u=flight(f,t),x=f.x,y=f.y
-    const size=(46+20*Math.sin(Math.PI*sat(dt/110)))*(1-.56*ease((u-.84)/.16))
+    const size=(.73+.27*tail)*(46+20*Math.sin(Math.PI*sat(dt/110)))*(1-.56*ease((u-.84)/.16))
     const alpha=1-ease((u-.928)/.072)
     const b=this.batch
-    if(dt>70){
+    if(dt>f.lift){
       for(let layer=0;layer<3;layer++){
         if(layer && !(this.mask&8)) continue
-        const span=Math.min(dt-70,115+layer*14)
+        const span=Math.min(dt-f.lift,Math.min(115+layer*14,f.duration*.27))
         for(let j=0;j<=18;j++){
           const v=j/18, time=t-span*(1-v)
           flight(f,time-1)
@@ -274,7 +324,7 @@ export class Show {
         }
       }
       for(let j=0;j<5;j++){
-        const q=((dt-70)/155+j*.2)%1
+        const q=((dt-f.lift)/155+j*.2)%1
         flight(f,t-q*155)
         this.particle(this.cells.ember||this.cells.spark,f.x+11*Math.sin(j+f.id),f.y-50*q*q,6,3,-q*2,1-q,.84-.5*q)
       }
@@ -286,7 +336,8 @@ export class Show {
   front(night) {
     const b=this.batch,t=this.now
     b.reset()
-    for(let i=0;i<8;i++) this.slashes[(this.id+i)%8].paint(b,t,this.mask)
+    const sweep=this.id?this.slashes[(this.id-1)%8]:null
+    if(sweep) sweep.ground(this,t)
     for(let i=0;i<3;i++) {
       const h=this.halves[i],dt=t-h.start
       if(dt>=0 && dt<h.life) this.debris(h,dt)
@@ -294,6 +345,11 @@ export class Show {
     for(let i=0;i<8;i++) {
       const f=this.flights[i]
       if(f.end>t && (this.mask&64)) this.flying(f)
+    }
+    // Một nét duy nhất ở lớp trên cùng. Đòn trước chỉ còn tàn ở điểm chạm.
+    if(sweep){
+      sweep.paint(b,t,this.mask)
+      if(this.mask&16) sweep.embers(this,t)
     }
     if(!this.resting && (this.mask&512) && t-this.impact>78){
       for(let j=0;j<6;j++) {

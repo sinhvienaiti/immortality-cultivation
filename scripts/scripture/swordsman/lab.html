@@ -48,10 +48,12 @@ const pictures=(/* PNG */).map(data=>{
   return picture;
 });
 const statusText=document.querySelector("#status");
-Promise.all(pictures.map(p=>p.decode())).then(start).catch(error=>{statusText.textContent=error.message;});
-function start() {
-  const {paint}=stage(document.querySelector("canvas"),pictures);
-  const figure=new Frames(atlas);
+Promise.all(pictures.map(p=>p.decode())).then(()=>start(pictures.length>0),()=>start(false));
+function start(loaded) {
+  const canvas=document.querySelector("canvas");
+  if(!loaded) canvas.style.display="none";
+  const paint=loaded ? stage(canvas,pictures).paint : null;
+  const figure=loaded ? new Frames(atlas) : null;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   reduced.addEventListener("change",()=>{dirty=true;});
   const line=document.querySelector("#line");
@@ -75,10 +77,10 @@ function start() {
   function type(key) {
     const expected=phrases[phrase][pos], current=line.children[pos];
     if (key!==expected) {
-      if (!reduced.matches) figure.miss();
+      if (!reduced.matches) figure?.miss();
       current.className="next wrong"; return;
     }
-    if (!reduced.matches) {
+    if (figure && !reduced.matches) {
       const end=phrases[phrase].indexOf(" ",pos);
       figure.word((end<0 ? phrases[phrase].length : end+1)-pos);
       figure.key(key===" " || pos===phrases[phrase].length-1);
@@ -91,11 +93,11 @@ function start() {
   }
   for (const button of speeds) button.onclick=()=>auto(speed===+button.dataset.wpm?0:+button.dataset.wpm);
   document.querySelector("#end").onclick=()=>{
-    if(!reduced.matches) { figure.word(1); figure.key(true); delay=450; }
+    if(figure && !reduced.matches) { figure.word(1); figure.key(true); delay=450; }
   };
   document.querySelector("#rest").onclick=()=>{
     auto(0);
-    if(!reduced.matches) { figure.advance(0); figure.advance(6000); }
+    if(figure && !reduced.matches) { figure.advance(0); figure.advance(6000); }
   };
   document.querySelector("#miss").onclick=()=>{ type(null); if(speed) delay=440; };
   document.querySelector("#slow").onclick=e=>e.currentTarget.setAttribute("aria-pressed",String(slow=!slow));
@@ -117,15 +119,15 @@ function start() {
     previous=now;
     if (speed) {
       while (dt>=delay) {
-        if (!reduced.matches && delay) figure.advance(delay);
+        if (!reduced.matches && delay) figure?.advance(delay);
         dt-=delay; type(phrases[phrase][pos]); delay=12000/speed;
       }
       delay-=dt;
     }
-    if (!reduced.matches) {
+    if (figure && !reduced.matches) {
       figure.advance(dt);
       paint(figure,dark);
-    } else if (dirty) paint(figure,dark,true);
+    } else if (dirty && figure) paint(figure,dark,true);
     dirty=false; requestAnimationFrame(frame);
   }
   letters(); auto(0); requestAnimationFrame(frame);

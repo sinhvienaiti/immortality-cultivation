@@ -7,6 +7,12 @@ function blade(m, id, time, impact=false) {
   return {t:time,tip:point(cell.tip),grip:point(cell.grip)};
 }
 
+// Aim and impact share one point on the cutting edge. Keep the measured
+// tip for the sweep, but meet the rising cut before it clears the hat.
+function target(move,{grip,tip}) {
+  return between(grip,tip,move==="hat" ? .62 : move==="nhay" ? .58 : .84);
+}
+
 function strike(m,big) {
   const {move,contact,gap}=m;
   const start=blade(m,move+3,0);
@@ -33,7 +39,7 @@ function strike(m,big) {
     path.push(b);
   }
   const prev=path[path.indexOf(hit)-1].tip;
-  return {contact,path,hit:hit.tip,angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
+  return {contact,path,hit:target(move,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
 }
 
 export class Frames {
@@ -57,7 +63,8 @@ export class Frames {
   }
   aim() {
     const m=this.m;
-    this.send("aim",blade(m,contactCell(m.plan()),0,true).tip,m.left===1,m.left);
+    const move=m.plan();
+    this.send("aim",target(move,blade(m,contactCell(move),0,true)),m.left===1,m.left);
   }
   word(left) {
     this.m.left=left;
@@ -121,21 +128,17 @@ export class Frames {
         batch.vertices.push(px+dx,py+dy,x+u,y+v,opacity,rim);
       }
     };
-    const seated=id==="thien4";
-    if(!still && this.last && this.last.id!==id) {
-      this.echo=m.mode==="fight" && m.age<m.recover ? this.last : null;
-      this.life=2;
+    // One faint exposure behind a moving guard, never a stationary double
+    // during hit-stop, wind-up, recovery or a return from meditation.
+    if(!still && this.last && this.last.id!==id && m.mode==="fight" && m.age<m.recover) {
+      const [x,y]=pose.point(m.atlas.cells[id].grip);
+      const [u,v]=this.last.point(m.atlas.cells[this.last.id].grip);
+      const speed=Math.hypot(x-u,y-v);
+      if(speed>12) quad(this.last,.05,0,3*(u-x)/speed,3*(v-y)/speed);
     }
-    if(!still && this.echo && this.life>0) quad(this.echo,.065*this.life--);
-    if(!still) this.last=pose;
-    const mix=seated ? (1-Math.cos((m.age-5975)*Math.PI/1450))/2 : 0;
-    const breath=seated ? m.transform("thien5") : null;
-    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) {
-      quad(pose,.62*(1-mix),1,x,y);
-      if(breath) quad(breath,.62*mix,1,x,y);
-    }
-    quad(pose,1-mix**8,night?-1.13:0);
-    if(breath) quad(breath,mix,night?-1.13:0);
+    this.last=!still && m.mode==="fight" && m.age<m.follow ? pose : null;
+    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62,1,x,y);
+    quad(pose,1,night?-1.13:0);
     if(!still && m.mode==="dizzy" && m.age<320) {
       const paper=m.atlas.cells.paper;
       const u=m.age/115, d=Math.max(0,u-1);

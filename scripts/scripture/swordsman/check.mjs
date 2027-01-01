@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Frames } from "../../../src/scripture/swordsman/frames.js";
 import { attacks } from "../../../src/scripture/swordsman/motion.js";
 
 const url=new URL("../../../public/assets/scripture/swordsman/frames.json",import.meta.url);
-const atlas=JSON.parse(readFileSync(url,"utf8"));
+export const atlas=existsSync(url) ? JSON.parse(readFileSync(url,"utf8")) : undefined;
 
 function checkCells() {
   assert(atlas.pages.length>=1 && atlas.pages.length<=2);
@@ -19,6 +19,7 @@ function checkCells() {
     const p=atlas.pages[c.page];
     assert(c.x>=0 && c.y>=0 && c.x+c.w<=p.width && c.y+c.h<=p.height,id);
     for(const pin of [c.foot,c.tip,c.grip,c.hip]) assert(pin.every(Number.isFinite),id);
+    for(const [x,y] of [c.grip,c.tip]) assert(x>=0 && x<c.w && y>=0 && y<c.h,id);
     assert.equal(typeof c.air,"boolean");
   }
 }
@@ -67,7 +68,8 @@ function run(data,gap,dt) {
   actor.miss();
   actor.advance(115);
   assert(data.cells[m.pose()]);
-  assert(actor.draw().at(-1).vertices.length>=72);
+  // The paper and the actor may live on separate pages.
+  assert.equal(actor.draw().reduce((n,batch)=>n+batch.vertices.length,0),72);
   actor.advance(5500);
   assert.equal(m.mode,"sit");
   actor.advance(400);
@@ -80,12 +82,15 @@ function run(data,gap,dt) {
 
 // Exercise the graph before every painting has arrived. These are timing
 // fixtures only. The actual pixels and pins are checked separately in soi.
-function fixture(names) {
-  const cells={paper:atlas.cells.paper};
+export function fixture(names=attacks) {
+  const rect={page:0,x:0,y:0,w:480,h:500};
+  const cells={paper:rect};
   for(const name of names) for(let i=1;i<=6;i++) {
-    cells[name+i]={...atlas.cells["chem-cheo"+i],air:name==="nhay" && (i===3 || i===4)};
+    cells[name+i]={...rect,origin:[0,0],foot:[88,480],hip:[220,320],
+      grip:[205+22*i,180+20*i],tip:[320+21*i,45+55*i],
+      air:name==="nhay" && (i===3 || i===4)};
   }
-  return {moves:names,cells};
+  return {moves:names,cells,pages:[{file:"",width:512,height:512}]};
 }
 
 function missingSheets() {
@@ -119,14 +124,15 @@ function missingSheets() {
   }
 }
 
-export function check() {
-  checkCells();
+export function check(data=atlas) {
+  if(data && data===atlas) checkCells();
   missingSheets();
   const rows=[];
   for(const gap of [12000/45,150,12000/130,60]) for(const dt of [1000/120,1000/90,1000/60]) {
-    const result=run(atlas,gap,dt);
-    assert.deepEqual(result,run(atlas,gap,dt));
-    run(fixture(attacks),gap,dt);
+    const art=data ?? fixture();
+    const result=run(art,gap,dt);
+    assert.deepEqual(result,run(art,gap,dt));
+    if(data && data===atlas) run(fixture(),gap,dt);
     const {history,...row}=result;
     rows.push(row);
   }
