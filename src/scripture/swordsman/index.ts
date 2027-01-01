@@ -1,5 +1,6 @@
 import { Frames, type Effects } from "./frames.js";
 import type { Atlas } from "./motion.js";
+import { sceneFile } from "./places";
 import { stage, type Picture, type Scene } from "./stage.js";
 
 export type { Atlas };
@@ -22,6 +23,8 @@ export interface Swordsman {
   /** The trap is jumped, or it snaps shut and throws him back. */
   trap?(phase: "sprung" | "passed", hidden: boolean): void;
   haste?(on: boolean): void;
+  /** Where the next run goes; an unknown place is the pine forest. */
+  at?(place: string): void;
   advance?(ms: number): void;
   frame(ms: number, night: boolean): void;
   readonly scene?: boolean;
@@ -32,10 +35,11 @@ type Module = { Show: new (gl: WebGLRenderingContext, picture: HTMLImageElement,
 
 type Layout = { cells: Record<string, { page?: number }>; preview?: boolean };
 type World = { images?: Record<string, string> | string[]; layout?: Layout; layers?: Layout };
-type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layout: Layout & { seed: number }) => Scene };
+type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layout: Layout & { seed: number; scene: string }) => Scene };
 type SceneFactory = (seed: number) => Scene;
+type Places = (place: string) => Promise<SceneFactory | undefined>;
 
-async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<SceneFactory | undefined> {
+async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places | undefined> {
   // A lazy glob becomes an empty map in builds without lane B.
   const load = import.meta.glob<Module>("./vfx/show.js")["./vfx/show.js"];
   if (!load) return;
@@ -48,7 +52,7 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<SceneF
   // The forest pack holds the strike art too. Without it, use the strike art alone.
   const [{ Show }, { name, map }] = await Promise.all([load(), read("world").catch(() => read("vfx"))]);
   const picture = new Image();
-  picture.src = base + name + ".png";
+  picture.src = base + (name === "world" ? Object.values(map.world.images as Record<string, string>)[0] : "vfx.png");
   await picture.decode();
   if (gl.isContextLost()) return;
   // Show keeps its props in actor units. Draw the optional panorama in a
@@ -56,19 +60,32 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<SceneF
   const world: World | undefined = map.world;
   actor.attach(new Show(gl, picture, { ...map, world: { ...world, images: undefined } }));
   const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
-  const layout = world?.layout ?? world?.layers;
-  if (!scenery || !world?.images || !layout?.cells || layout.preview) return;
-  const images: Record<string, HTMLImageElement> = {};
+  if (!scenery) return;
   const { Scroll } = await scenery();
-  await Promise.all(Object.entries(world.images).map(async ([cell, file]) => {
-    const layer = new Image();
-    layer.src = new URL(file, picture.src).href;
-    await layer.decode();
-    images[Array.isArray(world.images) ? "sheet" + cell : cell] = layer;
-  }));
-  if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
-      Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
-  return seed => new Scroll(gl, images, { ...layout, seed });
+  const make = async (place: string, pack: World | undefined): Promise<SceneFactory | undefined> => {
+    const layout = pack?.layout ?? pack?.layers;
+    if (!pack?.images || !layout?.cells || layout.preview) return;
+    const images: Record<string, HTMLImageElement> = {};
+    await Promise.all(Object.entries(pack.images).map(async ([cell, file]) => {
+      const layer = new Image();
+      layer.src = new URL(file, picture.src).href;
+      await layer.decode();
+      images[Array.isArray(pack.images) ? "sheet" + cell : cell] = layer;
+    }));
+    if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
+        Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
+    return seed => new Scroll(gl, images, { ...layout, seed, scene: place });
+  };
+  const packed: unknown = map.scenes;
+  return async place => {
+    if (place !== "pine" && Array.isArray(packed) && packed.includes(place)) {
+      try {
+        const scene = await make(place, (await read(sceneFile(place))).map);
+        if (scene) return scene;
+      } catch (error) { if (import.meta.env.DEV) console.warn("No " + place, error); }
+    }
+    return make("pine", world);
+  };
 }
 
 export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Picture | Picture[]): Swordsman {
@@ -76,20 +93,43 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
   const actor = new Frames(atlas);
   let started = false;
   let seed = 1904;
+  let places: Places | undefined;
+  let place = "pine";
+  let asked: string | undefined;
   let makeScene: SceneFactory | undefined;
+  /** A place that is ready but waits for the run to end. */
+  let waiting: SceneFactory | undefined;
+  let running = false;
   let scene: Scene | undefined;
+  const build = () => {
+    makeScene = waiting ?? makeScene;
+    waiting = undefined;
+    if (!makeScene) return;
+    scene?.dispose?.();
+    scene = makeScene(seed);
+  };
+  const unavailable = (error: unknown) => { if (import.meta.env.DEV) console.warn("Swordsman effects unavailable", error); };
+  const go = () => {
+    if (!places || asked === place) return;
+    const wanted = asked = place;
+    places(wanted).then(value => {
+      if (place !== wanted || !value || gl.isContextLost()) return;
+      waiting = value;
+      // The first scenery may come at any time; another never under a run.
+      if (!scene || !running) build();
+    }).catch(unavailable);
+  };
   return {
     get scene() { return !!scene; },
+    at(next) { place = next; go(); },
     reset(next) {
       actor.reset(next);
       seed = next;
-      if (makeScene) {
-        scene?.dispose?.();
-        scene = makeScene(seed);
-      }
+      running = false;
+      build();
     },
-    key: wordEnd => actor.key(wordEnd),
-    miss: () => actor.miss(),
+    key(wordEnd) { running = true; actor.key(wordEnd); },
+    miss() { running = true; actor.miss(); },
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
     advance: ms => actor.advance(ms),
@@ -101,12 +141,7 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     frame(ms, night) {
       if (!started) {
         started = true;
-        void effects(gl, actor).then(value => {
-          scene = value?.(seed);
-          makeScene = value;
-        }).catch(error => {
-          if (import.meta.env.DEV) console.warn("Swordsman effects unavailable", error);
-        });
+        void effects(gl, actor).then(value => { places = value; go(); }).catch(unavailable);
       }
       actor.advance(ms);
       paint(actor, night, false, canvas.classList.contains("sa-panorama") ? scene : undefined);

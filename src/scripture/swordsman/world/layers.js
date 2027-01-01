@@ -30,15 +30,17 @@ export const forestLayers = [
   {cell:"foreground", rate:1.5, front:true},
   {cell:"horizon", rate:.05}
 ]
-export const forestParts=forestSheets.flatMap(([file,...rows])=>rows.flatMap((row,j)=>
+export const partsOf=(sheets,heights={})=>sheets.flatMap(([file,...rows])=>rows.flatMap((row,j)=>
   row.split(" ").map(token=>{
     const [id,species=id]=token.split("/")
-    const group=file.includes("/cay")?"tree":file.endsWith("/dat")?"soil":
-      file.includes("canh-rieng")?"landmark":id.startsWith("crown")?"crown":"plant"
-    const height=group==="tree"?(file.endsWith("cay-5")?410:1080):group==="crown"?270:
-      group==="landmark"?310:group==="soil"?172:122
+    const group=/\/(cay|cao)-/.test(file)?"tree":file.endsWith("/dat")?"soil":
+      file.includes("canh-rieng") || file.endsWith("/rieng")?"landmark":
+      file.endsWith("/tan") || id.startsWith("crown")?"crown":"plant"
+    const height=heights[id]??(group==="tree"?(file.endsWith("cay-5")?410:1080):group==="crown"?270:
+      group==="landmark"?310:group==="soil"?172:122)
     return {id,species,group,height,file,row:j}
   })))
+export const forestParts=partsOf(forestSheets)
 // Gió chung cho cả rừng, khoảng −1 tới 1.3, từng cơn lùa từ phải sang trái.
 export const wind=(ms,x)=>.45*Math.sin(ms*.0016+x*.0042)+.25*Math.sin(ms*.0037+x*.011+1.3)-
   .6*Math.max(0,Math.sin(ms*.00052+x*.0011))**3

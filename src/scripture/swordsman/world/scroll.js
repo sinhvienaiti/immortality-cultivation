@@ -18,6 +18,8 @@ void main(){
 const scrollFragment=`
 precision highp float;
 uniform sampler2D sheet0,sheet1;
+uniform vec3 fog,glint,wash,calmColor;
+uniform float tint;
 varying vec4 uv,tone,mode;
 void main(){
   // Rừng trôi liền một khối. Sau chữ chỉ tối và dịu đi, không dán cảnh tĩnh.
@@ -26,10 +28,9 @@ void main(){
   float alpha=p.a*tone.w;
   if(mode.z>.5) alpha*=smoothstep(0.,96.,uv.w);
   float depth=tone.x;
-  vec3 fog=vec3(.074,.114,.165);
-  vec3 paint=mix(p.rgb*tone.y,fog*p.a,depth);
-  if(tone.z>0.) paint=mix(paint,vec3(.60,.77,.91)*p.a,tone.z);
-  paint=mix(paint,min(vec3(.082,.112,.153)*p.a,paint*.63),calm);
+  vec3 paint=mix(p.rgb*tone.y*tint,fog*p.a,depth);
+  if(tone.z>0.) paint=mix(paint,glint*p.a,tone.z);
+  paint=mix(paint,min(calmColor*p.a,paint*wash),calm);
   gl_FragColor=vec4(paint*(alpha/max(p.a,.00001)),alpha);
 }`
 
@@ -40,7 +41,9 @@ export class Scroll {
     if(!gl || !layout.cells || !images.sheet0) return
     this.inset=layout.inset
     this.cells=layout.cells
-    this.forest=new Forest(this.seed,this.cells)
+    this.forest=new Forest(this.seed,this.cells,layout.scene)
+    this.scene=this.forest.scene
+    const {look}=this.scene
     const g=this.gl=gl, p=this.program=g.createProgram()
     for(const [type,code] of [[g.VERTEX_SHADER,scrollVertex],[g.FRAGMENT_SHADER,scrollFragment]]){
       const s=g.createShader(type)
@@ -53,6 +56,9 @@ export class Scroll {
     g.linkProgram(p)
     if(!g.getProgramParameter(p,g.LINK_STATUS)) throw Error(g.getProgramInfoLog(p))
     g.useProgram(p)
+    for(const name of ["fog","glint","wash","calm"])
+      g.uniform3fv(g.getUniformLocation(p,name==="calm"?"calmColor":name),look[name])
+    g.uniform1f(g.getUniformLocation(p,"tint"),look.tint)
     this.attrs=["point","grade","style"].map(k=>g.getAttribLocation(p,k))
     this.buffer=g.createBuffer()
     this.data=new Float32Array(12*6*512)
@@ -121,15 +127,16 @@ export class Scroll {
     }
     const u=state.age/4
     if(u>=1) return
-    const event={flock:"crow",gust:"leaf",beast:"beast",flash:"flash"}[state.event]
-    if(!this.cells[event]) return
-    const n=event==="crow"?6:event==="leaf"?17:1
+    const falling=state.event==="gust"
+    const event={flock:"crow",gust:this.scene.weather.fall,beast:"beast",flash:"flash"}[state.event]
+    if(!event || !this.cells[event]) return
+    const n=event==="crow"?6:falling?17:1
     for(let i=0;i<n;i++){
       const bird=event==="crow" && this.cells.crow2 && Math.sin(t*14+i)>0
       const id=bird?"crow2":event, r=this.cells[id]
-      const w=event==="leaf"?25:event==="crow"?76:370
+      const w=falling?25:event==="crow"?76:370
       this.quad(id,1690-2240*u+i*21,640+54*Math.sin(i*7+u*5),w,w*r.h/r.w,
-        event==="leaf"?t*4+i:0,false,.45,1,0,.86*Math.sin(u*Math.PI))
+        falling?t*4+i:0,false,.45,1,0,.86*Math.sin(u*Math.PI))
     }
   }
   paint(front){
@@ -141,7 +148,12 @@ export class Scroll {
       this.time=clock?.now??this.distance*1000/876
       const t=this.time/1000
       const state=weatherAt(this.seed,t,clock?.streak)
-      g.clearColor(.104,.158,.222,1)
+      const {look,weather}=this.scene
+      state.moon*=look.moon
+      state.mist*=look.mist
+      state.flies*=weather.flies
+      state.rain*=weather.rain
+      g.clearColor(...look.clear,1)
       g.clear(g.COLOR_BUFFER_BIT)
       this.visible=this.forest.at(this.distance)
       this.quad("sky",0,0,1600,1000,0,false,.43,1,0,1)

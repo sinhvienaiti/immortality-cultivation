@@ -4,6 +4,7 @@ import { flowTier } from "../sim/reward";
 import type { Engine, EngineEvent, EngineInput, WordState } from "../sim/engine";
 import { fits } from "../sim/vietnamese";
 import type { Atlas, Foe, Snare, Swordsman } from "../swordsman/index";
+import { sceneFile } from "../swordsman/places";
 import { el } from "./dom";
 
 async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swordsman> {
@@ -60,6 +61,25 @@ export class Companion {
   private metres = 0;
   private hunter?: number;
   private hasted = false;
+  private place = "pine";
+
+  /** Where the next page runs. The road changes before a page's first key, never under a run. */
+  at(place: string): void {
+    this.place = place;
+    if (this.actor) try { this.actor.at?.(place); } catch { this.fail(); }
+  }
+
+  /** Brings a place's pictures into the browser's cache while the results are read. */
+  async warm(place: string): Promise<void> {
+    if (this.failed) return;
+    const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/";
+    try {
+      const response = await fetch(base + sceneFile(place) + ".json", { signal: this.life.signal });
+      if (!response.ok) return;
+      const map = await response.json();
+      for (const file of Object.values<string>((map.world ?? map).images ?? {})) await (await fetch(base + file, { signal: this.life.signal })).blob();
+    } catch { /* The page loads them itself. */ }
+  }
 
   /** Read after commit so the strike still sees the previous aim. */
   progress(engine: Readonly<Engine>): void {
@@ -203,6 +223,7 @@ export class Companion {
   }
 
   private updateActor(actor: Swordsman): void {
+    actor.at?.(this.place);
     if (this.seed !== undefined) actor.reset(this.seed);
     actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
     actor.haste?.(this.hasted);

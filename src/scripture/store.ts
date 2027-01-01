@@ -37,6 +37,9 @@ export const WIDTHS: readonly Width[] = ["narrow", "normal", "wide"];
 export const GLIDES = ["off", "fast", "normal", "slow"] as const;
 /** What becomes of a word once it is written. */
 export const DONES = ["shown", "faded", "hidden"] as const;
+/** Places to run through. "change" takes the next one after each finished page. */
+export const PLACES = ["pine", "wisteria", "palace", "ghost"] as const;
+export type Place = (typeof PLACES)[number];
 /** How much of the scenery is seen, percent. */
 export const SCENERIES = [100, 70, 45] as const;
 /** How a page is worked: copied, or its words found. Which of them a mode has: practiceOf(). */
@@ -128,6 +131,7 @@ export interface Options {
   width: Width;
   done: (typeof DONES)[number];
   scenery: number;
+  place: Place | "change";
   /** A wrong key has its own sound. */
   slip: boolean;
 }
@@ -176,7 +180,7 @@ export function freshSave(): Save {
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: "normal", pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: true, showGoal: true,
-      caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, slip: true },
+      caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
     worn: { ink: "ink-jade", caret: "caret-needle", aura: "aura-moon", title: "title-novice" },
@@ -276,6 +280,7 @@ export function upgrade(value: unknown): Save | null {
       width: pick(options.width, WIDTHS, "normal"),
       done: pick(options.done, DONES, "shown"),
       scenery: pick<number>(options.scenery, SCENERIES, 100),
+      place: pick(options.place, ["change", ...PLACES], "change"),
       slip: flag(options.slip, true),
     },
     runs: (Array.isArray(value.runs) ? value.runs : []).filter((row): row is RunRow =>

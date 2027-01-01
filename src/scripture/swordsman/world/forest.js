@@ -1,4 +1,5 @@
-import { forestLayers, forestParts, stretches } from "./layers.js"
+import { forestLayers, stretches } from "./layers.js"
+import { sceneOf, sceneParts } from "./scenes.js"
 
 // Tọa độ cảnh 1600 × 1000. Nhịp địa hình quy về 100 WPM, 100 đơn vị/m.
 export const horizon=7
@@ -17,12 +18,12 @@ function interval(seed,d,length,jitter){
   const i=Math.floor(d/length)
   return d<boundary(seed,i,length,jitter)?i-1:d>=boundary(seed,i+1,length,jitter)?i+1:i
 }
-export function stretchAt(seed,d){
-  const s=seed^23171, i=interval(s,d,30000,10000), n=stretches.length
+export function stretchAt(seed,d,weights=stretches){
+  const s=seed^23171, i=interval(s,d,30000,10000), n=weights.length
   const start=boundary(s,i,30000,10000), duration=(10+roll(s^1897,i)*4)*referenceSpeed
   const u=Math.min(1,(d-start)/duration)
   const k=((i+seed)%n+n)%n
-  return {from:stretches[(k+n-1)%n],to:stretches[k],blend:u*u*(3-2*u)}
+  return {from:weights[(k+n-1)%n],to:weights[k],blend:u*u*(3-2*u)}
 }
 export function weatherAt(seed,seconds,streak=0){
   const s=seed^92837, i=interval(s,seconds,30,10)
@@ -47,12 +48,20 @@ const tracks=[
   [77,5,"plant",stepSoil,851,.77],
   [88,6,"plant",2050,1030,1.12]
 ]
-function stream(seed,[key,layer,group,gap,y,size],parts){
+function stream(seed,[key,layer,group,gap,y,size],parts,scene){
   const rate=forestLayers[layer].rate
   let choices=parts.filter(p=>p.group===group)
-  if(group==="plant"){
+  const sparse=scene.id!=="pine"
+  if(group==="plant" && sparse){
+    // Chia lượt riêng cho mối nối, hàng thấp và tiền cảnh, kể cả khi chỉ có 5 mảnh.
+    const seam=choices.filter(p=>scene.seam.includes(p.species))
+    const sorted=seam.concat(choices.filter(p=>!seam.includes(p)))
+    const n=Math.min(5,Math.floor(choices.length/2))
+    const end=choices.length-Math.floor((choices.length-n)/3)
+    choices=key===77?sorted.slice(0,n):key===55?sorted.slice(n,end):sorted.slice(end)
+  }else if(group==="plant"){
     // Mối nối luôn có lượt riêng, kể cả khi lớp gần đang rậm.
-    const seam=choices.filter(p=>["rock","root","log"].includes(p.species)).slice(0,7)
+    const seam=choices.filter(p=>scene.seam.includes(p.species)).slice(0,7)
     if(seam.length>=6) choices=choices.filter(p=>seam.includes(p)===(key===77))
     else if(choices.length>=6){
       // Với tờ tán-bụi đầu tiên, đủ sáu mảnh để che mọi mối nối.
@@ -63,7 +72,10 @@ function stream(seed,[key,layer,group,gap,y,size],parts){
   const rand=()=>roll(seed^Math.imul(key,7919),++count)
   const x=key===66? -stepSoil : key===77? -stepSoil+overlap/2 :
     group==="landmark"?-(4+rand()*14)*referenceSpeed*rate:-1100+rand()*gap
-  return {key,layer,group,gap,y,size,rate,choices,rand,x,last:[],queue:choices.slice(),cluster:0}
+  const minGap=key===77?stepSoil:key===55?720:1350
+  const hold=sparse?Math.min(8800,(choices.length-1)*minGap/rate):8800
+  return {key,layer,group,gap,y,size,rate,choices,rand,x,last:[],queue:choices.slice(),cluster:0,
+    sparse,minGap,hold,weights:scene.stretches}
 }
 function advanceTrack(track,seed){
   const {rate,rand,group,gap}=track
@@ -72,6 +84,7 @@ function advanceTrack(track,seed){
   else{
     const i=interval(seed^867,track.x/rate,8760,3504)
     const rhythm=[.84,1.22,.78,1.49][Math.floor(roll(seed^27413,i)*4)]
+    const start=track.x
     if(track.cluster<=0){
       track.cluster=1+Math.floor(rand()*4)
       track.x+=gap*(1.24+rand()*.66)*rhythm
@@ -79,19 +92,27 @@ function advanceTrack(track,seed){
       track.cluster--
       track.x+=gap*(.55+rand()*.39)*rhythm
     }
+    if(track.sparse && group==="plant"){
+      const maxGap=track.key===55?1500:Infinity
+      track.x=start+Math.min(maxGap,Math.max(track.minGap,track.x-start))
+    }
+    // Chừa vài cây ngoài khung để bộ rút không lặp nguyên hàng khi hết tranh.
+    if(track.sparse && group==="tree" && track.layer!==horizon){
+      track.x=start+gap*1.35+(track.x-start)*.55
+    }
   }
 }
 function selectPart(track,seed,d,seen){
   const {queue,group,rand,last,rate}=track
-  const {from,to,blend}=stretchAt(seed,d), free=track.layer===horizon
-  const hold=group==="landmark"?180*referenceSpeed:group==="plant"?8800:
+  const {from,to,blend}=stretchAt(seed,d,track.weights), free=track.layer===horizon
+  const hold=group==="landmark"?180*referenceSpeed:group==="plant"?track.hold:
     group==="soil" && queue.length>=3?stepSoil*2-.01:0
   const start=d-(group==="soil"?0:460)/rate
   const end=d+(screenWidth+(group==="soil"?soilWidth:460))/rate
   let best,score=Infinity,mirror
   for(let j=0;j<queue.length;j++){
     const p=queue[j], k=p.species
-    if(group==="tree" && last.indexOf(k)!==last.lastIndexOf(k)) continue
+    if(group==="tree" && (track.sparse?last[0]===k && last[1]===k:last.indexOf(k)!==last.lastIndexOf(k))) continue
     const recent=free?undefined:seen.get(p.id)
     // Cây ở xa được đặt trước, nhưng mảnh gần có thể lướt qua sớm hơn.
     let locked=0
@@ -121,14 +142,21 @@ function selectPart(track,seed,d,seen){
 }
 
 export class Forest {
-  constructor(seed=1,cells){
+  constructor(seed=1,cells,scene){
     this.seed=seed
     this.cells=cells
-    this.parts=forestParts.filter(p=>!cells || cells[p.id])
+    this.scene=sceneOf(typeof scene==="string"?scene:scene?.id)
+    const available=()=>sceneParts(this.scene).filter(p=>!cells || cells[p.id])
+    this.parts=available()
+    const count=file=>this.parts.filter(p=>p.file.endsWith("/"+file)).length
+    if(this.scene.id!=="pine" && (count("cao-1")<4 || count("dat")<3 || count("thap")<5)){
+      this.scene=sceneOf("pine")
+      this.parts=available()
+    }
     this.reset()
   }
   reset(){
-    this.tracks=tracks.map(row=>stream(this.seed,row,this.parts)).filter(t=>t.choices.length)
+    this.tracks=tracks.map(row=>stream(this.seed,row,this.parts,this.scene)).filter(t=>t.choices.length)
     this.seen=new Map()
     this.live=[]
     this.distance=-Infinity
@@ -143,11 +171,13 @@ export class Forest {
     const scale=soil?1:.85+.35*rand()
     const angle=soil?0:(rand()-.5)*Math.PI/30
     const aspect=cell?cell.w/cell.h:group==="tree"?.36:1.58
-    const natural=p.height*t.size*scale
+    // Dải đất có cỏ nhô lên: đo từ mặt đường, không từ ngọn cỏ.
+    const rise=soil?cell?.top??0:0
+    const natural=p.height*t.size*scale/(1-rise)
     const h=group==="tree" && p.height>900?Math.max(860,natural):natural
     const w=soil?soilWidth:Math.max(t.key===77?116:0,Math.min(group==="tree"?760:group==="landmark"?860:520,h*aspect))
     const anchor=soil || top?0:cell?.foot??1
-    const y=t.y+(top?-h*.32:soil?0:rand()*(group==="tree"?26:10))-anchor*h
+    const y=t.y+(top?-h*.32:soil?-rise*h:rand()*(group==="tree"?26:10))-anchor*h
     const x=t.x-(soil?0:w/2)
     const tint=soil?1:.93+.14*rand()
     if(x+w+Math.abs(angle)*h<=this.distance*rate) return
@@ -182,4 +212,4 @@ export class Forest {
     return visible.sort((a,b)=>a.order-b.order || a.x-b.x)
   }
 }
-export function forest(seed,distance,cells){return new Forest(seed,cells).at(distance)}
+export function forest(seed,distance,cells,scene){return new Forest(seed,cells,scene).at(distance)}

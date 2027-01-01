@@ -2,7 +2,8 @@ import {readFileSync,writeFileSync,existsSync,mkdirSync} from "node:fs"
 import {root} from "../atlas.mjs"
 import {dest,starts} from "../vfx/pack.mjs"
 import {diversity} from "./check.mjs"
-import {packWorld} from "./pack.mjs"
+import {packWorld,packScene} from "./pack.mjs"
+import {scenes} from "../../../../src/scripture/swordsman/world/scenes.js"
 
 const dir=new URL("../rung/",root)
 const read=(url)=>readFileSync(url,"utf8")
@@ -10,7 +11,7 @@ const data=url=>readFileSync(url).toString("base64")
 const moduleText=name=>read(new URL("../../../../src/scripture/swordsman/"+name+".js",import.meta.url))
   .replace(/^import .*$/gm,"").replace(/^export /gm,"")
 const actor=["pace","strings","motion","frames","stage"].map(moduleText).join("\n")
-const code=["vfx/target","world/layers","world/forest","world/scroll","world/cut","world/props","world/chase","world/burst",
+const code=["vfx/target","world/layers","world/scenes","world/forest","world/scroll","world/cut","world/props","world/chase","world/burst",
   "vfx/sweep","vfx/batch","vfx/show"].map(moduleText).join("\n")
 const map=JSON.parse(read(new URL("vfx.json",dest)))
 for(const key of ["co","den"]){
@@ -40,6 +41,19 @@ if(process.argv.includes("--public")){
     const name=i?"world-2.png":"world.png"
     writeFileSync(new URL(name,dest),Buffer.from(img,"base64"))
     map.world.images["sheet"+i]=name
+  }
+  map.scenes=["pine"]
+  for(const scene of scenes.slice(1)){
+    const packed=packScene(dir,map,scene)
+    if(!packed) continue
+    const stem="scene-"+scene.id, images={}
+    for(const [i,img] of packed.images.entries()){
+      const name=stem+(i?"-2":"")+".png"
+      writeFileSync(new URL(name,dest),Buffer.from(img,"base64"))
+      images["sheet"+i]=name
+    }
+    writeFileSync(new URL(stem+".json",dest),JSON.stringify({layout:packed.layout,images})+"\n")
+    map.scenes.push(scene.id)
   }
   writeFileSync(new URL("world.json",dest),JSON.stringify(map)+"\n")
   console.log("public: world.json, missing",world.absent.length)

@@ -129,6 +129,11 @@
 
 /* One quiet row: a number and its unit, starting where the text starts. */
 .sa-hud { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 1.7em; width: max(var(--row, 100%), min(100%, 36em)); margin: 0 auto 1.1em; padding: 0 4px .7em; }
+/* One row on a wide page: a note that finds no room is cut, so the words under it never move. */
+@media (width >= 820px) {
+  .sa-hud { flex-wrap: nowrap; }
+  .sa-hud > .sa-goal { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .sa-cell { display: inline-flex; align-items: baseline; gap: .35em; white-space: nowrap; }
 .sa-hud strong { min-width: 1.2em; font: 500 1.25em/1.3 var(--body); font-variant-numeric: tabular-nums lining-nums; }
 

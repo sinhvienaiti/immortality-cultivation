@@ -81,6 +81,7 @@ export class Show {
     this.batch.hush=page?.9:0
     this.arc=page?.2:1
     this.edge=left
+    this.tight=page && left+right<800
     this.props.left=Math.max(800,left)
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
@@ -482,6 +483,7 @@ export class Show {
     b.flush(t,this.flow,night,this.mask)
   }
   // Hồ lô bay vòng quanh người: vòng ra trước ngang gối, vòng ra sau qua đầu.
+  // Trang hẹp có chữ ngay trên nón: nó chỉ bay ngang lưng.
   orbit(){
     const r=this.cells.jar, t=this.now
     if(!r || !this.running){ mouthX=-560; mouthY=250; this.ahead=false; return }
@@ -491,7 +493,7 @@ export class Show {
     const size=mix(74*(1-.14*sin),72,sip)
     // Lúc đánh hoặc ngã nó lùi về sau vai, không che người và quái.
     const back=this.aside??0, bob=7*Math.sin(t*.0031)
-    const x=mix(mix(-88+172*Math.cos(a),Math.max(-262,55-(this.edge??800))+14*Math.cos(a),back),64,sip), y=mix(mix(166+98*sin,176+12*sin,back)+bob,158,sip)
+    const x=mix(mix(-88+172*Math.cos(a),Math.max(-262,55-(this.edge??800))+14*Math.cos(a),back),64,sip), y=mix(this.tight?104+46*sin+bob*.5:mix(166+98*sin,176+12*sin,back)+bob,158,sip)
     this.jar={x,y,h:size/(1-r.lip),rot:mix(.13*Math.sin(t*.0017),2.1,sip)}
     this.ahead=sip>.02 || (sin<0 && back<.3)
     mouthX=x-Math.sin(this.jar.rot)*size*.5

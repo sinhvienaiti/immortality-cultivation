@@ -3,6 +3,7 @@ import {crc32,deflateSync} from "node:zlib"
 import {read} from "../atlas.mjs"
 import {dest} from "../vfx/pack.mjs"
 import {forestSheets,forestParts} from "../../../../src/scripture/swordsman/world/layers.js"
+import {scenes,sceneParts} from "../../../../src/scripture/swordsman/world/scenes.js"
 
 // "-": hình không dùng, vì dấu của Gemini nằm đè lên đó.
 const objectSheets=[
@@ -18,10 +19,10 @@ const objectSheets=[
   ["vat-b/bay","snare snareGo snareUp snareHid","pit pitGo pitOpen pitHid","puff puffOpen puffHid -"]
 ]
 
-export const sheetRows=slot=>[...forestSheets,...objectSheets].find(s=>s[0]===slot)?.slice(1)
+export const sheetRows=slot=>[...scenes.flatMap(s=>s.sheets),...objectSheets].find(s=>s[0]===slot)?.slice(1)
 
 // Đo màu phông ở hai biên rồi khôi phục RGB trước khi nhân alpha.
-export function splitSheet({w,h,n,pixels},rows){
+export function splitSheet({w,h,n,pixels},rows,file=""){
   const edge=[]
   for(let y=0;y<h;y+=3) for(const x of [0,w-1]){
     const i=(w*y+x)*n
@@ -43,6 +44,16 @@ export function splitSheet({w,h,n,pixels},rows){
     rgba[j+3]=Math.round(255*a)
   }
   const blobs=[]
+  // Bỏ viền dính vào thân cây và tách hai cành chạm nhau trên bản gốc.
+  if(file==="canh/ghost/cao-1"){
+    for(let y=0;y<h;y++) rgba[(y+1)*w*4-1]=0
+    rgba.fill(0,(h-1)*w*4)
+  }
+  if(file==="canh/ghost/cao-2") for(let y=0;y<h;y++){
+    const v=y*1152/h
+    const cut=v<267?1260:v<320?1150+(v-267)*.8:v<386?1191:v<565?1205:v<675?1148:1116
+    for(let x=Math.ceil((cut-1.5)*w/1536);x<(cut+1.5)*w/1536;x++) rgba[(y*w+x)*4+3]=0
+  }
   let count=0
   for(let p=0;p<w*h;p++){
     if(labels[p] || !rgba[p*4+3]) continue
@@ -78,8 +89,10 @@ export function splitSheet({w,h,n,pixels},rows){
   }
   for(const v of blobs.slice(total)){
     const dist=m=>Math.hypot(Math.max(0,m.l-v.x,v.x-m.r),Math.max(0,m.t-v.y,v.y-m.b))
-    const m=items.reduce((a,b)=>dist(a)<dist(b)?a:b)
-    if(dist(m)>Math.max(w,h)*.06) continue
+    // Hai nửa cầu gãy cùng thuộc ô cuối.
+    const bridge=file==="canh/ghost/rieng" && v.x>w/2 && v.y>h/2 && v.area>w*h*.005
+    const m=bridge?items.at(-1):items.reduce((a,b)=>dist(a)<dist(b)?a:b)
+    if(!bridge && dist(m)>Math.max(w,h)*.06) continue
     m.ids.add(v.id); m.l=Math.min(m.l,v.l); m.r=Math.max(m.r,v.r)
     m.t=Math.min(m.t,v.t); m.b=Math.max(m.b,v.b)
   }
@@ -156,6 +169,45 @@ function rope(vine){
   return {name:"rope",w,h,foot:1,pixels}
 }
 
+// Cây vẽ tràn mép giấy có một cạnh thẳng đứng: cho cành tan dần, so le từng hàng.
+function softSide(tile){
+  const {w,h,pixels}=tile
+  if(h<900) return tile
+  for(const x0 of [1,w-2]){
+    let cut=0
+    for(let y=0;y<h;y++) if(pixels[(y*w+x0)*4+3]>140) cut++
+    if(cut<h*.08) continue
+    for(let y=0;y<h;y++){
+      const reach=w*(.13+.035*Math.sin(y*.061)+.03*Math.sin(y*.023+2)+.02*Math.sin(y*.29))
+      for(let d=0;d<reach;d++){
+        const u=d/reach, i=(y*w+(x0===1?d:w-1-d))*4+3
+        pixels[i]=Math.round(pixels[i]*u*u*(3-2*u))
+      }
+    }
+  }
+  return tile
+}
+// Mặt đường của dải đất: hàng đầu tiên gần như kín màu.
+function surface({w,h,pixels}){
+  for(let y=0;y<h;y++){
+    let n=0
+    for(let x=0;x<w;x++) if(pixels[(y*w+x)*4+3]>200) n++
+    if(n>w*.9) return Math.round(y/h*1e3)/1e3
+  }
+  return 0
+}
+function renderPages(pages,map){
+  return pages.map((page,i)=>{
+    const width=Math.max(...page.tiles.map(t=>t.x+t.w)), height=page.height
+    if(width>4096 || height>4096) throw Error("Oversize forest atlas")
+    const pixels=Buffer.alloc(width*height*4)
+    for(const {x,y,w,h,pixels:p} of page.tiles)
+      for(let v=0;v<h;v++) p.copy(pixels,((y+v)*width+x)*4,v*w*4,(v+1)*w*4)
+    if(!i && map){map.width=width;map.height=height}
+    console.log("Page",i,width,height)
+    return png(width,height,pixels)
+  })
+}
 export function packWorld(dir,map){
   const base=read(new URL("vfx.png",dest))
   const props=[], scenery=[], absent=[]
@@ -166,6 +218,7 @@ export function packWorld(dir,map){
       const parts=splitSheet(read(url),rows)
       const target=file.startsWith("vat-")?props:scenery
       if(target===props && !file.includes("ke-cuop")) parts.forEach(lift)
+      if(target===scenery) parts.forEach(softSide)
       target.push(...parts)
       console.log(file,parts.map(p=>p.name+" "+p.w+"×"+p.h+" @"+p.foot.toFixed(2)).join(", "))
     }catch(e){throw Error(file+": "+e.message)}
@@ -212,17 +265,85 @@ export function packWorld(dir,map){
   }
   for(const name of ["dust","spark","ember","wind","crow","leaf","crow2"])
     if(map.cells[name]) cells[name]=map.cells[name]
-  const images=pages.map((page,i)=>{
-    const width=Math.max(...page.tiles.map(t=>t.x+t.w)), height=page.height
-    if(width>4096 || height>4096) throw Error("Oversize forest atlas")
-    const pixels=Buffer.alloc(width*height*4)
-    for(const {x,y,w,h,pixels:p} of page.tiles)
-      for(let v=0;v<h;v++) p.copy(pixels,((y+v)*width+x)*4,v*w*4,(v+1)*w*4)
-    if(!i){map.width=width;map.height=height}
-    console.log("Page",i,width,height)
-    return png(width,height,pixels)
-  })
+  const images=renderPages(pages,map)
   const layout={cells,preview}
   map.world={images:Object.fromEntries(images.map((_,i)=>["sheet"+i,i?"forest-2.png":"vfx.png"])),layers:layout}
   return {images,layout,absent}
+}
+
+function sharedTiles(dir,map){
+  const base=read(new URL("vfx.png",dest)), tiles=new Map()
+  for(const name of ["sky","mist","moon","ember","spark","leaf","crow","crow2","petal"]){
+    const r=map.cells[name], url=new URL(name+".png",dir)
+    if(r && r.x+r.w<=base.w && r.y+r.h<=base.h){
+      const {x,y,w,h}=r, pixels=Buffer.alloc(w*h*4)
+      for(let v=0;v<h;v++){
+        const start=((v+y)*base.w+x)*4
+        base.pixels.copy(pixels,v*w*4,start,start+w*4)
+      }
+      tiles.set(name,{name,w,h,pixels,foot:1})
+    }else if(existsSync(url)){
+      const part=read(url)
+      if(part.n!==4) throw Error(name+" needs RGBA")
+      tiles.set(name,{...part,name,foot:1})
+    }
+  }
+  // Bản vfx cũ chỉ có bụi. Thiếu trời và trăng thì để trống như rừng thông.
+  if(!tiles.has("mist")) tiles.set("mist",mistTile(base,map.cells.dust))
+  for(const [file,...rows] of objectSheets.slice(1,3)){
+    const names=file.endsWith("vat-2")?["crow","crow2"]:["leaf"]
+    if(names.every(k=>tiles.has(k))) continue
+    for(const tile of splitSheet(read(new URL(file+".png",dir)),rows)){
+      if(!names.includes(tile.name) || tiles.has(tile.name)) continue
+      lift(tile)
+      tiles.set(tile.name,tile)
+    }
+  }
+  return [...tiles.values()]
+}
+
+export function packScene(dir,map,scene){
+  if(scene.id==="pine") return packWorld(dir,map)
+  const absent=scene.sheets.map(([file])=>file).filter(file=>!existsSync(new URL(file+".png",dir)))
+  if(absent.some(file=>/\/(cao-1|thap|dat)$/.test(file))){
+    console.log("Bỏ màn",scene.id,absent.join(", "))
+    return null
+  }
+  const parts=sceneParts(scene), needed=new Set(parts.map(p=>p.file))
+  const tiles=[]
+  for(const [file,...rows] of [...scene.sheets,...forestSheets]){
+    if(!needed.has(file) || absent.includes(file)) continue
+    const url=new URL(file+".png",dir)
+    if(!existsSync(url)) continue
+    const names=new Map(parts.filter(p=>p.file===file).map(p=>[p.source??p.id,p.id]))
+    try{
+      for(const tile of splitSheet(read(url),rows,file))
+        if(names.has(tile.name)) tiles.push({...softSide(tile),name:names.get(tile.name)})
+    }catch(e){throw Error(file+": "+e.message)}
+  }
+  const common=sharedTiles(dir,map), cells={}, pages=[]
+  function place(page,tile){
+    const {w,h,name,foot}=tile
+    if(page.x+w+4>4096){page.x=4;page.y=page.height+4}
+    const {x,y}=page
+    if(w+8>4096 || y+h+4>4096) return false
+    cells[name]??={x,y,w,h,foot,page:pages.length-1,...name.startsWith("soil")?{top:surface(tile)}:{}}
+    page.tiles.push({...tile,x,y})
+    page.x+=w+4
+    page.height=Math.max(page.height,y+h+4)
+    return true
+  }
+  function newPage(){
+    const page={tiles:[],height:0,x:4,y:4}
+    pages.push(page)
+    for(const tile of common) if(!place(page,tile)) throw Error("Shared atlas overflow")
+    page.x=4;page.y=page.height+4
+    return page
+  }
+  let page=newPage()
+  for(const tile of tiles.sort((a,b)=>b.h-a.h)){
+    if(place(page,tile)) continue
+    if(pages.length===2 || !place(page=newPage(),tile)) throw Error("Scene atlas overflow: "+scene.id)
+  }
+  return {layout:{cells},images:renderPages(pages),absent}
 }

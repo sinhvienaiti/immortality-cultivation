@@ -59,7 +59,7 @@ export function stage(canvas, image) {
     gl.viewport(0,0,w,h);
     gl.clearColor(0,0,0,0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    let wide=1;
+    let wide=1, broad=w, left=0;
     if(scene && w && h) {
       // The panorama fills the page. Weapons and body share the original
       // 1600x680 camera, scaled uniformly around the hip line and floor.
@@ -69,8 +69,13 @@ export function stage(canvas, image) {
       const hip=-112+(guard.hip[0]-guard.foot[0])*unit;
       const id=still ? actor.m.guard : actor.m.pose();
       const [x,y]=actor.m.transform(id).point(actor.m.atlas.cells[id].hip);
-      scene.hero=[1600*(actor.anchor ?? .36)+(x-hip)*scale*1600/w,840-y*scale*1000/h];
-      scene.distance=(actor.m.pace.distance+(actor.slip ?? 0))*scale*1600/w;
+      // A narrow page sees only the part of the scenery around the runner, in its true shape.
+      const anchor=actor.anchor ?? .36;
+      broad=Math.max(w,Math.round(h*1.6));
+      left=Math.round(anchor*(w-broad));
+      scene.hero=[1600*anchor+(x-hip)*scale*1600/broad,840-y*scale*1000/h];
+      scene.distance=(actor.m.pace.distance+(actor.slip ?? 0))*scale*1600/broad;
+      gl.viewport(left,0,broad,h);
       scene.paint(false);
       // Widen the view to both page edges: GL clips shapes at the viewport.
       const middle=w*(actor.anchor ?? .36)-hip*scale;
@@ -102,7 +107,7 @@ export function stage(canvas, image) {
     }
     if(!still) actor.send("front",night);
     if(scene) {
-      gl.viewport(0,0,w,h);
+      gl.viewport(left,0,broad,h);
       scene.paint(true);
     }
   }

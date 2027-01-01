@@ -308,6 +308,7 @@ export class SettingsPanel {
           bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]),
           !bandit && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
           options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
+          choice("Place", [["change", "A new one after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
           choice("Scenery", SCENERIES.map((n) => [n, n === 100 ? "Full" : n === 70 ? "Dimmed" : "Faint"] as const), options.scenery, (scenery) => set({ scenery })),
         ]),
       ],

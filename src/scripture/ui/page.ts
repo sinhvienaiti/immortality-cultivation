@@ -18,7 +18,7 @@ import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
 import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, playedOnce, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
@@ -190,8 +190,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   const store = () => writeSave(save);
 
+  /** Finished pages move the road on to the next place; the day picks the first. */
+  let pages = new Date().getDate();
+  const placeNow = () => (save.options.place === "change" ? PLACES[pages % PLACES.length]! : save.options.place);
+
   function syncCompanion(): void {
     const visible = view === "write" && engine !== null && !save.options.keyboard;
+    companion.at(placeNow());
     companion.sync(visible ? save.options.swordsman : false, settings.open || history.open);
   }
 
@@ -544,6 +549,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const { reason, outcome } = summary;
     endedAt = performance.now();
     view = "end";
+    pages += 1;
+    if (companion.lively(save.options.swordsman)) void companion.warm(placeNow());
     app.dataset.view = view;
     syncCompanion();
     chest = options.length > 0 ? new ChestView(summary.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
