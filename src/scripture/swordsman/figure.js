@@ -1,4 +1,4 @@
-import { Motion } from "./motion.js";
+import { Motion, swordArm } from "./motion.js";
 
 const rad = Math.PI / 180;
 const clamp = (x, a=0, b=1) => Math.max(a, Math.min(b,x));
@@ -11,36 +11,39 @@ const delta = (a,b) => ((b-a)%360+540)%360-180;
 const ease = t => (t=clamp(t),t*t*(3-2*t));
 const ground = ([x,y]) => [x, Math.max(y,0)];
 
-function rig(p,b,seat) {
+function bladeAxis(v) {
+  // Fit the shaft and the steeper bevel separately, matching tangents.
+  return 21.1+.000835*(v-229)**2+.0036*Math.max(0,48-v)**2;
+}
+
+export function rig(p,b,seat=0,stunned=0) {
   const turn = 1-clamp(Math.abs(p.f));
-  const hip = [p.hx,mix(p.hy,81,seat)], spine = 90-p.ln*(1-turn);
-  const neck = move(hip,spine,b.spine*.91), chest = move(hip,spine+p.cv*.22,82);
-  const shoulder = move(chest,180-p.ln*.5,37), far = move(chest,-p.ln*.5,37);
+  const hip = [p.hx,mix(p.hy,81,seat)], spine = 90-p.ln;
+  const neck = move(hip,spine-p.cv*.22,b.spine*.91);
+  const arm=swordArm(seat?{...p,hy:hip[1]}:p,b.upper+b.fore);
+  const {chest,shoulder,reachForward}=arm;
+  const far = move(chest,-p.ln*.65,37-65*reachForward);
   const sh = clamp(p.sh), sheath = move(hip,7,34);
   const tilt = 24*(1-seat)*clamp((p.hy-35)/80)+4*seat;
   const reach = b.upper+b.fore;
-  let hand = move(shoulder,p.ra,clamp(p.rr,.25,1)*reach);
-  hand = lerp(hand,move(sheath,tilt,13),sh);
-  // The sword travels in depth, while the hat and body keep their volume.
-  hand=lerp(hand,move(chest,90,32),turn);
+  const hand=lerp(arm.hand,move(sheath,tilt,13),sh);
   const a = p.sw+delta(p.sw,tilt+180)*sh;
   // Keep both ends of the grip above the floor on interrupted swings.
   hand[1]=Math.max(hand[1],12-Math.min(13*Math.sin(a*rad),(13-b.hilt)*Math.sin(a*rad)));
   const guard = move(hand,a,13), pommel = move(guard,a,-b.hilt);
   let other = lerp(move(far,p.la,clamp(p.lr,.24,1)*reach),move(pommel,a,8),clamp(p.lg));
-  const salute = sh*(1-seat);
+  const salute = sh*(1-seat)*(1-stunned);
   other = lerp(other,move(neck,38+p.hd,103),salute);
   other = lerp(other,move(hip,-19,59),seat);
-  other=lerp(other,move(chest,-80,56),turn);
+  other=lerp(other,move(chest,-80,56),turn*.5);
   const full = (1-sh)*b.blade;
   // Foreshorten towards the camera as a low cut passes the floor.
   const tip = move(guard,a,full);
   const minY = 17;
   tip[1] = minY + (tip[1]-minY+Math.hypot(tip[1]-minY,27))*.5;
   tip[0]=mix(tip[0],guard[0],turn);
-  const flip = p.f < 0 ? -1 : 1;
-  const world = ([x,y]) => [p.hx+(x-p.hx)*flip*(1-.08*turn),y];
-  return {hip,neck,chest,shoulder,far,hand,other,sheath,tilt,guard,pommel,tip,a,sh,world};
+  // The feet and blade stay in stage coordinates through a turn.
+  return {hip,neck,chest,shoulder,far,hand,other,sheath,tilt,guard,pommel,tip,a,sh};
 }
 
 // Follow a two-link chain. Round the hinge with a quadratic fillet.
@@ -79,23 +82,27 @@ export class Figure {
     this.spring("hair",-132-p.ln*.43+wind*7,.074,42,-dx*.32);
     this.spring("belt",-96+wind*9,.06,52,-dx*.29);
     this.spring("hat",p.hd-3,.145,11,dx*.07);
-    this.seat = clamp(this.seat+(m.mode==="sit" && p.hy<82 ? 1 : -1)*(1000/120)/120);
+    this.seat = clamp(this.seat+(m.mode==="sit" && p.hy<82 ? 1 : -1)*(1000/120)/50);
   }
 
   sample() {
-    const m = this.m, r = rig(m.pose,this.atlas.bones,this.seat);
+    const m = this.m, r = rig(m.pose,this.atlas.bones,this.seat,0);
     if (++this.tick%3===0) this.physics(r);
     const age = m.now-m.ball;
     if (age>=90 && age<740 && this.impact !== m.ball) {
-      this.impact=m.ball; this.paperHit=r.world(move(r.neck,122,100));
+      this.impact=m.ball; this.paperHit=move(r.neck,122,100);
     }
-    const tip = r.world(r.tip), guard = r.world(r.guard);
-    const last = this.trail.at(-1);
-    const speed = last ? dist(tip,last.tip)/Math.max(.1,m.now-last.time) : 0;
-    const phase=m.head-Math.min(m.beats,Math.round(m.head));
-    const active=m.mode==="fight" && phase<.23 && phase>-.395 && r.sh<.45 && speed>1.25;
-    this.trail.push({tip,guard,time:m.now,active,speed,facing:Math.sign(m.pose.f)});
-    while (this.trail.length && m.now-this.trail[0].time>130) this.trail.shift();
+    const stroke=this.bladeSample(r);
+    const prev=this.trail.at(-1);
+    if(stroke && (!prev || stroke.beat!==prev.beat)) this.trail.length=0;
+    if(stroke && prev?.time!==stroke.time) this.trail.push(stroke);
+    while(this.trail.length && m.now-this.trail[0].time>110) this.trail.shift();
+  }
+
+  bladeSample(r) {
+    const m=this.m;
+    if(m.mode!=="fight" || m.now>m.last+m.attack || r.sh>.36 || m.names[m.beats]==="kick") return null;
+    return {tip:r.tip,guard:r.guard,time:Math.min(m.now,m.last+m.attack),beat:m.last};
   }
 
   // Six blade samples per 60 Hz frame, three per cloth tick.
@@ -119,14 +126,14 @@ export class Figure {
 
   draw(night=false) {
     const {cells,bones:b} = this.atlas, m = this.m, p = m.pose;
-    const sit = ease(this.seat), r = rig(p,b,sit), out = [];
-    const {hip,neck,shoulder,far,hand,other,sheath,tilt,guard,tip,a,sh,world} = r;
+    const sit = ease(this.seat), r = rig(p,b,sit,m.mode==="dizzy"?ease((m.now-m.ball-90)/115):0), out = [];
+    const {hip,neck,shoulder,far,hand,other,sheath,tilt,guard,tip,a,sh} = r;
     const value = (name,fallback) => this.springs[name]?.[0] ?? fallback;
     // Vertex layout: world xy, atlas pixels uv, opacity, rim flag.
-    const quad = (c,l,h,nextL,nextH,opacity,absolute=false) => {
+    const quad = (c,l,h,nextL,nextH,opacity) => {
       const push = v => {
-        const [x,y] = absolute ? v : world(v);
-        out.push(x,Math.max(0,y),c.x+v[2],c.y+v[3],opacity,0);
+        const [x,y] = v;
+        out.push(x,Math.max(0,y),c.x+v[2],c.y+v[3],opacity,v[4]===undefined?0:-v[4]);
       };
       push(l); push(h); push(nextH); push(nextH); push(nextL); push(l);
     };
@@ -168,91 +175,143 @@ export class Figure {
         return [0,c.h].map(v=>[...ground(move(center,dir-90,(v-centerY)*scale)),u,v]);
       },opacity);
     };
-    const history=this.trail;
-    for (let i=history.length-1;i>0;i--) {
-      const current=history[i], prev=history[i-1];
-      if (!current.active || current.facing!==prev.facing) continue;
-      const age=(m.now-current.time)/130;
-      const fade=clamp((current.speed-1.25)/3)*clamp((current.tip[1]-12)/56);
-      if (fade<.01) continue;
-      const count=Math.max(1,Math.ceil(dist(current.tip,prev.tip)/22));
-      // Subdivide fast arcs in polar coordinates about the moving guard.
-      const begin=angle(prev.guard,prev.tip), sweep=delta(begin,angle(current.guard,current.tip));
-      const sample=t=>{
-        const guard=lerp(prev.guard,current.guard,t);
-        const length=mix(dist(prev.guard,prev.tip),dist(current.guard,current.tip),t);
-        return {tip:move(guard,begin+sweep*t,length),guard,time:mix(prev.time,current.time,t)};
-      };
-      for (const [name,lo,hi] of [["ink",.72,1.03],["fine",.63,.68]]) {
-        const c=cells[name];
-        const edge=s=>[lo,hi].map((f,j)=>[...lerp(s.guard,s.tip,f),clamp((m.now-s.time)/130)*c.w,j*c.h]);
-        let previous=edge(prev);
-        for (let j=1;j<=count;j++) {
-          const next=edge(sample(j/count));
-          quad(c,...next,...previous,.74*(1-age)*fade,true);
+    // The outer edge follows the sampled tip. Fold the painted inner
+    // edge towards it along each historical blade, never across the tip.
+    const history=this.trail, latest=history.at(-1);
+    const ageSinceHit=Math.max(0,m.now-m.last-m.attack);
+    if(latest && m.mode==="fight" && latest.beat===m.last && ageSinceHit<46) {
+      const points=[{guard,tip,s:0}];
+      let sweep=0;
+      for(let i=history.length-1;i>=0;i--) {
+        const prev=points.at(-1), next=history[i];
+        const length=dist(prev.tip,next.tip);
+        if(length<.25) continue;
+        const da=Math.abs(delta(angle(prev.guard,prev.tip),angle(next.guard,next.tip)));
+        if(points.length>1 && Math.abs(delta(angle(points.at(-2).tip,prev.tip),angle(prev.tip,next.tip)))>58) break;
+        if(sweep+da>145 || prev.s+length>625) break;
+        sweep+=da;
+        points.push({...next,s:prev.s+length});
+      }
+      const travel=points.at(-1).s;
+      if(travel>15) {
+        const c=cells.ink;
+        const fade=(1-ease(ageSinceHit/46))*ease((travel-15)/90);
+        let i=1;
+        const edge=t=>{
+          while(i<points.length-1 && points[i].s<travel*t) i++;
+          const a=points[i-1], b=points[i], u=(travel*t-a.s)/(b.s-a.s);
+          const outer=lerp(a.tip,b.tip,u), base=lerp(a.guard,b.guard,u);
+          const inner=lerp(outer,base,.55*(1-t)**1.35);
+          const x=(.047+.92*t)*c.w;
+          return [[...outer,x,.18*c.h],[...inner,x,.80*c.h]];
+        };
+        let previous=edge(0);
+        for(let j=1;j<=48;j++) {
+          const next=edge(j/48);
+          quad(c,...previous,...next,.79*fade*(1-(j-1)/48));
           previous=next;
         }
       }
     }
     const start=out.length;
     const turn=1-clamp(Math.abs(p.f));
-    const cape=value("cape",-110);
-    hanging("cape",move(neck,202,23),cape,209,151,Math.sin(m.now/270)*6-.14*(cape+110));
-    hanging("hair",move(neck,145,46),value("hair",-134),64,55,Math.sin(m.now/164)*10);
+    const sweep=1-ease((p.f+1)/2);
+    const back=1-ease((p.f+.48)/.82);
+    const cape=mix(value("cape",-110),-41,sweep);
+    const cloak=alpha=>hanging("cape",lerp(move(neck,202,23),move(neck,193,11),sweep),
+      cape,209+27*sweep,151+44*sweep,mix(Math.sin(m.now/270)*6-.14*(cape+110),13,sweep),alpha);
+    cloak(1-back);
+    const hair=alpha=>hanging("hair",move(neck,145-55*sweep,46),value("hair",-134)+61*sweep,
+      64+29*sweep,55+39*sweep,Math.sin(m.now/164)*10,alpha);
+    hair(1-back);
     const leg = (front,x,y) => {
-      x=mix(x,front?45:-45,turn);
-      const kick = !front ? 72*ease((x-26)/100) : 0;
-      chain(front?"shin":"leg",move(move(hip,90,21),front?0:180,22),[x,Math.max(0,y)+25],true,front?1:-1,1-ease((sit-.45)/.55),kick);
+      const extend = front ? 0 : ease((y-50)/110)*ease((x-41)/105);
+      const kick = 86*extend;
+      chain(front?"shin":"leg",[hip[0]+(front?22:mix(-22,22,extend)),hip[1]+21],[x,Math.max(0,y)+25-21*extend],true,front?1:-1,1-ease((sit-.28)/.22),kick);
     };
     leg(false,p.bx,p.by); leg(true,p.ax,p.ay);
 
+    const age=m.now-m.ball, after=Math.max(0,age-90);
+    const strength=1+.12*clamp(m.misses-1,0,3);
+    const stunned=m.mode==="dizzy" ? 1-ease((after-710)/230) : 0;
+    const flight=clamp(after/335);
+    const bounce=4*flight*(1-flight)*76*strength*stunned;
+    const crooked=ease((after-180)/150)*stunned;
+    const hat=move(neck,90+p.hd,b.head*.64+bounce-18*turn);
+    const roll=value("hat",-3)+bounce*.41-24*crooked;
+
     const grip = ease((p.lg-.26)/.52);
     const farArm = () => {
-      chain("palm",far,other,false,-1,1-grip);
+      const fix=m.mode==="dizzy" ? ease((after-380)/210)*(1-ease((after-873)/175)) : 0;
+      const target=fix ? lerp(other,move(hat,roll-8,83),fix) : other;
+      chain("palm",far,target,false,-1,1-grip);
       chain("fist",far,other,false,-1,grip);
     };
-    const inFront = grip>=.5 || sh>.52 || sit>.1;
+    const inFront = m.mode==="dizzy" || grip>=.5 || sh>.52 || sit>.1 || other[0]<hip[0]-38;
+
     if (!inFront) farArm();
     hanging("body",hip,-90-p.ln,b.spine*.41,137,p.cv*.09);
-    sprite("seat",[hip[0],84],0,.72,.48,ease(sit/.82));
+    // The folded legs occlude the standing legs through the midpoint.
+    sprite("seat",[hip[0],84],0,.72,.48,ease((sit-.26)/.22));
     hanging("tie",hip,value("belt",-100)-9,62,20,-8,1-sit);
     hanging("sash",hip,value("belt",-100)+8,71,21,6,1-sit);
     sprite("case",sheath,tilt-90,.43,.43);
-    const age=m.now-m.ball, after=Math.max(0,age-90);
-    const strength=1+.12*clamp(m.misses-1,0,3);
-    const bounce=after<380 ? Math.sin(Math.PI*after/380)*48*strength : 0;
-    const hat=move(neck,90+p.hd,b.head*.64+bounce-18*turn);
-    const roll=value("hat",-3)+bounce*.48;
+    const weapon=()=>{
+      const sword=cells.sword, [[gx,gy],[,ty],[px,py]]=sword.joints;
+      const ratio=Math.sqrt(clamp(dist(guard,tip)/Math.max(.001,(1-sh)*b.blade)));
+      const rot=angle(guard,tip);
+      // Keep the guard rigid. Sample the existing painted steel along a
+      // quadratic fit, projecting it onto a shallow, single-sided sori.
+      const collar=gy-10;
+      if(sh<1) {
+        const row=t=>{
+          const f=t*(1-sh), v=mix(collar,ty,f);
+          const axis=bladeAxis(v);
+          const taper=1-clamp((f-.90)/.10)**1.6;
+          const center=move(lerp(guard,tip,t),rot+90,18*ratio*t*(1-t));
+          const half=6.1*ratio*taper;
+          return [-1,-.68,.22,.67,1].map((x,j)=>[
+            ...move(center,rot-90,x*half),axis+9.9*x*taper,v,[0,1.36,1.21,.64,0][j]]);
+        };
+        let prev=row(0);
+        for(let j=1;j<=32;j++) {
+          const next=row(j/32);
+          for(let k=1;k<prev.length;k++) quad(sword,prev[k-1],prev[k],next[k-1],next[k],1);
+          prev=next;
+        }
+      }
+      strip("sword",6,t=>{
+        const v=mix(collar,sword.h,t), f=(v-gy)/(py-gy);
+        const center=move(guard,a,-b.hilt*f);
+        return [0,sword.w].map(u=>[...move(center,a-90,(u-mix(gx,px,f))*.48),u,v]);
+      });
+      chain("fist",shoulder,hand,false,-1);
+    };
+    // Keep both sleeves behind the head through the whole overhead arc.
+    if(inFront && grip>=.5) farArm();
+    weapon();
+    cloak(back);
     sprite("hat",hat,roll,.68,.61);
-    sprite("face"+m.face,neck,p.hd,-.6,.56-.102*turn);
+    sprite("face"+m.face,neck,p.hd,-.6,.56-.102*turn,1-back);
+    hair(back);
     const hc=cells.hat, [[cx,cy]]=hc.joints;
     strip("hat",28,t=>{
       const u=t*hc.w, top=move(hat,roll,(u-cx)*.68);
       return [0,cy+6+24*(2*t-1)**2].map(v=>[...move(top,roll-90,(v-cy)*.61),u,v]);
     });
-    if (inFront) farArm();
-    const sword=cells.sword, [[gx,gy],[tx,ty],[px,py]]=sword.joints;
-    strip("sword",24,t=>{
-      const v=mix(mix(ty,gy,sh),sword.h,t), blade=v<gy;
-      const f=blade?(gy-v)/(gy-ty):(v-gy)/(py-gy);
-      const projected = dist(guard,tip)/Math.max(.001,1-sh);
-      const center=blade ? lerp(guard,tip,f/Math.max(.0001,1-sh)) : move(guard,a,-b.hilt*f);
-      const axis=mix(gx,blade?tx:px,f);
-      const rot=blade?angle(guard,tip):a;
-      const bend = blade ? clamp(projected/b.blade) : 1;
-      return [0,sword.w].map(u=>[...move(center,rot-90,(u-axis)*.48*bend),u,v]);
-    });
-    chain("fist",shoulder,hand,false,-1);
-    // The back of the cloak sweeps across the shoulders at mid-turn.
-    if (turn>.1) hanging("cape",move(neck,93,16),-90+(p.f<0?1:-1)*22*(1-turn),196,163,9,ease((turn-.1)*2));
+    if(inFront && grip<.5) farArm();
     if (age>=0 && age<740) {
-      const hit = age<90 || !this.paperHit ? world(move(neck,122,100)) : this.paperHit;
+      const hit = age<90 || !this.paperHit ? move(neck,122,100) : this.paperHit;
       const t=after/650;
       const pos=age<90 ? move(hit,164,245*(1-age/90)) :
         [hit[0]-165*t,Math.max(20,hit[1]+267*t-(hit[1]+247)*t*t)];
-      const local=[hip[0]+(pos[0]-hip[0])/(world([hip[0]+1,0])[0]-hip[0]),pos[1]];
-      sprite("paper",local,age*.63,.25,.25,1-ease((t-.82)/.18));
-      if (after>0 && after<135) sprite("drops",local,15,.53,.49,1-after/135);
+
+      sprite("paper",pos,age*.63,.25,.25,1-ease((t-.82)/.18));
+      if (after>0 && after<410) {
+        const u=after/410;
+        const fall=[hit[0]-93*u,hit[1]+145*u-348*u*u];
+        sprite("drops",fall,15+81*u,.38+.35*u,.38+.28*u,1-ease((u-.18)/.82));
+      }
     }
     if (!night) return out;
     const all=out.slice(0,start);

@@ -20,6 +20,7 @@ import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords
 import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
 import { emptyBag, kindOf, loadSave, moreAt, noteWords, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
+import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
 import { LetterEffects } from "./effects";
 import { FreeLine } from "./free";
@@ -92,6 +93,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const stage = el("div", "sa-stage", meter.aura, effects.canvas, meter.root, line.root, free.root, meaning.root, tiles.root, ime, caps, veil);
   stage.tabIndex = 0;
   stage.setAttribute("role", "group");
+  const room = el("div", "sa-room");
+  const companion = new Companion(app, room);
+  const field = el("div", "sa-field", stage, room);
   const spoken = el("p", "sa-spoken");
   const again = button("sa-again", "New page", () => { if (side !== null && side.k !== "review") side = null; start(); });
   const note = el("p", "sa-message");
@@ -100,9 +104,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const keys = el("span", "sa-keys");
   const quick = new QuickBar((change) => { Object.assign(save.options, change); side = null; store(); begin(); });
   const top = el("header", "sa-top", el("h1", "", "Scripture Ascent"), quick.root,
-    el("div", "", button("sa-quiet-button", "History", () => history.show(save.runs)), button("sa-quiet-button", "Settings", () => openSettings())));
+    el("div", "", button("sa-quiet-button", "History", openHistory), button("sa-quiet-button", "Settings", () => openSettings())));
   const foot = el("footer", "sa-foot", again, keys);
-  const write = el("main", "sa-write", top, stage, spoken, keyboard.root, note, foot);
+  const write = el("main", "sa-write", top, field, spoken, keyboard.root, note, foot);
   const sky = el("div", "sa-sky");
   sky.setAttribute("aria-hidden", "true");
   const results = el("main", "sa-end");
@@ -114,11 +118,15 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     heard: () => { sounds.wake(); sounds.set(save.options.sound, save.options.volume, true); store(); },
     worn: (kind, id) => { save.worn[kind] = id; look(); store(); },
     close: closeSettings,
-    history: () => history.show(save.runs),
+    history: openHistory,
     gameSettings: () => host.openSettings(),
     exit: () => { settings.hide(); host.exit(); },
   });
-  const history = new HistoryPanel(() => { if (settings.open) return; if (view === "end") results.focus({ preventScroll: true }); else { focusLine(); veilNow(); } });
+  const history = new HistoryPanel(() => {
+    if (disposed || settings.open) return;
+    syncCompanion();
+    if (view === "end") results.focus({ preventScroll: true }); else { focusLine(); veilNow(); }
+  });
   app.append(settings.dialog, history.dialog);
   root.append(app);
 
@@ -156,6 +164,15 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   const store = () => writeSave(save);
 
+  function syncCompanion(): void {
+    companion.sync(view === "write" && engine !== null && save.options.swordsman && !save.options.keyboard, settings.open || history.open);
+  }
+
+  function openHistory(): void {
+    history.show(save.runs);
+    syncCompanion();
+  }
+
   function look(): void {
     const { options } = save;
     app.style.setProperty("--sa-scale", String(options.textSize / 100));
@@ -166,6 +183,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.blind = options.blind ? "on" : "off";
     app.style.setProperty("--sa-rows", String(options.rows));
     app.dataset.theme = options.theme === "system" ? (dark.matches ? "night" : "day") : options.theme;
+    syncCompanion();
     app.dataset.font = options.font;
     app.dataset.glide = options.glide ? "on" : "off";
     meter.live(options.liveSpeed, options.liveAccuracy);
@@ -331,6 +349,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
     view = "write";
     app.dataset.view = view;
+    companion.reset();
+    syncCompanion();
     results.replaceChildren();
     app.dataset.page = plan.vietnamese ? "vietnamese" : hard?.kind ?? (mode === "zen" ? "zen" : "");
     spoken.textContent = plan.words.map((word, i) => (hard?.hidden.has(i) === true ? "blank" : word)).join(" ");
@@ -426,6 +446,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     sitting.last = now;
     view = "end";
     app.dataset.view = view;
+    syncCompanion();
     chest = options.length > 0 ? new ChestView(result.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
     const bonus = Math.round((moreAt(save, now) - 1) * 100);
     const slips = page.vietnamese ? [] : summary.missed.filter(reviewable);
@@ -441,7 +462,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       actions: el("div", "sa-actions", button("sa-main", "One more page" + ahead + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()),
         slips.length === 0 ? null : button("", "Retype " + slips.length + (slips.length === 1 ? " slip" : " slips") + review(slips.length), () => { side = { k: "retype", words: slips }; start(); }),
         waiting <= slips.length ? null : button("", "Review " + waiting + (waiting === 1 ? " word" : " words") + review(waiting), () => { side = { k: "review" }; start(); }),
-        button("", "Settings", () => openSettings()), button("", "History", () => history.show(save.runs)), goal),
+        button("", "Settings", () => openSettings()), button("", "History", openHistory), goal),
       meaningOf: (word) => meaning.glosses.entries.get(word)?.vi ?? null,
       rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
     }));
@@ -510,7 +531,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   // ── Input ─────────────────────────────────────────────────────────────────
 
-  function feed(input: EngineInput): void {
+  function feed(input: EngineInput, composing = false): void {
     if (engine === null || view !== "write") return;
     const fresh = !engine.started;
     const events = engine.input(input);
@@ -525,12 +546,18 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (input.k !== "tick" && input.k !== "blur" && engine.started) calm(true);
     if (fresh && engine.started && save.options.read === "page" && plan!.special === null && plan!.words.length > 0)
       reader.read(pieces(plan!.words).map((text) => ({ text, vietnamese: vietnamese() })), save.options.readRate, save.options.readVolume / 100);
-    for (const event of events) on(event);
+    let summary: RunSummary | undefined;
+    for (const event of events) {
+      if (event.type === "end") summary = event.summary;
+      else on(event);
+    }
+    companion.commit(input, engine.words, save.options.blind, composing);
+    if (summary) return finish(summary);
     if (input.k !== "tick" && input.k !== "blur") { pointed = null; explain(); }
   }
 
   function on(event: EngineEvent): void {
-    if (event.type === "end") return finish(event.summary);
+    companion.on(event);
     if (event.type === "word") { say(event.word); call(); }
     if (plan?.mode !== "zen") effects.on(event, engine!.chain);
     // Effects read positions: in the next frame, so the key itself never waits for a layout.
@@ -572,7 +599,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       if (english.shrunk && !settled && space < 0 && !composing) { burst = setTimeout(() => readField(performance.now(), false, true), BURST_MS); return; }
       english.shrunk = false;
     }
-    feed({ k: "text", s: english.word === null ? now : english.word.read(now), t });
+    feed({ k: "text", s: english.word === null ? now : english.word.read(now), t }, composing);
     if (space < 0 || composing || engine.ended) return;
     feed({ k: "char", c: " ", t });
     // A refused space leaves the word as it was typed.
@@ -658,10 +685,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     calm(false);
     feed({ k: "blur", t: performance.now() });
     settings.show(save);
+    syncCompanion();
   }
 
   function closeSettings(begin: boolean): void {
     settings.hide();
+    syncCompanion();
     const { options } = save;
     if (begin) side = null;
     // Left without a text: there is nothing to type in that mode.
@@ -728,6 +757,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       resize.disconnect();
       cancelAnimationFrame(frame);
       effects.clear();
+      companion.dispose();
       clearTimeout(burst);
       if (settings.open) settings.hide();
       if (history.open) history.hide();

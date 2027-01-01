@@ -252,7 +252,13 @@ export class SettingsPanel {
         choice("Key volume", VOLUMES.map((n) => [n, n + "%"] as const), options.volume, (volume) => { options.volume = volume; this.actions.heard(); }),
       ],
       Screen: [
-        toggles("While typing", [["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })], ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })], ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })]]),
+        toggles("While typing", [
+          ["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })],
+          ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })],
+          ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
+          ["Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)],
+        ]),
+        options.swordsman && options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
         choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual speed"], ["best", "My best"]] as const, options.pace, (pace) => set({ pace }, true)),
         options.pace === "off" ? null : hint("A second, pale caret runs ahead at that speed. It needs one finished page of the same kind."),
@@ -264,7 +270,7 @@ export class SettingsPanel {
         choice("Text size", TEXT_SIZES.map((n) => [n, n + "%"] as const), options.textSize, (textSize) => set({ textSize })),
         choice("Letter effect", TYPING_FX_STYLES.map((id) => [id, TYPING_FX_STYLE_NAMES[id]] as const), options.effect, (effect) => set({ effect })),
         choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
-        choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion })),
+        choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion }, true)),
         ...LOOKS.flatMap(([kind, label]) => {
           const owned = save.owned.map(lookOf).filter((look) => look?.kind === kind);
           return owned.length < 2 ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];

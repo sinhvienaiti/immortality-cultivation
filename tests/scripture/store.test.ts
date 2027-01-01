@@ -13,6 +13,15 @@ const run = (over: Partial<ScriptureResult> = {}): ScriptureResult => ({
 });
 
 describe("scripture store", () => {
+  it("enables the swordsman for old saves and remembers an explicit opt-out", () => {
+    const store = memory();
+    store.data.set(KEY, JSON.stringify({ v: 1, options: { theme: "night" } }));
+    const save = loadSave(store);
+    expect(save.options).toMatchObject({ theme: "night", swordsman: true });
+    save.options.swordsman = false;
+    writeSave(save, store);
+    expect(loadSave(store).options.swordsman).toBe(false);
+  });
   it("writes, reads back, and survives a broken main slot", () => {
     const store = memory();
     const save = freshSave();

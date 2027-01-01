@@ -51,3 +51,11 @@ Trong 300 bài, khoảng 46 % lượt từ không có đúng dạng trong `share
 - **Gõ tiếng Việt thật** chưa thử: xem `TIENG_VIET.md`. Máy này không có giọng đọc tiếng Việt.
 - **Khựng lúc đầu:** lần gõ đầu của một Chrome vừa mở có vài khung dài 50–300 ms, kể cả khi tắt hiệu ứng, chuyển động hay nền. Trang mở lại trong cùng Chrome thì không thấy nữa. Chưa rõ nguyên nhân; cần đo trên máy chính.
 - Nhân vật ra đòn theo phím: `NHAN_VAT_COMBO.md`.
+
+## 11. Đưa kiếm khách lên kho media
+Đẩy cùng lúc hai tệp từ `games/immortality-cultivation/public/`, giữ nguyên đường dẫn dưới đây trong bản phát hành.
+
+- `assets/scripture/swordsman/atlas.json` chứa vị trí các mảnh và khớp.
+- `assets/scripture/swordsman/atlas.png` chứa tranh đã tách mảnh.
+
+Thiếu hoặc hỏng một trong hai tệp, kiếm khách tự ẩn. Người chơi vẫn gõ bình thường.

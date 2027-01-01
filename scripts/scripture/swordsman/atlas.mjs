@@ -97,17 +97,19 @@ function pack() {
       tiles.push({name, w, h, joints, tile});
     }
   }
-  const width = 1536, pixels = Buffer.alloc(width*2048*4);
-  let x=4,y=4,row=0;
+  const width = 2048, pixels = Buffer.alloc(width*2048*4);
+  const pad=32;
+  let x=pad,y=pad,row=0;
   for (const {name,w,h,joints,tile} of tiles.sort((a,b)=>b.h-a.h)) {
-    if (x+w+4>width) { x=4; y+=row+8; row=0; }
+    if (x+w+pad>width) { x=pad; y+=row+2*pad; row=0; }
     for (let i=0;i<h;i++) pixels.set(tile.subarray(i*w*4,(i+1)*w*4),((y+i)*width+x)*4);
-    cells[name]={x,y,w,h,joints}; x+=w+8; row=Math.max(row,h);
+    cells[name]={x,y,w,h,joints}; x+=w+2*pad; row=Math.max(row,h);
   }
-  const height = y+row+4;
+  const height = 2048;
+  if(y+row+pad>height) throw Error('Atlas overflow');
   save(new URL("manh/atlas.png",root),width,height,pixels);
   const bones = { head:100, spine:120, thigh:74, shin:72, upper:74, fore:72, blade:170, hilt:45 };
   writeFileSync(new URL("manh/atlas.json",root), JSON.stringify({width,height,bones,cells},null,2));
   console.log(width,height,Object.keys(cells).length);
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href) pack();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) pack();

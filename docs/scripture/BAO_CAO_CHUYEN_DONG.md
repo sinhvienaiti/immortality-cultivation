@@ -1,20 +1,32 @@
 # Lãng khách mũ rơm · 01/01/2027
 
-Mở `tmp/shots/scripture/kiem-khach/go-thu.html` trực tiếp. Gõ một dòng hoặc chọn 45, 80, 130 WPM. Thử **Mistake** giữa đòn, **¼ speed** để soi tay kiếm, **Night** để xem viền. Esc dừng tự gõ.
+Làn 1 · Codex · Phiếu ghi `gpt-6.3-astra` high. Mở `tmp/shots/scripture/kiem-khach/go-thu.html`, thử **Mistake**, **¼ speed**, **Night**. Trong `soi/`, xem `lan1-5-bong.png` và `lan1-5-{45,80,130}.png` (24 khung cách 16 ms).
 
-Giữ năm tờ gốc của mẫu A1, tách thành 22 mảnh đen xám trong `manh/atlas.png`. Khớp và chiều dài xương ở `manh/atlas.json`. Trang thử nhúng cả hai. WebGL dùng một ảnh và một lượt vẽ. Chưa ghép vào game.
+Theo [bảng mẫu](NHAN_VAT_DANG.md), tách chân như [Shadow Fight 2](https://minireview.io/fighting/shadow-fight-2-special-edition), giữ mảng áo như [Nine Sols](https://news.gamebase.com.tw/news/detail/99397162), nhấn nhịp chạm như [Sekiro](https://www.gcores.com/articles/167891). Lượt này chỉ đọc mô tả ảnh ngoài.
 
-## Bốn vòng soi bằng Node
+## Mười điểm
 
-Xem các bảng trong `soi/`, bản cuối mang tiền tố `4-`. Hai bảng đòn xếp theo thứ tự trong `MOVES`, mỗi hàng gồm lấy đà, chạm, đà dư.
+1. Đã sửa. Hông dẫn vai, đầu trễ, mũ theo quán tính. Chém xuống đổi độ nghiêng thân từ −21° đến 38°.
+2. Đã sửa. Đâm tiến, hất kiếm rút về. Hai chân cách 235 đơn vị khi đâm. Hông lệch tối đa 66/110 rồi về giữa. Đo mỗi 1 ms, chân trụ trượt dưới 0,04 đơn vị (ngưỡng 2), không miễn đòn nào.
+3. Đã sửa. Tay sau duỗi thấp từ vai trong ba thế bị chê.
+4. Đã dựng mười bóng. Xoay quét áo sang phải, nhảy co chân cao 123 và 176, đá duỗi chân.
+5. Đã sửa. Giữ 40–48 ms. Gõ chậm có nhún, thở, rung kiếm. Gõ nhanh rút ngắn lấy đà.
+6. Đã sửa. Vệt bám mũi, vuốt đuôi, giới hạn 145°, tan trong 110 ms.
+7. Đã nắn lưỡi theo trục tranh, tăng bề dày khoảng 17%.
+8. Đã bật mipmap cho ảnh gom 2048², đệm 32 px mỗi bên. Ảnh cũ trong game dùng lấy mẫu gấp đôi.
+9. Đã sửa. Giọt rơi tan sau 410 ms, chân loạng choạng, mũ bật lệch rồi tay chỉnh.
+10. Đã rút chuyển chân còn 50 ms.
 
-1. Chân khuỵu, áo che chân ngồi, mặt choáng sớm. Dời khớp hông, đổi lớp chân, chờ giấy chạm mũ ở 90 ms.
-2. Kiếm hạ thấp cong như móc, thế chờ che mắt. Sửa hình chiếu lưỡi và hạ tay khi lấy đà đâm.
-3. Dải 24 khung cách nhau 16 ms ở 80 WPM lộ đoạn mực đứt. Chia nhỏ cung theo góc quanh chắn kiếm.
-4. Khi xoay, thân bị ép mỏng. Giữ bề ngang, cho áo quét qua vai. Sửa lớp chân lúc đứng dậy. Khi xem chậm vẫn thấy hai dáng chân chồng nhau trong lúc chuyển 120 ms.
+## Năm vòng soi
 
-## Kết quả
+1. Áo xoè đôi, chân trượt khi choáng → sửa lớp áo và tách chân khỏi quán tính.
+2. Kiếm che mặt khi kết → hạ tay.
+3. Đổi chân hụt trụ → đặt chân trước khi nhấc chân kia.
+4. Còn bóng chân → thu khoảng chồng, nội suy giữa vệt theo quãng đường.
+5. Xem lại đứng dậy, bóng và 130 WPM. Không còn bóng chân trong dải.
 
-`scripts/scripture/swordsman/check.mjs` chạy chung phép kiểm với Vitest. Node đạt 12 tổ hợp 40/80/130/200 WPM × 4/16/40 ms. Ở 80 WPM, trễ chạm tối đa lần lượt 52/64/80 ms. Ở 130 WPM, tụt tối đa 1,227 nhịp. Bước lớn nhất bằng 1,56 lần hoặc thấp hơn so với đường chuẩn. Sai lệch tư thế dưới 0,001%. Không gặp NaN hay đòn lặp liền nhau. Thiền sau 5,6 giây.
+`check.mjs` đạt 12/12, giữ ngưỡng. Trễ tối đa 80 ms ở 80 WPM. Tụt tối đa 1,257 nhịp ở 130 WPM. Node mô phỏng HTML 500 khung bằng WebGL giả lập. Chưa kiểm Chrome, GPU 1×, Vitest hay chấm mù.
 
-Liên kết Vitest không đọc được trên Windows. Đã mô phỏng nút và bàn phím bằng Node. Chưa xem trong Chrome, chưa kiểm GPU, độ mượt thực tế hay chấm mù.
+## Cần tranh
+
+Không cần. Dùng lại 22 mảnh A1.

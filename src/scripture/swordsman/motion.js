@@ -2,7 +2,7 @@
  * The straw-hat swordsman's motion (docs/scripture/NHAN_VAT_DANG.md): one unbroken sword form, driven by typing.
  *
  * A key does not jump to a pose. The form is a curve through every blow: wind-up, contact, follow-through.
- * Each key moves the end of the curve one beat on, and a spring carries the play head there. Between keys it
+ * Each key moves the end of the curve one beat on, with a timed contact and a shorter return at speed. Between keys it
  * comes to rest in the wind-up of the next blow, so the next key releases a blow that is already drawn back.
  * Hips run ahead of the curve, then chest, arm, blade: the body swings as a chain, not as one block.
  *
@@ -21,38 +21,56 @@ const P = (o) => ({ ...base, ...o });
 
 /** w: wind-up, h: contact, t: follow-through. d: way round the blade goes from w to h (1 up, -1 down, 0 shortest). */
 export const MOVES = {
-  kesa: { d: -1, w: P({ hx: -8, hy: 137, ln: -10, cv: -10, hd: 6, ra: 134, rr: 0.84, sw: 154, la: 42, lr: 0.72, ax: 36, bx: -42 }),
-    h: P({ hx: 16, hy: 106, ln: 22, cv: 12, hd: -10, ra: -6, rr: 0.97, sw: -4, la: 158, lr: 0.8, ax: 72, bx: -52 }),
-    t: P({ hx: 20, hy: 98, ln: 29, cv: 16, hd: -14, ra: -46, rr: 0.81, sw: -42, la: 142, lr: 0.86, ax: 74, bx: -54 }) },
-  rise: { d: 1, w: P({ hx: -2, hy: 98, ln: 24, cv: 16, hd: -12, ra: -112, rr: 0.78, sw: -158, la: 20, lr: 0.6, ax: 58, bx: -50 }),
-    h: P({ hx: 14, hy: 126, ln: -2, cv: -6, hd: 2, ra: 26, rr: 0.97, sw: 34, la: -140, lr: 0.8, ax: 56, bx: -48 }),
-    t: P({ hx: 12, hy: 142, ln: -13, cv: -14, hd: 9, ra: 62, rr: 0.95, sw: 106, la: -128, lr: 0.84, ax: 46, bx: -40, by: 5 }) },
-  thrust: { d: 0, w: P({ hx: -22, hy: 112, ln: -4, cv: -8, hd: 2, ra: -138, rr: 0.56, sw: 5, la: 6, lr: 0.86, ax: 40, bx: -52 }),
-    h: P({ hx: 34, hy: 92, ln: 27, cv: 7, hd: -14, ra: -9, rr: 1, sw: -3, la: 176, lr: 0.9, ax: 96, bx: -64, by: 4 }),
-    t: P({ hx: 38, hy: 95, ln: 24, cv: 8, hd: -12, ra: -4, rr: 0.94, sw: -5, la: 168, lr: 0.84, ax: 96, bx: -60, by: 8 }) },
-  spin: { d: 0, w: P({ hx: 2, hy: 120, ln: 6, cv: 4, hd: 0, ra: 6, rr: 0.84, sw: 14, la: 168, lr: 0.7, ax: 30, bx: -34, by: 16, f: -1 }),
-    h: P({ hx: 14, hy: 112, ln: 13, cv: 6, hd: -6, ra: 24, rr: 1, sw: 26, la: 182, lr: 0.9, ax: 62, bx: -54, f: 1 }),
-    t: P({ hx: 16, hy: 108, ln: 17, cv: 9, hd: -8, ra: -20, rr: 0.95, sw: -26, la: 168, lr: 0.88, ax: 64, bx: -56, f: 1 }) },
-  low: { d: -1, w: P({ hx: -14, hy: 92, ln: 14, cv: 12, hd: -8, ra: 152, rr: 0.7, sw: 186, la: -18, lr: 0.7, ax: 60, bx: -40 }),
-    h: P({ hx: 2, hy: 62, ln: 36, cv: 14, hd: -24, ra: -24, rr: 0.98, sw: 6, la: 146, lr: 0.94, ax: 92, bx: -44 }),
-    t: P({ hx: 6, hy: 60, ln: 38, cv: 16, hd: -26, ra: -36, rr: 0.92, sw: -36, la: 138, lr: 0.94, ax: 94, bx: -44 }) },
-  leap: { d: 1, w: P({ hx: 0, hy: 78, ln: 30, cv: 20, hd: -18, ra: -123, rr: 0.65, sw: -160, la: -110, lr: 0.8, ax: 46, bx: -42 }),
-    h: P({ hx: 12, hy: 196, ln: -6, cv: -12, hd: 4, ra: 70, rr: 0.98, sw: 78, la: -130, lr: 0.84, ax: 62, ay: 96, bx: -26, by: 46 }),
-    t: P({ hx: 18, hy: 226, ln: -10, cv: -14, hd: 6, ra: 104, rr: 0.84, sw: 142, la: 78, lr: 0.74, ax: 66, ay: 122, bx: -36, by: 96 }) },
-  drop: { d: -1, w: P({ hx: 24, hy: 226, ln: -6, cv: -14, hd: 2, ra: 111, rr: 0.99, sw: 160, la: 100, lr: 0.66, lg: 1, ax: 72, ay: 112, bx: -44, by: 108 }),
-    h: P({ hx: 36, hy: 84, ln: 31, cv: 16, hd: -18, ra: -20, rr: 0.97, sw: -20, la: -20, lr: 0.9, lg: 1, ax: 100, bx: -24 }),
-    t: P({ hx: 36, hy: 74, ln: 37, cv: 19, hd: -22, ra: -38, rr: 0.9, sw: -33, la: -30, lr: 0.9, lg: 1, ax: 100, bx: -24 }) },
-  kick: { d: 0, w: P({ hx: -6, hy: 128, ln: 8, cv: 6, hd: -4, ra: -150, rr: 0.66, sw: 205, la: 26, lr: 0.62, ax: 18, bx: 24, by: 52 }),
-    h: P({ hx: 6, hy: 138, ln: -24, cv: -10, hd: 18, ra: -168, rr: 0.86, sw: 196, la: 66, lr: 0.66, ax: 8, bx: 142, by: 134 }),
-    t: P({ hx: 4, hy: 136, ln: -19, cv: -6, hd: 14, ra: -160, rr: 0.84, sw: 202, la: 54, lr: 0.64, ax: 10, bx: 118, by: 104 }) },
-  /** Word's end: both hands, whole body. */
-  finish: { d: -1, w: P({ hx: -14, hy: 142, ln: -15, cv: -15, hd: 10, ra: 122, rr: 0.98, sw: 143, la: 92, lr: 0.8, lg: 1, ax: 46, ay: 24, bx: -46 }),
-    h: P({ hx: 34, hy: 86, ln: 29, cv: 13, hd: -16, ra: -23, rr: 1, sw: -22, la: -8, lr: 0.9, lg: 1, ax: 100, bx: -58 }),
-    t: P({ hx: 36, hy: 80, ln: 33, cv: 15, hd: -18, ra: -24, rr: 0.97, sw: -27, la: -20, lr: 0.9, lg: 1, ax: 100, bx: -58 }) },
-  /** First key after a rest: out of the scabbard in one draw. */
-  draw: { d: 1, w: P({ hx: -2, hy: 104, ln: 20, cv: 13, hd: -14, ra: -44, rr: 0.44, sw: -156, la: -62, lr: 0.66, ax: 54, bx: -44, sh: 1 }),
-    h: P({ hx: 24, hy: 104, ln: 10, cv: 2, hd: -6, ra: 12, rr: 1, sw: 16, la: -150, lr: 0.84, ax: 84, bx: -56 }),
-    t: P({ hx: 24, hy: 114, ln: 1, cv: -6, hd: 0, ra: 56, rr: 0.97, sw: 76, la: -142, lr: 0.86, ax: 82, bx: -54 }) },
+  kesa: { d: -1,
+    w: P({ hx: -32, hy: 133, ln: -21, cv: -14, hd: 10, ra: 131, rr: 0.89, sw: 146, la: 12, lr: 0.68, ax: 49, bx: -76 }),
+    h: P({ hx: 38, hy: 101, ln: 38, cv: 19, hd: -21, ra: -13, rr: 0.99, sw: -23, la: -154, lr: 0.99, ax: 131, bx: -76 }),
+    t: P({ hx: 46, hy: 88, ln: 44, cv: 19, hd: -25, ra: -47, rr: 0.85, sw: -41, la: -157, lr: 0.96, ax: 131, bx: -76 }),
+  },
+  rise: { d: 1,
+    w: P({ hx: 18, hy: 80, ln: 31, cv: 15, hd: -20, ra: -110, rr: 0.78, sw: -156, la: -29, lr: 0.64, ax: 85, bx: -76 }),
+    h: P({ hx: -34, hy: 135, ln: -20, cv: -15, hd: 17, ra: 40, rr: 0.99, sw: 61, la: -123, lr: 0.84, ax: 85, bx: -111 }),
+    t: P({ hx: -43, hy: 139, ln: -24, cv: -16, hd: 19, ra: 62, rr: 0.98, sw: 102, la: -112, lr: 0.85, ax: 85, bx: -111 }),
+  },
+  thrust: { d: 0,
+    w: P({ hx: -45, hy: 109, ln: -11, cv: -9, hd: 5, ra: -124, rr: 0.53, sw: 8, la: 4, lr: 0.86, ax: 51, bx: -67 }),
+    h: P({ hx: 60, hy: 79, ln: 42, cv: 11, hd: -26, ra: 3, rr: 1, sw: 2, la: -165, lr: 1, ax: 168, bx: -67 }),
+    t: P({ hx: 66, hy: 80, ln: 39, cv: 8, hd: -23, ra: 1, rr: 0.98, sw: -2, la: -160, lr: 0.98, ax: 168, bx: -67 }),
+  },
+  spin: { d: 1,
+    w: P({ hx: -33, hy: 116, ln: -9, cv: 4, hd: 4, ra: 103, rr: 0.9, sw: 115, la: -34, lr: 0.74, ax: 65, bx: -47, by: 35, f: -1 }),
+    h: P({ hx: -12, hy: 119, ln: -14, cv: -10, hd: 13, ra: 190, rr: 1, sw: 184, la: -25, lr: .88, ax: 65, bx: -103, f: -0.72 }),
+    t: P({ hx: 24, hy: 102, ln: 21, cv: 9, hd: -16, ra: 21, rr: 0.96, sw: 27, la: -160, lr: 0.9, ax: 65, bx: -103, f: 1 }),
+  },
+  low: { d: -1,
+    w: P({ hx: -33, hy: 93, ln: 5, cv: 14, hd: 6, ra: 138, rr: 0.76, sw: 158, la: -25, lr: 0.71, ax: 58, bx: -101 }),
+    h: P({ hx: 14, hy: 55, ln: 53, cv: 23, hd: -28, ra: -32, rr: 0.99, sw: -5, la: -161, lr: 0.98, ax: 149, bx: -101 }),
+    t: P({ hx: 21, hy: 54, ln: 54, cv: 24, hd: -29, ra: -37, rr: 0.96, sw: -12, la: -157, lr: 0.98, ax: 149, bx: -101 }),
+  },
+  leap: { d: 1,
+    w: P({ hx: -16, hy: 76, ln: 36, cv: 20, hd: -19, ra: -117, rr: 0.74, sw: -157, la: -74, lr: 0.8, ax: 70, bx: -72 }),
+    h: P({ hx: 18, hy: 234, ln: -13, cv: -12, hd: 13, ra: 57, rr: 0.98, sw: 73, la: -159, lr: 0.95, ax: 78, ay: 176, bx: -77, by: 123 }),
+    t: P({ hx: 27, hy: 239, ln: -8, cv: -12, hd: 9, ra: 96, rr: 0.9, sw: 121, la: 61, lr: 0.72, ax: 82, ay: 163, bx: -66, by: 134 }),
+  },
+  drop: { d: -1,
+    w: P({ hx: 28, hy: 230, ln: -4, cv: -16, hd: 1, ra: 112, rr: 0.99, sw: 149, la: 100, lr: 0.66, ax: 82, ay: 150, bx: -62, by: 128, lg: 1 }),
+    h: P({ hx: 46, hy: 75, ln: 31, cv: 20, hd: -18, ra: -36, rr: 0.97, sw: -49, la: -20, lr: 0.9, ax: 116, bx: -24, lg: 1 }),
+    t: P({ hx: 49, hy: 63, ln: 40, cv: 21, hd: -21, ra: -40, rr: 0.91, sw: -54, la: -30, lr: 0.9, ax: 116, bx: -24, lg: 1 }),
+  },
+  kick: { d: 0,
+    w: P({ hx: -16, hy: 115, ln: 12, cv: 6, hd: -5, ra: -148, rr: 0.72, sw: 202, la: 18, lr: 0.62, ax: -14, bx: 32, by: 64 }),
+    h: P({ hx: -2, hy: 139, ln: -33, cv: -13, hd: 23, ra: -163, rr: 0.94, sw: 193, la: 28, lr: 0.64, ax: -14, bx: 163, by: 182 }),
+    t: P({ hx: -3, hy: 133, ln: -24, cv: -9, hd: 18, ra: -165, rr: 0.9, sw: 198, la: 39, lr: 0.61, ax: -14, bx: 126, by: 140 }),
+  },
+  finish: { d: -1,
+    w: P({ hx: -25, hy: 136, ln: -22, cv: -17, hd: 15, ra: 116, rr: 0.98, sw: 141, la: 93, lr: 0.8, ax: 44, ay: 35, bx: -92, lg: 1 }),
+    h: P({ hx: -19, hy: 114, ln: -11, cv: -5, hd: 8, ra: 5, rr: 1, sw: -26, la: -8, lr: 0.9, ax: 146, bx: -92, lg: 1 }),
+    t: P({ hx: 44, hy: 79, ln: 30, cv: 17, hd: -17, ra: -25, rr: 0.96, sw: -28, la: -17, lr: 0.9, ax: 146, bx: -92, lg: 1 }),
+  },
+  draw: { d: 1,
+    w: P({ hx: -15, hy: 95, ln: 24, cv: 14, hd: -11, ra: -45, rr: 0.44, sw: -156, la: -62, lr: 0.66, ax: 54, bx: -64, sh: 1 }),
+    h: P({ hx: 33, hy: 109, ln: 23, cv: -6, hd: -13, ra: 9, rr: 1, sw: 22, la: -126, lr: 0.78, ax: 114, bx: -64 }),
+    t: P({ hx: 35, hy: 127, ln: 5, cv: -9, hd: -1, ra: 42, rr: 0.96, sw: 67, la: -117, lr: 0.8, ax: 114, bx: -64 }),
+  },
 };
 
 const STRINGS = [
@@ -60,13 +78,101 @@ const STRINGS = [
   ["low", "leap", "drop", "rise", "spin"], ["kick", "kesa", "leap", "drop", "rise"], ["spin", "low", "leap", "drop", "thrust"],
 ];
 
-const STAND = P({ hx: 0, hy: 141, ln: 1, cv: -3, hd: 2, ra: -38, rr: 0.42, sw: -156, la: -62, lr: 0.8, ax: 41, bx: -37, sh: 1 });
+const STAND = P({ hx: 0, hy: 141, ln: 1, cv: -3, hd: 2, ra: -38, rr: 0.42, sw: -156, la: -62, lr: 0.8, ax: 57, bx: -56, sh: 1 });
 const SIT = P({ hx: 0, hy: 30, ln: 2, cv: 2, hd: -2, ra: -66, rr: 0.66, sw: -176, la: -44, lr: 0.66, ax: 40, bx: -40, sh: 1 });
 
 const near = (from, to, d = 0) => { let v = ((to - from) % 360 + 540) % 360 - 180; if (d > 0 && v < -20) v += 360; if (d < 0 && v > 20) v -= 360; return from + v; };
 const TURNS = ["ra", "sw", "la"];
-/** How far ahead of the blade each part runs, in beats. */
-const LEAD = { hx: 0.07, hy: 0.06, ln: 0.045, cv: 0.02, ax: 0.1, ay: 0.1, bx: 0.1, by: 0.1, f: 0.05, hd: -0.03, ra: 0.02, rr: 0.02, la: -0.02, lr: -0.02, lg: 0.03, sw: -0.02, sh: -0.02 };
+// Offset only inside the release so all joints arrive at the same contact.
+const LEAD = { hx: .76, hy: .72, ln: .32, cv: .26, hd: -.39, ra: -.14, sw: -.78, f: .26 };
+const unit = t => Math.max(0, Math.min(t, 1));
+const smooth = t => (t = unit(t), t*t*(3-2*t));
+
+// A1 rig. Use the same shoulder and wrist for the return path and the mesh.
+export function swordArm(p, reach) {
+  const deg=Math.PI/180, lean=(p.ln+p.cv*.12)*deg, yaw=p.ln*.65*deg;
+  const chest=[p.hx+82*Math.sin(lean),p.hy+82*Math.cos(lean)];
+  const reachForward=smooth((p.rr-.64)/.34)*(1-unit(p.lg));
+  const inset=36-60*reachForward;
+  const shoulder=[chest[0]-inset*Math.cos(yaw),chest[1]+inset*Math.sin(yaw)];
+  const length=reach*Math.max(.25,unit(p.rr)), turn=.52*(1-unit(Math.abs(p.f)));
+  const hand=[shoulder[0]+length*Math.cos(p.ra*deg),shoulder[1]+length*Math.sin(p.ra*deg)];
+  for(let j=0;j<2;j++) hand[j]+=(chest[j]+32*j-hand[j])*turn;
+  return {chest,shoulder,hand,reachForward};
+}
+
+// Residual weight transfer and wrist roll. A low blade has little room
+// below it, so it continues forward instead of turning into the floor.
+//                 hips   lean   arm   wrist   reach
+const CARRY = {
+  kesa:   [2,-2, 2,-2, -2.8,0],
+  rise:   [-2,2,-2,2,2.6,0],
+  thrust: [2,1,2,2,2.7,0],
+  spin:   [-2,-1,-2,2,2.8,0],
+  low:    [2,-1,2,1,2,.01],
+  leap:   [2,2,-2,2,2.6,0],
+  drop:   [2,-2,2,-2,-2.8,0],
+  kick:   [-1,-2,2,2,2.7,0],
+  finish: [2,-2,2,-2,-2.8,0],
+  draw:   [2,2,1,2,2.8,0],
+};
+const DELAY={hx:0,hy:0,ln:5,cv:5,hd:12,ra:11,rr:11,sw:17,la:10,lr:10,lg:11,f:5};
+const BODY=Object.keys(DELAY);
+const RETURN=BODY.filter(c=>c!=="sw");
+function recoveryTime(c,ms,duration) {
+  const delay=DELAY[c];
+  return smooth((ms-delay)/(duration-17));
+}
+
+// Shorten only the preparatory gesture when the full arc would demand
+// a jump. Test the curved path, since the shoulder moves under the arm.
+function prepare(a,b,duration) {
+  const full={...b}, pose={...a};
+  const fit=scale=>{
+    for(const c of RETURN) b[c]=a[c]+(full[c]-a[c])*scale;
+    let last=swordArm(a,146).hand;
+    const stride=duration/32;
+    for(let i=1;i<=32;i++) {
+      for(const c of RETURN) pose[c]=a[c]+(b[c]-a[c])*recoveryTime(c,i*stride,duration);
+      const hand=swordArm(pose,146).hand;
+      if(Math.hypot(hand[0]-last[0],hand[1]-last[1])>2.06*stride) return false;
+      last=hand;
+    }
+    return true;
+  };
+  const hip=Math.hypot(a.hx-b.hx,a.hy-b.hy);
+  let hi=Math.min(1,.49*(duration-17)/Math.max(1,hip)), lo=0;
+  if(fit(hi)) return;
+  for(let i=0;i<7;i++){
+    const mid=(hi+lo)/2;
+    if(fit(mid)) lo=mid; else hi=mid;
+  }
+  fit(lo);
+}
+
+// A step starts and ends vertically. Horizontal travel is measured in world space.
+function stepFoot(out, foot, a, b, phase) {
+  const x=foot+"x", y=foot+"y", travel=Math.abs(a[x]-b[x]);
+  const u=unit(phase), t=smooth(u);
+  out[x]=a[x]+(b[x]-a[x])*t;
+  const lift=travel<.15 ? 0 : Math.min(32,8+travel*.32);
+  out[y]=u===1 ? b[y] : a[y]+(b[y]-a[y])*t + lift*Math.sin(Math.PI*u);
+}
+
+function stepPair(out, a, b, u) {
+  // Land the raised foot before releasing its support. Only the leap
+  // and its landing have both feet off the ground at once.
+  const aMoves=Math.abs(a.ax-b.ax)>.001 || a.ay>0 || b.ay>0;
+  const bMoves=Math.abs(a.bx-b.bx)>.001 || a.by>0 || b.by>0;
+  if(aMoves && bMoves && !(a.ay && a.by) && !(b.ay && b.by)) {
+    const frontFirst=a.ay>0 || (b.by>0 && !a.by);
+    stepFoot(out,"a",a,b,2*u-(frontFirst?0:1));
+    stepFoot(out,"b",a,b,2*u-(frontFirst?1:0));
+  } else {
+    stepFoot(out,"a",a,b,u);
+    stepFoot(out,"b",a,b,u);
+  }
+}
 
 /** Monotone cubic through keys: smooth in speed, never past a key, so a foot stays on the ground and an arm in its reach. */
 function curve(keys, c, x) {
@@ -86,11 +192,12 @@ function curve(keys, c, x) {
 
 /** Time keys for what is not a blow: [ms, pose]. */
 const CLIPS = {
-  dizzy: [[0, P({ hx: 8, hy: 120, ln: 26, cv: 18, hd: -34, ra: -62, rr: 0.8, sw: -40, la: -20, lr: 0.7 })],
-    [170, P({ hx: -18, hy: 124, ln: -18, cv: -8, hd: 22, ra: -84, rr: 0.92, sw: -62, la: 84, lr: 0.5, ax: 30, bx: -56 })],
-    [430, P({ hx: 8, hy: 122, ln: 12, cv: 8, hd: -16, ra: -78, rr: 0.92, sw: -58, la: 92, lr: 0.5, ax: 46, bx: -40 })],
-    [720, P({ hx: -8, hy: 126, ln: -9, cv: -5, hd: 12, ra: -82, rr: 0.92, sw: -60, la: 88, lr: 0.5, ax: 34, bx: -44 })],
-    [1040, P({ hx: 0, hy: 130, ln: 4, cv: 2, hd: -4, ra: -70, rr: 0.86, sw: -50, la: 40, lr: 0.5 })]],
+  dizzy: [[0, P({ hx: 22, hy: 98, ln: 33, cv: 19, hd: -36, ra: -42, rr: .82, sw: -34, la: -12, lr: .81, ax: 71, bx: -48 })],
+    [185, P({ hx: -56, hy: 109, ln: -29, cv: -12, hd: 27, ra: -126, rr: .98, sw: -122, la: 18, lr: .94, ax: 71, bx: -126 })],
+    [408, P({ hx: 37, hy: 104, ln: 24, cv: 15, hd: -19, ra: -66, rr: .9, sw: -41, la: 21, lr: .76, ax: 116, bx: -62 })],
+    [657, P({ hx: -27, hy: 115, ln: -15, cv: -9, hd: 16, ra: -94, rr: .91, sw: -76, la: 55, lr: .65, ax: 60, bx: -94 })],
+    [899, P({ hx: 10, hy: 126, ln: 10, cv: 6, hd: -9, ra: -77, rr: .9, sw: -46, la: 58, lr: .69, ax: 60, bx: -56 })],
+    [1100, P({ hx: 0, hy: 130, ln: 4, cv: 2, hd: -4, ra: -70, rr: .86, sw: -50, la: 23, lr: .6, ax: 57, bx: -56 })]],
   rest: [[0, P({ hy: 130, ra: -14, rr: 0.82, sw: -9, la: -66, lr: 0.62 })],
     [260, P({ hx: 0, hy: 132, ln: 8, cv: 6, hd: -10, ra: -23, rr: 0.8, sw: -112, la: -62, lr: 0.7 })],
     [520, P({ hx: 2, hy: 130, ln: 10, cv: 8, hd: -14, ra: -28, rr: 0.91, sw: -156, la: -62, lr: 0.72, sh: 0.05 })],
@@ -104,8 +211,8 @@ export class Motion {
   /** `hit(move)` is told of each contact as the play head passes it. */
   constructor(hit = () => {}, seed = 17) {
     this.seed = seed; this.wrap = {};
-    this.hit = hit; this.now = 0; this.mode = "rest"; this.began = -5000; this.head = 0; this.speed = 0; this.beats = 0; this.passed = 0;
-    this.keys = []; this.queue = []; this.names = []; this.string = null; this.gap = 200; this.last = 0; this.misses = 0; this.chain = 0; this.ball = -1e9; this.face = 0;
+    this.hit = hit; this.now = 0; this.mode = "rest"; this.began = -5000; this.head = 0; this.beats = 0; this.passed = 0;
+    this.keys = []; this.queue = []; this.names = []; this.string = null; this.gap = 200; this.last = 0; this.misses = 0; this.ball = -1e9; this.face = 0;
     this.off = Object.fromEntries(CH.map((c) => [c, 0])); this.vel = { ...this.off }; this.half = 55;
     this.pose = this.raw();
   }
@@ -113,14 +220,28 @@ export class Motion {
   raw() {
     const t = this.now - this.began, out = {};
 
-    if (this.mode === "fight") { for (const c of CH) out[c] = curve(this.keys, c, this.head + LEAD[c]); }
-    else { const keys = CLIPS[this.mode]; for (const c of CH) out[c] = curve(keys, c, t); }
-    // A pause after a jump must not suspend the character in mid-air.
-    if (this.mode === "fight" && this.now-this.last>155) {
-      const u = Math.min(1,(this.now-this.last-155)/220);
-      const land = u*u*(3-2*u);
-      out.hy -= Math.max(0,out.hy-126)*land*Math.min(1,Math.max(out.ay,out.by)/45);
-      out.ay *= 1-land; out.by *= 1-land;
+    const fight = this.mode === "fight";
+    const keys = fight ? this.keys : CLIPS[this.mode];
+    const at = fight ? this.head : t;
+    let i=1;
+    while(i<keys.length-1 && keys[i].at<at) i++;
+    const a=keys[i-1], b=keys[i], u=unit((at-a.at)/(b.at-a.at));
+    const release=fight && Number.isInteger(b.at);
+    for (const c of CH) {
+      const offset=release ? (b.at-a.at)*u*(1-u)*(LEAD[c]??0) : 0;
+      out[c]=curve(keys,c,at+offset);
+    }
+    stepPair(out,a.p,b.p,u);
+    if(fight && this.recover && at>=this.beats) {
+      const ms=this.now-this.last-this.attack;
+      const [hit,carry,wind]=keys.slice(1,4).map(k=>k.p);
+      for(const c of BODY) {
+        // Retain some velocity at contact, then decelerate into the return.
+        const t=unit(ms/this.hold);
+        const drift=t*(1.88-.88*t);
+        out[c]=hit[c]+(carry[c]-hit[c])*drift+
+          (wind[c]-carry[c])*recoveryTime(c,ms-this.hold,this.recover);
+      }
     }
     if (this.mode === "rest" && this.quiet) Object.assign(out,STAND);
     if (this.mode === "dizzy") {
@@ -129,19 +250,27 @@ export class Motion {
       out.hd += wobble*3.8;
       out.ln += wobble*1.8;
     }
-    // Lift a relocating foot between planted keys.
-    const track = this.mode === "fight" ? this.keys : CLIPS[this.mode];
-    for (const foot of ["a","b"]) {
-      const x = foot+"x", y = foot+"y", at = this.mode === "fight" ? this.head+LEAD[x] : t;
-      const i = track.findIndex(k => k.at >= at);
-      if (i <= 0) continue;
-      const l = track[i-1], r = track[i];
-      const travel = Math.abs(r.p[x]-l.p[x]);
-      if (!l.p[y] && !r.p[y]) out[y] += Math.min(22, travel*.46)*Math.sin(Math.PI*(at-l.at)/(r.at-l.at))**2;
+    if (fight) {
+      const elapsed=this.now-this.last;
+      const land=smooth((elapsed-150)/155);
+      if (out.ay>0 && out.by>0 && this.names[this.beats]==="leap") {
+        out.hy+=(125-out.hy)*land;
+        out.ay*=1-land; out.by*=1-land;
+      }
+      // Sink into the next cut while waiting for a slower typist.
+      const tension=smooth((elapsed-150)/105);
+      const pulse=elapsed/55;
+      out.hy+=tension*(5*Math.sin(pulse)-3);
+      out.ln+=tension*3*Math.sin(pulse-.5);
+      out.cv+=tension*2*Math.cos(pulse);
+      out.hd-=tension*3*Math.sin(pulse-.9);
+      out.ra+=tension*3*Math.sin(pulse-.6);
+      out.sw+=tension*(3*Math.sin(pulse-1)+1.3*Math.sin(elapsed/15));
+    } else {
+      const breath=Math.sin(this.now/640);
+      out.hy+=breath*1.6; out.cv+=breath*1.3;
+      out.ra+=Math.sin(this.now/640-.7)*1.6; out.hd+=Math.sin(this.now/640-1)*.9;
     }
-    const breath = Math.sin(this.now / 640), calm = this.mode === "fight" ? Math.max(0, 1 - Math.abs(this.speed) * 0.4) * 0.5 : 1;
-    out.hy += breath * 1.6 * calm; out.cv += breath * 1.3 * calm; out.ra += Math.sin(this.now / 640 - 0.7) * 1.6 * calm; out.hd += Math.sin(this.now / 640 - 1) * 0.9 * calm;
-    if (this.mode === "fight") out.sw += Math.sin(this.now / 420) * 2.4 * calm;
     for (const c of TURNS) out[c] += this.wrap[c] ?? 0;
     return out;
   }
@@ -149,7 +278,6 @@ export class Motion {
   /** What was on screen carries over and dies away: no cut between two states, whenever a key comes. */
   turn(mode, half) {
     if (mode === "rest") {
-      this.chain = 0;
       this.quiet = this.mode === "dizzy" && this.pose.sh > .9;
     }
     this.mode = mode; this.began = this.now;
@@ -164,10 +292,25 @@ export class Motion {
       const delta = this.pose[c] - target[c];
       const turns = TURNS.includes(c) ? 360 * Math.round(delta / 360) : 0;
       this.wrap[c] = turns;
-      this.off[c] = delta - turns;
+      this.off[c] = ["ax","ay","bx","by"].includes(c) ? 0 : delta - turns;
       this.vel[c] = 0;
     }
     this.half = half;
+    this.stepFrom = { ...this.pose };
+    this.stepAt = this.now;
+    // Resolve an interrupted stance to the next fixed foothold, never
+    // to a moving target. Keep the ankle planted for the remainder.
+    this.stepDuration=0;
+    if(this.mode!=="fight" && !(this.mode==="rest" && this.quiet)) {
+      const t=this.now-this.began;
+      const next=CLIPS[this.mode].find(k=>k.at>t);
+      if(next) {
+        this.stepTo=next.p;
+        this.stepDuration=next.at-t;
+      }
+    } else if(this.mode==="rest") {
+      this.stepTo=STAND; this.stepDuration=half*2;
+    }
   }
 
   need(n) {
@@ -181,47 +324,63 @@ export class Motion {
       this.names.push(this.queue.shift());
     }
   }
-  /** Keys of beat n: wind-up at n-0.42, contact at n, follow-through at n+0.22. Angles go on from the key before. */
+  // Keep the beat coordinates used by the queue and foot tracks.
   put(n, name) {
-    const m = MOVES[name], last = this.keys.at(-1)?.p, add = (at, p, d) => {
-      const q = { ...p }, l = this.keys.at(-1)?.p ?? last;
-      if (l) for (const c of TURNS) q[c] = near(l[c], p[c], c === "sw" ? d : c === "ra" && d ? d : 0);
-      this.keys.push({ at, p: q });
+    const m=MOVES[name];
+    const add=(at,p,d=0)=>{
+      const q={...p}, prev=this.keys.at(-1)?.p;
+      if(prev) for(const c of TURNS) q[c]=near(prev[c],p[c],c==="sw" || c==="ra" ? d : 0);
+      this.keys.push({at,p:q});
     };
-    add(n - 0.42, m.w, 0); add(n, m.h, m.d); add(n + 0.22, m.t, 0);
+    const wind={...m.w};
+    const short=unit((148-this.gap)/55);
+    if(n && short) {
+      for(const c of ["ln","hd","cv","hx","ra","sw"]) {
+        const dest=TURNS.includes(c)?near(wind[c],m.h[c],m.d):m.h[c];
+        wind[c]+=(dest-wind[c])*.32*short;
+      }
+    }
+    const [hx,hy,ln,ra,sw,rr]=CARRY[name], carry={...m.h};
+    for(const [c,delta] of Object.entries({hx,hy,ln,ra,sw,rr})) carry[c]+=delta;
+    add(n-.44,wind); add(n,m.h,m.d); add(n+.30,carry);
   }
 
   key(space) {
-    const landing = this.now-this.last>155;
-    this.gap = this.gap * 0.65 + Math.min(420, Math.max(50, this.now - this.last)) * 0.35; this.last = this.now; this.misses = 0; this.chain += 1;
-    if (this.mode !== "fight") {
-      const first = this.mode !== "dizzy" ? "draw" : this.lastHit === "rise" ? "kesa" : "rise";
-      this.keys = []; this.queue = []; this.names = [first]; this.beats = 0; this.head = -0.5; this.speed = 0; this.passed = -1;
-      this.need(2); this.put(0, this.names[0]); this.put(1, this.names[1]); this.put(2, this.names[2]);
-      this.turn("fight", first === "draw" ? 23 : 26); this.goal = 0.56; return;
+    const interval=this.now-this.last;
+    const fresh=this.mode!=="fight";
+    this.gap=fresh?150:Math.max(50,Math.min(420,interval));
+    this.last=this.now; this.misses=0;
+    if (fresh) {
+      const first=this.mode!=="dizzy" ? "draw" : this.lastHit==="rise"?"kesa":"rise";
+      this.queue=[]; this.names=[first]; this.beats=0; this.head=-.44; this.passed=-1;
+    } else {
+      this.beats++;
+      if(space && this.names[this.beats-1]!=="finish") {
+        this.names.length=this.beats;
+        this.names.push("finish"); this.queue=[];
+      }
     }
-    this.beats += 1;
-    // A word's end changes the blow that is about to fall, and the rest of the curve after it.
-    if (space && this.chain > 1 && this.names[this.beats - 1] !== "finish") { const n = this.beats; this.swap(n, "finish"); }
-    this.need(this.beats + 2);
-    while (this.keys.at(-1).at < this.beats + 2) {
-      const n = Math.round(this.keys.at(-1).at - 0.22) + 1;
-      this.put(n, this.names[n]);
-    }
-    while (this.keys.length > 14 && this.keys[3].at < this.head - 1.5) this.keys.shift();
-    this.goal = this.beats + 0.56;
-    if (landing) this.blend(26);
-  }
-  swap(n, name) {
-    this.names.length = Math.min(this.names.length, n); this.need(n - 1); this.names[n] = name; this.queue = [];
-    this.keys = this.keys.filter((k) => k.at < n - 0.43 || k.at <= this.head - 0.3);
-    this.put(n, name); this.need(n + 2); this.put(n + 1, this.names[n + 1]); this.put(n + 2, this.names[n + 2]);
-    // The wind-up was for another blow: the difference fades while the finisher falls.
-    this.blend(24);
+    const n=this.beats;
+    this.need(n+1);
+    // Retain the exact pose on interruption. A fast key can cut the recovery
+    // short, so do not race through a second full wind-up before striking.
+    const start={...this.pose};
+    this.keys=[];
+    this.put(n,this.names[n]); this.put(n+1,this.names[n+1]);
+    const wind=this.keys[0].p;
+    for(const c of TURNS) start[c]=near(wind[c],start[c]);
+    this.keys[0]={at:this.head,p:start};
+    this.from=this.head; this.goal=n+.56;
+    this.attack=fresh?48:Math.min(50,this.gap*.34);
+    this.hold=Math.min(48,Math.max(18,this.gap-this.attack-60));
+    if(this.gap<120) this.hold=Math.max(18,this.gap-this.attack-40);
+    this.recover=Math.max(40,Math.min(148,this.gap-this.attack-this.hold));
+    prepare(this.keys[2].p,this.keys[3].p,this.recover);
+    this.turn("fight",10);
   }
 
   miss() {
-    this.last = this.now; this.misses += 1; this.chain = 0;
+    this.last = this.now; this.misses += 1;
     if (this.mode === "dizzy") {
       if (this.now >= this.began) {
         if (this.now - this.began > 430) this.began = this.now - 170;
@@ -251,9 +410,10 @@ export class Motion {
   advance(dt) {
     this.now += dt;
     if (this.mode === "fight") {
-      // Critically damped, exact for any frame length. Faster typing, tighter spring.
-      const w = Math.min(0.06, Math.max(0.032, 3.6 / this.gap)), x = this.head - this.goal, e = Math.exp(-w * dt), k = this.speed + w * x;
-      this.head = this.goal + (x + k * dt) * e; this.speed = (this.speed - w * k * dt) * e;
+      const t=this.now-this.last;
+      const u=t+1e-8>=this.attack ? 1 : unit(t/this.attack), pause=unit((t-this.attack)/this.hold);
+      const back=unit((t-this.attack-this.hold)/this.recover);
+      this.head=u<1 ? this.from+(this.beats-this.from)*u : this.beats+.30*pause+.26*back;
       while (this.passed < Math.floor(this.head)) { this.passed += 1; this.lastHit = this.names[this.passed]; this.hit(this.lastHit); }
     }
     const w = 1.68 / this.half, e = Math.exp(-w * dt), raw = this.raw();
@@ -261,6 +421,9 @@ export class Motion {
       const x = this.off[c], k = this.vel[c] + w * x; this.off[c] = (x + k * dt) * e; this.vel[c] = (this.vel[c] - w * k * dt) * e;
       this.pose[c] = raw[c] + this.off[c];
     }
+    const step=this.stepDuration ? (this.now-this.stepAt)/this.stepDuration : 1;
+    if (step<1) stepPair(this.pose,this.stepFrom,this.stepTo,step);
+    this.pose.hx=Math.max(-110,Math.min(110,this.pose.hx));
     this.face = this.mode === "fight" ? 1 : this.mode === "dizzy" ? 2 : this.mode === "sit" && this.now - this.began > 500 ? 3 : 0;
     return this.pose;
   }

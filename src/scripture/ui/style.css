@@ -121,6 +121,22 @@
 .sa-cell { display: inline-flex; align-items: baseline; gap: .35em; white-space: nowrap; }
 .sa-hud strong { min-width: 1.2em; font: 500 1.25em/1.3 var(--body); font-variant-numeric: tabular-nums lining-nums; }
 
+/* The text keeps its anchor even when the optional art is late or missing. */
+.sa-field { display: flex; flex-direction: column; align-items: center; min-height: 0; min-width: 0; }
+.sa-field::before { content: ""; flex: 1; }
+.sa-field > .sa-stage { flex: none; }
+.sa-room { flex: 1 1 min(225px, calc(23vh + 12px)); width: 100%; position: relative; overflow: clip; container-type: size; pointer-events: none; }
+.sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 70cqw); width: auto; aspect-ratio: 960 / 680; pointer-events: none; }
+.sa-write:has(.sa-keyboard:not([hidden])) .sa-room { flex-basis: 0; }
+@media (height < 720px) {
+  .sa-companion { height: min(calc(100vh - 312px), 160cqh, 70cqw); }
+}
+@media (height < 560px) {
+  .sa-room { flex-basis: 0; }
+  .sa-companion { display: none; }
+}
+.sa:not([data-motion="reduce"]) .sa-motion-hint { display: none; }
+
 /* The line. */
 .sa-stage { position: relative; align-self: center; justify-self: center; width: min(100%, calc(var(--line-size) * 36)); outline: none; --line-size: calc(clamp(26px, 2vw, 46px) * var(--sa-scale, 1) * var(--line-x, 1)); }
 .sa-lines { position: relative; margin: 0 auto; height: calc(var(--line-size) * 1.9 * var(--sa-rows, 3)); overflow: hidden; font-size: var(--line-size); line-height: 1.9; font-family: var(--line); font-weight: var(--line-weight, 400); font-kerning: none; font-variant-ligatures: none; white-space: pre; }
