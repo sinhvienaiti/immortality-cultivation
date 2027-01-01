@@ -48,3 +48,6 @@ Chọn dạng → hai tranh để chọn nhân vật → tách lớp → một c
 - Codex vẽ 4 bản theo [PHIEU_VE_KIEM_KHACH.md](PHIEU_VE_KIEM_KHACH.md), ở `tmp/shots/scripture/kiem-khach/ve-1/` (không vào git): a1, a2 hất vành mũ; b1, b2 sắp rút kiếm; a1, b1 đơn sắc, a2, b2 mũ rơm xỉn.
 - Claude soi: a1, b1 đúng tỉ lệ lùn vừa và lém nhất; a2, b2 đầu nhỏ hơn. Lỗi phải sửa ở bản chốt: bàn tay cạnh chuôi của a1 chỉ thấy ba ngón, chuôi khuất sau tay; viền sáng của a1, b1 dày ở nền đêm, a2, b2 thiếu viền. Cả bốn chưa chấm mù.
 - Đề nghị: người của a1, màu mũ rơm của a2.
+
+## Chốt · 01/01/2027
+Chủ dự án: "bản a1 đi", toàn đen xám. Phần vẽ mảnh rời và chuyển động giao Codex: [PHIEU_CODEX_CHUYEN_DONG.md](PHIEU_CODEX_CHUYEN_DONG.md). Khi Codex xong: mở `tmp/shots/scripture/kiem-khach/go-thu.html` trong Chrome, soi độ mượt, rồi chủ dự án gõ thử; đạt mới ghép vào `src/scripture/ui/`.
