@@ -6,19 +6,21 @@ import { el } from "./dom";
 
 const one = (value: number) => (Math.round(value * 10) / 10).toString();
 
-export function resultsView(run: RunSummary, news: RunNews, slots: { afterNumbers?: HTMLElement | null; actions: HTMLElement }): HTMLElement {
+export function resultsView(run: RunSummary, news: RunNews, slots: { title: string; reward: HTMLElement; actions: HTMLElement; rest: HTMLElement | null }): HTMLElement {
   const big = (label: string, value: string, note: string) => el("div", "sa-big", el("span", "sa-label", label), el("strong", "", value), el("span", "sa-note", note));
   const small = (label: string, value: string) => el("div", "", el("dt", "", label), el("dd", "", value));
   const own = news.usual === null ? "your first page of this kind" : news.newBest ? "a new best" : "your best " + Math.round(news.best) + " · usual " + Math.round(news.usual);
   return el("section", "sa-results",
+    el("p", "sa-title", slots.title),
     el("div", "sa-numbers",
       big("WPM", String(Math.round(run.wpm)), own),
       big("Accuracy", one(run.accuracy) + "%", run.missed.length === 0 ? "no slips" : run.missed.length + (run.missed.length === 1 ? " word slipped" : " words slipped")),
       el("dl", "sa-small",
         small("Raw", String(Math.round(run.raw))), small("Consistency", Math.round(run.consistency) + "%"),
         small("Words", String(run.words)), small("Best chain", String(run.bestChain)))),
-    slots.afterNumbers ?? null,
+    slots.reward,
     slots.actions,
+    slots.rest,
     runChart(run.seconds),
     run.missed.length === 0 ? null : el("p", "sa-missed", el("span", "sa-label", "Look again at "), run.missed.slice(0, 14).join(", ")),
   );

@@ -7,15 +7,21 @@ import { isComposingKey, vietnameseInputSign } from "../../kit/input/keys";
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureHost, ScriptureResult } from "../contract";
 import { loadPassages, loadWords, type Passage } from "../data/load";
+import { CHEST_LOOKS, lookOf, PAGES } from "../data/treasures";
+import { MORE, REST_REMINDER_MS } from "../rules";
 import { Engine, type EngineEvent, type EngineInput, type RunSummary } from "../sim/engine";
+import { chestOptions, nextGoal } from "../sim/reward";
 import { drawFromBag, randomWords } from "../sim/texts";
-import { emptyBag, kindOf, loadSave, moreAt, recordRun, repeatAt, usualWpm, writeSave } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, recordRun, repeatAt, takeChest, usualWpm, writeSave } from "../store";
+import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { button, el, setText } from "./dom";
 import { LineView } from "./line";
+import { goalText, Meter } from "./meter";
 import { resultsView } from "./results";
 import { SettingsPanel } from "./settings";
 import "./style.css";
 
+const OFFLINE = "The library did not load. This is the page kept inside the game.";
 /** Keys typed past the bell must not press anything on the results. */
 const RESULT_GUARD_MS = 700;
 /** Words made for a time run: more than 300 WPM can use. */
@@ -31,12 +37,11 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const { signal } = abort;
 
   const line = new LineView();
-  const left = el("strong", "sa-left");
-  const leftLabel = el("span", "sa-label");
-  const hud = el("header", "sa-hud", el("div", "sa-cell", leftLabel, left));
+  const app = el("div", "sa");
+  const meter = new Meter(app);
   const veilText = el("p");
   const veil = el("div", "sa-veil", veilText);
-  const stage = el("div", "sa-stage", line.root, veil);
+  const stage = el("div", "sa-stage", meter.aura, line.root, veil);
   stage.tabIndex = 0;
   stage.setAttribute("role", "group");
   const spoken = el("p", "sa-spoken");
@@ -44,10 +49,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const note = el("p", "sa-message");
   note.setAttribute("role", "status");
   const foot = el("footer", "sa-foot", again, button("", "Choose", () => openSettings()), el("span", "sa-keys", "Tab then Enter: new page · Esc: choose"));
-  const write = el("main", "sa-write", hud, stage, spoken, note, foot);
+  const write = el("main", "sa-write", meter.root, stage, spoken, note, foot);
   const results = el("main", "sa-end");
   results.tabIndex = -1;
-  const app = el("div", "sa", write, results);
+  app.append(write, results, meter.streaks);
   const settings = new SettingsPanel({
     changed: () => { look(); store(); },
     worn: (kind, id) => { save.worn[kind] = id; look(); store(); },
@@ -64,8 +69,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let seed = 0;
   let rate = 1;
   let endedAt = 0;
+  let chest: ChestView | null = null;
+  /** Wall clock: when this sitting began, when its last page ended, whether the rest was mentioned. */
+  let sitting = { from: 0, last: 0, told: false };
   let frame = 0;
   let disposed = false;
+  /** One line for the next page's message row. */
+  let news = "";
 
   const store = () => writeSave(save);
 
@@ -90,7 +100,6 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       const got = passage ? await loadPassages(save.options.passageLevel) : await loadWords(save.options.wordLevel);
       if (disposed || key !== sourceKey()) return;
       source = { key, offline: got.offline, passages: passage ? got.items as readonly Passage[] : [], pool: passage ? [] : got.items as readonly string[] };
-      if (got.offline) setText(note, "The library did not load. This is the page kept inside the game.");
     }
     start();
   }
@@ -100,6 +109,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (source === null || source.key !== sourceKey()) return void prepare();
     const { options } = save;
     const now = Date.now();
+    if (now - Math.max(sitting.last, sitting.from) > MORE.restMs) sitting = { from: now, last: now, told: false };
+    claim(chest?.selected ?? 0);
+    chest = null;
     seed = random();
     const rng = new RngStream(seed);
     let words: readonly string[];
@@ -126,9 +138,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.view = view;
     results.replaceChildren();
     spoken.textContent = words.join(" ");
-    if (!source.offline) setText(note, "");
+    setText(note, source.offline ? OFFLINE : news);
+    news = "";
     line.setRun(engine);
-    paintHud();
+    meter.begin(engine, save.lifetime);
     if (!settings.open) stage.focus({ preventScroll: true });
     veilNow();
     run();
@@ -140,12 +153,24 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const now = Date.now();
     const { ms: _ms, inkRaw: _inkRaw, seconds: _seconds, ...rest } = summary;
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
-    const news = recordRun(save, result, rate);
+    const told = recordRun(save, result, rate);
+    const options = chestOptions(result.chest, CHEST_LOOKS, save.owned, new RngStream(current.config.seed ^ 0x6d2b79f5));
+    save.pending = options.length > 0 ? options : null;
     store();
+    sitting.last = now;
     view = "end";
     app.dataset.view = view;
-    const more = button("sa-main", "One more page", () => nextRun());
-    results.replaceChildren(resultsView(summary, news, { actions: el("div", "sa-actions", more, button("", "Choose", () => openSettings())) }));
+    chest = options.length > 0 ? new ChestView(result.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
+    const bonus = Math.round((moreAt(save, now) - 1) * 100);
+    const tired = !sitting.told && now - sitting.from >= REST_REMINDER_MS;
+    if (tired) sitting.told = true;
+    results.replaceChildren(resultsView(summary, told, {
+      title: lookOf(save.worn.title)?.name ?? "",
+      reward: el("div", "sa-reward", inkLine(summary, current.config.more, rate), ...told.pages.map(pageLine), chest?.root ?? el("p", "sa-note", noChest(summary))),
+      actions: el("div", "sa-actions", button("sa-main", "One more page" + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()), button("", "Choose", () => openSettings()), goal),
+      rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
+    }));
+    paintGoal();
     results.scrollTop = 0;
     results.focus({ preventScroll: true });
     try { host.onResult(result); } catch (error) { console.error("scripture: the host refused the result", error); }
@@ -153,20 +178,41 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   function nextRun(): void { start(true); }
 
+  const goal = el("p", "sa-goal");
+  const paintGoal = () => setText(goal, goalText(nextGoal(save.lifetime, 0, 1, false)));
+  const pageLine = (page: number) => el("p", "sa-opened", PAGES[page]!.name + " opened: " + PAGES[page]!.look.name + " is yours. Press Esc to wear it.");
+
+  /** Takes the chest's thing once; a chest left open by a closed page is settled at the next start. */
+  function claim(index: number): void {
+    const option = save.pending?.[index];
+    if (option === undefined) { save.pending = null; return; }
+    const pages = takeChest(save, index);
+    store();
+    const text = option.kind === "treasure" ? optionName(option) + " is yours, and on." : "+" + option.words + " words towards the next Page.";
+    news = [text, ...pages.map((page) => PAGES[page]!.name + " opened: " + PAGES[page]!.look.name + ".")].join(" ");
+    chest?.taken(news);
+    look();
+    paintGoal();
+  }
+
   // ── Input ─────────────────────────────────────────────────────────────────
 
   function feed(input: EngineInput): void {
     if (engine === null || view !== "write") return;
     const events = engine.input(input);
     if (events.length > 0 || input.k !== "tick") {
-      const words = events.flatMap((event) => ("word" in event ? [event.word] : []));
-      line.update(words);
+      line.update(events.flatMap((event) => ("word" in event ? [event.word] : [])));
+      meter.paint();
     }
     for (const event of events) on(event);
   }
 
   function on(event: EngineEvent): void {
-    if (event.type === "end") finish(event.summary);
+    if (event.type === "end") return finish(event.summary);
+    // Effects read positions: in the next frame, so the key itself never waits for a layout.
+    if ((event.type === "word" || event.type === "chain") && app.dataset.motion !== "reduce") {
+      requestAnimationFrame(() => { if (view === "write" && !disposed) meter.on(event, event.type === "word" ? line.centre(event.word) : null); });
+    }
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -201,6 +247,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (event.timeStamp - endedAt < RESULT_GUARD_MS) { if (event.key !== "Tab") event.preventDefault(); return; }
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === "Escape") { event.preventDefault(); openSettings(); }
+    else if (chest !== null && save.pending !== null && /^[1-3]$/.test(event.key)) { event.preventDefault(); claim(Number(event.key) - 1); }
+    else if (chest !== null && save.pending !== null && (event.key === "ArrowRight" || event.key === "ArrowLeft")) { event.preventDefault(); chest.select(chest.selected + (event.key === "ArrowRight" ? 1 : -1)); }
     else if (event.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement || document.activeElement?.tagName === "SUMMARY")) { event.preventDefault(); nextRun(); }
   }
 
@@ -231,20 +279,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   // ── HUD and frames ────────────────────────────────────────────────────────
 
-  function paintHud(): void {
-    if (engine === null) return;
-    const time = engine.config.mode === "time";
-    setText(leftLabel, time ? "Seconds" : "Words left");
-    setText(left, String(time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));
-  }
-
   function run(): void {
     cancelAnimationFrame(frame);
     const step = (now: number) => {
       if (view !== "write" || disposed) return;
       frame = requestAnimationFrame(step);
       if (engine?.running) feed({ k: "tick", t: now });
-      if (view === "write") paintHud();
+      if (view === "write" && engine?.running) meter.paint();
     };
     frame = requestAnimationFrame(step);
   }
