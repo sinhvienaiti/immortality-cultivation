@@ -1,6 +1,6 @@
 /** The quiet row over the line and the light behind the line: flow, ink, one goal. Listens to the run, computes nothing of its own. */
 import { PAGES } from "../data/treasures";
-import { CHEST, FLOW, SURGE } from "../rules";
+import { CHASE, CHEST, FLOW, SURGE, TRAP } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
 import { el, setText } from "./dom";
@@ -36,13 +36,18 @@ export class Meter {
   private readonly gourd = el("div", "sa-cell sa-gourd", el("kbd", "", "Ctrl"), this.gourdLabel);
   /** The second a foe has just taken. */
   private readonly loss = el("span", "sa-loss", "−1s");
+  private readonly gap = el("strong");
+  private readonly road = el("i");
+  /** Metres a trap or a foe has just cost. */
+  private readonly slip = el("span", "sa-loss");
+  private readonly chase = el("div", "sa-cell sa-chase", this.gap, el("span", "sa-label", "m to the bandit"), this.slip, el("span", "sa-road", this.road));
   private readonly goal = el("p", "sa-goal");
   readonly root = el("header", "sa-hud",
     el("div", "sa-cell", this.left, this.leftLabel, this.loss),
     this.speedCell, this.accuracyCell,
     el("div", "sa-cell sa-flow", this.flow, this.flowLabel),
     el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink")),
-    this.gourd,
+    this.chase, this.gourd,
     this.goal, this.vessel);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
   /** Over the page: the ink that runs from a word to the vessel. */
@@ -65,6 +70,7 @@ export class Meter {
   begin(engine: Engine, lifetime: number): void {
     this.engine = engine;
     this.beat = -1;
+    this.chase.hidden = this.gourd.hidden = engine.config.chase !== true;
     this.lifetime = lifetime;
     const { config } = engine;
     const letters = config.mode === "zen" ? ZEN_LETTERS : config.mode === "time" ? ((config.usual ?? FIRST_WPM) * 5 * config.size) / 60 : config.words.reduce((sum, word) => sum + word.length + 1, 0);
@@ -99,16 +105,30 @@ export class Meter {
     this.mark("surge", surge ? "on" : "off");
     const haste = engine.hasteEnd;
     setText(this.gourdLabel, haste === null ? "drink" : "swift " + Math.ceil((haste - engine.activeMs) / 1000) + "s");
+    setText(this.gap, String(Math.round(engine.gapM)));
+    // Full when he is at hand, empty at twice the start and beyond.
+    this.scale(this.road, 1 - Math.min(1, (engine.gapM - CHASE.nearM) / (2 * CHASE.startM - CHASE.nearM)));
     this.mark("gourd", haste !== null ? "drunk" : engine.charge >= 1 ? "full" : "off");
   }
 
   on(event: EngineEvent, at: { x: number; y: number } | null): void {
     if (event.type === "word" && event.ink > 0 && at !== null) this.pour(at, event.golden);
-    else if (event.type === "foe" && event.phase === "bite" && this.engine.config.mode === "time") {
-      for (const old of this.loss.getAnimations()) old.cancel();
-      this.loss.animate([{ transform: "translateY(4px) scale(1.5)", opacity: 0 }, { transform: "none", opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.6 }, { transform: "translateY(-16px)", opacity: 0 }], { duration: 900, easing: "ease-out" });
-      this.left.animate([{ color: "var(--wrong)" }, { color: "var(--wrong)", offset: 0.5 }, {}], { duration: 700 });
-    } else if (event.type === "chain" && event.tier > event.from) this.aura.animate([{ transform: "scale(.94)", filter: "brightness(1.25)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 480, easing: "ease-out" });
+    else if (event.type === "foe" && event.phase === "bite") {
+      if (this.engine.config.mode === "time") this.lose(this.loss, this.left);
+      this.slipped(CHASE.biteM);
+    } else if (event.type === "trap" && event.phase === "sprung") this.slipped(TRAP.backM);
+    else if (event.type === "chain" && event.tier > event.from) this.aura.animate([{ transform: "scale(.94)", filter: "brightness(1.25)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 480, easing: "ease-out" });
+  }
+
+  private slipped(metres: number): void {
+    setText(this.slip, "+" + metres + "m");
+    this.lose(this.slip, this.gap);
+  }
+
+  private lose(note: HTMLElement, number: HTMLElement): void {
+    for (const old of note.getAnimations()) old.cancel();
+    note.animate([{ transform: "translateY(4px) scale(1.5)", opacity: 0 }, { transform: "none", opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.6 }, { transform: "translateY(-16px)", opacity: 0 }], { duration: 900, easing: "ease-out" });
+    number.animate([{ color: "var(--wrong)" }, { color: "var(--wrong)", offset: 0.5 }, {}], { duration: 700 });
   }
 
   private pour(from: { x: number; y: number }, golden: boolean): void {

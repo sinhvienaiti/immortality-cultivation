@@ -51,7 +51,10 @@ export class Frames {
   constructor(atlas,seed) {
     this.m=new Motion(atlas,seed);
     this.energyState=[0,1];
-    this.chaseState=[false,null];
+    this.chaseState=[false,null,null];
+    this.slip=0;       // ground covered besides his own steps
+    this.shove=null;   // {from,to,start,ms}: thrown along the road
+    this.trail=[];
     this.seated=false;
     this.hold=0;
     this.always=false; // labs: strike on every key, whatever stands on the road
@@ -81,7 +84,11 @@ export class Frames {
     this.last=null;
     this.fresh=false;
     this.m.reset(seed);
-    this.chase(false,null);
+    this.slip=0;
+    this.shove=this.next=this.hop=null;
+    this.trail=[];
+    this.hurt=-Infinity;
+    this.chase(false,null,null);
     this.haste(false);
     this.link();
   }
@@ -104,9 +111,66 @@ export class Frames {
     this.send("energy",fill,flow);
   }
   // The page's rules decide when a foe comes and falls. The show only plays it.
-  chase(on,foe) {
-    this.chaseState=[on,foe];
-    this.send("chasing",on,foe);
+  chase(on,foe,trap=null,metres) {
+    this.chaseState=[on,foe,trap,metres];
+    this.send("chasing",on,foe,trap,metres);
+  }
+  // Jumped: he hops when it is under his feet. Sprung: he stumbles into it and
+  // is flung back down the road, blinking until he can be hit again.
+  trap(phase,hidden) {
+    const p=this.m.pace, at=this.show?.props?.trap?.at, room=at===undefined ? 0 : at-p.shift-p.distance;
+    this.send("trap",phase,hidden);
+    if(phase==="passed") {
+      if(!hidden && at!==undefined) this.hop={at};
+      return;
+    }
+    this.m.pace={...p,speed:0,target:0,remaining:0,free:undefined};
+    this.hop=null;
+    const t=this.m.clock, dive=Math.max(0,Math.min(420,room+35));
+    this.shove={by:dive,start:t,ms:150,done:0};
+    this.next={by:-dive-290,start:t+260,ms:430,done:0};
+    this.hurt=t+150;
+  }
+  slide(ms) {
+    const t=this.m.clock;
+    let d=0;
+    for(const s of [this.shove,this.next]) if(s) {
+      const u=Math.min(1,Math.max(0,(t-s.start)/s.ms)), now=s.by*(1-(1-u)*(1-u));
+      d+=now-s.done;
+      s.done=now;
+    }
+    const hop=this.hop;
+    if(hop) {
+      const p=this.m.pace, room=hop.at-p.shift-p.distance;
+      if(hop.start===undefined && room<75+p.speed*.08) {
+        hop.start=t;
+        hop.ms=Math.min(560,Math.max(380,250000/Math.max(1,p.speed)));
+        hop.push=Math.max(0,250-p.speed*hop.ms/1000)/hop.ms;
+      } else if(hop.start!==undefined) {
+        d+=hop.push*Math.min(ms,hop.start+hop.ms-t+ms);
+        if(t>=hop.start+hop.ms || p.fallen) this.hop=null;
+      }
+    }
+    this.slip+=d;
+    return d;
+  }
+  get lift() {
+    const h=this.hop;
+    if(h?.start===undefined) return 0;
+    const u=Math.min(1,(this.m.clock-h.start)/h.ms);
+    return 4*104*u*(1-u);
+  }
+  // Every 80 steps of a fast run leaves a faint copy standing where he was.
+  ghosts() {
+    const m=this.m, t=m.clock, here=m.pace.distance+this.slip;
+    this.trail=this.trail.filter(g=>t-g.time<330 && g.at<=here+1);
+    if(m.pace.fallen) this.trail=[];
+    if(m.pace.speed<400 || here-(this.trail.at(-1)?.at ?? -Infinity)<80) return;
+    this.trail.push({...m.transform(this.figure()),time:t,at:here,lift:this.lift,strong:Math.min(1,.35+(m.pace.speed-400)/500)});
+  }
+  figure() {
+    const m=this.m;
+    return this.lift && m.complete.has("chay") && !m.leaping && m.mode!=="dizzy" ? "chay"+(m.supportRight ? 3 : 6) : m.pose();
   }
   foe(phase) { this.send(phase==="bite" ? "bite" : "slay"); }
   haste(on) {
@@ -157,7 +221,10 @@ export class Frames {
     const start=m.pace.distance;
     m.step(ms,held,freeze);
     this.send("run",m.pace.speed,gait(m.pace.speed));
-    this.send("travel",m.pace.distance-start);
+    const shift=this.slide(ms);
+    if(shift) m.pace={...m.pace,shift:(m.pace.shift ?? 0)+shift};
+    this.ghosts();
+    this.send("travel",m.pace.distance-start+shift);
     this.send("step",ms-held);
     if(this.show && m.mode==="fight" && m.age>=this.arrival && !this.stopped) {
       this.hold=this.show.hold || 0;
@@ -171,7 +238,7 @@ export class Frames {
   }
 
   draw(night=false,still=false) {
-    const m=this.m, id=still ? m.guard : m.pose();
+    const m=this.m, id=still ? m.guard : this.figure(), high=still ? 0 : this.lift;
     const pose=still ? new Motion(m.atlas).transform(id) : m.transform(id);
     const batches=[];
     const quad=({id,point},opacity=1,rim=0,dx=0,dy=0)=>{
@@ -195,8 +262,15 @@ export class Frames {
       if(speed>12) quad(this.last,.05,0,3*(u-x)/speed,3*(v-y)/speed);
     }
     this.last=!still && m.mode==="fight" && m.age<m.follow ? pose : null;
-    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62,1,x,y);
-    quad(pose,1,night?-1.13:0);
+    // Afterimages of a fast run, oldest first, each left behind on the road.
+    if(!still) for(const g of this.trail) {
+      const age=(m.clock-g.time)/330, back=g.at-m.pace.distance-this.slip;
+      if(back<-6) quad(g,.62*g.strong*(1-age),.5,back,g.lift);
+    }
+    // Hurt by a trap: three soft blinks a second.
+    const since=m.clock-(this.hurt ?? -Infinity), seen=!still && since>=0 && since<1000 ? .62+.38*Math.cos(since*Math.PI/166) : 1;
+    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62*seen,1,x,y+high);
+    quad(pose,seen,night?-1.13:0,0,high);
     if(!still && m.mode==="dizzy" && !m.complete.has("nga") && m.atlas.cells.paper && m.age<320) {
       const paper=m.atlas.cells.paper;
       const u=m.age/115, d=Math.max(0,u-1);

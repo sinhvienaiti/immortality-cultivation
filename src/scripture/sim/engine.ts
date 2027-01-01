@@ -6,7 +6,7 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, ZEN_MIN_LETTERS } from "../rules";
+import { CHASE, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
@@ -96,6 +96,7 @@ export type EngineEvent =
   | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number }
   | { readonly type: "surge"; readonly phase: "start" | "end" }
   | { readonly type: "foe"; readonly phase: "shown" | "bite" | "won"; readonly word: number }
+  | { readonly type: "trap"; readonly phase: "shown" | "sprung" | "passed"; readonly word: number; readonly hidden: boolean }
   | { readonly type: "drink"; readonly phase: "start" | "end" }
   | { readonly type: "end"; readonly summary: RunSummary };
 
@@ -108,6 +109,8 @@ export function letterState(word: WordState, pos: number, vietnamese: boolean): 
   if (typed === word.target[pos] || (word.done && word.correct)) return "ok";
   return vietnamese && !word.done && fits(word.typed, word.target, pos) ? "part" : "no";
 }
+
+export interface Trap { readonly id: number; readonly word: number; readonly roll: number; readonly hidden: boolean }
 
 export class Engine {
   readonly words: WordState[];
@@ -128,6 +131,10 @@ export class Engine {
   surgeEnd: number | null = null;
   /** The foe ahead or being fought: it stands at `word` and falls when a word from there on is right. */
   foe: { readonly id: number; readonly word: number; readonly roll: number; bites: number } | null = null;
+  /** Traps ahead, at most one seen and one hidden. */
+  traps: readonly Trap[] = [];
+  /** Metres to the kidnapper. */
+  gapM: number = CHASE.startM;
   /** How full the gourd is, 0–1. */
   charge = 0;
   /** Active ms the drink wears off at, or null. */
@@ -138,6 +145,12 @@ export class Engine {
   private readonly foeRng: RngStream;
   private nextFoe: number = FOE.first;
   private foes = 0;
+  private readonly trapRng: RngStream;
+  private readonly nextTrap: { seen: number; hidden: number } = { seen: TRAP.seen.first, hidden: TRAP.hidden.first };
+  private trapCount = 0;
+  /** Active ms until which nothing on the road can hit again. */
+  private safeUntil = 0;
+  private boltUntil = 0;
   private limitMs: number;
   private clock = 0;
   private lastKey = 0;
@@ -168,6 +181,7 @@ export class Engine {
     this.goldenRng = new RngStream(Math.imul(config.seed ^ 0x51ed270b, 0x9e3779b1));
     this.surgeRng = new RngStream(Math.imul(config.seed ^ 0x2f0b4c47, 0x85ebca6b));
     this.foeRng = new RngStream(Math.imul(config.seed ^ 0x3c6ef372, 0xc2b2ae35));
+    this.trapRng = new RngStream(Math.imul(config.seed ^ 0x6a09e667, 0x9e3779b1));
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
     this.nextGolden = this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
     this.nextSurge = this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
@@ -194,9 +208,11 @@ export class Engine {
   /** Moves the active clock to `t`, stopping at the idle limit and at the end of a time run. */
   private advance(t: number): void {
     if (this.running) {
+      const before = this.activeMs;
       const until = Math.min(t, this.lastKey + IDLE_MS);
       this.activeMs = Math.min(this.limitMs, this.activeMs + Math.max(0, until - this.clock));
       this.clock = Math.max(this.clock, until);
+      this.flee(before);
       if (t >= this.lastKey + IDLE_MS) this.running = false;
     }
     if (this.surgeEnd !== null && this.activeMs >= this.surgeEnd) {
@@ -219,17 +235,38 @@ export class Engine {
     this.out.push({ type: "drink", phase: "end" });
   }
 
+  /** The kidnapper runs while the clock does. */
+  private flee(before: number): void {
+    if (this.config.chase !== true || this.activeMs === before) return;
+    const wpm = this.config.usual ?? Math.max(CHASE.floorWpm, this.wpm);
+    const bolt = Math.max(0, Math.min(this.activeMs, this.boltUntil) - before) * CHASE.boltMps;
+    this.move(((this.activeMs - before) * ((wpm * 5) / 60) * CHASE.key * CHASE.speed + bolt) / 1000);
+  }
+
+  private move(metres: number): void {
+    this.gapM = Math.min(CHASE.farM, Math.max(CHASE.nearM, this.gapM + metres));
+  }
+
+  /** A right letter typed for the first time: one step closer, one drop more. */
+  private stride(): void {
+    if (this.config.chase !== true) return;
+    this.pour(1);
+    this.move(-CHASE.key * (this.hasteEnd === null ? 1 : CHASE.swift));
+    if (this.gapM <= CHASE.nearM && this.activeMs >= this.boltUntil && this.hasteEnd === null) this.boltUntil = this.activeMs + CHASE.boltMs;
+  }
+
   /** The gourd fills only between two drinks. */
   private pour(keys: number): void {
-    if (this.config.chase === true && this.hasteEnd === null) this.charge = Math.min(1, this.charge + keys / GOURD.keys);
+    if (this.hasteEnd === null) this.charge = Math.min(1, this.charge + keys / GOURD.keys);
   }
 
   /** A wrong key in front of a foe: it strikes back and a time page loses a second. */
   private bite(): void {
     const { foe } = this;
-    if (foe === null || this.index < foe.word || foe.bites >= FOE.bites) return;
+    if (foe === null || this.index < foe.word || foe.bites >= FOE.bites || this.activeMs < this.safeUntil) return;
     foe.bites += 1;
     this.limitMs = Math.max(this.activeMs, this.limitMs - FOE.biteMs);
+    this.move(CHASE.biteM);
     this.out.push({ type: "foe", phase: "bite", word: this.index });
   }
 
@@ -238,12 +275,46 @@ export class Engine {
     if (this.config.chase !== true || this.foe !== null || this.index + FOE.notice < this.nextFoe) return;
     const first = Math.max(this.nextFoe, this.index + 1);
     for (let i = first; i < Math.min(this.words.length, first + FOE.search); i += 1) {
-      if (this.words[i]!.target.length < FOE.minLetters) continue;
+      if (this.words[i]!.target.length < FOE.minLetters || this.traps.some((trap) => Math.abs(trap.word - i) < TRAP.apart)) continue;
       this.foes += 1;
       this.foe = { id: this.foes, word: i, roll: this.foeRng.float(), bites: 0 };
       this.out.push({ type: "foe", phase: "shown", word: i });
       return;
     }
+  }
+
+  /** One danger at a time: a trap keeps its distance from the foe and from the other trap. */
+  private openTraps(): void {
+    if (this.config.chase !== true) return;
+    for (const hidden of [false, true]) {
+      const next = this.nextTrap[hidden ? "hidden" : "seen"];
+      if (this.index + TRAP.notice < next || this.traps.some((trap) => trap.hidden === hidden)) continue;
+      const first = Math.max(next, this.index + TRAP.notice);
+      for (let i = first; i < Math.min(this.words.length, first + TRAP.search); i += 1) {
+        if (this.words[i]!.target.length < TRAP.minLetters) continue;
+        if ([...this.traps, ...(this.foe === null ? [] : [this.foe])].some((other) => Math.abs(other.word - i) < TRAP.apart)) continue;
+        this.trapCount += 1;
+        this.traps = [...this.traps, { id: this.trapCount, word: i, roll: this.trapRng.float(), hidden }];
+        this.out.push({ type: "trap", phase: "shown", word: i, hidden });
+        break;
+      }
+    }
+  }
+
+  private closeTrap(trap: Trap, phase: "sprung" | "passed"): void {
+    const sort = trap.hidden ? "hidden" : "seen";
+    this.traps = this.traps.filter((other) => other !== trap);
+    this.nextTrap[sort] = trap.word + this.trapRng.int(TRAP[sort].every[0], TRAP[sort].every[1]);
+    this.out.push({ type: "trap", phase, word: trap.word, hidden: trap.hidden });
+  }
+
+  /** A wrong key on a trap's word. A drink carries the player over it; a foe in the way comes first. */
+  private spring(): void {
+    const trap = this.traps.find(({ word }) => word === this.index);
+    if (trap === undefined || this.hasteEnd !== null || this.activeMs < this.safeUntil || (this.foe !== null && this.index >= this.foe.word)) return;
+    this.closeTrap(trap, "sprung");
+    this.safeUntil = this.activeMs + TRAP.safeMs;
+    this.move(TRAP.backM);
   }
 
   private key(input: EngineInput, t: number): void {
@@ -270,7 +341,7 @@ export class Engine {
     if (ok) {
       this.rightKeys += 1;
       const word = this.words[this.index]!;
-      if (pos >= word.poured) { word.poured = pos + 1; this.pour(1); }
+      if (pos >= word.poured) { word.poured = pos + 1; this.stride(); }
     } else {
       this.errorsAt[second] = (this.errorsAt[second] ?? 0) + 1;
       const word = this.words[this.index]!;
@@ -281,7 +352,7 @@ export class Engine {
       this.miss(word);
     }
     this.out.push({ type: "key", ok, word: this.index, pos });
-    if (!ok) this.bite();
+    if (!ok) { this.bite(); this.spring(); }
   }
 
   /** Is the word as the page has it? */
@@ -430,7 +501,12 @@ export class Engine {
       this.pour(GOURD.foe);
       this.out.push({ type: "foe", phase: "won", word: i });
     }
+    for (const trap of this.traps) if (trap.word <= i) {
+      if (correct && !trap.hidden) this.pour(TRAP.pour);
+      this.closeTrap(trap, "passed");
+    }
     this.openFoe();
+    this.openTraps();
     if (this.surgeEnd === null && this.activeMs >= this.nextSurge && this.chain >= SURGE.chain) {
       this.surgeEnd = this.activeMs + SURGE.lengthMs;
       this.nextSurge = this.activeMs + this.surgeRng.int(SURGE.minMs, SURGE.maxMs);

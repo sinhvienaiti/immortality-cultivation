@@ -221,8 +221,8 @@ export class LineView {
       view.marks[pos] = mark;
       letter.className = mark;
     });
-    const { foe, index } = this.engine!;
-    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : "") + (word.done && !word.correct ? " sa-bad" : "") + (i === index ? " sa-now" : "");
+    const { foe, index, traps } = this.engine!;
+    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : traps.some((trap) => !trap.hidden && trap.word === i) ? " sa-trap" : "") + (word.done && !word.correct ? " sa-bad" : "") + (i === index ? " sa-now" : "");
     if (view.node.className !== name) view.node.className = name;
     const extra = word.typed.slice(word.target.length);
     if (extra !== view.extraText) {

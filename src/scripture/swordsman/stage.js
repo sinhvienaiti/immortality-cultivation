@@ -70,7 +70,7 @@ export function stage(canvas, image) {
       const id=still ? actor.m.guard : actor.m.pose();
       const [x,y]=actor.m.transform(id).point(actor.m.atlas.cells[id].hip);
       scene.hero=[576+(x-hip)*scale*1600/w,840-y*scale*1000/h];
-      scene.distance=actor.m.pace.distance*scale*1600/w;
+      scene.distance=(actor.m.pace.distance+(actor.slip ?? 0))*scale*1600/w;
       scene.paint(false);
       // Widen the view to both page edges: GL clips shapes at the viewport.
       const middle=w*.36-hip*scale;

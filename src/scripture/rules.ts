@@ -45,6 +45,17 @@ export const GOLDEN = { minMs: 8_000, maxMs: 15_000, notice: 3, minLetters: 3, s
 export const FOE = { first: 4, every: [5, 9], notice: 3, minLetters: 3, search: 4, biteMs: 1_000, bites: 3 } as const;
 /** The gourd fills with `keys` right keys (a foe is worth `foe` of them). Drunk, it lasts `lengthMs`. */
 export const GOURD = { keys: 90, foe: 10, lengthMs: 10_000 } as const;
+/**
+ * Traps lie between the foes. A seen one marks its word, a hidden one does not.
+ * The first wrong key there springs it: `backM` metres lost, then `safeMs` in which nothing more can hit.
+ * Words are counted from the last trap of the same sort.
+ */
+export const TRAP = { seen: { first: 9, every: [12, 18] }, hidden: { first: 17, every: [25, 30] }, notice: 4, minLetters: 3, search: 5, apart: 3, pour: 6, backM: 12, safeMs: 1_000 } as const;
+/**
+ * The road to the kidnapper, in metres. He runs at `speed` of the player's usual pace, or of this page's when there is none yet;
+ * every new right key is `key` metres, `swift` times as much on a drink. Caught up with, he bolts for `boltMs`.
+ */
+export const CHASE = { startM: 30, nearM: 5, farM: 120, key: 0.6, speed: 0.94, floorWpm: 15, swift: 1.5, biteM: 4, boltMs: 2_600, boltMps: 8 } as const;
 export const SURGE = { minMs: 25_000, maxMs: 40_000, lengthMs: 8_000, chain: 15, x: 2 } as const;
 
 /**

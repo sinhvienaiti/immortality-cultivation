@@ -4,13 +4,16 @@ import {read} from "../atlas.mjs"
 import {dest} from "../vfx/pack.mjs"
 import {forestSheets,forestParts} from "../../../../src/scripture/swordsman/world/layers.js"
 
+// "-": hình không dùng, vì dấu của Gemini nằm đè lên đó.
 const objectSheets=[
   ["vat-a/vat-1","grass grass2 bush bush2","fern mushroom branch branch2","vine vine2 root log"],
   ["vat-a/vat-2","crow crow2 moth","spirit spirit2 saplingProp"],
   ["vat-a/manh-vo","grassBlade grassBlade2 grassBlade3 leaf leaf2 leaf3","twig twig2 twig3 chip chip2 chip3",
     "bark bark2 bark3 feather feather2 feather3","needle needle2 berry berry2 fiber fiber2"],
-  ["vat-b/ke-cuop","thief1 thief2 thief3","thief4 thief5 thief6"],
-  ["vat-b/ke-cuop-ngoai","thiefLook1 thiefLook2 thiefLook3","thiefLook4 thiefLook5 thiefLook6"]
+  ["vat-b/ke-cuop","thief1 thief2 thief3","thief4 thief5 -"],
+  ["vat-b/ke-cuop-ngoai","thiefLook1 thiefLook2 thiefLook3","thiefLook4 thiefLook5 -"],
+  ["vat-b/quai-di","spiritGo1 spiritGo2 spiritGo3 spiritGo4","crowGo1 crowGo2 crowGo3 crowGo4","mothGo1 mothGo2 mothGo3 mothGo4","beeGo1 beeGo2 beeGo3 -"],
+  ["vat-b/bay","snare snareGo snareUp snareHid","pit pitGo pitOpen pitHid","puff puffOpen puffHid -"]
 ]
 
 export const sheetRows=slot=>[...forestSheets,...objectSheets].find(s=>s[0]===slot)?.slice(1)
@@ -75,7 +78,7 @@ export function splitSheet({w,h,n,pixels},rows){
     m.ids.add(v.id); m.l=Math.min(m.l,v.l); m.r=Math.max(m.r,v.r)
     m.t=Math.min(m.t,v.t); m.b=Math.max(m.b,v.b)
   }
-  return items.map(m=>{
+  return items.filter(m=>m.name!=="-").map(m=>{
     const width=m.r-m.l+1,height=m.b-m.t+1, tile=Buffer.alloc(width*height*4)
     const feet=[]
     for(let x=0;x<width;x++){
@@ -90,7 +93,7 @@ export function splitSheet({w,h,n,pixels},rows){
     }
     feet.sort((a,b)=>a-b)
     const foot=(feet[Math.floor(feet.length*.94)]||height)/height
-    return {name:m.name,w:width,h:height,foot,pixels:tile}
+    return {name:m.name,w:width,h:height,foot,from:[m.l,m.t],pixels:tile}
   })
 }
 
@@ -157,7 +160,7 @@ export function packWorld(dir,map){
     try{
       const parts=splitSheet(read(url),rows)
       const target=file.startsWith("vat-")?props:scenery
-      if(target===props) parts.forEach(lift)
+      if(target===props && !file.includes("ke-cuop")) parts.forEach(lift)
       target.push(...parts)
       console.log(file,parts.map(p=>p.name+" "+p.w+"×"+p.h+" @"+p.foot.toFixed(2)).join(", "))
     }catch(e){throw Error(file+": "+e.message)}

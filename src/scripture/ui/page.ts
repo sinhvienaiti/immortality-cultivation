@@ -569,7 +569,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (event.type === "word") { say(event.word); call(); }
     if (plan?.mode !== "zen") effects.on(event, engine!.chain);
     // Effects read positions: in the next frame, so the key itself never waits for a layout.
-    if ((event.type === "word" || event.type === "chain" || event.type === "foe") && app.dataset.motion !== "reduce") {
+    if ((event.type === "word" || event.type === "chain" || event.type === "foe" || event.type === "trap") && app.dataset.motion !== "reduce") {
       requestAnimationFrame(() => { if (view === "write" && !disposed) meter.on(event, event.type === "word" ? line.centre(event.word) : null); });
     }
   }

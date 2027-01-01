@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import {pathToFileURL} from "node:url"
+import {readFileSync} from "node:fs"
+import {Frames} from "../../../../src/scripture/swordsman/frames.js"
 import {splitSheet} from "./pack.mjs"
 import {Show} from "../../../../src/scripture/swordsman/vfx/show.js"
 import {Scroll} from "../../../../src/scripture/swordsman/world/scroll.js"
@@ -217,6 +219,62 @@ export function duel(){
     assert.ok(strikes>=27)
   }
 }
+// Bẫy: vào từ ngoài khung, tới chân đúng lúc gõ hết từ, nhảy qua được, dính thì bị hất lùi một lần.
+export function traps(){
+  const frames=JSON.parse(readFileSync(new URL("../../../../public/assets/scripture/swordsman/frames.json",import.meta.url)))
+  for(const wpm of [20,50,80,130]) for(const hz of [30,60,144]) for(const hidden of [false,true]){
+    const show=new Show(null,null,{cells,world:{seed:5}}), props=show.props, key=12000/wpm, actor=new Frames(frames,3)
+    show.span(1.2,800,1000)
+    actor.attach(show)
+    actor.chase(true,null,null,60)
+    let time=0
+    const at=p=>p.at-show.distance
+    const step=ms=>{
+      const end=time+ms
+      while(time<end-1e-6){
+        const dt=Math.min(1000/hz,end-time), known=new Set(props.traps)
+        actor.advance(dt);actor.draw(true);show.back(true);show.front(true)
+        for(const p of props.traps) if(!known.has(p)) assert.ok(at(p)>=props.reach,"trap popped in at "+at(p))
+        time+=dt
+      }
+    }
+    const rooms=[]
+    for(let id=1;id<=4;id++){
+      const size=6, spring=id===3
+      for(let k=size+24;k>0;k--){
+        actor.chase(true,null,{id,roll:id/5,hidden,keys:k,size},60)
+        step(key)
+        const p=props.trap
+        if(spring && k===4){
+          const before=show.scroll.distance
+          actor.trap("sprung",hidden); actor.miss(); actor.chase(true,null,null,72)
+          assert.equal(actor.m.pace.speed,0)
+          step(150)
+          assert.ok(Math.abs(at(p))<80,"missed the trap by "+at(p))
+          step(700)
+          const back=before-show.scroll.distance
+          assert.ok(back>250 && back<330,"thrown back "+back)
+          assert.ok(p.burst)
+          actor.key(false)
+          break
+        }
+        if(k===1){
+          rooms.push(at(p))
+          actor.trap("passed",hidden)
+        }
+        actor.key(k===1)
+        if(k===1) actor.chase(true,null,null,60)
+      }
+      step(900)
+    }
+    assert.ok(rooms.every(x=>x>-40 && x<330),"trap at the last key "+rooms.map(Math.round))
+    if(hz===60 && !hidden) console.log(wpm+" WPM trap at the last key",rooms.map(Math.round).join(" "))
+  }
+  // Rừng lùi lại thấy đúng những mảnh vừa đi qua.
+  const wood=new Forest(7,cells), near=JSON.stringify(wood.at(9000).map(p=>[p.id,p.x]))
+  wood.at(9320)
+  assert.equal(JSON.stringify(wood.at(9000).map(p=>[p.id,p.x])),near)
+}
 export function cuts(){
   const c=new Cut(), body={x:100,y:170,rot:.32,r,w:88,h:123}
   const hit=c.split(body,106,154,.73,.7,0,0)
@@ -299,6 +357,6 @@ export function deterministic(){
   for(const hz of [60,240]) assert.equal(replay(hz),ref)
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  layers();diversity();chroma();road();duel();cuts();recipes();deterministic()
+  layers();diversity();chroma();road();duel();traps();cuts();recipes();deterministic()
   console.log("130 WPM CPU ms/frame, p95 per key interval without GL",replay(120,true))
 }

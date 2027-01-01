@@ -9,6 +9,7 @@ export const materials={
   crow:     {images:"feather:11 smoke:4",       aim:.38,drag:2.7,g:405, spin:5, wind:.42},
   moth:     {images:"spore:18 smoke:2",        aim:.34,drag:2.9,g:190, spin:3, wind:.41},
   saplingProp:{images:"chip:10 needle:9 sawdust:10",aim:1.1,drag:1.5,g:1180,spin:11,wind:.14},
+  bee:      {images:"fiber:5 smoke:3 spore:6",  aim:.4, drag:2.8,g:420, spin:6, wind:.4},
   spirit:   {images:"bark:12 smoke:6",          aim:1.1,drag:1,  g:1050,spin:10,wind:.18}
 }
 const sizes={leaf:24,seed:6,twig:22,berry:10,chip:17,sawdust:5,grassBlade:31,needle:18,

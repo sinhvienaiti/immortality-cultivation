@@ -30,6 +30,15 @@ const room=p=>p.road.wall-p.shift-p.distance;
 export const near=(p,extra=0)=>!p.road || p.road.fight ||
   !p.road.chase && room(p)<=Math.max(p.speed,p.target)*p.eta/1000+soft+extra;
 
+// He reaches a trap with the last key of its word: run up to it, then tread
+// carefully. `lead` is the ground left to it with so many keys to go.
+export const lead=(keys,size)=>keys<=size ? 70+190*keys/size : 260+(keys-size)*110;
+function timed(p,{at,keys,size}) {
+  const free=speedAt(p.wpm)*(p.boost ?? 1);
+  const want=(at-p.shift-p.distance-lead(Math.max(0,keys-2),size))*1000/p.eta;
+  return Math.min(1.5*free,Math.max(.3*free,want));
+}
+
 export function press(state,correct=true) {
   const p={...state}, gap=p.clock-p.last;
   if(Number.isFinite(gap)) {
@@ -51,7 +60,9 @@ export function press(state,correct=true) {
     // Slowed down by an obstacle: speed up again from what he really runs.
     if(p.free>p.speed*1.02) p.target=-1;
     // Face to face with a foe he stands and fights.
-    steer(p,p.road?.fight && room(p)<soft ? 0 : speedAt(p.wpm)*(p.boost ?? 1),p.road?.fight ? 140 : undefined);
+    const trap=p.road?.trap;
+    if(trap) steer(p,timed(p,trap),Math.min(160,p.eta));
+    else steer(p,p.road?.fight && room(p)<soft ? 0 : speedAt(p.wpm)*(p.boost ?? 1),p.road?.fight ? 140 : undefined);
   }
   p.free=undefined;
   return p;

@@ -5,6 +5,8 @@ import { stage, type Picture, type Scene } from "./stage.js";
 export type { Atlas };
 /** A foe on the page: which one, its kind as 0–1, keys left before its word. */
 export interface Foe { readonly id: number; readonly roll: number; readonly left: number }
+/** The next trap: keys left until its word is done, and how many the word has. */
+export interface Snare { readonly id: number; readonly roll: number; readonly hidden: boolean; readonly keys: number; readonly size: number }
 export interface Swordsman {
   reset(seed: number): void;
   key(wordEnd: boolean): void;
@@ -12,9 +14,11 @@ export interface Swordsman {
   word(left: number): void;
   energy(fill: number, flow: number): void;
   /** Foes come from the page's rules instead of the road's own. */
-  chase?(on: boolean, foe: Foe | null): void;
+  chase?(on: boolean, foe: Foe | null, trap: Snare | null, metres: number): void;
   /** The foe strikes back, or the next blow fells it. */
   foe?(phase: "bite" | "won"): void;
+  /** The trap is jumped, or it snaps shut and throws him back. */
+  trap?(phase: "sprung" | "passed", hidden: boolean): void;
   haste?(on: boolean): void;
   advance?(ms: number): void;
   frame(ms: number, night: boolean): void;
@@ -87,7 +91,8 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
     advance: ms => actor.advance(ms),
-    chase: (on, foe) => actor.chase(on, foe),
+    chase: (on, foe, trap, metres) => actor.chase(on, foe, trap, metres),
+    trap: (phase, hidden) => actor.trap(phase, hidden),
     foe: phase => actor.foe(phase),
     haste: on => actor.haste(on),
     frame(ms, night) {

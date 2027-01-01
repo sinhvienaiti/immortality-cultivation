@@ -24,7 +24,8 @@ export declare class Show implements Effects {
   aim(hit: Point, big: boolean, left: number, plan?: {kind:string; lane:"low"|"high"; eta:number; material?:string}): void
   run(speed: number, pace: "idle"|"walk"|"run"|"sprint"): void
   travel(px: number): void
-  chasing(on: boolean, foe: {id:number; roll:number; left:number} | null): void
+  chasing(on: boolean, foe: {id:number; roll:number; left:number} | null, trap: {id:number; roll:number; hidden:boolean; keys:number; size:number} | null, metres?: number): void
+  trap(phase: "sprung" | "passed", hidden: boolean): void
   bite(): void
   slay(): void
   haste(on: boolean): void

@@ -2,7 +2,7 @@ import { forestLayers, forestParts, stretches } from "./layers.js"
 
 // Tọa độ cảnh 1600 × 1000. Nhịp địa hình quy về 100 WPM, 100 đơn vị/m.
 export const horizon=7
-const screenWidth=1600, referenceSpeed=876
+const screenWidth=1600, referenceSpeed=876, behind=700
 export const soilWidth=1760, overlap=96
 const stepSoil=soilWidth-overlap
 function roll(seed,index){
@@ -156,8 +156,9 @@ export class Forest {
       tint,pad,order:t.key})
   }
   at(distance){
-    if(distance<this.distance) this.reset()
-    this.distance=distance
+    // Người có thể bị hất lùi một đoạn: mảnh vừa qua vẫn được giữ lại.
+    if(distance<this.distance-behind) this.reset()
+    this.distance=Math.max(this.distance,distance)
     // Luôn xét chân mảnh theo cùng thứ tự, kể cả khi nhảy xa.
     for(;;){
       let next, min=distance
@@ -173,9 +174,9 @@ export class Forest {
     let write=0
     for(const piece of this.live){
       const x=piece.x-distance*piece.rate
-      if(x+piece.w+piece.pad<=0) continue
+      if(x+piece.w+piece.pad<=-behind*piece.rate) continue
       this.live[write++]=piece
-      if(x-piece.pad<screenWidth) visible.push({...piece,x})
+      if(x-piece.pad<screenWidth && x+piece.w+piece.pad>0) visible.push({...piece,x})
     }
     this.live.length=write
     return visible.sort((a,b)=>a.order-b.order || a.x-b.x)

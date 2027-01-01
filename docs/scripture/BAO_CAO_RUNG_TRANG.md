@@ -27,3 +27,9 @@ Hai ý dưới đây thay phần "mỗi phím đúng chém đúng vật kế ti�
 - `world.test.ts` canh 20–130 WPM ở 30, 60, 144 Hz: quái tới đúng lúc gõ từ vàng, chết ở phím cuối, không phím thường nào chém.
 - Bình thu nhỏ còn hai phần ba, bay vòng quanh người; lúc đánh hoặc ngã thì lùi ra sau vai.
 - Rời tab: làm mờ chính hàng chữ, nhãn nhắc có nền riêng, bỏ mảng tối.
+
+## Bẫy, quái biết bay và bóng mờ (02/01/2027, cùng ngày)
+- `traps` trong `world/check.mjs` canh 20–130 WPM ở 30, 60, 144 Hz: bẫy vào từ ngoài khung, tới chân lúc gõ hết từ, dính thì bị kéo lùi 250–330 đơn vị một lần.
+- Rừng lùi lại thấy đúng những mảnh vừa đi qua.
+- Quạ, bướm, ong, mộc tinh có bốn hình cử động, giữ yên ở đầu.
+- Chạy nhanh để lại bóng mờ: cứ 80 đơn vị một bản, tan trong 0,33 giây, nằm đúng chỗ người vừa đi qua.

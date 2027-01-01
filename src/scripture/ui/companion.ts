@@ -3,7 +3,7 @@ import { FLOW, GOURD } from "../rules";
 import { flowTier } from "../sim/reward";
 import type { Engine, EngineEvent, EngineInput, WordState } from "../sim/engine";
 import { fits } from "../sim/vietnamese";
-import type { Atlas, Foe, Swordsman } from "../swordsman/index";
+import type { Atlas, Foe, Snare, Swordsman } from "../swordsman/index";
 import { el } from "./dom";
 
 async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swordsman> {
@@ -54,6 +54,8 @@ export class Companion {
   private flow = 1;
   private chase = false;
   private foe: Foe | null = null;
+  private trap: Snare | null = null;
+  private metres = 0;
   private hasted = false;
 
   /** Read after commit so the strike still sees the previous aim. */
@@ -77,19 +79,29 @@ export class Companion {
     const energy = newRun || gourd !== this.fill || flow !== this.flow;
     this.remaining = left;
     this.fill = gourd;
-    this.foe = null;
-    if (config.chase && engine.foe) {
-      const { id, word, roll } = engine.foe;
+    this.foe = this.trap = null;
+    /** Keys from the caret to the start of a word. */
+    const until = (word: number) => {
       let keys = index < word ? left : 0;
       for (let i = index + 1; i < word; i++) keys += words[i]!.target.length + 1;
-      this.foe = { id, roll, left: keys };
+      return keys;
+    };
+    if (config.chase && engine.foe) {
+      const { id, word, roll } = engine.foe;
+      this.foe = { id, roll, left: until(word) };
     }
+    const next = config.chase ? engine.traps.reduce<Engine["traps"][number] | null>((a, b) => (a && a.word < b.word ? a : b), null) : null;
+    if (next) {
+      const size = words[next.word]!.target.length + (next.word < words.length - 1 ? 1 : 0);
+      this.trap = { id: next.id, roll: next.roll, hidden: next.hidden, size, keys: next.word <= index ? left : until(next.word) + size };
+    }
+    this.metres = engine.gapM;
     this.chase = config.chase === true;
     this.flow = flow;
     if (!this.actor || this.reduced) return;
     try {
       if (newRun) this.actor.reset(config.seed);
-      this.actor.chase?.(this.chase, this.foe);
+      this.actor.chase?.(this.chase, this.foe, this.trap, this.metres);
       if (energy) this.actor.energy(gourd, flow);
       if (changed) this.actor.word(left);
     } catch { this.fail(); }
@@ -119,12 +131,14 @@ export class Companion {
   on(event: EngineEvent): void {
     if (event.type === "key") this.key = event;
     if (event.type === "word") this.finished = true;
-    if (event.type !== "foe" && event.type !== "drink") return;
+    if (event.type !== "foe" && event.type !== "drink" && event.type !== "trap") return;
     if (event.type === "drink") this.hasted = event.phase === "start";
     if (!this.actor || this.reduced || this.paused) return;
     try {
       if (event.type === "drink") this.actor.haste?.(this.hasted);
-      else if (event.phase !== "shown") this.actor.foe?.(event.phase);
+      else if (event.phase === "shown") return;
+      else if (event.type === "trap") this.actor.trap?.(event.phase, event.hidden);
+      else this.actor.foe?.(event.phase);
     } catch { this.fail(); }
   }
 
@@ -179,7 +193,7 @@ export class Companion {
 
   private updateActor(actor: Swordsman): void {
     if (this.seed !== undefined) actor.reset(this.seed);
-    actor.chase?.(this.chase, this.foe);
+    actor.chase?.(this.chase, this.foe, this.trap, this.metres);
     actor.haste?.(this.hasted);
     actor.energy(this.fill, this.flow);
     actor.word(this.remaining);

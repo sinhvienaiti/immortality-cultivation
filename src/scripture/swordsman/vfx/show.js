@@ -73,7 +73,7 @@ export class Show {
   // Vật chưa chém gần nhất chặn người ở quãng đường nào.
   get road(){
     const show=this
-    return {get chase(){return show.props.guided},get fight(){return show.props.fight},get wall(){return show.props.wall},get distance(){return show.scroll.distance}}
+    return {get trap(){return show.props.ahead},get chase(){return show.props.guided},get fight(){return show.props.fight},get wall(){return show.props.wall},get distance(){return show.scroll.distance}}
   }
   // Khung vẽ rộng bao nhiêu lần 1600, và hai mép trang cách người bao xa.
   span(wide,left,right,page=false){
@@ -85,9 +85,18 @@ export class Show {
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
   }
-  chasing(on,foe){
+  chasing(on,foe,trap=null,metres){
     if(!foe) this.lethal=false
     this.props.guide(on,foe)
+    this.chase.metres=on?metres:undefined
+    this.props.lurk(on?trap:null)
+  }
+  // Bẫy sập sau 150 ms, đúng lúc người lao vào nó.
+  trap(phase,hidden){
+    const p=this.props.trap
+    if(!p) return
+    p.state=phase
+    if(phase==="sprung"){ p.snap=this.now+150; this.streak=0 }
   }
   // Từ vàng đã gõ đúng: nhát kế tiếp hạ con quái, dù nó còn đang lao tới.
   slay(){
@@ -286,11 +295,20 @@ export class Show {
     if(this.running){
       this.burst.run(cursor,t,road,end)
       this.props.move(end,ms)
+      const drop=this.props.place(end,this.chase)
+      if(drop) this.chase.panic=this.now+900
+      for(const p of this.props.traps) if(p.snap<=this.now && !p.burst){
+        p.burst=true
+        const x=p.at-end
+        for(const kind of p.sort.burst) this.burst.hit(kind,x,p.h*.6,1.3,0,this.now,end)
+        this.burst.ground("crack",this.now,x,end)
+        this.trapped=this.now
+      }
       this.rustle(end)
       const calm=this.props.fight || this.speed<20 || t-(this.bitten??-1e6)<700
       this.aside=mix(this.aside??0,+calm,1-Math.exp(-ms/150))
       this.props.travel(end,this.material)
-      this.chase.step(ms,this.speed)
+      this.chase.step(ms,this.speed,this.now)
     }else this.place()
     this.distance=end
   }
@@ -561,6 +579,8 @@ export class Show {
       }
     }
     this.claws()
+    const snap=this.now-(this.trapped??-1e6)
+    if(snap<420) this.glow(-50,90,380,260,.75*(1-snap/420),.3)
     if((this.mask&128) && this.ahead) this.bottle()
     b.flush(t,this.flow,night,this.mask)
     this.scroll.paint(true)

@@ -6,13 +6,16 @@ export interface Blow {
   contact: number; hit: Point; angle: number; big: boolean; gap: number;
   path: { t: number; tip: Point; grip: Point }[];
 }
+interface Foe { id: number; roll: number; left: number }
+interface Snare { id: number; roll: number; hidden: boolean; keys: number; size: number }
 export interface Effects {
   aim(hit: Point, big: boolean, left: number, plan: { kind: Kind; lane: Lane; eta: number }): void;
   run?(speed: number, pace: Gait): void;
   travel?(px: number): void;
   fall?(): void;
   leap?(blow: Blow): void;
-  chasing?(on: boolean, foe: { id: number; roll: number; left: number } | null): void;
+  chasing?(on: boolean, foe: Foe | null, trap: Snare | null, metres?: number): void;
+  trap?(phase: "sprung" | "passed", hidden: boolean): void;
   bite?(): void;
   slay?(): void;
   haste?(on: boolean): void;
@@ -34,7 +37,8 @@ export declare class Frames {
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
-  chase(on: boolean, foe: { id: number; roll: number; left: number } | null): void;
+  chase(on: boolean, foe: Foe | null, trap?: Snare | null, metres?: number): void;
+  trap(phase: "sprung" | "passed", hidden: boolean): void;
   foe(phase: "bite" | "won"): void;
   haste(on: boolean): void;
   advance(ms: number): void;

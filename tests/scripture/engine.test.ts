@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine, type EngineConfig, type EngineEvent, type EngineInput } from "../../src/scripture/sim/engine";
-import { GOLDEN, GOURD, MAX_EXTRA, SURGE } from "../../src/scripture/rules";
+import { CHASE, GOLDEN, GOURD, MAX_EXTRA, SURGE, TRAP } from "../../src/scripture/rules";
 import { config as runConfig } from "../../scripts/scripture/measure";
 import { typeRun } from "../../scripts/scripture/typist";
 
@@ -301,5 +301,72 @@ describe("scripture engine: the chase", () => {
   it("replays to the same foes", () => {
     const run = () => { const hand = hands(chase()); hand.type(text); return hand.events.filter((event) => event.type === "foe"); };
     expect(run()).toEqual(run());
+  });
+});
+
+describe("scripture engine: traps and the road", () => {
+  const long = Array.from({ length: 120 }, () => "stone").join(" ");
+  const chase = (over: Partial<EngineConfig> = {}) => make(long, { chase: true, usual: 60, ...over });
+  const traps = (events: readonly EngineEvent[]) => events.filter((event): event is Extract<EngineEvent, { type: "trap" }> => event.type === "trap");
+  /** Types right up to a trap's word, past foes and the other traps. */
+  const reach = (engine: Engine, hand: ReturnType<typeof hands>, hidden: boolean) => {
+    while (!engine.traps.some((trap) => trap.hidden === hidden)) hand.type("stone ");
+    const { word } = engine.traps.find((trap) => trap.hidden === hidden)!;
+    while (engine.index < word) hand.type("stone ");
+  };
+
+  it("keeps traps apart from foes and from each other, both sorts far between", () => {
+    const engine = chase();
+    const hand = hands(engine);
+    for (let i = 0; i < 119; i += 1) {
+      hand.type("stone ");
+      const words = [...engine.traps.map((trap) => trap.word), ...(engine.foe ? [engine.foe.word] : [])].sort((a, b) => a - b);
+      for (let k = 1; k < words.length; k += 1) expect(words[k]! - words[k - 1]!).toBeGreaterThanOrEqual(TRAP.apart);
+    }
+    for (const hidden of [false, true]) {
+      const at = traps(hand.events).filter((event) => event.phase === "passed" && event.hidden === hidden).map((event) => event.word);
+      expect(at.length).toBeGreaterThanOrEqual(3);
+      for (let k = 1; k < at.length; k += 1) expect(at[k]! - at[k - 1]!).toBeGreaterThanOrEqual(TRAP[hidden ? "hidden" : "seen"].every[0]);
+    }
+    expect(traps(hand.events).some((event) => event.phase === "sprung")).toBe(false);
+  });
+
+  it.each([false, true])("springs once at the first wrong key, hidden: %s", (hidden) => {
+    const engine = chase();
+    const hand = hands(engine);
+    reach(engine, hand, hidden);
+    const before = engine.gapM;
+    hand.type("sx");
+    expect(engine.gapM - before).toBeGreaterThan(TRAP.backM - 2);
+    hand.type("<x<x<");
+    expect(engine.gapM - before).toBeLessThan(TRAP.backM + 3);
+    expect(traps(hand.events).filter((event) => event.phase === "sprung")).toMatchObject([{ hidden }]);
+    // No word is taken back: the page goes on where it was.
+    expect(engine.words[engine.index]!.typed).toBe("s");
+  });
+
+  it("does not spring on a drink", () => {
+    const engine = chase();
+    const hand = hands(engine);
+    while (engine.charge < 1) hand.type("stone ");
+    while (!engine.traps.some((trap) => trap.word === engine.index)) hand.type("stone ");
+    hand.send({ k: "drink", t: hand.t });
+    hand.type("x<stone ");
+    expect(traps(hand.events).some((event) => event.phase === "sprung")).toBe(false);
+  });
+
+  it("brings the bandit nearer above the usual pace, lets him go below it, and he bolts when caught", () => {
+    const fast = chase();
+    const quick = hands(fast);
+    quick.type(long.slice(0, 120), 130);
+    const slow = chase();
+    hands(slow).type(long.slice(0, 120), 400);
+    expect(fast.gapM).toBeLessThan(CHASE.startM);
+    expect(slow.gapM).toBeGreaterThan(CHASE.startM);
+    let least = fast.gapM;
+    let after = 0;
+    for (let i = 0; i < 60; i += 1) { quick.type(fast.words[fast.index]!.target.slice(fast.words[fast.index]!.typed.length) + " ", 110); least = Math.min(least, fast.gapM); if (least < CHASE.nearM + 1) after = Math.max(after, fast.gapM); }
+    expect(least).toBeLessThan(CHASE.nearM + 1);
+    expect(after).toBeGreaterThan(CHASE.nearM + 8);
   });
 });

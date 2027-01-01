@@ -373,10 +373,10 @@
 
 /* The chase: a word with a monster at it, a second lost, a gourd to drink. */
 .sa-foe::after { content: ""; position: absolute; inset: auto 0 .22em; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #ffd23f, #ff8a2b, #ffd23f); background-size: 200% 100%; animation: sa-foe 1.1s linear infinite; }
-.sa-foe { color: #ffd23f; text-shadow: 0 0 14px rgb(255 190 40 / .45); }
-.sa-foe .sa-ok { color: #ff9f45; }
-.sa-foe .sa-no { color: var(--wrong); }
-.sa[data-theme="day"]:not(:has(> .sa-panorama)) .sa-foe { color: #8a5600; text-shadow: none; }
+.sa-foe, .sa-trap { color: #ffd23f; text-shadow: 0 0 14px rgb(255 190 40 / .45); }
+:is(.sa-foe, .sa-trap) .sa-ok { color: #ff9f45; }
+:is(.sa-foe, .sa-trap) .sa-no { color: var(--wrong); }
+.sa[data-theme="day"]:not(:has(> .sa-panorama)) :is(.sa-foe, .sa-trap) { color: #8a5600; text-shadow: none; }
 @keyframes sa-foe { to { background-position: -200% 0; } }
 .sa-cell:has(> .sa-loss) { position: relative; }
 .sa-loss { position: absolute; left: 0; bottom: 100%; font: 700 1.3em var(--body); color: var(--wrong); opacity: 0; pointer-events: none; }
@@ -388,3 +388,15 @@
 .sa[data-gourd="drunk"] .sa-gourd kbd { display: none; }
 @keyframes sa-gourd { to { box-shadow: 0 0 14px rgb(255 190 90 / .75); transform: translateY(-1px); } }
 .sa[data-motion="reduce"] :is(.sa-foe::after, .sa-gourd kbd) { animation: none; }
+/* A trap has teeth under its word. */
+.sa-trap::after { content: ""; position: absolute; inset: auto 0 .16em; height: 7px; background: linear-gradient(135deg, #ffb02e 50%, transparent 50%) 0 0 / 7px 7px repeat-x, linear-gradient(225deg, #ffb02e 50%, transparent 50%) 0 0 / 7px 7px repeat-x; }
+.sa-chase { position: relative; }
+.sa-road { align-self: center; width: 4.6em; height: 4px; margin-left: .35em; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.sa-road i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #ff8a2b, #ffd23f); transform-origin: left; transform: scaleX(0); transition: transform 260ms var(--soft); }
+.sa[data-blind="on"] .sa-chase { visibility: hidden; }
+/* On a phone the cells wrap: the note stands beside the number, in room kept for it, not over the row above. */
+@media (max-width: 640px) {
+  .sa-road { display: none; }
+  .sa-chase { margin-right: 2.4em; }
+  .sa-chase .sa-loss { inset: auto auto 0 calc(100% + .3em); }
+}
