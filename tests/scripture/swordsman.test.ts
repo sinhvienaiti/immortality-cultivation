@@ -32,7 +32,7 @@ it("aims along the blade and keeps the measured tip and guard in the contact sam
   expect(show.energy).toHaveBeenCalledWith(.4, 1.5);
   actor.key(true);
   const blow = show.strike.mock.calls[0]![0];
-  expect(show.aim).toHaveBeenNthCalledWith(1, blow.hit, true, 1);
+  expect(show.aim).toHaveBeenNthCalledWith(1, blow.hit, true, 1, { kind: blow.kind, lane: blow.lane, eta: 230 });
   expect(blow.big).toBe(true);
   const { path, contact } = blow;
   expect(path[0]!.t).toBe(0);
@@ -69,10 +69,14 @@ it("interrupts a hold on the next key, wakes immediately and can always paint a 
   actor.miss();
   expect(show.miss).toHaveBeenCalledOnce();
   actor.advance(5600);
+  expect(actor.m.mode).toBe("dizzy");
+  actor.key(false);
+  expect(actor.m.pose()).toBe(actor.m.leaping ? actor.m.move+"1" : actor.m.stroke.hit);
+  actor.advance(0);
+  actor.advance(5600);
   expect(show.rest).toHaveBeenLastCalledWith(true);
   actor.key(false);
   expect(show.rest).toHaveBeenLastCalledWith(false);
-  expect(actor.m.pose()).toBe(actor.m.stroke.hit);
   expect(actor.draw(false, true)).toEqual(still);
   show.step.mockImplementationOnce(() => { throw Error("missing optional picture"); });
   actor.advance(16);
@@ -84,7 +88,7 @@ it("tracks the outer two thirds of each blade and leaves the sweep intact", () =
     const { actor, show } = setup({ ...art, moves: [name] });
     actor.key(true);
     const blow = show.strike.mock.calls[0]![0];
-    expect(show.aim).toHaveBeenNthCalledWith(1, blow.hit, true, 1);
+    expect(show.aim).toHaveBeenNthCalledWith(1, blow.hit, true, 1, { kind: blow.kind, lane: blow.lane, eta: 230 });
     const { grip, tip } = blow.path.find(p => p.t === blow.contact)!;
     const f = (blow.hit[0] - grip[0]) / (tip[0] - grip[0]);
     expect(f).toBeGreaterThanOrEqual(1 / 3);
@@ -152,6 +156,7 @@ it("holds the next backswing, cancels on error and lands when typing stops", () 
   m.step(711);
   m.key(false);
   expect(m.beat).toBe(0);
+  m.step(150);
   m.select("lon");
   m.key(false);
   m.step(150);

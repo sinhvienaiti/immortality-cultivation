@@ -1,11 +1,14 @@
 // A stroke owns its contact and recovery drawings. Only legacy sheets
 // have a separate wind-up. The last recovery otherwise leads the next cut.
+const highHits=new Set(["hat4","nhay5","lien1","thaptu5","khi3","khi5","lon1","lon3","loc5","cam2","cam5","vu5",
+  "cca3","ccb5","ccc1","ccc3","ccd1","ccd3","bat4"]);
+const lane=id=>highHits.has(id) ? "high" : "low";
 const old = (sheet, kind="cut", hit=4) => ({
-  sheet, hit:sheet+hit, back:hit===5 ? [sheet+6] : [sheet+5,sheet+6],
+  sheet, lane:lane(sheet+hit), hit:sheet+hit, back:hit===5 ? [sheet+6] : [sheet+5,sheet+6],
   wind:sheet+3, kind, step:0,
 });
 const pair = (sheet, i, kind="cut", step=0) => ({
-  sheet, hit:sheet+i, back:[sheet+(i+1)], kind, step,
+  sheet, lane:lane(sheet+i), hit:sheet+i, back:[sheet+(i+1)], kind, step,
 });
 
 const diagonal=old("chem-cheo"), lift=old("hat"), stab=old("dam","thrust");
@@ -46,4 +49,11 @@ export const strings = {
   "Reverse cross":[across,twist,backhand,chop],
 };
 export const finishers = [end,jump,slam,plant,crest,spin];
-export const airborne = ["nhay3","nhay4","lon1","lon2","lon3","lon4","loc4","loc5","cam1","cam2","cam3"];
+export const running = {
+  cca:[pair("cca",1),pair("cca",3),pair("cca",5)],
+  ccb:[pair("ccb",1,"thrust"),pair("ccb",3),pair("ccb",5)],
+  ccc:[pair("ccc",1),pair("ccc",3,"slam"),pair("ccc",5)],
+  ccd:[pair("ccd",1),pair("ccd",3),pair("ccd",5,"dash")],
+};
+export const rebound = { ...pair("bat",4,"slam"), back:["bat5","bat6"] };
+export const airborne = ["chay3","chay6","ccc1","ccc2","ccc3","ccc5","bat2","bat3","bat4","nhay3","nhay4","lon1","lon2","lon3","lon4","loc4","loc5","cam1","cam2","cam3"];

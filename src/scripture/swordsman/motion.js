@@ -1,4 +1,6 @@
-import { strings, finishers, legacy } from "./strings.js";
+import { strings, finishers, legacy, running, rebound } from "./strings.js";
+
+import { pace, press, advancePace, gait } from "./pace.js";
 
 const strokes=[...new Set([...legacy,...Object.values(strings).flat()])];
 export const attacks=[...new Set(strokes.map(s=>s.sheet))];
@@ -16,6 +18,8 @@ class Deck {
     this.singles=strokes.filter(present).map(solo);
     this.combos=Object.entries(strings).filter(([,beats])=>beats.every(present)).map(([name,beats])=>card(name,beats));
     this.ends=finishers.filter(present).map(solo);
+    this.running=Object.entries(running).filter(([,beats])=>beats.every(present))
+      .map(([name,beats])=>({...card(name,beats),right:name==="cca" || name==="ccc"}));
     this.recent=[];
     this.bag=this.shuffle(this.combos);
     this.endBag=this.shuffle(this.ends);
@@ -97,7 +101,7 @@ class Deck {
     this.recent.push(hit);
     if(this.recent.length>6) this.recent.shift();
     const i=this.loose.findIndex(c=>c.name===hit);
-    this.loose.push(...this.loose.splice(i,1));
+    if(i>=0) this.loose.push(...this.loose.splice(i,1));
   }
 }
 
@@ -114,6 +118,20 @@ export class Motion {
     this.guard=this.moves.flatMap(sheet=>[1,6].map(i=>sheet+i))
       .find(id=>this.atlas.cells[id] && !this.atlas.cells[id].air) ?? this.deck.singles[0].name;
     this.age=this.clock=this.left=this.offset=0;
+    this.pace=pace();
+    this.stride=0;
+    this.plant=0;
+    this.length=70;
+    this.plantX=-40+this.length*.32;
+    this.gait="idle";
+    this.cards=this.slides=this.runs=0;
+    this.right=this.supportRight=true;
+    this.lastRunStride=-1;
+    this.leaping=this.sliding=false;
+    this.complete=new Set(this.atlas.moves.filter(name=>
+      [1,2,3,4,5,6].every(i=>this.atlas.cells[name+i])));
+    this.rebound=this.complete.has("bat") ? rebound :
+      this.complete.has("nhay") ? legacy.find(s=>s.sheet==="nhay") : null;
     this.gap=150;
     this.mode="rest";
     this.active=this.forced=this.previous=this.flight=undefined;
@@ -128,11 +146,49 @@ export class Motion {
     this.active=this.forced=undefined;
   }
 
+  // Keep the original shuffled bags for ordinary and aerial strings.
+  // A running card starts on the leg opposite the last planted leg.
+  runCard() {
+    const choices=this.deck.running.filter(c=>c.right===this.right);
+    const fresh=c=>!c.beats.some(s=>this.deck.recent.includes(s.hit));
+    if((this.runs>>1)&1) choices.reverse();
+    const first=choices.find(fresh) ?? choices[0];
+    if(!first) return;
+    if(this.pace.target<=820) return first;
+    const other=choices.find(c=>c!==first);
+    if(!other) return first;
+    return {...first, double:true, beats:first.beats.flatMap((s,i)=>[s,other.beats[i]])};
+  }
+
+  aerial(c) {
+    return c.beats.some(s=>this.atlas.cells[s.hit].air || s.kind==="slam" || s.kind==="plunge");
+  }
+
   choice(big=this.left===1) {
+    if(this.pace.fallen && this.rebound) return solo(this.rebound);
     if(this.forced) return this.forced;
-    if(!big && this.active) return this.active;
+    if(!big && this.active && (this.active.right===undefined ||
+        (this.pace.target>120 && !!this.active.double===(this.pace.target>820)))) return this.active;
     const preview=this.deck.combos.find(c=>c.name===this.selected);
-    return (!big && preview) || this.deck.pick(big,this.left);
+    if(!big && preview) return preview;
+    const normal=this.deck.pick(big,this.left);
+    if(this.pace.target<=120 || !this.deck.running.length) return normal;
+    const maySlide=3*(this.slides+1)<=this.cards+1;
+    if(big) {
+      if(this.aerial(normal) || maySlide) return normal;
+      const eligible=c=>this.aerial(c) && !this.deck.recent.includes(c.name);
+      return this.deck.endBag.find(eligible) ?? this.deck.ends.find(eligible) ?? normal;
+    }
+    if(!big && this.runs && this.cards%3===2 && (this.aerial(normal) || maySlide)) return normal;
+    const run=this.runCard();
+    // A short word can cut off both halves of a sprint. Fill the next
+    // opening with an aerial string instead of replaying a recent drawing.
+    const fits=c=>c.beats.every((s,i)=>i>=6 || (this.left>1 && i>=this.left-1) ||
+      !this.deck.recent.slice(i-6).includes(s.hit));
+    if(run && fits(run)) return run;
+    const available=c=>this.aerial(c) && fits(c) && c.beats[0].hit!==this.deck.lastStart;
+    return this.deck.bag.find(available) ?? this.deck.combos.find(available) ??
+      this.deck.loose.find(available) ?? run ?? normal;
   }
 
   peek(big=this.left===1) {
@@ -147,7 +203,16 @@ export class Motion {
     const elapsed=this.age;
     const c=this.choice(big);
     const beat=c===this.active ? this.beat+1 : 0;
-    if(!beat) this.deck.spend(c,big);
+    const waking=this.pace.fallen && !!this.rebound;
+    const moving=this.pace.target>120 && this.deck.running.length>0;
+    if(!beat) {
+      if(c.right!==undefined) this.runs++;
+      else if(!waking) this.deck.spend(c,big);
+      this.sliding=moving && !waking && c.right===undefined && !this.aerial(c);
+      if(moving && !waking) this.cards++;
+      if(this.sliding) this.slides++;
+    }
+    this.pace=press(this.pace);
     const stroke=c.beats[beat];
     this.deck.record(stroke.hit);
     this.start=stroke.wind ?? before;
@@ -159,7 +224,11 @@ export class Motion {
     this.beat=beat;
     this.last=big || beat+1===c.beats.length || this.left===2;
     this.active=this.last ? undefined : c;
-    this.begin(stroke,before,elapsed);
+    this.begin(stroke,before,elapsed,waking);
+    if(c.right!==undefined) {
+      if(!c.double || beat%2===0) this.touchdown(c.double);
+      if(!c.double || beat%2===1 || this.last) this.right=!this.right;
+    }
     this.left=Math.max(0,this.left-1);
   }
 
@@ -167,20 +236,37 @@ export class Motion {
     // Aim must use the very same clock, pivot and root as the actual hit.
     const sample=Object.create(this);
     sample.stroke=stroke;
-    sample.begin(stroke,this.pose(),this.age);
+    sample.begin(stroke,this.pose(),this.age,this.pace.fallen && stroke===this.rebound);
+    if(running[stroke.sheet]) {
+      const card=this.choice();
+      sample.walk(this.pace.eta);
+      if(!card.double || card!==this.active || this.beat%2===1) sample.touchdown(card.double);
+    }
     return sample.transform(stroke.hit,sample.contact,true);
   }
 
-  begin(stroke,before,elapsed) {
+  begin(stroke,before,elapsed,waking) {
     this.gap=Math.min(300,Math.max(60,this.clock-(this.previous ?? (this.clock-230))));
     this.previous=this.clock;
     this.offset=this.position(stroke);
     this.age=0;
     this.mode="fight";
+    this.leaping=waking;
     this.contact=Math.min(12,this.gap*.18);
     this.follow=Math.max(35,this.gap*.43);
     this.recover=this.gap*.67;
     this.ready=this.gap*.86;
+
+    if(this.sliding) this.offset=55;
+    if(this.leaping) {
+      this.contact=110;
+      this.follow=155;
+      this.recover=210;
+      this.ready=265;
+      this.flight={start:30,end:this.follow};
+      this.offset=0;
+      return;
+    }
 
     // Continue the same parabola through the tucked and inverted drawings.
     // A pause carries the body through the rest of the arc to a grounded guard.
@@ -202,25 +288,109 @@ export class Motion {
   }
 
   miss() {
+    const down=this.pace.fallen;
+    this.pace=press(this.pace,false);
+    if(down) return;
     this.mode="dizzy";
+    this.leaping=this.sliding=false;
     this.active=this.flight=this.forced=undefined;
     this.offset=this.age=0;
   }
 
-  step(ms,held=0) {
+  // The contact drawings start a new stance. Pin it until the predicted
+  // travel for one (or two) keys has passed. Late keys get free run frames
+  // on the same supporting leg, then alternating legs as distance accrues.
+  touchdown(double) {
+    const p=this.pace;
+    const newPlant=this.lastRunStride===this.stride || this.plant<p.distance-1e-6;
+    if(newPlant) this.stride++;
+    this.lastRunStride=this.stride;
+    this.supportRight=this.right;
+    this.plant=p.distance;
+    this.gait=gait(p.target);
+    const landing=advancePace(p,p.eta*(double ? 2 : 1));
+    this.length=Math.max(55,Math.min(double ? 240 : 160,landing.distance-p.distance));
+    // A free running frame may have already shown this exact touchdown.
+    // Changing cadence must not shift that planted sole a second time.
+    if(newPlant) this.plantX=-40+this.length*.32;
+  }
+
+  // Latch gait and step length only at touchdown. Resampling a frame never
+  // changes the supporting foot. Long updates can span several touchdowns.
+  walk(ms,freeze=0) {
+    const start=this.pace;
+    const p=this.pace=advancePace(start,ms);
+    if(freeze) p.distance-=advancePace(start,freeze).distance-start.distance;
+    const next=gait(p.target);
+    if(this.gait==="idle" || p.distance>=this.plant+this.length) {
+      do {
+        if(this.gait!=="idle") {
+          this.plant+=this.length;
+          this.stride++;
+          this.supportRight=!this.supportRight;
+        }
+        if(next!=="idle") {
+          this.gait=next;
+          this.length=next==="walk" ? 70 : Math.min(240,Math.max(86,
+            p.target*p.eta/1000*(next==="sprint" ? 2 : 1)));
+          this.plantX=-40+this.length*.32;
+        }
+      } while(this.gait!=="idle" && p.distance>=this.plant+this.length);
+    }
+    if(!p.speed && !p.target) {
+      this.gait="idle";
+      this.plant=p.distance;
+    }
+  }
+
+  get phase() { return (this.pace.distance-this.plant)/this.length; }
+
+  walking() {
+    const move=this.gait==="walk" ? "di" : "chay";
+    if(this.gait==="idle" || !this.complete.has(move)) return;
+    return move+(1+(this.supportRight ? 0 : 3)+Math.min(2,Math.floor(this.phase*3)));
+  }
+
+  step(ms,held=0,freeze=0) {
     this.clock+=ms;
-    this.age+=ms-held;
+    this.walk(ms,freeze);
+    this.age+=this.leaping || this.pace.fallen ? ms : ms-held;
+    if(this.leaping && this.age>=this.ready) {
+      this.leaping=false;
+      this.mode="rest";
+      this.flight=undefined;
+      this.right=false;
+    }
     if(this.mode==="fight" && this.flight && this.age>=Math.max(this.gap+40,this.flight.end) &&
        this.atlas.cells[this.stroke.back.at(-1)].air) {
       this.mode="rest";
       this.active=undefined;
     }
-    if(this.age>=5600) { this.mode="sit"; this.active=undefined; }
-    else if(this.mode==="dizzy" && this.age>=710) this.mode="rest";
+    if(this.pace.fallen) return;
+    const idle=this.clock-(this.previous ?? 0);
+    if(idle>=5600) { this.age=idle; this.mode="sit"; this.active=undefined; }
+    else if(this.mode==="fight" && idle>=2100 && !this.pace.speed && !this.selected) {
+      this.mode="rest";
+      this.active=undefined;
+      this.offset=0;
+    }
   }
 
   pose() {
     const t=this.age;
+    if(this.mode==="dizzy") {
+      if(this.complete.has("nga")) return "nga"+(t<75 ? 1 : t<210 ? 2 : t<360 ? 3 : 4);
+      if(this.complete.has("choang")) return "choang"+Math.min(6,1+Math.floor(t/80));
+      return this.guard;
+    }
+    if(this.leaping) {
+      if(t<this.contact) return this.move+(t<30 ? 1 : t<65 ? 2 : this.move==="nhay" && t>=88 ? 4 : 3);
+      if(t<this.follow) return this.stroke.hit;
+      return t<this.recover ? this.stroke.back[0] : this.stroke.back.at(-1);
+    }
+    const walk=this.walking();
+    if(walk && (this.mode==="rest" || (this.mode==="fight" && t>=Math.min(185,this.ready) &&
+        (!this.flight || t>=this.flight.end)))) return walk;
     if(this.mode==="fight") {
       const {hit,back}=this.stroke;
       if(t<this.follow) return hit;
@@ -236,8 +406,6 @@ export class Motion {
     }
     if(this.mode==="sit" && this.atlas.moves.includes("thien"))
       return "thien"+Math.min(4,1+Math.floor((t-5600)/125));
-    if(this.mode==="dizzy" && t>=115 && this.atlas.moves.includes("choang"))
-      return "choang"+Math.min(6,1+Math.floor((t-115)/96));
     return this.guard;
   }
 
@@ -263,7 +431,24 @@ export class Motion {
       stretch=-.013*(1-Math.cos((time-5975)*Math.PI/1450))/2;
       lean=0;
     }
-    if(c.air) {
+    // Keep the planted sole in world space; move the root back by exactly
+    // the ground travel since touchdown, including between painted cells.
+    const walking=/^(di|chay)\d$/.test(id);
+    const running=/^cc[a-d]\d$/.test(id);
+    if((walking || running) && !c.air) {
+      x=this.plantX-(this.pace.distance-this.plant);
+    }
+    if(this.sliding && !walking && !c.air && this.mode==="fight") {
+      x=-112+offset*ease(time/Math.max(1,this.ready));
+    }
+    if(this.mode==="dizzy") {
+      x=-112+60*ease(time/420);
+      if(id==="nga2") y=38*Math.sin(Math.PI*clamp((time-75)/135));
+    }
+    if(c.air && walking) {
+      x=-40;
+      y=85+24*Math.sin(Math.PI*clamp(this.phase*3-2));
+    } else if(c.air) {
       const f=this.flight;
       const u=f ? clamp((time-f.start)/(f.end-f.start)) :
         this.mode==="fight" ? clamp((time-this.ready)/190) : 0;

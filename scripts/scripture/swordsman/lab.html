@@ -38,6 +38,8 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   <canvas width="1600" height="680" aria-label="The wandering swordsman"></canvas>
   <nav aria-label="Practice controls">
     <select id="combo" aria-label="Combo"><option value="">Random</option></select>
+    <label>WPM <input type="range" min="0" max="140" step="1" value="0" id="speed"> <output id="wpm">0</output></label>
+    <button id="long">Long word</button>
     <button id="loop" aria-pressed="false">Loop at 80 WPM</button>
     <button id="inspect" aria-expanded="false">3× frames</button>
     <button data-wpm="45">45 WPM</button><button data-wpm="80">80 WPM</button><button data-wpm="130">130 WPM</button>
@@ -137,7 +139,7 @@ function start(loaded) {
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   reduced.addEventListener("change",()=>{dirty=true;});
   const line=document.querySelector("#line");
-  const phrases=["the wind draws steel","a hat full of rain","one stroke at dawn","ink follows the blade"];
+  const phrases=["the wind draws steel","a hat full of rain","one stroke at dawn","ink follows the blade","counterrevolutionaries"];
   const speeds=[...document.querySelectorAll("[data-wpm]")];
   let phrase=0, pos=0, speed=0, delay=0, dark=false, slow=false, dirty=true;
   let previous=performance.now();
@@ -148,7 +150,15 @@ function start(loaded) {
     }));
     line.children[0].className="next";
   }
+  const slider=document.querySelector("#speed");
+  slider.oninput=()=>auto(+slider.value);
+  document.querySelector("#long").onclick=()=>{
+    phrase=phrases.length-1; pos=0; letters();
+    auto(speed || 80);
+  };
   function auto(wpm,repeat=false) {
+    slider.value=String(wpm);
+    document.querySelector("#wpm").value=String(wpm);
     loop.setAttribute("aria-pressed",String(repeat && !!wpm));
     speed=wpm; delay=0;
     for (const btn of speeds) btn.setAttribute("aria-pressed",String(!repeat && +btn.dataset.wpm===speed));
@@ -191,7 +201,7 @@ function start(loaded) {
   window.addEventListener("keydown",e=>{
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (e.key==="Escape") return auto(0);
-    if (e.target.tagName==="SELECT" || e.key.length!==1 || (e.key===" " && e.target.tagName==="BUTTON")) return;
+    if (e.target.tagName==="INPUT" || e.target.tagName==="SELECT" || e.key.length!==1 || (e.key===" " && e.target.tagName==="BUTTON")) return;
     e.preventDefault();
     if (!e.repeat) { if(speed) auto(0); type(e.key.toLowerCase()); }
   });

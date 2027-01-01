@@ -1,3 +1,4 @@
+import { gait } from "./pace.js";
 import { Motion } from "./motion.js";
 
 const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -17,17 +18,17 @@ function target({kind,sheet:move},{grip,tip}) {
 function strike(m,big) {
   const {move,contact,gap}=m;
   const {stroke,beat,last}=m;
-  const start=blade(m,m.start,0,false,m.lead);
   const hit=blade(m,stroke.hit,contact,true);
-  const keys=[start];
-  if(move==="nhay") keys.push(blade(m,"nhay4",contact*.48));
+  const keys=m.leaping ? [0,30,65].map((t,i)=>blade(m,move+(i+1),t)) :
+    [blade(m,m.start,0,false,m.lead)];
+  if(move==="nhay") keys.push(blade(m,"nhay4",m.leaping ? 88 : contact*.48));
   keys.push(hit);
   // The wave leaves the blade, then reaches its target on a separate clock.
   const arrival=contact+(stroke.kind==="wave" ? 185/420*220 : 0);
   keys.push(blade(m,stroke.back[0],m.follow));
   // Rotate the measured blade around its moving guard. Never cut across the
   // arc with a chord, except on a thrust. Include the exact contact sample.
-  const path=[start];
+  const path=[keys[0]];
   for(let i=1;i<keys.length;i++) {
     const a=keys[i-1], b=keys[i];
     const angle=p=>Math.atan2(p.tip[1]-p.grip[1],p.tip[0]-p.grip[0]);
@@ -43,7 +44,7 @@ function strike(m,big) {
     path.push(b);
   }
   const prev=path[path.indexOf(hit)-1].tip;
-  return {move,kind:stroke.kind,beat,last,release:contact,contact:arrival,path,hit:target(stroke,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
+  return {move,lane:stroke.lane,kind:stroke.kind,beat,last,release:contact,contact:arrival,path,hit:target(stroke,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
 }
 
 export class Frames {
@@ -56,7 +57,7 @@ export class Frames {
 
   // Optional art may fail to decode or lose a GL resource mid-run.
   send(method,...args) {
-    try { return this.show?.[method](...args); }
+    try { return this.show?.[method]?.(...args); }
     catch { this.show=undefined; this.hold=0; }
   }
   attach(show) {
@@ -75,7 +76,8 @@ export class Frames {
     if(!this.show) return;
     const m=this.m, s=m.peek(), c=m.atlas.cells[s.hit];
     const {point}=m.predict(s);
-    this.send("aim",target(s,{grip:point(c.grip),tip:point(c.tip)}),m.left===1,m.left);
+    this.send("aim",target(s,{grip:point(c.grip),tip:point(c.tip)}),m.left===1,m.left,
+      {kind:s.kind,lane:s.lane,eta:m.pace.eta});
   }
   word(left) {
     this.m.left=left;
@@ -100,22 +102,31 @@ export class Frames {
     this.stopped=false;
     const blow=strike(this.m,big);
     this.arrival=blow.contact;
-    this.send("strike",blow);
+    if(this.m.leaping && this.show?.leap) this.send("leap",blow);
+    else this.send("strike",blow);
     this.aim();
   }
   miss() {
     this.wake();
     this.fresh=false;
+    const down=this.m.pace.fallen;
     this.m.miss();
-    this.send("miss");
+    if(down) return;
+    this.send("fall");
+    if(!this.m.complete.has("nga")) this.send("miss");
+    this.aim();
   }
   advance(ms) {
     const m=this.m;
     // The first paint belongs to the key, even after a long previous frame.
-    const held=this.fresh ? ms : Math.min(ms,this.hold);
+    const held=m.leaping ? 0 : this.fresh ? ms : Math.min(ms,this.hold);
+    const freeze=this.fresh ? 0 : held;
     this.fresh=false;
     this.hold=Math.max(0,this.hold-held);
-    m.step(ms,held);
+    const start=m.pace.distance;
+    m.step(ms,held,freeze);
+    this.send("run",m.pace.speed,gait(m.pace.speed));
+    this.send("travel",m.pace.distance-start);
     this.send("step",ms-held);
     if(this.show && m.mode==="fight" && m.age>=this.arrival && !this.stopped) {
       this.hold=this.show.hold || 0;
@@ -155,7 +166,7 @@ export class Frames {
     this.last=!still && m.mode==="fight" && m.age<m.follow ? pose : null;
     if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62,1,x,y);
     quad(pose,1,night?-1.13:0);
-    if(!still && m.mode==="dizzy" && m.age<320) {
+    if(!still && m.mode==="dizzy" && !m.complete.has("nga") && m.atlas.cells.paper && m.age<320) {
       const paper=m.atlas.cells.paper;
       const u=m.age/115, d=Math.max(0,u-1);
       const cx=-48+360*Math.max(0,1-u)+d*55;

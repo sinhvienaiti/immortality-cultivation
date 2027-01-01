@@ -51,13 +51,25 @@ export function stage(canvas, image) {
     return {texture,width:source.width,height:source.height};
   });
   let data=new Float32Array(0);
-  function paint(actor,night,still=false) {
+  function paint(actor,night,still=false,scene) {
     const ratio=Math.min(2,window.devicePixelRatio || 1);
     const w=Math.round(canvas.clientWidth*ratio), h=Math.round(canvas.clientHeight*ratio);
     if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
     gl.viewport(0,0,w,h);
     gl.clearColor(0,0,0,0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    if(scene && w && h) {
+      // The panorama fills the page. Weapons and body share the original
+      // 1600x680 camera, scaled uniformly around the hip line and floor.
+      const guard=actor.m.atlas.cells[actor.m.guard];
+      const unit=.54*(guard.scale ?? 1);
+      const scale=h*.24/((guard.foot[1]-4)*unit);
+      const hip=-112+(guard.hip[0]-guard.foot[0])*unit;
+      scene.distance=actor.m.pace.distance*scale*1600/w;
+      scene.paint(false);
+      gl.viewport(Math.round(w*.36-(800+hip)*scale),Math.round(h*.16-16*scale),
+        Math.round(1600*scale),Math.round(680*scale));
+    }
     if(!still) actor.send("back",night);
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
@@ -79,6 +91,10 @@ export function stage(canvas, image) {
       gl.drawArrays(gl.TRIANGLES,0,vertices.length/6);
     }
     if(!still) actor.send("front",night);
+    if(scene) {
+      gl.viewport(0,0,w,h);
+      scene.paint(true);
+    }
   }
   return {gl,paint};
 }

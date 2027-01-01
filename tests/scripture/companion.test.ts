@@ -6,11 +6,11 @@ import { Companion } from "../../src/scripture/ui/companion";
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function setup() {
-  const actor = { reset: vi.fn(), word: vi.fn(), energy: vi.fn(), frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
+  const actor = { scene: false, reset: vi.fn(), word: vi.fn(), energy: vi.fn(), frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
   const factory = vi.fn(async (_canvas: HTMLCanvasElement, _signal: AbortSignal): Promise<Swordsman> => actor);
   const media = Object.assign(new EventTarget(), { matches: true });
   const canvas = Object.assign(new EventTarget(), {
-    hidden: false, remove: vi.fn(), setAttribute: vi.fn(), getContext: () => null,
+    hidden: false, classList: { toggle: vi.fn() }, remove: vi.fn(), setAttribute: vi.fn(), getContext: () => null,
   });
   const doc = Object.assign(new EventTarget(), { hidden: false, createElement: () => canvas });
   const frames = new Map<number, FrameRequestCallback>();
@@ -24,7 +24,7 @@ function setup() {
     frames.clear();
     for (const fn of batch) fn(t);
   };
-  const app = { dataset: { motion: "full", theme: "day" } };
+  const app = { prepend: vi.fn(), dataset: { motion: "full", theme: "day" } };
   const companion = new Companion(app as unknown as HTMLElement, { append: vi.fn() } as unknown as HTMLElement, factory);
   const start = async () => { companion.sync(true, false); await Promise.resolve(); await Promise.resolve(); };
   const page = (over: Partial<EngineConfig> = {}, blind = false) => {
@@ -87,7 +87,7 @@ it("counts the separator except on the last word and reads run progress from the
   expect(h.actor.energy).toHaveBeenLastCalledWith(.0001, 1);
 });
 
-it("ignores corrections, Backspace, Ctrl+Backspace, hints and focus loss from Tab or Esc", async () => {
+it("wakes on a corrected error but ignores further retypes, deletion, hints and blur", async () => {
   const h = setup();
   await h.start();
   const line = h.page();
@@ -101,11 +101,11 @@ it("ignores corrections, Backspace, Ctrl+Backspace, hints and focus loss from Ta
   h.companion.sync(true, true);
   line.press("blur");
   expect(h.actor.miss).toHaveBeenCalledTimes(1);
-  expect(h.actor.key).not.toHaveBeenCalled();
+  expect(h.actor.key.mock.calls).toEqual([[false]]);
   h.companion.sync(true, false);
   h.page({ stop: "letter" }).type("xgo");
   expect(h.actor.miss).toHaveBeenCalledTimes(2);
-  expect(h.actor.key.mock.calls).toEqual([[false]]);
+  expect(h.actor.key.mock.calls).toEqual([[false], [false], [false]]);
 });
 
 it("an early space is a miss even if the word closes, and Blind hides both errors", async () => {
@@ -236,4 +236,21 @@ it("seeds once per run, including a restart with the same text", async () => {
   h.page().type("go");
   h.page({ seed: 27 }).type("g");
   expect(h.actor.reset.mock.calls).toEqual([[42], [42], [27]]);
+});
+
+it("moves only the canvas behind the page when scenery is ready, respecting small and off", async () => {
+  const h = setup();
+  await h.start();
+  h.paint();
+  expect(h.app.prepend).not.toHaveBeenCalled();
+  h.actor.scene = true;
+  h.paint(116);
+  expect(h.app.prepend).toHaveBeenCalledWith(h.canvas);
+  expect(h.canvas.classList.toggle).toHaveBeenLastCalledWith("sa-panorama", true);
+  h.companion.sync("small", false);
+  h.paint(132);
+  expect(h.canvas.classList.toggle).toHaveBeenLastCalledWith("sa-panorama", false);
+  h.companion.sync("off", false);
+  expect(h.canvas.remove).toHaveBeenCalledOnce();
+  expect(h.frames.size).toBe(0);
 });

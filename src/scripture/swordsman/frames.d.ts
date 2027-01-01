@@ -1,12 +1,17 @@
-import type { Kind } from "./strings.js";
+import type { Gait } from "./pace.js";
+import type { Kind, Lane } from "./strings.js";
 import type { Motion, Atlas, Point } from "./motion.js";
 export interface Blow {
-  release: number; kind: Kind; beat: number; last: boolean; move: string;
+  lane: Lane; release: number; kind: Kind; beat: number; last: boolean; move: string;
   contact: number; hit: Point; angle: number; big: boolean; gap: number;
   path: { t: number; tip: Point; grip: Point }[];
 }
 export interface Effects {
-  aim(hit: Point, big: boolean, left: number): void;
+  aim(hit: Point, big: boolean, left: number, plan: { kind: Kind; lane: Lane; eta: number }): void;
+  run?(speed: number, pace: Gait): void;
+  travel?(px: number): void;
+  fall?(): void;
+  leap?(blow: Blow): void;
   strike(blow: Blow): void;
   miss(): void;
   rest(seated: boolean): void;

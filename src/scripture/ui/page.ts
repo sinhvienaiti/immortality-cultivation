@@ -165,7 +165,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const store = () => writeSave(save);
 
   function syncCompanion(): void {
-    companion.sync(view === "write" && engine !== null && save.options.swordsman && !save.options.keyboard, settings.open || history.open);
+    const visible = view === "write" && engine !== null && !save.options.keyboard;
+    companion.sync(visible ? save.options.swordsman : false, settings.open || history.open);
   }
 
   function openHistory(): void {

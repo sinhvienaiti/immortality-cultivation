@@ -35,6 +35,8 @@ export class Companion {
   private canvas?: HTMLCanvasElement;
   private actor?: Swordsman;
   private enabled = false;
+  private small = false;
+  private panorama = false;
   private paused = false;
   private failed = false;
   private frame = 0;
@@ -44,6 +46,7 @@ export class Companion {
   private readonly reached: number[] = [];
   private key?: Extract<EngineEvent, { type: "key" }>;
   private finished = false;
+  private fallen = false;
   private seed?: number;
   private remaining = 0;
   private refreshWord = false;
@@ -84,6 +87,7 @@ export class Companion {
   }
 
   reset(): void {
+    this.fallen = false;
     this.seed = undefined;
     this.reached.length = 0;
     this.key = undefined;
@@ -108,28 +112,34 @@ export class Companion {
       const next = (this.reached[key.word] ?? -1) + 1;
       const word = words[key.word]!;
       const pos = input.k === "text" ? word.typed.length - 1 : key.pos;
-      // Ignore corrections, including a retype after a refused key.
-      if (pos < next) return;
-      this.reached[key.word] = pos;
+      // A refused letter can only be corrected at the very same position.
+      if (pos < next && (!this.fallen || pos < 0)) return;
+      this.reached[key.word] = Math.max(next - 1, pos);
       if (input.k === "text") {
         // The last composition update may have removed a provisional error.
         ok = true;
-        for (let i = next; i <= pos; i++) if (!fits(word.typed, word.target, i)) { ok = false; break; }
+        for (let i = Math.min(next, pos); i <= pos; i++) if (!fits(word.typed, word.target, i)) { ok = false; break; }
       }
     }
     if (!this.actor || this.reduced || this.paused || document.hidden) return;
     try {
-      if (ok || blind) {
+      if (this.actor.advance && this.last !== undefined && input.t > this.last) {
+        this.actor.advance(input.t - this.last);
+        this.last = input.t;
+      }
+      this.fallen = !(ok || blind);
+      if (!this.fallen) {
         this.actor.key(ok && end);
         this.refreshWord = true;
       } else this.actor.miss();
     } catch { this.fail(); }
   }
 
-  sync(enabled: boolean, paused: boolean): void {
-    this.enabled = enabled;
+  sync(enabled: boolean | "small" | "off", paused: boolean): void {
+    this.small = enabled === "small";
+    this.enabled = !!enabled && enabled !== "off";
     this.paused = paused;
-    if (!enabled) this.failed = false;
+    if (!this.enabled) this.failed = false;
     this.refresh();
   }
 
@@ -181,12 +191,19 @@ export class Companion {
     if (!this.actor || !this.canvas || document.hidden) return;
     this.night = this.app.dataset.theme === "night";
     try {
+      const panorama = !!this.actor.scene && !this.small;
+      if (this.panorama !== panorama) {
+        this.panorama = panorama;
+        this.canvas.classList.toggle("sa-panorama", panorama);
+        if (panorama) this.app.prepend(this.canvas);
+        else this.room.append(this.canvas);
+      }
       // The renderer measures the canvas. Reveal and paint in the same frame.
       if (this.canvas.hidden) this.canvas.hidden = false;
       if (this.reduced || this.paused) this.actor.still(this.night);
       else {
-        this.actor.frame(this.last === undefined ? 0 : Math.min(100, now - this.last), this.night);
-        this.last = now;
+        this.actor.frame(this.last === undefined ? 0 : Math.max(0, now - this.last), this.night);
+        this.last = Math.max(now, this.last ?? now);
         this.frame = requestAnimationFrame(this.draw);
       }
     } catch { this.fail(); }
@@ -212,6 +229,7 @@ export class Companion {
       const gl = this.canvas.getContext("webgl2") ?? this.canvas.getContext("webgl");
       gl?.getExtension("WEBGL_lose_context")?.loseContext();
     }
+    this.panorama = false;
     this.canvas = undefined;
     this.actor = undefined;
     this.night = undefined;

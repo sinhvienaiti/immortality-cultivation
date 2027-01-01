@@ -7,12 +7,23 @@ export interface VfxMap {
   height: number
   cells: Record<string,{x:number; y:number; w:number; h:number; lip?:number; center?:number}>
   target?: Target | null
+  world?: {
+    seed?: number
+    material?: string
+    images?: Record<string, TexImageSource>
+    layers?: {cell:string; rate:number; width?:number; front?:boolean; crop?:number}[]
+  }
   starts?: { end:Point; guard:Point; base?:number; peak?:number; carry?:boolean; tip?:Point; grip?:Point; next?:Point }[]
   missing: string[]
 }
 export declare class Show implements Effects {
   constructor(gl: WebGLRenderingContext, picture: TexImageSource, map: VfxMap)
-  aim(hit: Point, big: boolean, left: number): void
+  aim(hit: Point, big: boolean, left: number, plan?: {kind:string; lane:"low"|"high"; eta:number; material?:string}): void
+  run(speed: number, pace: "idle"|"walk"|"run"|"sprint"): void
+  travel(px: number): void
+  fall(): void
+  leap(blow: Blow): void
+  material?: string
   strike(blow: Pick<Blow,"contact"|"path"|"hit"|"angle"|"big"|"gap"> & Partial<Blow> & {seed?:number}): void
   miss(): void
   rest(seated: boolean): void

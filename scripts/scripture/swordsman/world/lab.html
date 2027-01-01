@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forest · sword lab</title>
+<style>
+body{margin:0;background:#101820;color:#e6eddc;font:15px system-ui}
+nav,footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:12px}
+select,button,a{color:#fff;background:#273949;border:1px solid #617686;padding:6px 10px;font:inherit;border-radius:5px;cursor:pointer}
+input{accent-color:#ffb467}canvas{width:100%;display:block}output{color:#ffca8a;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:1/-1;font-size:14px;margin:6px}
+#sheet{max-width:1360px;margin:auto}button:hover,a:hover{background:#41586a}
+</style>
+<nav>
+<label><output id="speed">80</output> WPM <input id="rate" type="range" min="0" max="160" value="80"></label>
+<select id="scene" aria-label="Forest"></select><select id="prop" aria-label="Obstacle"></select>
+<button id="load">Open PNG</button><input hidden id="image" type="file" accept="image/png">
+<button id="hit">Strike</button><button id="fall">Fall</button><button id="leap">Leap</button>
+<label><input id="slow" type="checkbox"> 0.25×</label><button id="pause">Pause</button>
+<a href="#sheet">Sheet</a>
+</nav>
+<canvas id="play" width="1600" height="680"></canvas>
+<footer><output id="status">Loading art…</output></footer>
+<main id="sheet"></main>
+<script>
+/* CODE */
+;(async()=>{
+  const {Frames,stage}=(()=>{
+    /* ACTOR */
+    return {Frames,stage}
+  })()
+  const {map,frames,pages,scenes,atlas,sprites={}}=/* DATA */
+  const $=id=>document.getElementById(id)
+  async function decode(data){
+    const img=new Image()
+    img.src="data:image/png;base64,"+data
+    await img.decode()
+    return img
+  }
+  const cv=$("play"), sheet=location.hash==="#sheet"
+  const base=await decode(atlas)
+  let art=base
+  // Ghép các PNG trong suốt vào cùng atlas khi nạp. Không vẽ thêm nét.
+  async function packSprites(){
+    const entries=Object.entries(sprites)
+    if(!entries.length) return
+    const strip=document.createElement("canvas")
+    strip.width=base.width
+    let x=4,y=base.height+4,row=0
+    const images=[]
+    for(const [id,data] of entries){
+      const img=await decode(data)
+      const scale=Math.min(1,512/Math.max(img.width,img.height))
+      const w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale))
+      if(x+w+4>strip.width){y+=row+4;x=4;row=0}
+      map.cells[id]={x,y,w,h}
+      images.push([img,x,y,w,h])
+      row=Math.max(row,h)
+      x+=w+4
+    }
+    strip.height=map.height=y+row+4
+    const ctx=strip.getContext("2d")
+    ctx.drawImage(base,0,0)
+    for(const image of images) ctx.drawImage(...image)
+    art=strip
+  }
+  await packSprites()
+  const backgrounds=Object.keys(scenes)
+  for(const name of backgrounds) $("scene").add(new Option(name,name))
+  const labels={lantern:"Lantern",grass:"Grass",bush:"Bush",branch:"Branch",bamboo:"Bamboo",vine:"Vine",mushroom:"Mushroom",crow:"Crow",spirit:"Wood spirit"}
+  for(const [id,label] of Object.entries(labels)){
+    const missing=id!=="lantern" && !map.cells[id]
+    $("prop").add(new Option(label+(missing?" · lamp test":""),id))
+  }
+  const {gl,paint}=stage(cv,await Promise.all(pages.map(decode)))
+  let calls=0
+  for(const name of ["drawArrays","drawElements"]){
+    const fn=gl[name].bind(gl)
+    gl[name]=(...args)=>{calls++;fn(...args)}
+  }
+  let actor,show,scene,paused=false,until=0,word=5
+  if(!sheet) cv.height=880
+  async function restart(){
+    paused=true
+    const file=$("scene").value
+    const images=file?{scene:await decode(scenes[file])}:{}
+    const layers=[{cell:"scene",rate:1,crop:sheet ? .88 : 1}]
+    scene?.dispose()
+    scene=sheet?undefined:new Scroll(gl,images,layers)
+    show?.dispose()
+    show=new Show(gl,art,{...map,world:{seed:19,images:sheet?images:undefined,layers}})
+    // Đèn là mẫu thử mặt cắt. Không dùng vụn giấy thay các hạt còn thiếu.
+    const kind=$("prop").value
+    show.material=map.cells[kind]?kind:"lantern"
+    if(kind!=="lantern" && !map.cells[kind]){
+      const take=show.props.take.bind(show.props)
+      show.props.take=(...args)=>{
+        const p=take(...args)
+        if(p) p.kind=kind
+        return p
+      }
+    }
+    actor=new Frames(frames,19)
+    word=5
+    actor.word(word)
+    if(sheet) actor.m.next="chem-cheo"
+    actor.attach(show)
+    actor.energy(.56,1)
+    until=300
+    paused=false
+    window.lab={actor,show,scene,draw,key}
+    $("pause").textContent="Pause"
+  }
+  function key(){
+    actor.key(word===1)
+    if(--word===0){word=5;actor.word(word)}
+    actor.advance(0)
+    until=12000/Math.max(1,+$("rate").value)
+  }
+  function draw(){
+    calls=0
+    paint(actor,false,false,scene)
+    if(!actor.show) throw Error("Effects detached")
+  }
+  await restart()
+  window.onhashchange=()=>location.reload()
+  if(sheet){
+    document.querySelector("nav").hidden=true
+    document.querySelector("nav").style.display="none"
+    cv.style.width="1600px"
+    cv.style.position="absolute"
+    cv.style.left="-2000px"
+    $("status").textContent="Impact study   ·   −12 / +36 / +150 / +520 ms   ·   Missing art uses the lantern cut only"
+    for(const [kind,label] of Object.entries(labels)){
+      $("prop").value=kind
+      await restart()
+      const row=document.createElement("section"), title=document.createElement("h3")
+      const off=kind!=="lantern" && !map.cells[kind]
+      title.textContent=label+(off?"   ·   art missing":"")
+      row.append(title)
+      $("sheet").append(row)
+      // Chỉ một nhát mỗi dòng để vật tiếp theo không che mất mép cắt.
+      show.aim=()=>{}
+      let time=0
+      for(const tick of [0,48,162,532]){
+        if(tick===48) key()
+        actor.advance(tick-time)
+        time=tick
+        draw()
+        const out=document.createElement("canvas")
+        out.width=400; out.height=255
+        const scale=cv.width/1600
+        out.getContext("2d").drawImage(cv,640*scale,340*scale,530*scale,338*scale,0,0,400,255)
+        row.append(out)
+      }
+    }
+    document.title="Sheet ready"
+    return
+  }
+  $("scene").onchange=$("prop").onchange=restart
+  $("load").onclick=()=>$("image").click()
+  $("image").onchange=async()=>{
+    const file=$("image").files[0]
+    if(!file) return
+    const reader=new FileReader()
+    reader.onload=async()=>{
+      sprites.custom=reader.result.split(",")[1]
+      await packSprites()
+      if(!labels.custom){
+        labels.custom="Custom"
+        $("prop").add(new Option("Custom","custom"))
+      }
+      $("prop").value="custom"
+      await restart()
+    }
+    reader.readAsDataURL(file)
+  }
+  $("rate").oninput=()=>{ $("speed").value=$("rate").value; until=0 }
+  $("hit").onclick=key
+  $("fall").onclick=()=>{actor.miss();until=1000}
+  $("leap").onclick=()=>{if(!actor.m.pace.fallen) actor.miss();key();until=520}
+  $("pause").onclick=()=>{paused=!paused;$("pause").textContent=paused?"Resume":"Pause"}
+  let last=performance.now(), samples=[], framesMs=[]
+  const p95=a=>a.sort((x,y)=>x-y)[Math.floor(a.length*.95)].toFixed(2)
+  function loop(now){
+    const dt=now-last
+    last=now
+    if(!paused){
+      const start=performance.now()
+      let ms=Math.min(100,dt)*($("slow").checked ? .25 : 1)
+      if(+$("rate").value){
+        while(ms>=until){
+          actor.advance(until)
+          ms-=until
+          key()
+        }
+        until-=ms
+      }
+      actor.advance(ms)
+      draw()
+      samples.push(performance.now()-start)
+      framesMs.push(dt)
+      if(samples.length>=240){
+        $("status").textContent="P95 CPU "+p95(samples)+" ms   ·   frame "+p95(framesMs)+" ms   ·   "+calls+" draws   ·   "+show.cut.pieces.length+"/24 pieces"
+        samples=[];framesMs=[]
+      }
+    }
+    requestAnimationFrame(loop)
+  }
+  requestAnimationFrame(loop)
+})().catch(e=>{document.getElementById("status").textContent=e.stack;throw e})
+</script>
+</html>

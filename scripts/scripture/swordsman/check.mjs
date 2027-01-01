@@ -9,7 +9,7 @@ const url=new URL(process.argv.includes("--local") ? "frames.json" : "../../../p
 export const atlas=existsSync(url) ? JSON.parse(readFileSync(url,"utf8")) : undefined;
 
 export function checkCells(atlas) {
-  assert(atlas.pages.length>=1 && atlas.pages.length<=3);
+  assert(atlas.pages.length>=1 && atlas.pages.length<=4);
   assert.equal(new Set(atlas.pages.map(p=>p.file)).size,atlas.pages.length);
   for(const {width,height} of atlas.pages) {
     assert(width<=4096 && height<=2048 && !(width&(width-1)) && !(height&(height-1)));
@@ -50,7 +50,7 @@ function run(data,gap,dt) {
       const batches=actor.draw();
       const vertices=batches.at(-1).vertices.slice(-36);
       assert(vertices.length===36 && vertices.every(Number.isFinite));
-      if(!cell.air) {
+      if(!cell.air && !/^(di|chay|cc[a-d])\d$/.test(id)) {
         // Recover the sole from the actual triangle vertices, including shear.
         const [u,v]=[cell.foot[0]/cell.w,cell.foot[1]/cell.h];
         const at=i=>vertices[i]*(1-u-v)+vertices[i+6]*u+vertices[i+12]*v;
@@ -73,14 +73,16 @@ function run(data,gap,dt) {
   actor.advance(115);
   assert(data.cells[m.pose()]);
   // The paper and the actor may live on separate pages.
-  assert.equal(actor.draw().reduce((n,batch)=>n+batch.vertices.length,0),72);
+  assert.equal(actor.draw().reduce((n,batch)=>n+batch.vertices.length,0),data.moves.includes("nga")?36:72);
   actor.advance(5500);
-  assert.equal(m.mode,"sit");
+  assert.equal(m.mode,"dizzy");
   actor.advance(400);
   assert(data.cells[m.pose()]);
   actor.key(false);
   actor.advance(dt);
-  assert.equal(m.pose(),m.stroke.hit);
+  assert.equal(m.pose(),m.leaping ? m.move+1 : m.stroke.hit);
+  actor.advance(5600);
+  assert.equal(m.mode,"sit");
   return {gap,dt,worst,minHold,drift,history};
 }
 
@@ -113,15 +115,18 @@ function missingSheets() {
     }
     actor.miss();
     for(let i=1;i<=6;i++) {
-      actor.advance(i===1?115:96);
+      actor.advance(i===1?0:80);
       if(art.moves.includes("choang")) assert.equal(m.pose(),"choang"+i);
       actor.draw();
     }
     actor.advance(5600);
     actor.draw();
-    if(art.moves.includes("thien")) assert.equal(m.pose(),"thien4");
+    if(art.moves.includes("thien")) assert.equal(m.mode,"dizzy");
     actor.key(false);
-    assert.equal(m.pose(),m.stroke.hit);
+    assert.equal(m.pose(),m.leaping ? "nhay1" : m.stroke.hit);
+    actor.advance(0);
+    actor.advance(6000);
+    if(art.moves.includes("thien")) assert.equal(m.pose(),"thien4");
   }
 }
 
@@ -143,7 +148,7 @@ export function check(data=atlas) {
 // word ends on its last letter, all others on their trailing separator.
 const source=readFileSync(new URL("../../../src/scripture/data/fallback.ts",import.meta.url),"utf8");
 const words=[...source.split("FALLBACK_TEXT =")[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]).join("").trim().split(/\s+/);
-export function simulate(data,seed=1904) {
+export function simulate(data,seed=1904,wpm=80) {
   const m=new Motion(data,seed), seen=new Map(), blocks=[], recent=[], cards=new Set();
   let minGap=Infinity, repeat=0, opening, openRepeat=0, keys=0, starts=0, substitutes=0;
   let previousComboStart, adjacent=0;
@@ -170,7 +175,7 @@ export function simulate(data,seed=1904) {
       if(left===1 && !finishers.includes(m.stroke)) substitutes++;
       if(strings[m.combo]) cards.add(m.combo);
       assert(data.cells[m.pose()]);
-      m.step(150);
+      m.step(12000/wpm);
       if(++keys%100===0) { blocks.push(cards.size); cards.clear(); }
     }
   }

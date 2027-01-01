@@ -1,6 +1,6 @@
 import { Frames, type Effects } from "./frames.js";
 import type { Atlas } from "./motion.js";
-import { stage, type Picture } from "./stage.js";
+import { stage, type Picture, type Scene } from "./stage.js";
 
 export type { Atlas };
 export interface Swordsman {
@@ -9,13 +9,18 @@ export interface Swordsman {
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
+  advance?(ms: number): void;
   frame(ms: number, night: boolean): void;
+  readonly scene?: boolean;
   still(night: boolean): void;
 }
 
 type Module = { Show: new (gl: WebGLRenderingContext, picture: HTMLImageElement, map: unknown) => Effects };
 
-async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<void> {
+type World = { images?: Record<string, string>; layers?: {cell: string; rate: number; front?: boolean}[] };
+type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layers?: World["layers"]) => Scene };
+
+async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Scene | undefined> {
   // A lazy glob becomes an empty map in builds without lane B.
   const load = import.meta.glob<Module>("./vfx/show.js")["./vfx/show.js"];
   if (!load) return;
@@ -25,29 +30,47 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<void> 
   const [{ Show }, map] = await Promise.all([
     load(), fetch(base + "json").then(r => r.json()), picture.decode(),
   ]);
-  if (!gl.isContextLost()) actor.attach(new Show(gl, picture, map));
+  if (gl.isContextLost()) return;
+  // Show keeps its props in actor units. Draw the optional panorama in a
+  // separate viewport so its edges never clip to the companion rectangle.
+  const world: World | undefined = map.world;
+  actor.attach(new Show(gl, picture, { ...map, world: { ...world, images: undefined } }));
+  const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
+  if (!scenery || !world?.images || !Object.keys(world.images).length) return;
+  const images: Record<string, HTMLImageElement> = {};
+  const { Scroll } = await scenery();
+  await Promise.all(Object.entries(world.images).map(async ([cell, file]) => {
+    const layer = new Image();
+    layer.src = new URL(file, picture.src).href;
+    await layer.decode();
+    images[cell] = layer;
+  }));
+  if (!gl.isContextLost()) return new Scroll(gl, images, world.layers);
 }
 
 export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Picture | Picture[]): Swordsman {
   const { gl, paint } = stage(canvas, picture);
   const actor = new Frames(atlas);
   let started = false;
+  let scene: Scene | undefined;
   return {
+    get scene() { return !!scene; },
     reset: seed => actor.reset(seed),
     key: wordEnd => actor.key(wordEnd),
     miss: () => actor.miss(),
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
+    advance: ms => actor.advance(ms),
     frame(ms, night) {
       if (!started) {
         started = true;
-        void effects(gl, actor).catch(error => {
+        void effects(gl, actor).then(value => { scene = value; }).catch(error => {
           if (import.meta.env.DEV) console.warn("Swordsman effects unavailable", error);
         });
       }
       actor.advance(ms);
-      paint(actor, night);
+      paint(actor, night, false, canvas.classList.contains("sa-panorama") ? scene : undefined);
     },
-    still: night => paint(actor, night, true),
+    still: night => paint(actor, night, true, canvas.classList.contains("sa-panorama") ? scene : undefined),
   };
 }

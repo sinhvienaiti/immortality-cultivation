@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { read, root, save } from "./atlas.mjs";
 
-import { airborne, legacy, strings } from "../../../src/scripture/swordsman/strings.js";
+import { airborne, legacy, strings, running } from "../../../src/scripture/swordsman/strings.js";
 
 // --local builds a self-contained rehearsal next to the lab, leaving release art alone.
 const output = new URL(process.argv.includes("--local") ? "./" : "../../../public/assets/scripture/swordsman/", import.meta.url);
@@ -42,7 +42,8 @@ const hips={nhay3:[219,262],nhay4:[247,269]};
 const W = 512;
 const tiles = [];
 const newSheets=new Set(Object.values(strings).flat().filter(s=>!s.wind).map(s=>s.sheet));
-const names=[...legacy.map(s=>s.sheet),"choang","thien",...newSheets];
+const fourth=new Set(["di","chay",...Object.keys(running),"nga","bat"]);
+const names=[...legacy.map(s=>s.sheet),"choang","thien",...newSheets,...fourth];
 
 // Find whole silhouettes before using the grid to name them. A sword can
 // cross a seam in either direction. Coordinates stay relative to its own cell.
@@ -114,13 +115,33 @@ function sole({rgba,l,r,b,index}, guess) {
   return [(left+right+1)/2,bottom+1];
 }
 
+// Match the planted sandal, which alternates sides on the running sheets.
+// A prone figure is supported by its body, not the raised rear sandal.
+function support(cell,joints,id) {
+  const {l,r,t,b,rgba,index}=cell;
+  const side=joints.muiP[1]>joints.muiT[1] ? "P" : "T";
+  const toe=joints["mui"+side], ankle=joints["matCa"+side];
+  const guess=(toe[0]+ankle[0])/2;
+  const prone=/^nga[234]$/.test(id);
+  const left=Math.max(l,prone ? 130 : Math.floor(guess-70));
+  const right=Math.min(r,prone ? 375 : Math.ceil(guess+70));
+  for(let y=b;y>=t;y--) {
+    let sum=0,count=0;
+    for(let x=left;x<=right;x++) if(rgba[index(x,y)+3]>128) {
+      sum+=x; count++;
+    }
+    if(count>=5) return [Math.round(sum/count),y+1];
+  }
+  return sole(cell,guess);
+}
+
 function measure(id, cell, name, i) {
   const fix=edits[id] ?? {};
-  const guide=ext=>new URL((newSheets.has(name)?"khung-3/":"khung-2/")+id+ext,root);
+  const guide=ext=>new URL((fourth.has(name)?"khung-4/":newSheets.has(name)?"khung-3/":"khung-2/")+id+ext,root);
   const joints=existsSync(guide(".json")) ? json(guide(".json")).khop : null;
   const hip=hips[id] ?? (joints ? [(joints.hongP[0]+joints.hongT[0])/2,joints.hongP[1]] : [220,330]);
   // Low blades, touching sandals and crossed legs need a measured anchor.
-  const foot=soles[id] ?? sole(cell,joints?.matCaP[0] ?? 150);
+  const foot=soles[id] ?? (fourth.has(name) && joints ? support(cell,joints,id) : sole(cell,joints?.matCaP[0] ?? 150));
   let [grip,tip]=measured[id] ?? [];
   if (joints && !grip && existsSync(guide(".draw"))) {
     const [x,y,u,v]=readFileSync(guide(".draw"),"utf8").split(/\r?\n/)[0].match(/-?\d+/g).map(Number);
@@ -185,7 +206,7 @@ function tile(id, {rgba,l,t,r,b,index}, pins) {
 
 const moves=[];
 for (const name of names) {
-  const url=new URL((name==="chem-cheo"?"lien-1/":newSheets.has(name)?"bo-3/":"bo-2/")+name+".png",root);
+  const url=new URL((name==="chem-cheo"?"lien-1/":fourth.has(name)?"bo-4/":newSheets.has(name)?"bo-3/":"bo-2/")+name+".png",root);
   if(!existsSync(url)) continue;
   const sheet=read(url);
   if(sheet.w!==1536 || sheet.h!==1024) throw Error(name+": expected 1536x1024");
@@ -206,19 +227,31 @@ for(let y=0;y<paper.h;y++) {
 tiles.push({id:"paper",data,w:paper.w,h:paper.h});
 
 mkdirSync(output,{recursive:true});
-const pages=[], cells={};
-// Tallest first. Leave a full transparent gutter outside each sampled rect.
-tiles.sort((a,b)=>b.h-a.h);
-const width=tiles.length<=16 ? 2048 : 4096;
-let page=0, x=0, y=0, row=0;
-for(const {id,w,h,marks} of tiles) {
-  if(x+w>width) { x=0; y+=row; row=0; }
-  if(y+h>2048) { page++; x=y=row=0; }
-  if(page>2) throw Error("More than three pages");
-  cells[id]={page,x,y,w,h,...marks};
-  x+=w; row=Math.max(row,h);
-  pages[page]={file:page?"frames-"+(page+1)+".png":"frames.png",width,height:2**Math.ceil(Math.log2(y+row))};
+// Fill the tightest existing shelf first. The older rows often have
+// space for a narrow pose that would otherwise start another page.
+function arrange() {
+  const pages=[], cells={}, rows=[];
+  const width=tiles.length<=16 ? 2048 : 4096;
+  tiles.sort((a,b)=>b.h-a.h || b.w-a.w);
+  for(const {id,w,h,marks} of tiles) {
+    let row=rows.filter(r=>r.x+w<=width).sort((a,b)=>b.x-a.x)[0];
+    if(!row) {
+      const page=pages.findIndex(p=>p.height+h<=2048);
+      const i=page<0 ? pages.length : page;
+      const p=pages[i] ??= {file:i?"frames-"+(i+1)+".png":"frames.png",width,height:0};
+      row={page:i,x:0,y:p.height};
+      p.height+=h;
+      rows.push(row);
+    }
+    cells[id]={page:row.page,x:row.x,y:row.y,w,h,...marks};
+    row.x+=w;
+  }
+  for(const p of pages) p.height=2**Math.ceil(Math.log2(p.height));
+  return {pages,cells};
 }
+
+let {pages,cells}=arrange();
+if(pages.length>4) throw Error("More than four 4096x2048 pages");
 for(const [i,{file,width,height}] of pages.entries()) {
   const pixels=Buffer.alloc(width*height*4);
   for(const {id,data,w,h} of tiles) {

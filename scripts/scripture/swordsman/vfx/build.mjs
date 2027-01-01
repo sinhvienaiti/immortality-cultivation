@@ -6,8 +6,9 @@ const map=pack(process.argv.includes("--preview"))
 const src=name=>readFileSync(new URL(name,import.meta.url),"utf8")
 const moduleText=name=>src("../../../../src/scripture/swordsman/"+name+".js")
   .replace(/^import .*$/gm,"").replace(/^export /gm,"")
-const code=["target","sweep","batch","show"].map(name=>moduleText("vfx/"+name)).join("\n")
-const actor=["strings","motion","frames","stage"].map(moduleText).join("\n")
+const code=["vfx/target","world/layers","world/scroll","world/cut","world/props","world/burst",
+  "vfx/sweep","vfx/batch","vfx/show"].map(moduleText).join("\n")
+const actor=["pace","strings","motion","frames","stage"].map(moduleText).join("\n")
 const base=process.argv.includes("--local")?new URL("../",import.meta.url):dest
 if(base!==dest) map.starts=starts(base)
 const frames=JSON.parse(readFileSync(new URL("frames.json",base),"utf8"))

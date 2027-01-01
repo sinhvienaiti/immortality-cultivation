@@ -27,7 +27,7 @@ Chủ dự án, 01/01/2027: nhân vật không đứng im nữa. Gõ chậm thì
 - **Ngã rồi bật dậy:** nhát bật nhảy luôn là nhát bổ mạnh nhất của bậc đó, xẻ đôi chính cái rễ làm mình vấp.
 - **Cảnh đáp lại:** cỏ rạp khi chạy qua, lá cuốn theo sau, quạ giật mình bay trước, gốc cỏ vừa cắt còn nằm lại sau lưng.
 - **Rừng đổi theo chuỗi đúng:** càng giữ chuỗi, sương càng mở, trăng ló, đom đóm nhiều; đứt chuỗi thì sương khép lại.
-- **Đường có chặng:** rừng thông khô, lối tre, miếu hoang, hồ trăng; mỗi 400 m đổi một chặng. Cuối bài ghi quãng đường chạy được.
+- **Đường có quãng:** cùng một khu rừng thông, lúc rậm, lúc hé trăng, lúc đầy rễ vòm. Cuối bài ghi quãng đường chạy được.
 - **Không máu:** quạ và mộc yêu là mực; trúng đòn thì tan thành lông, khói mực và một ngọn lửa bay về bình.
 
 ## Tốc độ
@@ -55,7 +55,24 @@ Lấy WPM đã trừ lỗi trong 3 giây gần nhất, làm mượt 400 ms khi t
 | 6 | đất, rễ, cỏ, đường mòn | 1 |
 | 7 | vật cản, người, vệt chém | 1 |
 | 8 | lá và cành tối sát ống kính, chỉ ở rìa dưới | 1,5 |
-Một cảnh kín cả trang, không khung. Sáng và tối là cùng khu rừng: sớm mù sương và đêm trăng.
+**Quầng sương sáng luôn theo sau lưng người** để bóng đen nổi khỏi rừng tối (đã ghép thử, hình trên cùng: `tmp/shots/scripture/rung/ghep-thu-3-chang.jpg`). Một cảnh kín cả trang, không khung. Sáng và tối là cùng khu rừng: sớm mù sương và đêm trăng.
+
+## Chạy lâu mà không thấy lặp
+**Đã chọn: rừng thông cổ (`rung2-a.png`), một hướng duy nhất.** Chủ dự án, 01/01/2027: "hướng 1 khá đẹp, chúng ta nên nhất quán 1 hướng, tránh việc lúc hướng này lúc hướng kia". Đa cổ và rừng tre bỏ. Chủ dự án, cùng ngày: "đa dạng phải đến từ bên trong cùng một khu rừng, nhiều cảnh vật… nhiều loại cây cối đa dạng về loại và hình dáng". Mọi mảnh cùng nét cọ, cùng bảng màu, cùng ánh trăng; khác nhau ở **loài cây, dáng cây, cảnh vật** và cách xếp. Tuyết tùng và thông chiếm khoảng nửa số cây để rừng giữ một chất.
+
+Chủ dự án, 01/01/2027: "nhân vật chạy liên tục… cảnh vật trôi qua dù liên tục nhưng không có cảm giác lặp đi lặp lại". Gõ 80 WPM là qua một màn hình mỗi 2 giây, mỗi phút 30 màn hình. **Cấm lặp một bức tranh dài.** Người chơi Alto's Adventure cũng chê đúng chỗ này: các khối dựng sẵn dùng lại thì lâu dần nhận ra ([Product Hunt](https://www.producthunt.com/posts/alto-s-adventure)); bản sau thêm nhiều vùng đất khác nhau và chuyển tiếp liền mạch ([TechCrunch](https://techcrunch.com/2018/02/12/altos-adventure-sequel-altos-odyssey-launches-on-ios-on-february-22/)).
+
+Tranh `rung2-a` là **mẫu nhìn**, không phải nền để cuộn. Rừng dựng từ **mảnh rời**, xếp ngẫu nhiên theo hạt giống của lượt gõ. Sáu lớp chống lặp:
+1. **Mảnh.** **24 cây thuộc 10 loài** (tuyết tùng, thông thẳng, linh sam, thông đỏ xoắn, bách lùn, sồi già rỗng ruột, bạch dương vỏ nhạt, liễu rủ, cây chết khô, dương xỉ thân gỗ), đủ dáng thẳng, nghiêng, xoắn, chẻ đôi, gãy ngọn; 12 tán, 24 bụi đá rễ nấm, 6 dải đất, 14 cảnh vật. Mỗi mảnh lật, đổi cỡ 0,85–1,2, chìm đất khác nhau, nghiêng ±3°, đổi sắc nhẹ.
+2. **Khoảng cách không đều.** Xếp theo cụm và khoảng hở, không theo ô. Mảnh vừa dùng vào cuối hàng; không hiện hai bản cùng chiều trong một màn hình; lớp gần không gặp lại một mảnh trong 8 giây ở tốc độ chạy nhanh.
+3. **Nhịp thưa dày.** Rậm, hé trăng, hầm cây kín, khoảng trống; mỗi đoạn 6–14 giây, độ dài ngẫu nhiên.
+4. **Cảnh riêng.** Cứ 15–30 giây một thứ chỉ gặp một lần trong khoảng 3 phút chạy: cây đổ vắt ngang, miếu nhỏ, cầu đá, bia mộ, gốc cây rỗng khổng lồ, bậc đá, vòng đá, xe gỗ mục, suối nhỏ, vũng nước soi trăng, vách đá rêu, hang tối, mạng nhện khổng lồ, tượng đá vỡ.
+5. **Quãng trong cùng khu rừng.** Rừng già cây lớn, cây chết khô, rễ vòm chồng nhau, trảng hé trăng, bãi đá rêu. Mỗi quãng 200–400 m chỉ đổi **tỉ lệ chọn mảnh**, chuyển dần trong 10–14 giây; màu, ánh sáng và nét không đổi. Mỗi lượt gõ bắt đầu ở quãng khác.
+6. **Trời và sự kiện.** Trăng, sương, mưa bụi, đom đóm đổi chậm theo phút và theo chuỗi đúng. Cứ 20–40 giây một sự kiện: đàn quạ bay ngang, gió cuốn lá, bóng thú lướt phía xa, chớp xa.
+
+Lớp xa dùng lại mảnh cây, thu nhỏ, phủ xanh đậm, làm mềm: không cần tranh thêm. Mỗi lớp có dãy ngẫu nhiên riêng nên không bao giờ cùng lặp một lúc.
+
+**Đo:** chạy giả 10 phút ở 100 WPM, mỗi 0,5 giây ghi danh sách mảnh, chiều và vị trí trên màn hình; so mọi cặp cách nhau trên 4 giây: giống nhau **≤ 35 %**. Năm lượt gõ liền nhau có 10 giây đầu khác nhau. Rồi xem bằng mắt dải 24 màn hình liên tiếp.
 
 ## Trúng đòn theo chất liệu
 Mọi vật đều **chẻ theo đúng đường kiếm** (cắt ảnh theo `angle`, hai mảnh bay hai phía, mép cắt sáng rồi cháy tàn), cộng lớp riêng:
@@ -64,7 +81,6 @@ Mọi vật đều **chẻ theo đúng đường kiếm** (cắt ảnh theo `ang
 | Cỏ | lá cỏ đứt tung lên, xoay, rơi chậm; hạt bay | gốc cụt, lá nằm trên đất |
 | Bụi cây | lá bung, cành nhỏ gãy, quả văng | nửa bụi rung |
 | Cành, cây con | dăm gỗ, mạt cưa; khúc trên xoay rồi đổ | vết cắt trắng chéo |
-| Tre | đốt tre lăn, nước bắn nhẹ | gốc vát nhọn |
 | Dây leo, mạng nhện | sợi bật hai đầu, co lại | sợi đung đưa |
 | Nấm | phụt bào tử phát sáng | chân nấm |
 | Quạ | lông xoay rơi, khói mực | vài lông bay theo gió |
@@ -73,3 +89,11 @@ Khựng 35 ms chỉ ở vật lớn và chỉ khựng cảnh, không bao giờ k
 
 ## Hợp đồng giữa hai làn
 Làn A giữ dáng và tốc độ, làn B giữ cảnh và vật. `Show` thêm, thiếu thì bỏ qua: `run(speed, pace)` mỗi khung, `pace` là `idle|walk|run|sprint`; `travel(px)` quãng đã trôi khung này; `fall()`; `leap(blow)`; `aim` thêm `{kind, lane:"low"|"high", eta}` là lúc dự đoán phím tới. `miss()` cũ giữ cho tới khi có tờ `nga`.
+
+## Cấm
+- Cây, đất, cỏ, chim vẽ bằng mã; ảnh lấy từ game khác.
+- Vật đứng chờ giữa màn hình, nhảy vị trí, hoặc biến mất thay vì vỡ ra.
+- Mảnh vỡ giống nhau cho mọi chất liệu; hạt tròn sáng rắc đều; sao dính mũi kiếm.
+- Lặp một bức tranh dài; hai mảnh giống hệt nhau trong cùng màn hình.
+- Máu, thịt. Cảnh trôi hoặc rung sau vùng chữ.
+- Ngã khoá phím, hoặc bắt người chơi chờ hết cú ngã.

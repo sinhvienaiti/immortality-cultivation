@@ -1,6 +1,10 @@
 import { defaultTarget } from "./target.js"
 import { Sweep, sat, mix, ease } from "./sweep.js"
 import { Batch } from "./batch.js"
+import { Scroll } from "../world/scroll.js"
+import { Props } from "../world/props.js"
+import { Cut } from "../world/cut.js"
+import { Burst } from "../world/burst.js"
 
 const mouthX=-560, mouthY=250
 const random = i => {
@@ -23,6 +27,13 @@ export class Show {
     this.target=map.target===undefined?defaultTarget:map.target
     this.batch=new Batch(gl,picture,map,this.target)
     this.cells=map.cells
+    this.scroll=new Scroll(gl,map.world?.images,map.world?.layers)
+    this.props=new Props(this.cells,this.target,map.world?.seed)
+    this.cut=new Cut()
+    this.burst=new Burst(this.cells,map.world?.seed??1)
+    this.material=map.world?.material
+    this.running=false
+    this.speed=this.distance=0
     this.fireCells=slots(8,(_,i)=>map.cells["fire"+i])
     this.mask=1023
     this.now=0
@@ -49,7 +60,28 @@ export class Show {
     this.place()
   }
   get hold(){ return this.stop }
-  aim(hit,big,left) {
+  run(speed,pace){
+    this.speed=speed
+    this.pace=pace
+  }
+  travel(px){ this.scroll.travel(px) }
+  fall(){
+    this.burst.ground("slide",this.now,-40,this.distance)
+    this.props.current=undefined
+    this.fallen=true
+  }
+  leap(blow){
+    this.burst.ground("jump",this.now,-40,this.distance)
+    this.strike(blow,true)
+  }
+  aim(hit,big,left,plan) {
+    if(plan){
+      this.running=true
+      this.x=hit[0]; this.y=hit[1]; this.big=big; this.left=left
+      const material=this.fallen && this.cells.root?"root":this.material??plan.material
+      this.props.aim(hit,big,left,{...plan,material},this.speed,this.distance)
+      return
+    }
     if(hit[0]!==this.x || hit[1]!==this.y || big!==this.big || left!==this.left){
       if(this.move!==this.now) this.advance(false)
       this.x=hit[0]; this.y=hit[1]; this.big=big; this.left=left
@@ -96,26 +128,43 @@ export class Show {
     }
     this.move=this.now
   }
-  strike(blow){
-    this.advance(true)
+  strike(blow,leap=false){
+    this.fallen=false
+    if(!this.running) this.advance(true)
     const s=this.slashes[this.id%this.slashes.length]
     const previous=this.id?this.slashes[(this.id-1)%8]:null
     if(previous) previous.retired=this.now
     s.load(blow,this.now,++this.id,previous)
+    s.leap=leap
+    s.prop=this.running?this.props.reserve(s,this.speed,this.distance):undefined
     this.missed=-1e6
     if(blow.contact===0) this.impactAt(s)
   }
-  impactAt(s) {
+  impactAt(s,distance=this.distance) {
     s.done=true
     this.impact=s.contact
-    if(s.big) this.stop=35
+    if(s.big || s.prop?.big) this.stop=35
     let h=this.halves[0]
     for(let i=1;i<3;i++) if(this.halves[i].start<h.start) h=this.halves[i]
     h.last=s.last
-    h.start=s.contact; h.big=s.big; h.x=s.x; h.y=s.y
+    h.start=s.contact; h.big=s.big || !!s.prop?.big; h.x=s.x; h.y=s.y
     h.angle=s.angle; h.direction=s.direction; h.id=s.id
     h.life=Math.min(480,Math.max(155,s.gap*2.65))
-    const fan=s.big && this.target!==null
+    h.world=this.running
+    h.kind=s.prop?.kind
+    if(this.running){
+      const p=this.props.take(s.prop,distance,s.contact)
+      this.cut.recut(s.x,s.y,s.angle,s.contact,distance)
+      if(p){
+        const hit=this.cut.split({r:p.r,w:p.w,h:p.h,x:p.cx,y:p.cy,rot:p.rot},
+          s.x,s.y,s.angle,s.direction,s.contact,distance,true)
+        h.x=hit[0]; h.y=hit[1]
+        h.reachX=s.x; h.reachY=s.y
+        this.burst.hit(p.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
+      }else{ h.reachX=h.x; h.reachY=h.y }
+    }
+    if(s.leap) this.burst.ground("crack",s.contact,h.x,distance)
+    const fan=h.big && (this.target!==null || !!s.prop)
     const interval=s.contact-this.lastFan
     this.lastFan=fan?s.contact:-Infinity
     // Hai loạt bốn ngọn chiếm hết tám chỗ. Khi liên tiếp kết từ,
@@ -144,17 +193,19 @@ export class Show {
       q.time=s.contact+i*Math.min(42,s.gap*.23,limit*.115)
       q.limit=limit
       q.fan=fan?i-1.5:0
-      q.x=s.x; q.y=s.y; q.id=s.id*13+i; q.gap=s.gap
+      q.x=h.x; q.y=h.y; q.id=s.id*13+i; q.gap=s.gap
     }
   }
   step(ms){
     this.stop=0
+    const from=this.now, end=this.scroll.distance
     this.now+=Math.max(0,ms)
     const t=this.now
     this.flow=mix(this.fromTone,this.tone,ease((t-this.shift)/400))
     this.level=mix(this.base,this.fill,ease((t-this.rise)/320))
     // Một nhát cận chiến có thể tới trước kiếm khí đã phóng trước nó.
     // Xử lý theo giờ chạm, kể cả khi con trỏ kho vừa quay về ô đầu.
+    let cursor=from,road=this.distance
     for(;;){
       let next
       for(const s of this.slashes){
@@ -163,7 +214,11 @@ export class Show {
       }
       if(!next) break
       this.launchThrough(next.contact)
-      this.impactAt(next)
+      const f=t>from?sat((next.contact-from)/(t-from)):1
+      const at=mix(this.distance,end,f)
+      if(this.running) this.burst.run(cursor,next.contact,road,at)
+      this.impactAt(next,at)
+      cursor=next.contact; road=at
     }
     this.launchThrough(t)
     this.lights=0
@@ -172,7 +227,11 @@ export class Show {
       if(f.end>t+1e-7) this.lights++
       else if(!f.received && f.end!==-Infinity) this.catch(f)
     }
-    this.place()
+    if(this.running){
+      this.burst.run(cursor,t,road,end)
+      this.props.travel(end)
+    }else this.place()
+    this.distance=end
   }
   launchThrough(t){
     while(this.read<this.write) {
@@ -220,13 +279,13 @@ export class Show {
     const frame=(this.now*.014+offset)%8
     this.batch.quad(this.fireCells[frame|0],x,y,h*.86,h,angle,5,a,frame,heat)
   }
-  drawTarget(x,y,big,phase,alpha) {
+  drawTarget(x,y,big,phase,alpha,width,rotation) {
     const target=this.target
     if(!target || !(this.mask&32)) return
     const spec=big?target.large:target.small,r=this.cells[spec.cell]
     if(!r) return
-    const w=spec.width, h=w*r.h/r.w
-    const rot=target.tilt*Math.sin(phase)+.35*Math.sin((this.now-this.missed)*.036)*Math.exp((this.missed-this.now)/130)
+    const w=width??spec.width, h=w*r.h/r.w
+    const rot=rotation??(target.tilt*Math.sin(phase)+.35*Math.sin((this.now-this.missed)*.036)*Math.exp((this.missed-this.now)/130))
     this.glow(x,2,w*2.7,31,.38*alpha)
     this.batch.quad(r,x,y,w,h,rot,big?4.25:4,alpha,0,h/w)
     const fx=x+w*spec.fireX*Math.cos(rot)-h*spec.fireY*Math.sin(rot)
@@ -236,9 +295,16 @@ export class Show {
   }
   back(night) {
     const b=this.batch,t=this.now
+    this.scroll.paint(false)
     b.reset()
     this.particles=0
-    if(this.target) for(let i=5;i>=0;i--){
+    if(this.running){
+      if(this.mask&32){
+        this.props.draw(this,this.distance)
+        this.cut.draw(this,this.distance)
+      }
+      if(this.mask&16) this.burst.draw(this,this.distance,this.speed)
+    }else if(this.target) for(let i=5;i>=0;i--){
       const l=this.targets[i]
       let reveal=1
       for(let j=0;j<this.halves.length;j++){
@@ -254,7 +320,7 @@ export class Show {
     }
     for(let i=0;i<8;i++){
       const s=this.slashes[i]
-      if(s.start<=t && !s.done) this.drawTarget(s.x,s.y,s.big,t*.004+s.id*2.3,1)
+      if(!this.running && s.start<=t && !s.done) this.drawTarget(s.x,s.y,s.big,t*.004+s.id*2.3,1)
       if(this.flights[i].end>t && (this.mask&64)){
         const f=this.flights[i]
         flight(f,t)
@@ -288,11 +354,15 @@ export class Show {
     this.batch.quad(r,x,y,w,h,angle,7,a,heat)
   }
   debris(h,dt){
-    const p=dt/h.life, target=this.target
+    const p=dt/h.life, target=!h.world || h.kind==="lantern"?this.target:null
     const spec=target && (h.big?target.large:target.small)
     const r=spec && this.cells[spec.cell]
     const b=this.batch, size=h.big?1.5:1
-    if(r && (this.mask&32)){
+    if(h.world && dt<84 && (this.mask&4)){
+      const dx=h.x-h.reachX,dy=h.y-h.reachY,span=Math.hypot(dx,dy)
+      if(span>6) b.quad(this.cells.ink,h.x-dx/2,h.y-dy/2,span+22,21,Math.atan2(dy,dx),7,1-ease(dt/84),.93)
+    }
+    if(!h.world && r && (this.mask&32)){
       const w=spec.width, z=w*r.h/r.w
       for(let sign=-1;sign<=1;sign+=2) {
         const sep=(1-Math.exp(-p*4))*51*sign*size
@@ -374,6 +444,7 @@ export class Show {
       }
     }
     b.flush(t,this.flow,night,this.mask)
+    this.scroll.paint(true)
   }
-  dispose(){ this.batch.dispose() }
+  dispose(){ this.scroll.dispose(); this.batch.dispose() }
 }

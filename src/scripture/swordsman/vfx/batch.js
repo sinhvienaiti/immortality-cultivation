@@ -151,6 +151,10 @@ void main(){
     float f=sin(3.14*x);
     col=ramp(.26+.48*x+.11*turbulence(vec2(x-clock,y)));
     a*=tex(box,vec2(1.-x,y)).a*smoothstep(0.,.49,x)*(.64+.36*f);
+  }else if(k>8.95 && k<9.05){
+    float rim=(1.-smoothstep(.3,1.+3.*b,d))*min(1.,b*3.);
+    col=mix(c.rgb,ramp(.25+.8*b),rim);
+    a*=c.a;
   }else if(k>9. && k<10.){
     float w=tex(box,vec2(1.-x,y)).a;
     float rim=1.-smoothstep(.08,.38,y);
@@ -191,7 +195,11 @@ export class Batch {
     this.data=new Float32Array(12*16384)
     this.indices=new Uint16Array(6*8192)
     this.views=[]
-    for(let n=256;n<=16384;n*=2) this.views.push(this.data.subarray(0,n*12))
+    this.indexViews=[]
+    for(let n=256;n<=16384;n*=2){
+      this.views.push(this.data.subarray(0,n*12))
+      this.indexViews.push(this.indices.subarray(0,n*3))
+    }
     this.reset()
     if(!gl) return
     this.gl=gl
@@ -259,6 +267,23 @@ export class Batch {
     this.pair(x-dx+hx,y-dy+hy,x-dx-hx,y-dy-hy,0,kind,b,d,r,false,a)
     this.pair(x+dx+hx,y+dy+hy,x+dx-hx,y+dy-hy,1,kind,b,d,r,true,a)
   }
+  polygon(p,fade,alpha){
+    const data=this.data, first=this.count, r=p.r
+    if(first+p.poly.length>16384) throw RangeError("VFX vertex budget")
+    const c=Math.cos(p.rot),s=Math.sin(p.rot)
+    for(const v of p.poly){
+      const i=this.count++, k=i*12
+      data[k]=p.x+v[0]*c-v[1]*s; data[k+1]=p.y+v[0]*s+v[1]*c
+      data[k+2]=v[2]; data[k+3]=v[3]
+      data[k+4]=r.x; data[k+5]=r.y; data[k+6]=r.w; data[k+7]=r.h
+      data[k+8]=9; data[k+9]=alpha; data[k+10]=fade; data[k+11]=v[4]
+      if(i>first+1){
+        this.indices[this.used++]=first
+        this.indices[this.used++]=i-1
+        this.indices[this.used++]=i
+      }
+    }
+  }
   flush(time,flow,night,mask) {
     const g=this.gl
     if(!g || !this.used) return
@@ -277,7 +302,7 @@ export class Batch {
     while(this.views[v].length<this.count*12) v++
     g.bufferSubData(g.ARRAY_BUFFER,0,this.views[v])
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,this.elements)
-    g.bufferData(g.ELEMENT_ARRAY_BUFFER,this.indices,g.STREAM_DRAW)
+    g.bufferData(g.ELEMENT_ARRAY_BUFFER,this.indexViews[v],g.STREAM_DRAW)
     for(let i=0;i<3;i++){
       const loc=this.attrs[i]
       g.enableVertexAttribArray(loc)
@@ -288,6 +313,7 @@ export class Batch {
   dispose(){
     const g=this.gl
     if(!g) return
+    for(const loc of this.attrs) g.disableVertexAttribArray(loc)
     g.deleteProgram(this.program)
     g.deleteTexture(this.texture)
     g.deleteBuffer(this.elements)

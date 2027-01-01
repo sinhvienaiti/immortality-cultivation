@@ -1,3 +1,4 @@
+import type { Pace, Gait } from "./pace.js";
 import type { Stroke } from "./strings.js";
 export type Point = [number, number];
 export interface Cell {
@@ -16,6 +17,12 @@ export declare class Motion {
   constructor(atlas: Atlas, seed?: number);
   readonly atlas: Atlas;
   readonly mode: "rest" | "fight" | "dizzy" | "sit";
+  readonly pace: Pace;
+  readonly gait: Gait;
+  readonly phase: number;
+  readonly stride: number;
+  readonly leaping: boolean;
+  readonly sliding: boolean;
   readonly age: number;
   readonly gap: number;
   readonly contact: number;

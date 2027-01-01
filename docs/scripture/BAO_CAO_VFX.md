@@ -1,3 +1,7 @@
-# Kiếm khách · Làn B · 01/01/2027
+# Vệt kiếm · 01/01/2027
 
-Theo [bảng pha](THIET_KE_DEN_LINH_HOA.md) và [Light Sword](../../../../docs/work/tasks/hoi-kiem-v17-light-sword.md), giữ cọ tay. Đã xem [Hades](https://cdn.gracza.pl/galeria/Html/Poradniki/2071/363532203.jpg) về sợi tách quanh vòng xoay, [Dead Cells](https://clan.fastly.steamstatic.com/images/27850661/df3e5be4bd3be30beafe7a19f4501cfae6888820.png) về đầu nhọn và khoảng trống giữa hai mép, [Elden Ring](https://files.mmopixel.com/cdn-cgi/image/format%3Dauto/2/7fa319089aa84c3e8c95403f7692a459.png) về đuôi mực tưa dần.
+Làn B, cấu hình phiếu `gpt-6.3-astra` high. Giữ nguyên `src/scripture/swordsman/vfx/sweep.js` đã đạt kiểm. [Bảng pha](THIET_KE_DEN_LINH_HOA.md) và [Light Sword](../../../../docs/work/tasks/hoi-kiem-v17-light-sword.md) là căn cứ cho nét cọ, lõi sáng ngắn và đuôi xói.
+
+Chạy `node scripts/scripture/swordsman/vfx/check.mjs`. Bảy thế khớp mũi kiếm, sai số tại chạm 0. Thử 200 đường mỗi loại, tám loại ở 30, 60, 240 Hz. Sai số lớn nhất 0,00002 đơn vị, góc gãy lớn nhất 10,99°. Ở 130 WPM khi mọi phím đều kết từ, tối đa năm lượt đợi kể cả khựng 35 ms. Lửa về đủ.
+
+Đây là kiểm tra hình học và thời gian của vệt. Chưa chấm kín bản ghép rừng trong game.
