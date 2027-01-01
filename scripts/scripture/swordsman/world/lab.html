@@ -43,7 +43,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
   const images={sheet0,sheet1}
   const artStatus=world.absent.length?world.absent.length+" missing sheets · ":""
   let art=sheet0
-  const labels={auto:"Forest mix",lantern:"Lantern",grass:"Grass",fern:"Fern",bush:"Bush",branch:"Dry branch",vine:"Hanging moss",mushroom:"Mushroom",crow:"Crow",spirit:"Wood spirit"}
+  const labels={auto:"Forest mix",lantern:"Lantern",grass:"Grass",fern:"Fern",bush:"Bush",branch:"Dry branch",vine:"Hanging moss",mushroom:"Mushroom",crow:"Crow",moth:"Moth",saplingProp:"Young pine",spirit:"Wood spirit"}
   for(let seed=19;seed<24;seed++) $("scene").add(new Option("Seed "+seed,seed))
   for(const [id,label] of Object.entries(labels)){
     const missing=id!=="auto" && id!=="lantern" && !map.cells[id]

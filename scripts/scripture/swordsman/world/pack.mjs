@@ -130,8 +130,9 @@ function lift({pixels}){
   const top=1-Math.exp(-1.5)
   for(let i=0;i<pixels.length;i+=4){
     const grey=pixels[i]*.3+pixels[i+1]*.59+pixels[i+2]*.11
+    const warm=pixels[i]>pixels[i+2]+45 // than hồng giữ nguyên màu
     for(let c=0;c<3;c++){
-      const v=pixels[i+c]*.55+grey*[.94,1,1.1][c]*.45
+      const v=warm?pixels[i+c]:pixels[i+c]*.55+grey*[.94,1,1.1][c]*.45
       pixels[i+c]=Math.min(255,Math.round(255*(1-Math.exp(-1.5*v/255))/top))
     }
   }

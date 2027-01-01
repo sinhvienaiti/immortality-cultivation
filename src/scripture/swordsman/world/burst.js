@@ -7,6 +7,8 @@ export const materials={
   vine:     {images:"fiber:8",                  aim:.12,drag:4,  g:415, spin:3, wind:.16},
   mushroom: {images:"spore:21",                 aim:.22,drag:3,  g:93,  spin:2, wind:.39},
   crow:     {images:"feather:11 smoke:4",       aim:.38,drag:2.7,g:405, spin:5, wind:.42},
+  moth:     {images:"spore:18 smoke:2",        aim:.34,drag:2.9,g:190, spin:3, wind:.41},
+  saplingProp:{images:"chip:10 needle:9 sawdust:10",aim:1.1,drag:1.5,g:1180,spin:11,wind:.14},
   spirit:   {images:"bark:12 smoke:6",          aim:1.1,drag:1,  g:1050,spin:10,wind:.18}
 }
 const sizes={leaf:24,seed:6,twig:22,berry:10,chip:17,sawdust:5,grassBlade:31,needle:18,

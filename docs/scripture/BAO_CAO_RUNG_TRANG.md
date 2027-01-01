@@ -12,4 +12,5 @@ Codex hết hạn mức, điều phối tự làm phần còn lại của [PHIEU
 
 **Đã kiểm:** 185 kiểm Vitest, kiểu sạch, 21/21 mục trong Chrome, chữ lệch 0 px.
 **Chưa đạt:** với 22 mảnh đang có, hai màn hình giống nhau nhất 46 % (đích 35 %). Với đủ danh mục 64 mảnh, tính trước là 25 %; cần 10 tờ tranh còn thiếu.
-**Chưa có:** vật cản thật (đang dùng đèn), dáng đi `di` và ba tờ chạy chém `ccb`, `ccc`, `ccd`. Một khung 58 ms khi tranh rừng vừa nạp xong.
+**Vật cản thật (tranh Gemini):** `vat-1` và `vat-2` đã ghép. Nhận tờ mới bằng `node scripts/scripture/swordsman/world/them-tranh.mjs <ảnh.png> <ô>`, rồi chạy `world/build.mjs --public`.
+**Chưa có:** mảnh vụn bay ra khi chém (tờ `manh-vo`), 7 tờ cây và cảnh riêng, dáng đi `di` và ba tờ chạy chém `ccb`, `ccc`, `ccd`. Trên điện thoại bình exp nằm ngoài khung.

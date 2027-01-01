@@ -2,8 +2,11 @@ import { defaultTarget } from "../vfx/target.js"
 
 // Tên đòn bên Frames độc lập với tên tranh.
 const lowKinds=["grass","bush","fern","mushroom"]
-const highKinds=["branch","vine","crow"]
-const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:118,spirit:150,root:150}
+const highKinds=["crow","branch","moth","vine","saplingProp"]
+const bigKinds=["spirit","saplingProp","branch"]
+// Mắt quạ ở hai khung vỗ cánh, tính từ tâm tranh, để thân không nhảy.
+const eyes=[[-.325,-.075],[-.331,.41]]
+const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:128,moth:112,saplingProp:96,spirit:150,root:150}
 // Chỗ buộc dây trên từng cành, tính từ góc trên bên trái của tranh.
 const knots={vine:[.64,.13],vine2:[.3,.04]}
 const limitRate=v=>Math.max(.75,Math.min(1.25,v))
@@ -41,16 +44,19 @@ export class Props {
   make(kind,lane,big,x,y,distance){
     const lamp=kind==="lantern", spec=lamp && (big?this.target?.large:this.target?.small)
     const id=spec?spec.cell:kind
-    let r=(!spec && this.serial%2 && this.cells[id+"2"]) || this.cells[id]
+    let r=(!spec && kind!=="crow" && this.serial%2 && this.cells[id+"2"]) || this.cells[id]
     if(!r) return
-    const w=(spec?spec.width:(propWidths[kind]||90)*(big?1.52:1))*
+    // Hai mộc tinh cao thấp khác nhau, lấy chiều cao làm chuẩn.
+    const shape=kind==="spirit"?Math.min(1,1.06*r.w/r.h):1
+    const w=shape*(spec?spec.width:(propWidths[kind]||90)*(big?1.52:1))*
       (big?1+.032*Math.min(9,this.length-1):1)
-    const h=w*r.h/r.w, knot=this.cells.rope && knots[r===this.cells[kind+"2"]?kind+"2":kind]
+    const h=w*r.h/r.w, wings=kind==="crow" && this.cells.crow2, knot=this.cells.rope && knots[r===this.cells[kind+"2"]?kind+"2":kind]
     // Cành vẽ rủ xuống được lật lại, mọc từ đất như cây con.
     const rooted=kind==="branch"
     if(rooted) r={...r,y:r.y+r.h-1,h:2-r.h}
     const p={kind,lane,big,r,w,h,spec,start:x,origin:distance,rate:1,goal:1,ramp:1,
-      y:lamp?Math.max(y,h/2+2):lane==="high" && !rooted?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed,knot}
+      y:lamp?Math.max(y,h/2+2):lane==="high" && !rooted && kind!=="saplingProp" && kind!=="spirit"?Math.max(y,162):h/2,phase:this.serial++*2.4+this.seed,knot,
+      wings:wings && [{r,w,h},{r:wings,w:w*wings.w/r.w,h:w*wings.h/r.w}]}
     this.items.push(p)
     return p
   }
@@ -65,7 +71,7 @@ export class Props {
       this.current=p=undefined // Vật cũ đi tiếp, không đổi hình tại chỗ.
     }
     if(!p){
-      const choices=big?["spirit","branch"]:lane==="high"?highKinds:lowKinds
+      const choices=big?bigKinds:lane==="high"?highKinds:lowKinds
       const start=(Math.imul(this.seed+this.serial,2654435761)>>>0)%choices.length
       let kind=plan.material || (propWidths[plan.kind] || plan.kind==="lantern"?plan.kind:null)
       if(!kind){
@@ -109,6 +115,16 @@ export class Props {
     p.cx=p.spec?p.x:p.x-Math.sin(p.rot)*p.h/2
     p.cy=p.spec?p.y:p.y+(Math.cos(p.rot)-1)*p.h/2
     if(p.kind==="crow" && !p.locked) p.cy+=Math.max(0,(p===this.current?0:170)-p.x)*.57
+    if(p.wings && !p.locked){
+      const n=Math.floor(time/115+p.phase)&1, [a,b]=p.wings, side=n?1:-1
+      Object.assign(p,p.wings[n])
+      p.cx+=side*(eyes[0][0]*a.w-eyes[1][0]*b.w)/2
+      p.cy+=side*(eyes[0][1]*a.h-eyes[1][1]*b.h)/2
+    }
+    if(p.kind==="moth" && !p.locked){
+      p.cy+=9*Math.sin(time*.011+p.phase)
+      p.rot=.11*Math.sin(time*.017+p.phase)
+    }
     return p
   }
   take(p,distance,time){
