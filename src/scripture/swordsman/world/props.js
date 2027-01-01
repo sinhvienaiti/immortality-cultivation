@@ -3,7 +3,7 @@ import { defaultTarget } from "../vfx/target.js"
 // Tên đòn bên Frames độc lập với tên tranh.
 const lowKinds=["grass","bush","fern","mushroom"]
 const highKinds=["branch","vine","crow"]
-const propWidths={grass:88,bush:120,branch:130,fern:112,vine:65,mushroom:66,crow:96,spirit:138,root:109}
+const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:118,spirit:150,root:150}
 const limitRate=v=>Math.max(.75,Math.min(1.25,v))
 
 // Tích phân smoothstep theo quãng đường, không tăng vận tốc theo từng khung.

@@ -11,6 +11,8 @@ const objectSheets=[
     "bark bark2 bark3 feather feather2 feather3","needle needle2 berry berry2 fiber fiber2"]
 ]
 
+export const sheetRows=slot=>[...forestSheets,...objectSheets].find(s=>s[0]===slot)?.slice(1)
+
 // Đo màu phông ở hai biên rồi khôi phục RGB trước khi nhân alpha.
 export function splitSheet({w,h,n,pixels},rows){
   const edge=[]
@@ -38,10 +40,11 @@ export function splitSheet({w,h,n,pixels},rows){
   for(let p=0;p<w*h;p++){
     if(labels[p] || !rgba[p*4+3]) continue
     const id=++count
-    let l=w,r=0,t=h,b=0,end=1
+    let l=w,r=0,t=h,b=0,end=1,ink=0
     labels[p]=id; queue[0]=p
     for(let j=0;j<end;j++){
       const pos=queue[j],x=pos%w,y=pos/w|0
+      ink+=rgba[pos*4+3]
       l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)
       for(let v=Math.max(0,y-1);v<=Math.min(h-1,y+1);v++)
         for(let u=Math.max(0,x-1);u<=Math.min(w-1,x+1);u++){
@@ -49,7 +52,8 @@ export function splitSheet({w,h,n,pixels},rows){
           if(!labels[k] && rgba[k*4+3]){labels[k]=id;queue[end++]=k}
         }
     }
-    if(end>=Math.max(4,w*h*.000014)) blobs.push({id,l,r,t,b,area:end,x:(l+r)/2,y:(t+b)/2})
+    // Dấu mờ của máy vẽ ở góc ảnh không phải là tranh.
+    if(ink/end>110 && end>=Math.max(4,w*h*.000014)) blobs.push({id,l,r,t,b,area:end,x:(l+r)/2,y:(t+b)/2})
   }
   // Quả hoặc lá rời đi cùng vật gần nhất.
   const names=rows.map(row=>row.split(" ").map(x=>x.split("/")[0]))
@@ -121,6 +125,18 @@ function mistTile(base,r){
   return {name:"mist",w,h,pixels,foot:1}
 }
 
+// Vật để chém sáng hơn rừng một bậc và bớt ngả xanh, nét mực vẫn tối.
+function lift({pixels}){
+  const top=1-Math.exp(-1.5)
+  for(let i=0;i<pixels.length;i+=4){
+    const grey=pixels[i]*.3+pixels[i+1]*.59+pixels[i+2]*.11
+    for(let c=0;c<3;c++){
+      const v=pixels[i+c]*.55+grey*[.94,1,1.1][c]*.45
+      pixels[i+c]=Math.min(255,Math.round(255*(1-Math.exp(-1.5*v/255))/top))
+    }
+  }
+}
+
 export function packWorld(dir,map){
   const base=read(new URL("vfx.png",dest))
   const props=[], scenery=[], absent=[]
@@ -130,6 +146,7 @@ export function packWorld(dir,map){
     try{
       const parts=splitSheet(read(url),rows)
       const target=file.startsWith("vat-")?props:scenery
+      if(target===props) parts.forEach(lift)
       target.push(...parts)
       console.log(file,parts.map(p=>p.name+" "+p.w+"×"+p.h+" @"+p.foot.toFixed(2)).join(", "))
     }catch(e){throw Error(file+": "+e.message)}
