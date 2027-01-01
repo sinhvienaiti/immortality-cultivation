@@ -16,6 +16,6 @@ Mã viết đêm 01 và 02/01 chưa được mắt thứ hai soát. Tìm lỗi k
 1. `engine.ts`: `strict`, `erase`, `minWpm`, `minAccuracy` đi cùng `stop`, `fix`, `difficulty`, vai `flee`, quái, bẫy, bầu hồ lô. Trang `time` có bị trừ giờ xuống dưới 0 không; trang bị dừng có lỡ được tính thắng không; hai lần chạy cùng chuỗi phím có ra cùng kết quả không.
 2. `store.ts`: bản lưu cũ hoặc hỏng, `takeOptions` nhận chữ lạ, `playedOnce` qua nửa đêm.
 3. `page.ts`: đổi thiết lập giữa trang, "Same page again" sau trang đặc biệt, trang tiếng Việt, trang Review; gõ trong lúc màn bắt kịp đang diễn; bộ gõ tiếng Việt đang ghép chữ thì nhấn Tab hoặc Esc.
-4. `companion.ts` và `swordsman/index.ts`: đổi màn lúc đang tải, mất WebGL, rời tab, hai lần đổi màn liền nhau; có rò texture hay vòng lặp vẽ không.
+4. `companion.ts` và `swordsman/index.ts`: đổi màn lúc đang tải, mất WebGL, rời tab, hai lần đổi màn liền nhau; có rò texture hay vòng lặp vẽ không. Mới thêm đêm nay: `place`, `pages`, `placeNow()`, `companion.at()`, `companion.warm()`; màn chỉ được đổi giữa hai trang, không bao giờ giữa lượt.
 
 Mỗi lỗi sửa kèm một bài kiểm tra hỏng trước khi sửa. Không đổi luật chơi, không đổi chữ trên màn trừ khi sai. Không thấy lỗi ở mục nào thì ghi "không thấy", đừng bịa.
