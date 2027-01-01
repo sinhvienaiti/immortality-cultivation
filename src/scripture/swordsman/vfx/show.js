@@ -85,11 +85,45 @@ export class Show {
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
   }
-  chasing(on,foe,trap=null,metres){
+  chasing(on,foe,trap=null,metres,flee=false){
+    if(flee!==this.chase.flee){
+      this.chase.flee=flee
+      this.chase.trip=-Infinity
+      // Hồ lô là của kiếm khách.
+      this.mask=flee?this.mask&~128:this.mask|128
+    }
+    if(flee) this.running=true
     if(!foe) this.lethal=false
     this.props.guide(on,foe)
     this.chase.metres=on?metres:undefined
     this.props.lurk(on?trap:null)
+  }
+  // Kẻ cướp do người chơi điều khiển bị vấp.
+  stumble(){
+    this.chase.trip=this.now
+    this.burst.ground("slide",this.now,20,this.distance)
+  }
+  /** Kiếm khách đuổi sau còn cách bao xa. */
+  behind(lag){ this.chase.lag=lag }
+  // Cảnh kết bắt đầu sau `ms`, khi kiếm khách đã lao tới nơi.
+  finale(ms,hero,tall){
+    this.chase.end=ms===undefined?undefined:{at:this.now+ms,hero,tall}
+    this.cheered=this.now+(ms??0)
+    // Cú lao cuối xé tung mọi thứ giữa hai người, không gì che cảnh thắng.
+    if(ms!==undefined) for(const p of this.props.clear(this.distance+hero-190,this.distance+hero+950))
+      this.burst.hit(p.kind,p.at-this.distance,p.h*.5,1.1,120,this.now,this.distance)
+    if(ms!==undefined) this.mask&=~128
+    else if(!this.chase.flee) this.mask|=128
+  }
+  // Lúc giành được: bụi và lá tung lên, rồi lá bay suốt trận cười.
+  cheer(){
+    const e=this.chase.end
+    if(!e || this.now<this.cheered) return
+    if(this.cheered===e.at){
+      this.burst.ground("crack",this.now,e.hero+40,this.distance)
+      for(const kind of ["bush","grass"]) this.burst.hit(kind,e.hero+70,e.tall*.5,1.2,0,this.now,this.distance)
+    }else this.burst.brush("bush",e.hero-60+((this.cheered*.7)%200),e.tall*.9,90,this.now,this.distance)
+    this.cheered+=260
   }
   // Bẫy sập sau 150 ms, đúng lúc người lao vào nó.
   trap(phase,hidden){
@@ -309,6 +343,7 @@ export class Show {
       this.aside=mix(this.aside??0,+calm,1-Math.exp(-ms/150))
       this.props.travel(end,this.material)
       this.chase.step(ms,this.speed,this.now)
+      this.cheer()
     }else this.place()
     this.distance=end
   }

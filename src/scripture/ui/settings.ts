@@ -1,7 +1,7 @@
 /** The choice panel (Esc): what to type, how it looks, what is worn. A native dialog keeps the keyboard inside. */
 import { lookOf, type LookKind } from "../data/treasures";
 import { loadCatalog, loadLessons, PASSAGE_LEVELS, WORD_LEVELS, type Catalog, type Lesson, type Shelf, type ShelfKind } from "../data/load";
-import { CUSTOM, SIZES } from "../rules";
+import { CUSTOM, FLEE, SIZES } from "../rules";
 import { toWords } from "../sim/texts";
 import { toVietnameseWords } from "../sim/vietnamese";
 import { TYPING_FX_INTENSITIES, TYPING_FX_INTENSITY_NAMES, TYPING_FX_STYLE_NAMES, TYPING_FX_STYLES } from "../../kit/feedback/typing-fx/settings";
@@ -65,18 +65,18 @@ function shelf(label: string, items: readonly Shelf[], value: string, pick: (id:
   select.addEventListener("change", () => pick(select.value));
   return el("label", "sa-level", el("span", "", label), select);
 }
-function level(label: string, max: number, value: number, pick: (value: number) => void): HTMLLabelElement {
+function level(label: string, max: number, value: number, pick: (value: number) => void, min = 1): HTMLLabelElement {
   const input = el("input");
   input.type = "number";
-  input.min = "1";
+  input.min = String(min);
   input.max = String(max);
   input.value = String(value);
   input.addEventListener("change", () => {
-    const next = Math.min(max, Math.max(1, Math.round(Number(input.value) || 1)));
+    const next = Math.min(max, Math.max(min, Math.round(Number(input.value) || min)));
     input.value = String(next);
     pick(next);
   });
-  return el("label", "sa-level", el("span", "", label), input, el("span", "sa-quiet", "1–" + max));
+  return el("label", "sa-level", el("span", "", label), input, el("span", "sa-quiet", min + "–" + max));
 }
 
 /** The player's own text: pasting is welcome here, and only here. */
@@ -258,8 +258,12 @@ export class SettingsPanel {
           ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
           ["Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)],
         ]),
-        options.swordsman ? toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]) : null,
-        options.swordsman && options.chase ? hint("A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
+        options.swordsman ? choice("You run as", [["swordsman", "The swordsman"], ["bandit", "The bandit"]] as const, options.role, (role) => set({ role }, true)) : null,
+        options.swordsman && options.role === "bandit" ? choice("The swordsman runs at", [[0, "My usual speed"], [1, "A speed I set"]] as const, options.hunter === 0 ? 0 : 1, (own) => set({ hunter: own === 0 ? 0 : 40 }, true)) : null,
+        options.swordsman && options.role === "bandit" && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
+        options.swordsman && options.role === "bandit" ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : null,
+        options.swordsman && options.role === "swordsman" ? toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]) : null,
+        options.swordsman && options.role === "swordsman" && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. " + "A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
         options.swordsman && options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
         choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual speed"], ["best", "My best"]] as const, options.pace, (pace) => set({ pace }, true)),

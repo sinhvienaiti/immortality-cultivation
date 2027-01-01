@@ -222,6 +222,14 @@ export class Props {
     for(const p of hit) p.taken=true
     return hit
   }
+  clear(from,to){
+    const inside=p=>!p.taken && p.at>from && p.at<to
+    const out=[...this.items,...(this.foe?[this.foe]:[])].filter(inside)
+    this.items=this.items.filter(p=>!inside(p))
+    this.traps=this.traps.filter(p=>!(p.at>from && p.at<to))
+    if(this.foe && inside(this.foe)) this.foe=undefined
+    return out
+  }
   // Giữ nguyên thứ tự trên đường: con sau chờ sau vật phía trước.
   move(distance,ms){
     this.distance=distance

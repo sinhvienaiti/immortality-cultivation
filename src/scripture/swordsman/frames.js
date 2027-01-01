@@ -1,4 +1,4 @@
-import { gait, near, boosted } from "./pace.js";
+import { gait, near, boosted, press, speedAt } from "./pace.js";
 import { Motion } from "./motion.js";
 
 const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -47,6 +47,11 @@ function strike(m,big) {
   return {move,lane:stroke.lane,kind:stroke.kind,beat,last,release:contact,contact:arrival,path,hit:target(stroke,hit),angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
 }
 
+// Metres between the two, as ground on the screen: wide near him, so the last steps look close.
+const ground=m=>150+45*Math.min(8,m)+18*Math.max(0,m-8);
+/** The camera: where the player's figure stands, as a share of the width. */
+const front=.36, ahead=.62;
+
 export class Frames {
   constructor(atlas,seed) {
     this.m=new Motion(atlas,seed);
@@ -55,6 +60,8 @@ export class Frames {
     this.slip=0;       // ground covered besides his own steps
     this.shove=null;   // {from,to,start,ms}: thrown along the road
     this.trail=[];
+    this.anchor=front;
+    this.hunter=undefined; // WPM of the swordsman behind, when the player is the bandit
     this.seated=false;
     this.hold=0;
     this.always=false; // labs: strike on every key, whatever stands on the road
@@ -88,6 +95,8 @@ export class Frames {
     this.shove=this.next=this.hop=null;
     this.trail=[];
     this.hurt=-Infinity;
+    this.ending=this.lag=undefined;
+    this.send("finale");
     this.chase(false,null,null);
     this.haste(false);
     this.link();
@@ -95,6 +104,7 @@ export class Frames {
   aim() {
     if(!this.show) return;
     const m=this.m, s=m.peek(), c=m.atlas.cells[s.hit];
+    if(this.hunter!==undefined) return;
     const {point}=m.predict(s);
     this.send("aim",target(s,{grip:point(c.grip),tip:point(c.tip)}),m.left===1,m.left,
       {kind:s.kind,lane:s.lane,eta:m.pace.eta});
@@ -111,9 +121,33 @@ export class Frames {
     this.send("energy",fill,flow);
   }
   // The page's rules decide when a foe comes and falls. The show only plays it.
-  chase(on,foe,trap=null,metres) {
-    this.chaseState=[on,foe,trap,metres];
-    this.send("chasing",on,foe,trap,metres);
+  chase(on,foe,trap=null,metres,hunter) {
+    const flee=hunter!==undefined;
+    this.chaseState=[on,foe,trap,metres,flee];
+    if(flee!==(this.hunter!==undefined)) { this.anchor=flee ? ahead : front; this.lag=undefined; this.stepped=0; }
+    this.hunter=hunter;
+    this.send("chasing",on,foe,trap,metres,flee);
+  }
+  // The page is won or lost: a last dash, then the lady is in his arms.
+  finale(won) {
+    const m=this.m, c=m.atlas.cells[m.guard], tall=(c.foot[1]-4)*.54*(c.scale ?? 1), dash=430;
+    const from=this.hunter===undefined ? this.show?.chase?.gap ?? 430 : this.lag ?? 150;
+    this.ending={won,start:m.clock,dash,from};
+    this.trail=[];
+    this.hop=this.next=null;
+    m.pace={...m.pace,fallen:false,target:0,remaining:260,free:undefined,keys:[]};
+    if(this.hunter===undefined) this.shove={by:Math.max(0,from-120),start:m.clock,ms:dash,done:0};
+    this.send("finale",dash,this.hunter===undefined ? 0 : -120,tall);
+  }
+  /** The swordsman behind the player, drawn by his own steps. */
+  follow(ms,moved) {
+    const goal=ground(this.chaseState[3] ?? 0), before=this.lag ?? goal, s=ms/1000;
+    const end=this.ending && Math.min(1,(this.m.clock-this.ending.start)/this.ending.dash);
+    this.lag=end===undefined ? goal+(before-goal)*Math.exp(-5*s) : this.ending.from+(120-this.ending.from)*end;
+    const real=ms>0 ? (moved+before-this.lag)/s : 0;
+    this.running=real>30;
+    this.stepped=(this.stepped ?? 0)+(this.running ? Math.max(real,Math.min(330,speedAt(this.hunter)))*s : 0);
+    this.send("behind",this.lag);
   }
   // Jumped: he hops when it is under his feet. Sprung: he stumbles into it and
   // is flung back down the road, blinking until he can be hit again.
@@ -170,6 +204,9 @@ export class Frames {
   }
   figure() {
     const m=this.m;
+    const run=at=>m.complete.has("chay") ? "chay"+(1+Math.floor(at/55)%6) : m.guard;
+    if(this.hunter!==undefined) return this.running ? run(this.stepped) : m.guard;
+    if(this.ending) return run(m.pace.distance+this.slip);
     return this.lift && m.complete.has("chay") && !m.leaping && m.mode!=="dizzy" ? "chay"+(m.supportRight ? 3 : 6) : m.pose();
   }
   foe(phase) { this.send(phase==="bite" ? "bite" : "slay"); }
@@ -185,6 +222,8 @@ export class Frames {
   }
   key(big) {
     this.wake();
+    if(this.ending) return;
+    if(this.hunter!==undefined) { this.m.pace=press(this.m.pace); return; }
     const p=this.m.pace, met=this.always || near(p,p.fallen ? 90 : 0);
     if(!met && !p.fallen) {
       this.m.run();
@@ -203,6 +242,12 @@ export class Frames {
   }
   miss() {
     this.wake();
+    if(this.ending) return;
+    if(this.hunter!==undefined) {
+      if(!this.m.pace.fallen) this.send("stumble");
+      this.m.pace=press(this.m.pace,false);
+      return;
+    }
     this.fresh=false;
     const down=this.m.pace.fallen;
     this.m.miss();
@@ -219,11 +264,14 @@ export class Frames {
     this.fresh=false;
     this.hold=Math.max(0,this.hold-held);
     const start=m.pace.distance;
+    if(this.hunter!==undefined || this.ending) m.previous=m.clock;
     m.step(ms,held,freeze);
     this.send("run",m.pace.speed,gait(m.pace.speed));
     const shift=this.slide(ms);
     if(shift) m.pace={...m.pace,shift:(m.pace.shift ?? 0)+shift};
-    this.ghosts();
+    if(this.hunter!==undefined) this.follow(ms,m.pace.distance-start+shift);
+    else this.ghosts();
+    if(this.ending) this.anchor+=((this.hunter===undefined ? .44 : .56)-this.anchor)*(1-Math.exp(-ms/400));
     this.send("travel",m.pace.distance-start+shift);
     this.send("step",ms-held);
     if(this.show && m.mode==="fight" && m.age>=this.arrival && !this.stopped) {
@@ -238,6 +286,9 @@ export class Frames {
   }
 
   draw(night=false,still=false) {
+    // He has the lady in his arms: the show draws them together.
+    if(!still && this.ending && this.m.clock>=this.ending.start+this.ending.dash) return [];
+    const away=!still && this.hunter!==undefined ? -(this.lag ?? 0) : 0;
     const m=this.m, id=still ? m.guard : this.figure(), high=still ? 0 : this.lift;
     const pose=still ? new Motion(m.atlas).transform(id) : m.transform(id);
     const batches=[];
@@ -269,8 +320,8 @@ export class Frames {
     }
     // Hurt by a trap: three soft blinks a second.
     const since=m.clock-(this.hurt ?? -Infinity), seen=!still && since>=0 && since<1000 ? .62+.38*Math.cos(since*Math.PI/166) : 1;
-    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62*seen,1,x,y+high);
-    quad(pose,seen,night?-1.13:0,0,high);
+    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) quad(pose,.62*seen,1,x+away,y+high);
+    quad(pose,seen,night?-1.13:0,away,high);
     if(!still && m.mode==="dizzy" && !m.complete.has("nga") && m.atlas.cells.paper && m.age<320) {
       const paper=m.atlas.cells.paper;
       const u=m.age/115, d=Math.max(0,u-1);

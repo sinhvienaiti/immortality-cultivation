@@ -53,9 +53,17 @@ export const GOURD = { keys: 90, foe: 10, lengthMs: 10_000 } as const;
 export const TRAP = { seen: { first: 9, every: [12, 18] }, hidden: { first: 17, every: [25, 30] }, notice: 4, minLetters: 3, search: 5, apart: 3, pour: 6, backM: 12, safeMs: 1_000 } as const;
 /**
  * The road to the kidnapper, in metres. He runs at `speed` of the player's usual pace, or of this page's when there is none yet;
- * every new right key is `key` metres, `swift` times as much on a drink. Caught up with, he bolts for `boltMs`.
+ * every new right key is `key` metres, `swift` times as much on a drink. He starts `perSecond` metres ahead for each second
+ * the page should last, so a page about a tenth faster than usual catches him near its end. Catching him wins the page:
+ * the ink is paid as if it had been written to the end (`fillMax` at most), times `winX`.
  */
-export const CHASE = { startM: 30, nearM: 5, farM: 120, key: 0.6, speed: 0.94, floorWpm: 15, swift: 1.5, biteM: 4, boltMs: 2_600, boltMps: 8 } as const;
+export const CHASE = { perSecond: 0.5, startM: [14, 60], nearM: 5, farM: 120, firstWpm: 40, firstSpeed: 0.75, winX: 1.2, fillMax: 1.5, key: 0.6, speed: 0.94, floorWpm: 15, swift: 1.5, biteM: 4 } as const;
+/**
+ * The other side of the chase: the player is the bandit, the swordsman runs behind at a set average speed, now a little
+ * faster, now slower (`sway` of it over `swayMs`), after a start of `graceMs`. A wrong key trips the bandit: `tripM` lost.
+ * Getting away from a swordsman no slower than `fair` of the usual speed pays `freeX`.
+ */
+export const FLEE = { startM: 15, farM: 80, key: 0.6, sway: 0.15, swayMs: 9_000, graceMs: 1_500, tripM: 1.5, dangerM: 6, fair: 0.9, freeX: 1.2, wpm: [10, 200] } as const;
 export const SURGE = { minMs: 25_000, maxMs: 40_000, lengthMs: 8_000, chain: 15, x: 2 } as const;
 
 /**

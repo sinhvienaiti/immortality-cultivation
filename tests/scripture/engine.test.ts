@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine, type EngineConfig, type EngineEvent, type EngineInput } from "../../src/scripture/sim/engine";
-import { CHASE, GOLDEN, GOURD, MAX_EXTRA, SURGE, TRAP } from "../../src/scripture/rules";
+import { CHASE, FLEE, GOLDEN, GOURD, MAX_EXTRA, SURGE, TRAP } from "../../src/scripture/rules";
 import { config as runConfig } from "../../scripts/scripture/measure";
 import { typeRun } from "../../scripts/scripture/typist";
 
@@ -279,7 +279,7 @@ describe("scripture engine: the chase", () => {
   });
 
   it("fills the gourd once per letter, drinks only when full, and wears off after ten seconds", () => {
-    const engine = chase();
+    const engine = chase({ usual: 200 });
     const hand = hands(engine);
     hand.type("st");
     const half = engine.charge;
@@ -316,7 +316,8 @@ describe("scripture engine: traps and the road", () => {
   };
 
   it("keeps traps apart from foes and from each other, both sorts far between", () => {
-    const engine = chase();
+    // Slower than his usual, so the bandit is never caught and the page runs out.
+    const engine = chase({ usual: 200 });
     const hand = hands(engine);
     for (let i = 0; i < 119; i += 1) {
       hand.type("stone ");
@@ -355,18 +356,93 @@ describe("scripture engine: traps and the road", () => {
     expect(traps(hand.events).some((event) => event.phase === "sprung")).toBe(false);
   });
 
-  it("brings the bandit nearer above the usual pace, lets him go below it, and he bolts when caught", () => {
+  it("brings the bandit nearer above the usual pace and lets him go below it", () => {
     const fast = chase();
-    const quick = hands(fast);
-    quick.type(long.slice(0, 120), 130);
+    const start = fast.gapM;
+    hands(fast).type(long.slice(0, 120), 130);
     const slow = chase();
     hands(slow).type(long.slice(0, 120), 400);
-    expect(fast.gapM).toBeLessThan(CHASE.startM);
-    expect(slow.gapM).toBeGreaterThan(CHASE.startM);
-    let least = fast.gapM;
-    let after = 0;
-    for (let i = 0; i < 60; i += 1) { quick.type(fast.words[fast.index]!.target.slice(fast.words[fast.index]!.typed.length) + " ", 110); least = Math.min(least, fast.gapM); if (least < CHASE.nearM + 1) after = Math.max(after, fast.gapM); }
-    expect(least).toBeLessThan(CHASE.nearM + 1);
-    expect(after).toBeGreaterThan(CHASE.nearM + 8);
+    expect(fast.gapM).toBeLessThan(start);
+    expect(slow.gapM).toBeGreaterThan(start);
+  });
+
+  it("wins the page when the bandit is caught, paid as a whole one and a little more", () => {
+    const engine = chase();
+    const hand = hands(engine);
+    hand.type(long, 110);
+    const run = summaryOf(hand.events);
+    expect(run.outcome).toBe("won");
+    expect(run.words).toBeLessThan(120);
+    expect(run.outcomeX).toBeGreaterThan(CHASE.winX);
+    expect(run.outcomeX).toBeLessThanOrEqual(CHASE.winX * CHASE.fillMax);
+    const away = chase();
+    const slow = hands(away);
+    slow.type(long, 210);
+    expect(summaryOf(slow.events)).toMatchObject({ outcome: "away", outcomeX: 1, words: 120 });
+  });
+
+  it("starts a short page close to him and a long one further away", () => {
+    const at = (size: number) => chase({ mode: "time", size }).gapM;
+    expect(at(15)).toBe(CHASE.startM[0]);
+    expect(at(60)).toBe(30);
+    expect(at(300)).toBe(CHASE.startM[1]);
+  });
+});
+
+describe("scripture engine: the player is the bandit", () => {
+  const long = Array.from({ length: 120 }, () => "stone").join(" ");
+  const flee = (wpm: number, over: Partial<EngineConfig> = {}) => make(long, { flee: wpm, usual: 60, ...over });
+
+  it("has no foes, no traps and no gourd; who types faster than the swordsman gets away", () => {
+    const engine = flee(60);
+    const hand = hands(engine);
+    hand.type(long, 170);
+    expect(hand.events.some((event) => event.type === "foe" || event.type === "trap" || event.type === "drink")).toBe(false);
+    expect(engine.charge).toBe(0);
+    expect(engine.gapM).toBeGreaterThan(FLEE.startM);
+    expect(summaryOf(hand.events)).toMatchObject({ outcome: "free", outcomeX: FLEE.freeX, words: 120 });
+    const easy = flee(20);
+    const calm = hands(easy);
+    calm.type(long, 200);
+    expect(summaryOf(calm.events)).toMatchObject({ outcome: "free", outcomeX: 1 });
+  });
+
+  it("is caught when slower, at the same moment however often the page ticks", () => {
+    const end = (tick: number) => {
+      const engine = flee(80);
+      const hand = hands(engine);
+      for (const c of long) {
+        for (let at = hand.t + tick; at < hand.t + 200 && !engine.ended; at += tick) engine.input({ k: "tick", t: at }).forEach((event) => hand.events.push(event));
+        if (engine.ended) break;
+        hand.type(c, 200);
+      }
+      return summaryOf(hand.events);
+    };
+    const runs = [7, 16, 90].map(end);
+    expect(runs[0]).toMatchObject({ outcome: "caught", outcomeX: 1 });
+    expect(runs[1]).toEqual(runs[0]);
+    expect(runs[2]).toEqual(runs[0]);
+  });
+
+  it("is caught when he stops, and waits while the page is out of sight", () => {
+    const engine = flee(60);
+    const hand = hands(engine);
+    hand.type("sto");
+    hand.send({ k: "blur", t: hand.t + 10 });
+    hand.send({ k: "tick", t: hand.t + 60_000 });
+    expect(engine.ended).toBe(false);
+    hand.type("n");
+    hand.send({ k: "tick", t: hand.t + 30_000 });
+    expect(summaryOf(hand.events).outcome).toBe("caught");
+  });
+
+  it("trips at every wrong key", () => {
+    const engine = flee(10);
+    const hand = hands(engine);
+    hand.type("sto");
+    const before = engine.gapM;
+    hand.type("x");
+    expect(before - engine.gapM).toBeGreaterThan(FLEE.tripM - 0.01);
+    expect(before - engine.gapM).toBeLessThan(FLEE.tripM + 0.2);
   });
 });

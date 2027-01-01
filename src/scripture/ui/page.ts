@@ -11,14 +11,14 @@ import { loadGlosses } from "../data/gloss";
 import { CHEST_LOOKS, lookOf, PAGES } from "../data/treasures";
 import { learningEvents, Learning } from "../learn";
 import type { ScriptureMode } from "../contract";
-import { CUSTOM, MORE, REVIEW, REST_REMINDER_MS, SPECIAL } from "../rules";
-import { Engine, type EngineEvent, type EngineInput, type RunSummary } from "../sim/engine";
-import { chestOptions, nextGoal } from "../sim/reward";
+import { CHASE, CUSTOM, FLEE, MORE, REVIEW, REST_REMINDER_MS, SPECIAL } from "../rules";
+import { Engine, type EngineEvent, type EngineInput, type Outcome, type RunSummary } from "../sim/engine";
+import { chestOptions, nextGoal, type ChestOption } from "../sim/reward";
 import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/review";
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
 import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type PlayMode, type RunNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
@@ -50,6 +50,13 @@ const SPECIALS: Record<SpecialKind, { readonly name: string; readonly about: str
 const BURST_MS = 20;
 /** Keys typed past the bell must not press anything on the results. */
 const RESULT_GUARD_MS = 700;
+/** The chase in one line over the numbers. */
+const chaseLine = (outcome: Outcome, metres: number): string => ({
+  won: "You caught the bandit and won the lady back.",
+  away: "The bandit got away, " + metres + " m ahead. Type a little faster than usual to catch him.",
+  caught: "The swordsman caught you and took the lady back.",
+  free: "You got away with " + metres + " m to spare.",
+})[outcome];
 /** Words made for a time run: more than 300 WPM can use. */
 const WORDS_PER_SECOND = 5;
 
@@ -85,6 +92,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const meter = new Meter(app);
   const veilText = el("p");
   const veil = el("div", "sa-veil", veilText);
+  const finaleTitle = el("strong");
+  const finaleText = el("span");
+  const finale = el("div", "sa-finale", finaleTitle, finaleText);
+  finale.hidden = true;
+  finale.setAttribute("role", "status");
+  /** The last scene is playing; the results wait behind it. */
+  let waiting: { show(): void; timer: ReturnType<typeof setTimeout> } | null = null;
   /** Takes the typing on Vietnamese pages: an input method writes only into a field. */
   const ime = el("input", "sa-ime");
   ime.setAttribute("aria-label", "Type the page here");
@@ -92,7 +106,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   ime.spellcheck = false;
   const caps = el("p", "sa-caps", "Caps Lock is on");
   caps.hidden = true;
-  const stage = el("div", "sa-stage", meter.aura, effects.canvas, meter.root, line.root, free.root, meaning.root, tiles.root, ime, caps, veil);
+  const stage = el("div", "sa-stage", meter.aura, effects.canvas, meter.root, line.root, free.root, meaning.root, tiles.root, ime, caps, veil, finale);
   stage.tabIndex = 0;
   stage.setAttribute("role", "group");
   const room = el("div", "sa-room");
@@ -222,7 +236,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const signature = () => {
     const { options } = save;
     const mode = playMode();
-    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, options.chase, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
+    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
   const vietnamese = () => plan?.vietnamese === true;
@@ -350,9 +364,13 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     rate = repeatAt(save, plan.textId, now);
     // An input method has already written the letter: it can be held at the word, not at the letter.
     const stop = hard !== null ? "letter" : plan.vietnamese && options.stop === "letter" ? "word" : options.stop;
-    const chase = options.chase && hard === null && mode !== "zen" && !options.blind && !options.keyboard && companion.lively(options.swordsman);
-    engine = new Engine({ seed, chase, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual: usualWpm(save, kind), more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
+    const usual = usualWpm(save, kind);
+    const road = hard === null && mode !== "zen" && !options.blind && !options.keyboard && companion.lively(options.swordsman);
+    const flee = road && options.role === "bandit" ? { flee: options.hunter || Math.round(Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], usual ?? CHASE.firstWpm))) } : {};
+    const chase = road && options.role === "swordsman" && options.chase;
+    engine = new Engine({ seed, chase, ...flee, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual, more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
       stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
+    curtain();
     view = "write";
     app.dataset.view = view;
     companion.reset();
@@ -441,34 +459,63 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     endedAt = performance.now();
     if (save.options.read === "page") reader.stop();
     const now = Date.now();
-    const { ms: _ms, inkRaw: _inkRaw, strict: _strict, seconds: _seconds, failed, ...rest } = summary;
+    const { ms: _ms, inkRaw: _inkRaw, strict: _strict, seconds: _seconds, failed, outcome, outcomeX: _outcomeX, ...rest } = summary;
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
     settleWords();
-    const told = recordRun(save, result, rate, page.kind, !failed);
-    if (page.kind === "everyday" && !failed) save.lessons[save.options.lesson] = nextPassage() + 1;
+    const told = recordRun(save, result, rate, page.kind, !failed && outcome !== "caught");
+    if (page.kind === "everyday" && !failed && outcome !== "caught") save.lessons[save.options.lesson] = nextPassage() + 1;
     if (side === null) special.since += 1;
     const options = chestOptions(result.chest, CHEST_LOOKS, save.owned, new RngStream(current.config.seed ^ 0x6d2b79f5));
     save.pending = options.length > 0 ? options : null;
     store();
     sitting.last = now;
+    try { host.onResult(result); } catch (error) { console.error("scripture: the host refused the result", error); }
+    const scene = outcome === "won" || outcome === "caught" ? companion.finale(outcome === "won") : 0;
+    const show = () => showEnd(summary, told, options);
+    if (scene === 0) return show();
+    // The lady first, the numbers after.
+    setText(finaleTitle, outcome === "won" ? "You caught him!" : "Caught!");
+    setText(finaleText, outcome === "won" ? "She is safe in your arms." : "The swordsman wins the lady back.");
+    finale.hidden = false;
+    app.dataset.finale = "on";
+    veil.hidden = true;
+    calm(false);
+    waiting = { show, timer: setTimeout(() => { curtain(); show(); }, scene) };
+  }
+
+  /** Puts the last scene away. */
+  function curtain(): void {
+    clearTimeout(waiting?.timer);
+    waiting = null;
+    finale.hidden = true;
+    delete app.dataset.finale;
+  }
+
+  function showEnd(summary: RunSummary, told: RunNews, options: readonly ChestOption[]): void {
+    const current = engine!;
+    const page = plan!;
+    const now = Date.now();
+    const { failed, outcome } = summary;
+    endedAt = performance.now();
     view = "end";
     app.dataset.view = view;
     syncCompanion();
-    chest = options.length > 0 ? new ChestView(result.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
+    chest = options.length > 0 ? new ChestView(summary.chest, options, (index) => { claim(index); results.focus({ preventScroll: true }); }) : null;
     const bonus = Math.round((moreAt(save, now) - 1) * 100);
     const slips = page.vietnamese ? [] : summary.missed.filter(reviewable);
-    const waiting = due().length;
+    const dueNow = due().length;
     const review = (n: number) => " · +" + Math.round(REVIEW.bonus * reviewShare(n) * 100) + "% ink";
     const ahead = specialNext() ? " (" + SPECIALS[special.next].name + ")" : "";
     const tired = !sitting.told && now - sitting.from >= REST_REMINDER_MS;
     if (tired) sitting.told = true;
     results.replaceChildren(resultsView(summary, told, {
       title: lookOf(save.worn.title)?.name ?? "",
+      chase: outcome === null ? null : chaseLine(outcome, Math.round(current.gapM)),
       ended: failed ? (save.options.difficulty === "master" ? "A Master page ends at the first wrong key." : "An Expert page ends at the first wrong word.") + " What you wrote before it still counts." : null,
       reward: el("div", "sa-reward", inkLine(summary, current.config.more, rate, current.config.bonus), ...told.pages.map(pageLine), chest?.root ?? el("p", "sa-note", noChest(summary))),
       actions: el("div", "sa-actions", button("sa-main", "One more page" + ahead + (bonus > 0 ? " · +" + bonus + "% ink" : ""), () => nextRun()),
         slips.length === 0 ? null : button("", "Retype " + slips.length + (slips.length === 1 ? " slip" : " slips") + review(slips.length), () => { side = { k: "retype", words: slips }; start(); }),
-        waiting <= slips.length ? null : button("", "Review " + waiting + (waiting === 1 ? " word" : " words") + review(waiting), () => { side = { k: "review" }; start(); }),
+        dueNow <= slips.length ? null : button("", "Review " + dueNow + (dueNow === 1 ? " word" : " words") + review(dueNow), () => { side = { k: "review" }; start(); }),
         button("", "Settings", () => openSettings()), button("", "History", openHistory), goal),
       meaningOf: (word) => meaning.glosses.entries.get(word)?.vi ?? null,
       rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
@@ -476,7 +523,6 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     paintGoal();
     results.scrollTop = 0;
     results.focus({ preventScroll: true });
-    try { host.onResult(result); } catch (error) { console.error("scripture: the host refused the result", error); }
   }
 
   /** Is the page after this one a special one? */
@@ -539,7 +585,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   // ── Input ─────────────────────────────────────────────────────────────────
 
   function feed(input: EngineInput, composing = false): void {
-    if (engine === null || view !== "write") return;
+    if (engine === null || view !== "write" || waiting !== null) return;
     const fresh = !engine.started;
     const events = engine.input(input);
     if (events.length > 0 || input.k !== "tick") {
@@ -628,6 +674,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     else if (!event.repeat) tapped = event.timeStamp;
     if (event.key === "Control" && !held) { held = true; explain(); }
     if (view === "end") return onResultKey(event);
+    if (waiting !== null && event.key !== "Tab") {
+      event.preventDefault();
+      // Fingers are still writing when the page is won: only Enter or Escape goes on.
+      if ((event.key === "Enter" || event.key === "Escape") && !event.repeat && event.timeStamp - endedAt > RESULT_GUARD_MS) { const { show } = waiting; curtain(); show(); }
+      return;
+    }
     if (vietnamese() && isComposingKey(event)) { if (!onLine()) focusLine(); return; }
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (event.key === "Escape") { event.preventDefault(); return openSettings(); }
@@ -687,7 +739,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const here = document.hasFocus() && onLine();
     if (!here && held) { held = false; explain(); }
     if (!here) { feed({ k: "blur", t: performance.now() }); calm(false); }
-    veil.hidden = here;
+    veil.hidden = here || waiting !== null;
     setText(veilText, document.activeElement === again && document.hasFocus() ? "Press Enter for a new page, or keep typing." : "Click here or keep typing to go on.");
   }
 
@@ -772,6 +824,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       resize.disconnect();
       cancelAnimationFrame(frame);
       effects.clear();
+      curtain();
       companion.dispose();
       clearTimeout(burst);
       if (settings.open) settings.hide();

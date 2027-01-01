@@ -13,7 +13,7 @@ export const optionName = (option: ChestOption): string => (option.kind === "tre
 /** How the ink was settled, in the order it was multiplied. */
 export function inkLine(run: RunSummary, more: number, repeat: number, bonus: number): HTMLElement {
   const part = (label: string, x: number) => (x === 1 ? "" : "  × " + String(Math.round(x * 100) / 100) + " " + label);
-  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", run.mode === "zen" ? 1 : settleX(run.strict)) + part("pages in a row", more) + part("text seen today", repeat) + part("review", bonus)));
+  return el("p", "sa-inkline", el("strong", "", run.ink + " ink"), el("span", "sa-note", "  " + run.inkRaw + part("accuracy", run.mode === "zen" ? 1 : settleX(run.strict)) + part("pages in a row", more) + part("text seen today", repeat) + part("review", bonus) + part(run.outcome === "won" ? "caught him" : "got away", run.outcomeX)));
 }
 
 /** Why there is no chest, or null. */

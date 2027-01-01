@@ -28,6 +28,8 @@ async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swo
   } finally { for (const picture of pictures) picture.close(); }
 }
 
+const FINALE_MS = 3_600;
+
 export class Companion {
   private readonly tall = matchMedia("(min-height: 560px)");
   private readonly life = new AbortController();
@@ -56,6 +58,7 @@ export class Companion {
   private foe: Foe | null = null;
   private trap: Snare | null = null;
   private metres = 0;
+  private hunter?: number;
   private hasted = false;
 
   /** Read after commit so the strike still sees the previous aim. */
@@ -96,12 +99,13 @@ export class Companion {
       this.trap = { id: next.id, roll: next.roll, hidden: next.hidden, size, keys: next.word <= index ? left : until(next.word) + size };
     }
     this.metres = engine.gapM;
-    this.chase = config.chase === true;
+    this.hunter = config.flee;
+    this.chase = config.chase === true || config.flee !== undefined;
     this.flow = flow;
     if (!this.actor || this.reduced) return;
     try {
       if (newRun) this.actor.reset(config.seed);
-      this.actor.chase?.(this.chase, this.foe, this.trap, this.metres);
+      this.actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
       if (energy) this.actor.energy(gourd, flow);
       if (changed) this.actor.word(left);
     } catch { this.fail(); }
@@ -125,6 +129,13 @@ export class Companion {
   /** Will the road be seen moving on a page that starts now? */
   lively(enabled: boolean): boolean {
     return enabled && !this.failed && this.tall.matches && this.app.dataset.motion !== "reduce";
+  }
+
+  /** Plays the end of the chase; how long it takes, 0 when nobody can see it. */
+  finale(won: boolean): number {
+    if (!this.actor?.finale || !this.actor.scene || this.small || this.reduced || this.paused || document.hidden) return 0;
+    try { this.actor.finale(won); } catch { this.fail(); return 0; }
+    return FINALE_MS;
   }
 
   /** Keep only the last key of a rewrite, including across composition updates. */
@@ -193,7 +204,7 @@ export class Companion {
 
   private updateActor(actor: Swordsman): void {
     if (this.seed !== undefined) actor.reset(this.seed);
-    actor.chase?.(this.chase, this.foe, this.trap, this.metres);
+    actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
     actor.haste?.(this.hasted);
     actor.energy(this.fill, this.flow);
     actor.word(this.remaining);

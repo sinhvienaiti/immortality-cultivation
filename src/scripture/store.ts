@@ -3,7 +3,7 @@ import { gameStorage } from "../app/storage";
 import type { ScriptureResult } from "./contract";
 import { BASE_LOOKS, lookOf, PAGES, type LookKind } from "./data/treasures";
 import { SHELVES } from "./data/load";
-import { CUSTOM, HISTORY_RUNS, MORE, SIZES, USUAL_RUNS } from "./rules";
+import { CUSTOM, FLEE, HISTORY_RUNS, MORE, SIZES, USUAL_RUNS } from "./rules";
 import { moreX, pagesOpen, repeatX, type ChestOption } from "./sim/reward";
 import { noteOutcomes, reviewable, type ReviewDeck } from "./sim/review";
 import type { Difficulty, Fix, Mistakes, StopOn } from "./sim/engine";
@@ -70,6 +70,9 @@ export interface Options {
   swordsman: boolean;
   /** Foes on the road and the gourd, while the swordsman is on. */
   chase: boolean;
+  /** Who the player runs as, and the average WPM of the swordsman behind a bandit (0: the player's own usual speed). */
+  role: (typeof ROLES)[number];
+  hunter: number;
   /** A special page after every few ordinary ones. */
   specials: boolean;
   /** Language of the player's own text. */
@@ -90,6 +93,7 @@ export interface Options {
   strength: TypingFxIntensity;
   readVolume: number;
 }
+export const ROLES = ["swordsman", "bandit"] as const;
 export const ROWS = [3, 1] as const;
 
 export const practicesOf = (mode: PlayMode): readonly Practice[] =>
@@ -131,7 +135,7 @@ export function freshSave(): Save {
     v: 1,
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
-      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, specials: true, textLanguage: "en", lesson: 0,
+      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: true, pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100 },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
@@ -194,6 +198,8 @@ export function upgrade(value: unknown): Save | null {
       keyboard: flag(options.keyboard, false),
       swordsman: flag(options.swordsman, base.options.swordsman),
       chase: flag(options.chase, base.options.chase),
+      role: pick(options.role, ROLES, "swordsman"),
+      hunter: count(options.hunter) === 0 ? 0 : Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], Math.round(count(options.hunter)))),
       specials: flag(options.specials, true),
       textLanguage: pick(options.textLanguage, LANGUAGES, "en"),
       lesson: Math.floor(count(options.lesson)),

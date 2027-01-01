@@ -6,7 +6,7 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { CHASE, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
+import { CHASE, FLEE, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
@@ -42,6 +42,8 @@ export interface EngineConfig {
   readonly fix?: Fix;
   /** Foes stand in the way and the gourd can be drunk. */
   readonly chase?: boolean;
+  /** The player is the bandit: average WPM of the swordsman behind. */
+  readonly flee?: number;
   /** The page is Vietnamese: words arrive whole from an input method ("text" inputs). */
   readonly vietnamese?: boolean;
 }
@@ -78,6 +80,9 @@ export interface WordState {
 }
 const wordOf = (target: string): WordState => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [], hint: 0, counted: [], wrong: [], errors: 0, poured: 0 });
 
+/** How the chase ended: the hero caught the bandit or not, the bandit was caught or got away. */
+export type Outcome = "won" | "away" | "caught" | "free";
+
 export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly ms: number;
   /** Before settlement. */
@@ -86,6 +91,9 @@ export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly strict: number;
   /** An Expert or Master page that ended at a mistake. */
   readonly failed: boolean;
+  readonly outcome: Outcome | null;
+  /** What the chase made of the ink. */
+  readonly outcomeX: number;
   readonly seconds: readonly { readonly raw: number; readonly wpm: number; readonly errors: number }[];
 };
 
@@ -133,8 +141,8 @@ export class Engine {
   foe: { readonly id: number; readonly word: number; readonly roll: number; bites: number } | null = null;
   /** Traps ahead, at most one seen and one hidden. */
   traps: readonly Trap[] = [];
-  /** Metres to the kidnapper. */
-  gapM: number = CHASE.startM;
+  /** Metres between the swordsman and the bandit, whichever the player is. */
+  gapM: number;
   /** How full the gourd is, 0–1. */
   charge = 0;
   /** Active ms the drink wears off at, or null. */
@@ -150,7 +158,9 @@ export class Engine {
   private trapCount = 0;
   /** Active ms until which nothing on the road can hit again. */
   private safeUntil = 0;
-  private boltUntil = 0;
+  /** Level with the bandit: the page is won. */
+  private reached = false;
+  private caught = false;
   private limitMs: number;
   private clock = 0;
   private lastKey = 0;
@@ -182,6 +192,7 @@ export class Engine {
     this.surgeRng = new RngStream(Math.imul(config.seed ^ 0x2f0b4c47, 0x85ebca6b));
     this.foeRng = new RngStream(Math.imul(config.seed ^ 0x3c6ef372, 0xc2b2ae35));
     this.trapRng = new RngStream(Math.imul(config.seed ^ 0x6a09e667, 0x9e3779b1));
+    this.gapM = config.flee !== undefined ? FLEE.startM : this.startM();
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
     this.nextGolden = this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
     this.nextSurge = this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
@@ -192,6 +203,14 @@ export class Engine {
   get wpm(): number { return wpmOf(this.goodChars, this.activeMs); }
   get accuracy(): number { return accuracyOf(this.rightKeys, this.allKeys - this.forgiven - this.repeated); }
   private get strict(): number { return accuracyOf(this.rightKeys, this.allKeys); }
+
+  /** A longer page gives the bandit a longer start. */
+  private startM(): number {
+    const { mode, size, words, usual } = this.config;
+    const letters = words.reduce((sum, word) => sum + word.length + 1, 0);
+    const seconds = mode === "time" ? size : (letters * 12) / Math.max(CHASE.floorWpm, usual ?? CHASE.firstWpm);
+    return Math.min(CHASE.startM[1], Math.max(CHASE.startM[0], seconds * CHASE.perSecond));
+  }
 
   input(input: EngineInput): EngineEvent[] {
     this.out = [];
@@ -209,18 +228,45 @@ export class Engine {
   private advance(t: number): void {
     if (this.running) {
       const before = this.activeMs;
-      const until = Math.min(t, this.lastKey + IDLE_MS);
+      // The swordsman does not wait for an idle bandit.
+      const idle = this.config.flee === undefined ? this.lastKey + IDLE_MS : Infinity;
+      const until = Math.min(t, idle);
       this.activeMs = Math.min(this.limitMs, this.activeMs + Math.max(0, until - this.clock));
       this.clock = Math.max(this.clock, until);
       this.flee(before);
-      if (t >= this.lastKey + IDLE_MS) this.running = false;
+      this.hunt(before);
+      if (t >= idle) this.running = false;
     }
     if (this.surgeEnd !== null && this.activeMs >= this.surgeEnd) {
       this.surgeEnd = null;
       this.out.push({ type: "surge", phase: "end" });
     }
     if (this.hasteEnd !== null && this.activeMs >= this.hasteEnd) this.sober();
-    if (this.activeMs >= this.limitMs) this.finish();
+    if (this.caught || this.activeMs >= this.limitMs) this.finish();
+  }
+
+  /** Metres the swordsman behind has run by then. */
+  private hunted(ms: number): number {
+    const { sway, swayMs, graceMs } = FLEE;
+    const turn = (2 * Math.PI) / swayMs;
+    const run = ms - graceMs * (1 - Math.exp(-ms / graceMs)) + (sway / turn) * (1 - Math.cos(turn * ms));
+    return ((this.config.flee! * 5) / 60_000) * FLEE.key * run;
+  }
+
+  /** He may reach the bandit between two ticks: the page ends at that very moment. */
+  private hunt(before: number): void {
+    if (this.config.flee === undefined || this.activeMs === before) return;
+    const far = this.gapM + this.hunted(before);
+    if (far > this.hunted(this.activeMs)) { this.gapM = far - this.hunted(this.activeMs); return; }
+    let from = before;
+    let to = this.activeMs;
+    while (to - from > 1) {
+      const middle = Math.floor((from + to) / 2);
+      if (this.hunted(middle) < far) from = middle; else to = middle;
+    }
+    this.activeMs = to;
+    this.gapM = 0;
+    this.caught = true;
   }
 
   private drink(): void {
@@ -238,26 +284,36 @@ export class Engine {
   /** The kidnapper runs while the clock does. */
   private flee(before: number): void {
     if (this.config.chase !== true || this.activeMs === before) return;
-    const wpm = this.config.usual ?? Math.max(CHASE.floorWpm, this.wpm);
-    const bolt = Math.max(0, Math.min(this.activeMs, this.boltUntil) - before) * CHASE.boltMps;
-    this.move(((this.activeMs - before) * ((wpm * 5) / 60) * CHASE.key * CHASE.speed + bolt) / 1000);
+    const { usual } = this.config;
+    const wpm = usual ?? Math.max(CHASE.floorWpm, this.wpm);
+    this.move(((this.activeMs - before) * ((wpm * 5) / 60) * CHASE.key * (usual === null ? CHASE.firstSpeed : CHASE.speed)) / 1000);
   }
 
   private move(metres: number): void {
     this.gapM = Math.min(CHASE.farM, Math.max(CHASE.nearM, this.gapM + metres));
   }
 
+  /** Text to be read is written to its end; the bandit then runs at arm's length. */
+  private get whole(): boolean { return this.config.mode === "passage" || this.config.mode === "custom"; }
+
   /** A right letter typed for the first time: one step closer, one drop more. */
   private stride(): void {
+    if (this.config.flee !== undefined) this.gapM = Math.min(FLEE.farM, this.gapM + FLEE.key);
     if (this.config.chase !== true) return;
     this.pour(1);
     this.move(-CHASE.key * (this.hasteEnd === null ? 1 : CHASE.swift));
-    if (this.gapM <= CHASE.nearM && this.activeMs >= this.boltUntil && this.hasteEnd === null) this.boltUntil = this.activeMs + CHASE.boltMs;
+    if (this.gapM <= CHASE.nearM) this.reached = true;
   }
 
   /** The gourd fills only between two drinks. */
   private pour(keys: number): void {
     if (this.hasteEnd === null) this.charge = Math.min(1, this.charge + keys / GOURD.keys);
+  }
+
+  private trip(): void {
+    if (this.config.flee === undefined) return;
+    this.gapM -= FLEE.tripM;
+    if (this.gapM <= 0) { this.gapM = 0; this.caught = true; }
   }
 
   /** A wrong key in front of a foe: it strikes back and a time page loses a second. */
@@ -332,6 +388,7 @@ export class Engine {
       else this.letter(input.c);
     } else if (input.k === "text") this.text(input.s);
     else this.back(input.k === "backWord");
+    if ((this.reached && !this.whole) || this.caught) this.finish();
   }
 
   private press(ok: boolean, pos: number): void {
@@ -352,7 +409,7 @@ export class Engine {
       this.miss(word);
     }
     this.out.push({ type: "key", ok, word: this.index, pos });
-    if (!ok) { this.bite(); this.spring(); }
+    if (!ok) { this.bite(); this.spring(); this.trip(); }
   }
 
   /** Is the word as the page has it? */
@@ -613,7 +670,9 @@ export class Engine {
     const wpm = wpmOf(this.goodChars, ms);
     const { accuracy, strict } = this;
     // Zen has nothing to be right about: its ink is settled as it stands.
-    const ink = settleInk(this.ink, { accuracy: zen ? PLAIN_ACCURACY : strict, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus });
+    const outcome = this.failed ? null : config.flee !== undefined ? (this.caught ? "caught" : "free") : config.chase === true ? (this.reached ? "won" : "away") : null;
+    const outcomeX = this.outcomeX(outcome);
+    const ink = settleInk(this.ink, { accuracy: zen ? PLAIN_ACCURACY : strict, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus * outcomeX });
     const seconds: RunSummary["seconds"][number][] = [];
     let sum = 0;
     for (let i = 0; i < Math.ceil(ms / 1000); i += 1) {
@@ -626,7 +685,16 @@ export class Engine {
       wpm, raw: rawOf(this.allKeys, ms), accuracy, consistency: consistencyOf(this.keysAt, ms),
       words: this.correctWords, cleanWords: this.cleanWords, bestChain: this.bestChain,
       ink, chest: zen ? 0 : chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
-      missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.failed, seconds,
+      missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.failed, outcome, outcomeX, seconds,
     };
+  }
+
+  private outcomeX(outcome: Outcome | null): number {
+    const { mode, size, usual, flee } = this.config;
+    if (outcome === "won") {
+      const whole = mode === "time" ? (size * 1000) / Math.max(1, this.activeMs) : this.words.length / Math.max(1, this.index);
+      return CHASE.winX * Math.min(CHASE.fillMax, Math.max(1, whole));
+    }
+    return outcome === "free" && flee! >= FLEE.fair * (usual ?? CHASE.firstWpm) ? FLEE.freeX : 1;
   }
 }

@@ -218,6 +218,32 @@ it("aborts an unfinished load and ignores its late result", async () => {
   expect(h.canvas.remove).toHaveBeenCalledOnce();
 });
 
+it("plays the end of the chase only where it can be seen", async () => {
+  const h = setup();
+  const actor = Object.assign(h.actor, { scene: true, finale: vi.fn(), chase: vi.fn() });
+  await h.start();
+  expect(h.companion.finale(true)).toBeGreaterThan(0);
+  expect(actor.finale).toHaveBeenCalledWith(true);
+  h.app.dataset.motion = "reduce";
+  h.companion.sync(true, false);
+  expect(h.companion.finale(true)).toBe(0);
+  h.app.dataset.motion = "full";
+  h.companion.sync(true, true);
+  expect(h.companion.finale(false)).toBe(0);
+  expect(actor.finale).toHaveBeenCalledTimes(1);
+});
+
+it("tells the scene how fast the swordsman behind the bandit runs", async () => {
+  const h = setup();
+  const chase = vi.fn();
+  Object.assign(h.actor, { scene: true, chase });
+  await h.start();
+  h.page({ chase: true, usual: 60, flee: 45 });
+  expect(chase.mock.calls.at(-1)?.[4]).toBe(45);
+  h.page({ chase: true, usual: 60 });
+  expect(chase.mock.calls.at(-1)?.[4]).toBeUndefined();
+});
+
 it("keeps a broken frame out of the typing path", async () => {
   const h = setup();
   h.actor.frame.mockImplementationOnce(() => { throw new Error("bad atlas"); });

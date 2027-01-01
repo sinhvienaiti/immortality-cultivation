@@ -69,11 +69,11 @@ export function stage(canvas, image) {
       const hip=-112+(guard.hip[0]-guard.foot[0])*unit;
       const id=still ? actor.m.guard : actor.m.pose();
       const [x,y]=actor.m.transform(id).point(actor.m.atlas.cells[id].hip);
-      scene.hero=[576+(x-hip)*scale*1600/w,840-y*scale*1000/h];
+      scene.hero=[1600*(actor.anchor ?? .36)+(x-hip)*scale*1600/w,840-y*scale*1000/h];
       scene.distance=(actor.m.pace.distance+(actor.slip ?? 0))*scale*1600/w;
       scene.paint(false);
       // Widen the view to both page edges: GL clips shapes at the viewport.
-      const middle=w*.36-hip*scale;
+      const middle=w*(actor.anchor ?? .36)-hip*scale;
       wide=Math.max(1,Math.max(middle,w-middle)/(800*scale));
       gl.viewport(Math.round(middle-800*scale*wide),Math.round(h*.16-16*scale),
         Math.round(1600*scale*wide),Math.round(680*scale));

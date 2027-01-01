@@ -14,7 +14,10 @@ export interface Effects {
   travel?(px: number): void;
   fall?(): void;
   leap?(blow: Blow): void;
-  chasing?(on: boolean, foe: Foe | null, trap: Snare | null, metres?: number): void;
+  chasing?(on: boolean, foe: Foe | null, trap: Snare | null, metres?: number, flee?: boolean): void;
+  stumble?(): void;
+  behind?(lag: number): void;
+  finale?(ms?: number, hero?: number, tall?: number): void;
   trap?(phase: "sprung" | "passed", hidden: boolean): void;
   bite?(): void;
   slay?(): void;
@@ -37,7 +40,9 @@ export declare class Frames {
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
-  chase(on: boolean, foe: Foe | null, trap?: Snare | null, metres?: number): void;
+  chase(on: boolean, foe: Foe | null, trap?: Snare | null, metres?: number, hunter?: number): void;
+  finale(won: boolean): void;
+  anchor: number;
   trap(phase: "sprung" | "passed", hidden: boolean): void;
   foe(phase: "bite" | "won"): void;
   haste(on: boolean): void;

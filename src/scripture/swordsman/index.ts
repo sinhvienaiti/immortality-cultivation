@@ -14,7 +14,9 @@ export interface Swordsman {
   word(left: number): void;
   energy(fill: number, flow: number): void;
   /** Foes come from the page's rules instead of the road's own. */
-  chase?(on: boolean, foe: Foe | null, trap: Snare | null, metres: number): void;
+  chase?(on: boolean, foe: Foe | null, trap: Snare | null, metres: number, hunter?: number): void;
+  /** The swordsman has reached the bandit: won for the player, or lost. */
+  finale?(won: boolean): void;
   /** The foe strikes back, or the next blow fells it. */
   foe?(phase: "bite" | "won"): void;
   /** The trap is jumped, or it snaps shut and throws him back. */
@@ -91,7 +93,8 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
     advance: ms => actor.advance(ms),
-    chase: (on, foe, trap, metres) => actor.chase(on, foe, trap, metres),
+    chase: (on, foe, trap, metres, hunter) => actor.chase(on, foe, trap, metres, hunter),
+    finale: won => actor.finale(won),
     trap: (phase, hidden) => actor.trap(phase, hidden),
     foe: phase => actor.foe(phase),
     haste: on => actor.haste(on),

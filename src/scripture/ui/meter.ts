@@ -1,6 +1,6 @@
 /** The quiet row over the line and the light behind the line: flow, ink, one goal. Listens to the run, computes nothing of its own. */
 import { PAGES } from "../data/treasures";
-import { CHASE, CHEST, FLOW, SURGE, TRAP } from "../rules";
+import { CHASE, CHEST, FLEE, FLOW, SURGE, TRAP } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
 import { el, setText } from "./dom";
@@ -37,10 +37,11 @@ export class Meter {
   /** The second a foe has just taken. */
   private readonly loss = el("span", "sa-loss", "−1s");
   private readonly gap = el("strong");
+  private readonly gapLabel = el("span", "sa-label");
   private readonly road = el("i");
   /** Metres a trap or a foe has just cost. */
   private readonly slip = el("span", "sa-loss");
-  private readonly chase = el("div", "sa-cell sa-chase", this.gap, el("span", "sa-label", "m to the bandit"), this.slip, el("span", "sa-road", this.road));
+  private readonly chase = el("div", "sa-cell sa-chase", this.gap, this.gapLabel, this.slip, el("span", "sa-road", this.road));
   private readonly goal = el("p", "sa-goal");
   readonly root = el("header", "sa-hud",
     el("div", "sa-cell", this.left, this.leftLabel, this.loss),
@@ -54,6 +55,7 @@ export class Meter {
   readonly streaks = el("div", "sa-streaks", ...Array.from({ length: STREAKS }, () => el("i")));
   private next = 0;
   private full = 1;
+  private start = 1;
   private engine!: Engine;
   private lifetime = 0;
 
@@ -70,7 +72,11 @@ export class Meter {
   begin(engine: Engine, lifetime: number): void {
     this.engine = engine;
     this.beat = -1;
-    this.chase.hidden = this.gourd.hidden = engine.config.chase !== true;
+    const flee = engine.config.flee !== undefined;
+    this.gourd.hidden = engine.config.chase !== true;
+    this.chase.hidden = this.gourd.hidden && !flee;
+    setText(this.gapLabel, flee ? "m ahead of the swordsman" : "m to the bandit");
+    this.start = engine.gapM;
     this.lifetime = lifetime;
     const { config } = engine;
     const letters = config.mode === "zen" ? ZEN_LETTERS : config.mode === "time" ? ((config.usual ?? FIRST_WPM) * 5 * config.size) / 60 : config.words.reduce((sum, word) => sum + word.length + 1, 0);
@@ -106,8 +112,10 @@ export class Meter {
     const haste = engine.hasteEnd;
     setText(this.gourdLabel, haste === null ? "drink" : "swift " + Math.ceil((haste - engine.activeMs) / 1000) + "s");
     setText(this.gap, String(Math.round(engine.gapM)));
-    // Full when he is at hand, empty at twice the start and beyond.
-    this.scale(this.road, 1 - Math.min(1, (engine.gapM - CHASE.nearM) / (2 * CHASE.startM - CHASE.nearM)));
+    // Full when they are side by side, empty at twice the start and beyond.
+    const near = engine.config.flee === undefined ? CHASE.nearM : 0;
+    this.scale(this.road, 1 - Math.min(1, Math.max(0, engine.gapM - near) / (2 * this.start - near)));
+    this.mark("danger", engine.config.flee !== undefined && engine.started && engine.gapM < FLEE.dangerM ? "on" : "off");
     this.mark("gourd", haste !== null ? "drunk" : engine.charge >= 1 ? "full" : "off");
   }
 
@@ -151,7 +159,7 @@ export class Meter {
     const text = "scaleX(" + value.toFixed(3) + ")";
     if (bar.style.transform !== text) bar.style.transform = text;
   }
-  private mark(name: "tier" | "surge" | "gourd", value: string): void {
+  private mark(name: "tier" | "surge" | "gourd" | "danger", value: string): void {
     if (this.app.dataset[name] !== value) this.app.dataset[name] = value;
   }
 }

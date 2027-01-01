@@ -12,6 +12,8 @@ const objectSheets=[
     "bark bark2 bark3 feather feather2 feather3","needle needle2 berry berry2 fiber fiber2"],
   ["vat-b/ke-cuop","thief1 thief2 thief3","thief4 thief5 -"],
   ["vat-b/ke-cuop-ngoai","thiefLook1 thiefLook2 thiefLook3","thiefLook4 thiefLook5 -"],
+  ["vat-b/be-nang","win1 win2 win3","win4 win5 -"],
+  ["vat-b/ke-cuop-vap","thiefTrip thiefSkid thiefPant1","thiefPant2 thiefDown -"],
   ["vat-b/quai-di","spiritGo1 spiritGo2 spiritGo3 spiritGo4","crowGo1 crowGo2 crowGo3 crowGo4","mothGo1 mothGo2 mothGo3 mothGo4","beeGo1 beeGo2 beeGo3 -"],
   ["vat-b/bay","snare snareGo snareUp snareHid","pit pitGo pitOpen pitHid","puff puffOpen puffHid -"]
 ]
@@ -61,9 +63,12 @@ export function splitSheet({w,h,n,pixels},rows){
     if(ink/end>110 && end>=Math.max(4,w*h*.000014)) blobs.push({id,l,r,t,b,area:end,x:(l+r)/2,y:(t+b)/2})
   }
   // Quả hoặc lá rời đi cùng vật gần nhất.
-  const names=rows.map(row=>row.split(" ").map(x=>x.split("/")[0]))
-  const total=names.flat().length
+  let names=rows.map(row=>row.split(" ").map(x=>x.split("/")[0]))
   blobs.sort((a,b)=>b.area-a.area)
+  // Ô "-" có khi trống hẳn: dấu mờ không đủ lớn để tính là một hình.
+  const real=names.flat().filter(name=>name!=="-").length, all=names.flat().length
+  if(real<all && !(blobs[all-1]?.area>=(blobs[real-1]?.area??0)/6)) names=names.map(row=>row.filter(name=>name!=="-"))
+  const total=names.flat().length
   if(blobs.length<total) throw Error("Expected "+total+" separate subjects, found "+blobs.length)
   const main=blobs.slice(0,total).sort((a,b)=>a.y-b.y)
   const items=[]
