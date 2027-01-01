@@ -62,15 +62,22 @@ export class Frames {
   }
   attach(show) {
     this.show=show;
+    this.link();
     this.send("energy",...this.energyState);
     this.send("rest",this.seated);
     this.aim();
+  }
+  // The show lays the obstacles; the pace runs to them.
+  link() {
+    const road=this.show?.road, p=this.m.pace;
+    if(road) Object.assign(p,{road,plan:undefined,step:road.step,shift:road.distance-p.distance});
   }
   reset(seed) {
     this.wake();
     this.last=null;
     this.fresh=false;
     this.m.reset(seed);
+    this.link();
   }
   aim() {
     if(!this.show) return;

@@ -20,6 +20,9 @@ for(let y=0;y<h;y++) for(let x=0;x<w;x++){
   }
   for(let c=0;c<3;c++) pixels[(y*w+x)*4+c]=Math.round(sum[c]/area)
 }
+// Dấu của Gemini luôn cách góc 120 điểm ảnh, xem như phông.
+const mx=w-120/k, my=h-120/k, mr=26/k
+for(let y=Math.floor(my-mr);y<=my+mr;y++) for(let x=Math.floor(mx-mr);x<=mx+mr;x++) pixels.copy(pixels,(y*w+x)*4,(y*w+w-4)*4,(y*w+w-3)*4)
 const parts=splitSheet({w,h,n:4,pixels},rows)
 for(const p of parts){
   const tone=[]

@@ -11,6 +11,13 @@ Codex hết hạn mức, điều phối tự làm phần còn lại của [PHIEU
 - Có rừng thì trang luôn dùng bảng màu đêm.
 
 **Đã kiểm:** 185 kiểm Vitest, kiểu sạch, 21/21 mục trong Chrome, chữ lệch 0 px.
-**Chưa đạt:** với 22 mảnh đang có, hai màn hình giống nhau nhất 46 % (đích 35 %). Với đủ danh mục 64 mảnh, tính trước là 25 %; cần 10 tờ tranh còn thiếu.
-**Vật cản thật (tranh Gemini):** `vat-1` và `vat-2` đã ghép. Nhận tờ mới bằng `node scripts/scripture/swordsman/world/them-tranh.mjs <ảnh.png> <ô>`, rồi chạy `world/build.mjs --public`.
-**Chưa có:** mảnh vụn bay ra khi chém (tờ `manh-vo`), 7 tờ cây và cảnh riêng, dáng đi `di` và ba tờ chạy chém `ccb`, `ccc`, `ccd`. Trên điện thoại bình exp nằm ngoài khung.
+**Độ lặp:** đủ 10 tờ tranh, 64 mảnh: hai màn hình giống nhau nhất 21 % (đích 35 %).
+**Tranh:** cả 10 tờ Gemini đã ghép. Nhận tờ mới bằng `world/them-tranh.mjs <ảnh.png> <ô>`, rồi chạy `world/build.mjs --public`.
+**Còn thiếu:** dáng đi `di` và ba tờ chạy chém `ccb`, `ccc`, `ccd`. Trên điện thoại bình exp nằm ngoài khung.
+
+## Đường chạy có sẵn vật (02/01/2027)
+Chủ dự án: "mỗi lần chém đều tự nhiên xuất hiện ra cây, quái, chim là sao, đáng lẽ những thứ đó sẽ được gặp trên đường chạy".
+Lỗi cũ: mỗi phím tạo một vật sát mũi kiếm. Luật mới, `world.test.ts` canh ở 20–130 WPM:
+- Vật được rải ngoài mép phải, đứng yên trên đất và chỉ mất khi bị chém.
+- Mỗi phím đúng chém đúng vật kế tiếp. Nhịp gõ kéo người tới vật sau, nên gõ nhanh thì chạy nhanh.
+- Chưa gõ thì người dừng trước vật, không chạy xuyên qua.

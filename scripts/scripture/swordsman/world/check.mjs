@@ -4,9 +4,9 @@ import {splitSheet} from "./pack.mjs"
 import {Show} from "../../../../src/scripture/swordsman/vfx/show.js"
 import {Scroll} from "../../../../src/scripture/swordsman/world/scroll.js"
 import {Forest,forest,horizon,soilWidth,overlap,weatherAt} from "../../../../src/scripture/swordsman/world/forest.js"
-import {speedAt} from "../../../../src/scripture/swordsman/pace.js"
+import {speedAt,pace,press,advancePace} from "../../../../src/scripture/swordsman/pace.js"
 import {forestLayers} from "../../../../src/scripture/swordsman/world/layers.js"
-import {Props} from "../../../../src/scripture/swordsman/world/props.js"
+import {line} from "../../../../src/scripture/swordsman/world/props.js"
 import {Cut} from "../../../../src/scripture/swordsman/world/cut.js"
 import {Burst,materials} from "../../../../src/scripture/swordsman/world/burst.js"
 
@@ -104,28 +104,49 @@ export function chroma(){
   assert.ok(edge[3]>110 && edge[3]<150 && edge[1]<edge[2])
   assert.throws(()=>splitSheet({pixels,w,h,n:3},["a b c"]))
 }
-export function timing(){
-  const props=new Props(cells), plan={kind:"cut",lane:"high",eta:200}
-  const p=props.aim([120,186],false,4,plan,700,0)
-  assert.equal(p.lane,"high")
-  close(props.pose(p,140,200).x,120)
-  const x=props.pose(p,70,100).x
-  props.aim([120,186],false,4,{...plan,eta:90},700,70)
-  close(props.pose(p,70,100).x,x)
-  close(props.pose(p,133,190).x,120)
-  for(const eta of [1,2000]){
-    props.aim([120,186],false,4,{...plan,eta},700,80)
-    for(let i=80;i<160;i++){
-      const d=props.pose(p,i,100).x-props.pose(p,i+1,100).x
-      assert.ok(d>=.75-1e-7 && d<=1.25+1e-7)
+// Vật nằm sẵn trên đường, vào từ mép phải, đứng yên trên đất, chỉ mất khi bị chém;
+// người không bao giờ chạy xuyên qua vật chưa chém.
+export function road(){
+  for(const wpm of [20,50,80,130]) for(const hz of [30,60,144]){
+    const show=new Show(null,null,{cells,world:{seed:77}})
+    show.span(1.2,800,1300)
+    show.run(0,"run")
+    show.running=true
+    let p={...pace(),road:show.road,step:0,shift:0}
+    const key=12000/wpm, seen=new Map(), reach=show.props.reach
+    let due=300, n=0, rand=5, gone=0
+    show.props.travel(0)
+    for(const q of show.props.items) seen.set(q.index,q.at)
+    for(let time=0;time<14000;time+=1000/hz){
+      // Gõ không đều tới 30 %, và nghỉ hẳn một lúc ở giữa.
+      if(time>=due && !(time>7000 && time<9000)){
+        rand=(Math.imul(rand,1664525)+1013904223)>>>0
+        due=time+key*(.7+.6*rand/4294967296)
+        p=press(p)
+        const hit=show.props.strike()
+        assert.equal(hit.index,n++)
+        const x=hit.at-p.distance
+        gone=Math.max(gone,x)
+        assert.ok(x>=line-1,"ran through an obstacle at "+x)
+        show.props.take(hit,p.distance,time)
+      }
+      const before=p.distance
+      p=advancePace(p,1000/hz)
+      assert.ok(p.distance>=before-1e-7)
+      show.props.travel(p.distance)
+      for(const q of show.props.items){
+        if(!seen.has(q.index)){
+          assert.ok(q.at-before>reach,"appeared on screen at "+(q.at-before))
+          seen.set(q.index,q.at)
+        }
+        assert.equal(seen.get(q.index),q.at)
+        if(q.index>=show.props.step) assert.ok(q.at-p.distance>=line-1)
+      }
+      if(time>8900 && time<9000) assert.equal(p.speed,0)
     }
+    if(hz===60) console.log(wpm+" WPM: farthest strike",Math.round(gone),"speed",Math.round(p.speed),"cut",n)
+    assert.ok(gone<line+230,"struck too far away "+gone)
   }
-  props.reserve({start:100,contact:110,x:120},700,80)
-  assert.equal(props.aim([84,43],false,1,{...plan,lane:"low"},700,80).big,true)
-  props.travel(200)
-  const grass=props.make("grass","low",false,0,0,200)
-  assert.ok(props.pose(grass,240,10).rot>1)
-  close(props.pose(grass,240,10).cy,Math.cos(grass.rot)*grass.h/2)
 }
 export function cuts(){
   const c=new Cut(), body={x:100,y:170,rot:.32,r,w:88,h:123}
@@ -184,6 +205,7 @@ function replay(hz,bench){
     const start=performance.now()
     const big=i%5===4
     const kind=Object.keys(materials)[i%8], lane=i%2?"high":"low", y=i%2?185:54
+    show.material=kind
     show.aim([125,y],big,5-i%5,{kind,lane,eta:gap})
     const end=gap*(i+1)
     while(show.now+1000/hz<end-1e-7) frame(show.now+1000/hz)
@@ -208,6 +230,6 @@ export function deterministic(){
   for(const hz of [60,240]) assert.equal(replay(hz),ref)
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  layers();diversity();chroma();timing();cuts();recipes();deterministic()
+  layers();diversity();chroma();road();cuts();recipes();deterministic()
   console.log("130 WPM CPU ms/frame, p95 per key interval without GL",replay(120,true))
 }

@@ -67,6 +67,11 @@ export class Show {
     this.pace=pace
   }
   travel(px){ this.scroll.travel(px) }
+  // Đường chạy: vật nằm sẵn ở đâu, tới lượt vật nào.
+  get road(){
+    const show=this
+    return {at:i=>show.props.at(i),get step(){return show.props.step},get distance(){return show.scroll.distance}}
+  }
   // Khung vẽ rộng bao nhiêu lần 1600, và hai mép trang cách người bao xa.
   span(wide,left,right,page=false){
     this.batch.wide=wide
@@ -78,8 +83,6 @@ export class Show {
   fall(){
     this.streak=0
     this.burst.ground("slide",this.now,-40,this.distance)
-    this.props.current=undefined
-    this.fallen=true
   }
   leap(blow){
     this.burst.ground("jump",this.now,-40,this.distance)
@@ -89,8 +92,6 @@ export class Show {
     if(plan){
       this.running=true
       this.x=hit[0]; this.y=hit[1]; this.big=big; this.left=left
-      const material=this.fallen && this.cells.root?"root":this.material??plan.material
-      this.props.aim(hit,big,left,{...plan,material},this.speed,this.distance)
       return
     }
     if(hit[0]!==this.x || hit[1]!==this.y || big!==this.big || left!==this.left){
@@ -141,14 +142,13 @@ export class Show {
   }
   strike(blow,leap=false){
     this.streak++
-    this.fallen=false
     if(!this.running) this.advance(true)
     const s=this.slashes[this.id%this.slashes.length]
     const previous=this.id?this.slashes[(this.id-1)%8]:null
     if(previous) previous.retired=this.now
     s.load(blow,this.now,++this.id,previous)
     s.leap=leap
-    s.prop=this.running?this.props.reserve(s,this.speed,this.distance):undefined
+    s.prop=this.running?this.props.strike():undefined
     this.missed=-1e6
     if(blow.contact===0) this.impactAt(s)
   }
@@ -169,7 +169,7 @@ export class Show {
       this.cut.recut(s.x,s.y,s.angle,s.contact,distance)
       if(p){
         const hit=this.cut.split({r:p.r,w:p.w,h:p.h,x:p.cx,y:p.cy,rot:p.rot},
-          s.x,s.y,s.angle,s.direction,s.contact,distance,true)
+          s.x,s.y,s.angle,s.direction,s.contact,distance,true,this.speed*.42)
         h.x=hit[0]; h.y=hit[1]
         h.reachX=s.x; h.reachY=s.y
         this.burst.hit(p.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
@@ -241,7 +241,7 @@ export class Show {
     }
     if(this.running){
       this.burst.run(cursor,t,road,end)
-      this.props.travel(end)
+      this.props.travel(end,this.material)
     }else this.place()
     this.distance=end
   }

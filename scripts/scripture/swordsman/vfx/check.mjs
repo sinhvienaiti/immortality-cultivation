@@ -99,8 +99,12 @@ function run(wpm,hz,target){
 export function host(){
   const actor=new Frames(atlas("frames")),s=create(defaultTarget,hasArt("vfx")?atlas("vfx"):fixture)
   actor.attach(s)
+  // Nhát kết từ hoặc vật lớn trên đường đều tung bốn ngọn.
+  let expected=0
   for(let j=0;j<12;j++){
     actor.word(4-j%4)
+    s.props.at(j)
+    expected+=j%4===3 || s.props.items.find(p=>p.index===j).big?4:1
     actor.key(j%4===3)
     for(let i=0;i<7;i++){
       actor.advance(1000/60)
@@ -109,7 +113,8 @@ export function host(){
     }
   }
   s.step(2000)
-  assert.equal(s.received,21)
+  assert.ok(expected>21)
+  assert.equal(s.received,expected)
 }
 // Đọc mũi từ chính tứ giác cuối của Frames.draw, kể cả khi hình trước
 // còn lưu bóng. Không lấy đường nội suy của VFX làm đáp án.

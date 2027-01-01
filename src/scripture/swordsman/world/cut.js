@@ -46,7 +46,7 @@ function posePiece(p,time,distance){
 export class Cut {
   pieces=[]
   // Góc tính bằng radian, y hướng lên. Chỉ nối dài nét khi chạm ngoài ảnh.
-  split(body,x,y,angle,direction,time,distance,extend=false){
+  split(body,x,y,angle,direction,time,distance,extend=false,push=0){
     const {rot,r,w,h}=body, c=Math.cos(rot),s=Math.sin(rot)
     const nx=-Math.sin(angle),ny=Math.cos(angle)
     const pts=(body.poly||box(w,h)).map(([u,v,a,b])=>[u*c-v*s,u*s+v*c,a,b])
@@ -79,7 +79,7 @@ export class Cut {
       for(const q of poly){q[0]-=u; q[1]-=v; q[4]*=side}
       const p={poly,r,w,h,time,rot0:0,spin:side*4.6,
         x0:body.x+u+distance,y0:body.y+v,
-        vx:side*nx*188+Math.cos(direction)*175,
+        vx:side*nx*188+Math.cos(direction)*175+push,
         vy:side*ny*188+Math.sin(direction)*135+222}
       p.land=landing(p)
       p.bounce=Math.max(.065,(gravity*p.land-p.vy)*.45/gravity)
