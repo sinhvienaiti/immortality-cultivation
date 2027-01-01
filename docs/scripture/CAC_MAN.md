@@ -28,3 +28,11 @@ Chỉ đọc bài viết, **chưa xem được màn hình** của các game này
 
 ## Nguồn tranh
 18 tờ vẽ bằng Gemini ngày 02/01/2027 từ tranh rừng của chính mình, nền xanh #00C040. Prompt ở `tmp/shots/scripture/gemini-man/`, tranh gốc ở `tmp/shots/scripture/rung/canh/<màn>/` (không vào git).
+
+## Vật để chém theo màn
+
+- Rừng thông, làng hoang: cỏ, bụi, dương xỉ, nấm, cành khô, dây rủ.
+- Vườn tử đằng: cỏ, bụi, dương xỉ, nấm và đèn lồng.
+- Cung trăng: bụi cây, cây con và đèn lồng, không có cành rêu.
+
+Danh sách ở `placeKits` trong `src/scripture/swordsman/world/props.js`. Kiểm tra bằng phím thật: `scripts/scripture/places.mjs`.

@@ -6,6 +6,11 @@ import { lead } from "../pace.js"
 // Cây mọc yên trên đất, chim bướm và mộc tinh tự tìm tới người.
 const ground=["grass","bush","fern","mushroom","branch","saplingProp","grass","bush"]
 const air=["crow","moth","vine","crow"]
+// Màn khác rừng thì gặp vật khác: cung điện có chậu cây và đèn lồng, không có cành rêu.
+const placeKits={
+  palace:{ground:["bush","saplingProp","lantern"],air:["lantern","crow","moth"]},
+  wisteria:{ground:["grass","bush","fern","mushroom","bush"],air:["lantern","moth","crow"]}
+}
 const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:138,moth:116,bee:112,saplingProp:96,spirit:190,log:128}
 // Chỗ buộc dây trên từng cành, tính từ góc trên bên trái của tranh.
 const knots={vine:[.64,.13],vine2:[.3,.04]}
@@ -63,8 +68,18 @@ export class Props {
     this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0
     return this.seed/4294967296
   }
+  // Đổi màn: vật của màn cũ chưa gặp thì bỏ đi.
+  settle(place){
+    if(place===this.site) return
+    this.site=place
+    this.items=this.items.filter(p=>p.taken || comes[p.kind])
+    this.recent=[]
+    this.last=undefined
+    this.start=this.distance
+  }
   choose(){
-    const has=k=>this.cells[k] && !(this.guided && (comes[k] || spare.some(s=>s.set===k))) && k!=="bee"
+    const {ground:low,air:high}=placeKits[this.site]??{ground,air}
+    const has=k=>k==="lantern"?!!this.target && !!this.cells[this.target.small.cell]:this.cells[k] && !(this.guided && (comes[k] || spare.some(s=>s.set===k))) && k!=="bee"
     if(this.material && (has(this.material) || this.material==="lantern")) return this.material
     if(!has("grass")) return this.target?"lantern":Object.keys(propWidths).find(has)
     if(this.count>=this.boss && has("spirit")){
@@ -72,9 +87,9 @@ export class Props {
       return "spirit"
     }
     // Hai vật liền nhau ít khi cùng ở dưới đất, và không lặp lại vật vừa gặp.
-    const wasAir=air.includes(this.recent.at(-1))
-    const list=(this.rand()<(wasAir?.15:.56)?air:ground).filter(k=>has(k) && !this.recent.includes(k))
-    const rest=ground.filter(k=>has(k) && k!==this.recent.at(-1))
+    const wasAir=high.includes(this.recent.at(-1))
+    const list=(this.rand()<(wasAir?.15:.56)?high:low).filter(k=>has(k) && !this.recent.includes(k))
+    const rest=low.filter(k=>has(k) && k!==this.recent.at(-1))
     const from=list.length?list:rest.length?rest:["grass"]
     return from[Math.floor(this.rand()*from.length)]
   }

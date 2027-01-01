@@ -86,6 +86,7 @@ export class Show {
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
   }
+  at(place){ this.props.settle(place) }
   chasing(on,foe,trap=null,metres,flee=false){
     if(flee!==this.chase.flee){
       this.chase.flee=flee

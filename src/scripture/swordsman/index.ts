@@ -58,7 +58,8 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
   // Show keeps its props in actor units. Draw the optional panorama in a
   // separate viewport so its edges never clip to the companion rectangle.
   const world: World | undefined = map.world;
-  actor.attach(new Show(gl, picture, { ...map, world: { ...world, images: undefined } }));
+  const show = new Show(gl, picture, { ...map, world: { ...world, images: undefined } });
+  actor.attach(show);
   const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
   if (!scenery) return;
   const { Scroll } = await scenery();
@@ -74,7 +75,10 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
     }));
     if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
         Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
-    return seed => new Scroll(gl, images, { ...layout, seed, scene: place });
+    return seed => {
+      show.at?.(place);
+      return new Scroll(gl, images, { ...layout, seed, scene: place });
+    };
   };
   const packed: unknown = map.scenes;
   return async place => {

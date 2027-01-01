@@ -45,6 +45,7 @@ Chủ dự án: "tôi thấy nó còn thiếu khá nhiều thứ setting". Bản
 | Độ rộng dòng, từ kế tiếp nổi lên, chữ đã gõ mờ hoặc biến, ẩn chữ thừa | Screen | |
 | Con trỏ: nhảy, nhanh, vừa, chậm; cỡ chữ 175 % | Screen | |
 | Thời gian trên màn kết quả | kết quả | |
+| Place (màn chạy) | Chase | mặc định đổi màn sau mỗi trang, hoặc giữ một màn mình thích |
 | Cảnh vật rõ hay mờ | Chase | chữ dễ đọc hơn khi để mờ |
 | Phím sai có tiếng riêng hay không | Sound | |
 | Chép thiết lập ra chữ, dán vào, đặt lại | Backup | chỉ thiết lập; mực, đồ, trang cũ giữ nguyên |

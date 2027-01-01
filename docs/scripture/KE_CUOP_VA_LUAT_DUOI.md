@@ -34,7 +34,7 @@ Chủ dự án, 02/01/2027: "tới cạm bẫy mà gõ sai thì bị dính bẫy
 
 Kẻ cướp đang ở trong khung thì hắn tự thả bẫy thấy được; không thì bẫy nằm sẵn ngoài mép phải. Ba loại đang chờ tranh: thòng lọng, hố phủ lá, nấm bào tử (`vat-b/bay`, prompt ở `tmp/shots/scripture/gemini-3/prompt-bay.html`). Trong lúc chờ, game dùng nấm và rễ cây đã có. Cảnh bị treo ngược cần thêm dáng kiếm khách, tờ 2 cùng trang đó.
 
-**Chưa chốt:** bắt kịp kẻ cướp thì được gì. Hiện hắn chỉ vọt đi.
+**Đã chốt (02/01/2027):** bắt kịp kẻ cướp thì được "ôm bế công chúa cười thắng lớn". Vật trên đường tuỳ màn, xem `CAC_MAN.md`.
 
 ## Chơi nhiều người (chưa làm)
 

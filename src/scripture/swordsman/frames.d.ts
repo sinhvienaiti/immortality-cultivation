@@ -22,6 +22,8 @@ export interface Effects {
   bite?(): void;
   slay?(): void;
   haste?(on: boolean): void;
+  /** What stands in the road belongs to the place. */
+  at?(place: string): void;
   strike(blow: Blow): void;
   miss(): void;
   rest(seated: boolean): void;

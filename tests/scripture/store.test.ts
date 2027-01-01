@@ -51,6 +51,9 @@ describe("scripture store", () => {
   });
   it("remembers who you run as and how fast the swordsman is", () => {
     const options = (over: object) => upgrade({ v: 1, options: over })!.options;
+    expect(options({}).place).toBe("change");
+    expect(options({ place: "palace" }).place).toBe("palace");
+    expect(options({ place: "moon" }).place).toBe("change");
     expect(freshSave().options).toMatchObject({ role: "swordsman", hunter: 0 });
     expect(options({ role: "bandit", hunter: 55 })).toMatchObject({ role: "bandit", hunter: 55 });
     expect(options({ role: "crow", hunter: 9000 }).role).toBe("swordsman");
