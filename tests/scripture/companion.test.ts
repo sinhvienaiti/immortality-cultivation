@@ -6,7 +6,7 @@ import { Companion } from "../../src/scripture/ui/companion";
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function setup() {
-  const actor = { frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
+  const actor = { word: vi.fn(), energy: vi.fn(), frame: vi.fn(), still: vi.fn(), key: vi.fn(), miss: vi.fn() };
   const factory = vi.fn(async (_canvas: HTMLCanvasElement, _signal: AbortSignal): Promise<Swordsman> => actor);
   const media = Object.assign(new EventTarget(), { matches: true });
   const canvas = Object.assign(new EventTarget(), {
@@ -30,10 +30,12 @@ function setup() {
   const page = (over: Partial<EngineConfig> = {}, blind = false) => {
     companion.reset();
     const engine = new Engine({ words: ["go", "a"], mode: "words", size: 2, seed: 42, textId: null, usual: null, more: 1, repeat: 1, bonus: 1, ...over });
+    companion.progress(engine);
     let time = 0;
     const feed = (input: EngineInput, composing = false) => {
       for (const event of engine.input(input)) companion.on(event);
       companion.commit(input, engine.words, blind, composing);
+      if (!composing) companion.progress(engine);
     };
     return {
       type: (text: string) => { for (const c of text) feed({ k: "char", c, t: ++time }); },
@@ -63,6 +65,26 @@ it("sends one blow per key, including space and the last letter, without paintin
   expect(h.actor.key.mock.calls).toEqual([[false], [false], [true], [true]]);
   expect(h.actor.frame).not.toHaveBeenCalled();
   expect(h.actor.still).not.toHaveBeenCalled();
+});
+
+it("counts the separator except on the last word and reads run progress from the engine", async () => {
+  const h = setup();
+  await h.start();
+  const line = h.page();
+  expect(h.actor.word).toHaveBeenLastCalledWith(3);
+  line.type("g");
+  expect(h.actor.word).toHaveBeenLastCalledWith(2);
+  expect(h.actor.energy).toHaveBeenLastCalledWith(1 / 6, 1);
+  line.type("o ");
+  expect(h.actor.word).toHaveBeenLastCalledWith(1);
+  expect(h.actor.energy).toHaveBeenLastCalledWith(.5, 1);
+  line.type("a");
+  expect(h.actor.energy).toHaveBeenLastCalledWith(1, 1);
+  expect(h.actor.word).toHaveBeenLastCalledWith(0);
+  h.page({ words: ["a", "a", "a", "a", "a", "b"], size: 6 }).type("a ".repeat(5));
+  expect(h.actor.energy).toHaveBeenLastCalledWith(5 / 6, 1.2);
+  h.page({ mode: "time", size: 10 }).type("go");
+  expect(h.actor.energy).toHaveBeenLastCalledWith(.0001, 1);
 });
 
 it("ignores corrections, Backspace, Ctrl+Backspace, hints and focus loss from Tab or Esc", async () => {

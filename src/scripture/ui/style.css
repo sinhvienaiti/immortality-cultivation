@@ -125,11 +125,11 @@
 .sa-field { display: flex; flex-direction: column; align-items: center; min-height: 0; min-width: 0; }
 .sa-field::before { content: ""; flex: 1; }
 .sa-field > .sa-stage { flex: none; }
-.sa-room { flex: 1 1 min(225px, calc(23vh + 12px)); width: 100%; position: relative; overflow: clip; container-type: size; pointer-events: none; }
-.sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 70cqw); width: auto; aspect-ratio: 960 / 680; pointer-events: none; }
+.sa-room { flex: 1 1 min(225px, calc(23vh + 12px)); align-self: flex-start; width: min(100%, calc(100vw - 2 * clamp(28px, 4vw, 96px))); position: relative; overflow: clip; container-type: size; pointer-events: none; }
+.sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 42.5cqw); width: auto; aspect-ratio: 1600 / 680; pointer-events: none; }
 .sa-write:has(.sa-keyboard:not([hidden])) .sa-room { flex-basis: 0; }
 @media (height < 720px) {
-  .sa-companion { height: min(calc(100vh - 312px), 160cqh, 70cqw); }
+  .sa-companion { height: min(calc(100vh - 312px), 160cqh, 42.5cqw); }
 }
 @media (height < 560px) {
   .sa-room { flex-basis: 0; }

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spirit lanterns · Sword lab</title>
+<style>
+body{margin:0;background:#f2f6ff;color:#252438;font:15px system-ui}
+body.dark{background:#171b33;color:#fff2dc}
+nav,footer{display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;padding:14px}
+button,select{background:#343653;color:white;font:inherit;padding:7px 12px;border:none;border-radius:6px;cursor:pointer}
+button:hover{background:#a43929}input{accent-color:#b93714}
+canvas{width:100%;height:auto;display:block} output{color:#df603a}
+</style>
+<nav>
+<strong>Spirit lanterns</strong>
+<button id="hit">Strike</button><button id="fin">Finisher</button>
+<select id="rate"><option value="0">Manual</option><option>45 WPM</option><option>80 WPM</option><option>130 WPM</option></select>
+<select id="power"><option value="1">Vermilion</option><option value="2">Gold</option><option value="3">Jade</option></select>
+<label><input type="checkbox" id="slow">¼ speed</label>
+<label><input type="checkbox" id="night">Night</label>
+<label>Fill <input type="range" id="fill" value="50"></label>
+<button id="pause">Pause</button><button id="next">+16 ms</button>
+</nav>
+<canvas width="1600" height="680"></canvas>
+<footer id="toggles"></footer>
+<footer><output></output></footer>
+<script>
+/* CODE */
+;(async()=>{
+  const $=id=>document.getElementById(id)
+  const cv=document.querySelector("canvas"), gl=cv.getContext("webgl",{antialias:true})
+  const map=/* MAP */, art=new Image(),hero=new Image()
+  art.src="data:image/png;base64,/* VFX */"
+  hero.src="data:image/png;base64,/* HERO */"
+  await Promise.all([art.decode(),hero.decode()])
+  const show=new Show(gl,art,map)
+  const c=document.createElement("canvas")
+  c.width=1536;c.height=1024
+  const ctx=c.getContext("2d")
+  ctx.drawImage(hero,0,0)
+  const data=ctx.getImageData(0,0,c.width,c.height),p=data.data
+  const bg=p[1]-p[0],foot=[],tiles=[]
+  for(let i=0;i<p.length;i+=4){
+    const a=sat(1-(p[i+1]-p[i])/bg)
+    p[i]=p[i+1]=p[i+2]=a>.06?p[i]/a:0
+    p[i+3]=a<.06?0:a>.94?255:255*a
+  }
+  ctx.putImageData(data,0,0)
+  for(let i=0;i<6;i++){
+    const x=i%3*512,y=Math.floor(i/3)*512
+    tiles.push({x,y,w:512,h:512})
+    let low=0,sx=0,n=0
+    for(let j=511;j>0&&!low;j--)for(let k=0;k<230;k++)if(p[((y+j)*1536+x+k)*4+3]>128){low=j;break}
+    for(let j=low-14;j<=low;j++)for(let k=0;k<230;k++)if(p[((y+j)*1536+x+k)*4+3]>128){sx+=k;n++}
+    foot.push([sx/n,low])
+  }
+  const actor=new Batch(gl,c,{width:c.width,height:c.height,cells:{ink:tiles[0]}})
+  const scale=.54, X=x=>-112+(x-110)*scale,Y=y=>(498-y)*scale
+  let gap=150,age=1e6,hold=0,paused=false,remaining=0,keys=0
+  // go-thu-lien.html, cung qua ba mũi kiếm trên ảnh đã neo bàn chân.
+  function attack(big){
+    const k=Math.min(1,gap/150),path=[]
+    for(let i=0;i<=64;i++){
+      const f=i/64,deg=f<=.5?mix(124,-4.5,2*f):mix(-4.5,-28,2*f-1)
+      const a=deg*Math.PI/180
+      const point=r=>[X(180+r*Math.cos(a)),Y(316-r*Math.sin(a))]
+      path.push({t:k*(f<=.5?44*f:22+80*(f-.5)),tip:point(344),grip:point(187)})
+    }
+    return {gap,path,contact:22*k,hit:path[32].tip,angle:-94.5,big}
+  }
+  const target=attack(false).hit
+  show.aim(target,false,5)
+  function key(big){
+    gap=parseInt($("rate").value)?12000/parseInt($("rate").value):150
+    age=hold=0
+    show.strike(attack(big))
+    keys++
+    show.aim(target,keys%5===4,5-keys%5)
+  }
+  $("hit").onclick=()=>key(false)
+  $("fin").onclick=()=>key(true)
+  $("rate").onchange=()=>remaining=0
+  $("night").onchange=()=>document.body.classList.toggle("dark",$("night").checked)
+  $("pause").onclick=()=>{paused=!paused;$("pause").textContent=paused?"Resume":"Pause"}
+  $("next").onclick=()=>{if(!paused)$("pause").click();advance(16)}
+  addEventListener("keydown",e=>{if(e.key.length===1&&!e.repeat){e.preventDefault();key(e.shiftKey)}})
+  ;["Ink","Flame","Edge","Wind","Sparks","Lanterns","Flight","Vessel","Light","Gather"].forEach((s,i)=>{
+    const label=document.createElement("label"),box=document.createElement("input")
+    box.type="checkbox";box.checked=true;box.onchange=()=>show.mask^=1<<i
+    label.append(box,s);$("toggles").append(label)
+  })
+  function advance(dt){
+    const held=Math.min(dt,hold)
+    hold-=held;age+=dt-held
+    show.step(dt-held)
+    hold+=show.hold
+  }
+  function render(){
+    const night=$("night").checked,k=Math.min(1,gap/150),t=age/k
+    const f=t<22?2:t<62?3:t<100?4:t<124?5:t<550?1:0
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    show.back(night)
+    actor.reset()
+    actor.quad(tiles[f],-112+(256-foot[f][0])*scale,(foot[f][1]-256)*scale,512*scale,512*scale,0,9)
+    actor.flush(show.now,1,night,0)
+    show.front(night)
+  }
+  window.lab={show,key,advance,render}
+  let last=performance.now()
+  function frame(now){
+    const dt=Math.min(100,now-last)*($("slow").checked?.25:1)
+    last=now
+    show.energy($("fill").value/100,+$("power").value)
+    if(!paused){
+      const rate=parseInt($("rate").value)
+      if(rate&&remaining<=dt){
+        advance(remaining);key(keys%5===4);advance(dt-remaining)
+        remaining+=12000/rate
+      }else advance(dt)
+      if(rate) remaining-=dt
+    }
+    render()
+    requestAnimationFrame(frame)
+  }
+  document.querySelector("output").textContent=map.missing.length?"Awaiting final art · "+map.missing.join(", "):"Type to strike · Shift for a finisher"
+  frame(last)
+})().catch(e=>{document.querySelector("output").textContent=e.message;throw e})
+</script>
+</html>

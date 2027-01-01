@@ -9,7 +9,7 @@ export default async function (page) {
   const out = {};
   const click = (q) => page.eval(`document.querySelector(${JSON.stringify(q)}).click()`);
   const sheet = async (name, shots, skip, cols) => {
-    await page.eval(`(async () => { const src = document.querySelector("canvas"), o = document.createElement("canvas"), g = o.getContext("2d"), w = 300, h = 212; o.width = w * ${cols}; o.height = h * Math.ceil(${shots} / ${cols});
+    await page.eval(`(async () => { const src = document.querySelector("canvas"), o = document.createElement("canvas"), g = o.getContext("2d"), w = 300, h = 128; o.width = w * ${cols}; o.height = h * Math.ceil(${shots} / ${cols});
       g.fillStyle = document.body.dataset.theme === "night" ? "#14172b" : "#f2f6ff"; g.fillRect(0, 0, o.width, o.height);
       for (let i = 0; i < ${shots}; i += 1) { for (let j = 0; j < ${skip}; j += 1) await new Promise(requestAnimationFrame); g.drawImage(src, 0, 0, src.width, src.height, (i % ${cols}) * w, Math.floor(i / ${cols}) * h, w, h); }
       o.id = "sheet"; o.style.cssText = "position:fixed;left:0;top:0;z-index:9;margin:0;aspect-ratio:auto;width:" + o.width + "px;height:" + o.height + "px"; document.body.append(o); })()`);

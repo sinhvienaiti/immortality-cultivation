@@ -1,27 +1,31 @@
 /** Optional art. The page never waits for a download or a paint. */
-import type { EngineEvent, EngineInput, WordState } from "../sim/engine";
+import { FLOW } from "../rules";
+import { flowTier } from "../sim/reward";
+import type { Engine, EngineEvent, EngineInput, WordState } from "../sim/engine";
 import { fits } from "../sim/vietnamese";
-import type { Swordsman } from "../swordsman/index";
+import type { Atlas, Swordsman } from "../swordsman/index";
 import { el } from "./dom";
 
 async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swordsman> {
-  const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/atlas.";
+  const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/";
   const get = async (name: string) => {
     const response = await fetch(base + name, { signal });
     if (!response.ok) throw new Error("Missing swordsman atlas");
     return response;
   };
-  const [{ swordsman }, atlas, blob] = await Promise.all([
+  const [{ swordsman }, atlas] = await Promise.all([
     import("../swordsman/index"),
-    get("json").then((r) => r.json()),
-    get("png").then((r) => r.blob()),
+    get("frames.json").then((r): Promise<Atlas> => r.json()),
   ]);
-  signal.throwIfAborted();
-  const picture = await createImageBitmap(blob, { premultiplyAlpha: "none" });
+  const pictures: ImageBitmap[] = [];
   try {
-    signal.throwIfAborted();
-    return swordsman(canvas, atlas, picture);
-  } finally { picture.close(); }
+    for (const { file } of atlas.pages) {
+      const blob = await (await get(file)).blob();
+      pictures.push(await createImageBitmap(blob, { premultiplyAlpha: "none" }));
+      signal.throwIfAborted();
+    }
+    return swordsman(canvas, atlas, pictures);
+  } finally { for (const picture of pictures) picture.close(); }
 }
 
 export class Companion {
@@ -40,6 +44,34 @@ export class Companion {
   private readonly reached: number[] = [];
   private key?: Extract<EngineEvent, { type: "key" }>;
   private finished = false;
+  private remaining = 0;
+  private refreshWord = false;
+  private fill = 0;
+  private flow = 1;
+
+  /** Read after commit so the strike still sees the previous aim. */
+  progress(engine: Readonly<Engine>): void {
+    const { index, words, config, activeMs, chain } = engine;
+    const current = words[index];
+    const separator = index < words.length - 1 ? 1 : 0;
+    const left = !current || config.mode === "zen" ? 0
+      : Math.max(1, current.target.length - current.typed.length + separator);
+    const fraction = current ? Math.min(1, current.typed.length / (current.target.length + separator || 1)) : 0;
+    const fill = config.mode === "time" ? Math.min(1, activeMs / (config.size * 1000))
+      : config.mode === "zen" ? 0 : Math.min(1, (index + fraction) / words.length);
+    const flow = FLOW[flowTier(chain)]!.x;
+    const changed = left !== this.remaining || this.refreshWord;
+    this.refreshWord = false;
+    const energy = fill !== this.fill || flow !== this.flow;
+    this.remaining = left;
+    this.fill = fill;
+    this.flow = flow;
+    if (!this.actor || this.reduced) return;
+    try {
+      if (changed) this.actor.word(left);
+      if (energy) this.actor.energy(fill, flow);
+    } catch { this.fail(); }
+  }
 
   constructor(private readonly app: HTMLElement, private readonly room: HTMLElement, private readonly factory = load) {
     const { signal } = this.life;
@@ -82,8 +114,10 @@ export class Companion {
     }
     if (!this.actor || this.reduced || this.paused || document.hidden) return;
     try {
-      if (ok || blind) this.actor.key(ok && end);
-      else this.actor.miss();
+      if (ok || blind) {
+        this.actor.key(ok && end);
+        this.refreshWord = true;
+      } else this.actor.miss();
     } catch { this.fail(); }
   }
 
@@ -100,11 +134,19 @@ export class Companion {
     this.reset();
   }
 
+  private updateActor(actor: Swordsman): void {
+    actor.word(this.remaining);
+    actor.energy(this.fill, this.flow);
+  }
+
   private readonly refresh = (): void => {
     if (this.life.signal.aborted || this.failed) return;
     if (!this.enabled || !this.tall.matches) return this.release();
     const reduced = this.app.dataset.motion === "reduce";
-    if (this.reduced !== reduced) this.night = undefined;
+    if (this.reduced !== reduced) {
+      this.night = undefined;
+      if (!reduced && this.actor) this.updateActor(this.actor);
+    }
     const changed = this.night !== (this.app.dataset.theme === "night");
     this.reduced = reduced;
     if (document.hidden || this.paused || reduced) this.stop();
@@ -112,7 +154,7 @@ export class Companion {
     if (!this.session && !this.paused) {
       const session = this.session = new AbortController();
       const canvas = this.canvas = el("canvas", "sa-companion");
-      canvas.width = 960;
+      canvas.width = 1600;
       canvas.height = 680;
       canvas.hidden = true;
       canvas.setAttribute("aria-hidden", "true");
@@ -120,6 +162,7 @@ export class Companion {
       this.room.append(canvas);
       void this.factory(canvas, session.signal).then((actor) => {
         if (session.signal.aborted) return;
+        if (!this.reduced) this.updateActor(actor);
         this.actor = actor;
         this.refresh();
       }).catch(() => { if (!session.signal.aborted) this.fail(); });

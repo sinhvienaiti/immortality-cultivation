@@ -350,6 +350,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     view = "write";
     app.dataset.view = view;
     companion.reset();
+    companion.progress(engine);
     syncCompanion();
     results.replaceChildren();
     app.dataset.page = plan.vietnamese ? "vietnamese" : hard?.kind ?? (mode === "zen" ? "zen" : "");
@@ -552,6 +553,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       else on(event);
     }
     companion.commit(input, engine.words, save.options.blind, composing);
+    if (!composing) companion.progress(engine);
     if (summary) return finish(summary);
     if (input.k !== "tick" && input.k !== "blur") { pointed = null; explain(); }
   }

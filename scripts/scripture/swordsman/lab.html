@@ -15,7 +15,7 @@ p,output { color:var(--ink-2); font-size:14px; text-align:center; }
 .hit { animation:tap .18s ease-out; }
 .next { color:var(--ink); box-shadow:inset 0 -2px var(--caret); background:var(--chosen); animation:breathe 1.85s ease-in-out infinite; }
 .wrong { color:var(--wrong); box-shadow:inset 0 -3px; animation:tap .2s ease-out; }
-canvas { display:block; width:min(96vw,600px); aspect-ratio:960/680; height:auto; margin-bottom:8px; }
+canvas { display:block; width:min(96vw,960px); aspect-ratio:1600/680; height:auto; margin-bottom:8px; }
 nav { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; font-size:14px; }
 .sa button { padding:.55em 1.1em; }
 button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
@@ -31,10 +31,10 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   <h1>Straw Hat</h1>
   <p>Type the line or choose a speed. Pause to meditate.</p>
   <div id="line" aria-label="Type this line"></div>
-  <canvas width="960" height="680" aria-label="The wandering swordsman"></canvas>
+  <canvas width="1600" height="680" aria-label="The wandering swordsman"></canvas>
   <nav aria-label="Practice controls">
     <button data-wpm="45">45 WPM</button><button data-wpm="80">80 WPM</button><button data-wpm="130">130 WPM</button>
-    <button id="miss">Mistake</button><button id="slow" aria-pressed="false">¼ speed</button><button id="night" aria-pressed="false">Night</button>
+    <button id="end">Word end</button><button id="rest">Rest</button><button id="miss">Mistake</button><button id="slow" aria-pressed="false">¼ speed</button><button id="night" aria-pressed="false">Night</button>
   </nav>
   <output id="status" role="status"></output>
 </main>
@@ -42,14 +42,18 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 "use strict";
 /* MODULES */
 const atlas=/* ATLAS */;
-const picture=new Image();
-picture.src="data:image/png;base64,/* PNG */";
+const pictures=(/* PNG */).map(data=>{
+  const picture=new Image();
+  picture.src="data:image/png;base64,"+data;
+  return picture;
+});
 const statusText=document.querySelector("#status");
-picture.decode().then(start).catch(error=>{statusText.textContent=error.message;});
+Promise.all(pictures.map(p=>p.decode())).then(start).catch(error=>{statusText.textContent=error.message;});
 function start() {
-  const render=stage(document.querySelector("canvas"),picture);
-  const figure=new Figure(atlas), still=new Figure(atlas);
-  const reduced={matches:false}; // This page is for judging motion, so Windows being set to less of it does not stop him.
+  const {paint}=stage(document.querySelector("canvas"),pictures);
+  const figure=new Frames(atlas);
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  reduced.addEventListener("change",()=>{dirty=true;});
   const line=document.querySelector("#line");
   const phrases=["the wind draws steel","a hat full of rain","one stroke at dawn","ink follows the blade"];
   const speeds=[...document.querySelectorAll("[data-wpm]")];
@@ -71,10 +75,14 @@ function start() {
   function type(key) {
     const expected=phrases[phrase][pos], current=line.children[pos];
     if (key!==expected) {
-      if (!reduced.matches) figure.m.miss();
+      if (!reduced.matches) figure.miss();
       current.className="next wrong"; return;
     }
-    if (!reduced.matches) figure.m.key(key===" ");
+    if (!reduced.matches) {
+      const end=phrases[phrase].indexOf(" ",pos);
+      figure.word((end<0 ? phrases[phrase].length : end+1)-pos);
+      figure.key(key===" " || pos===phrases[phrase].length-1);
+    }
     if (pos>0) line.children[pos-1].className="done";
     current.className="done hit";
     if (++pos===phrases[phrase].length) {
@@ -82,6 +90,13 @@ function start() {
     } else line.children[pos].className="next";
   }
   for (const button of speeds) button.onclick=()=>auto(speed===+button.dataset.wpm?0:+button.dataset.wpm);
+  document.querySelector("#end").onclick=()=>{
+    if(!reduced.matches) { figure.word(1); figure.key(true); delay=450; }
+  };
+  document.querySelector("#rest").onclick=()=>{
+    auto(0);
+    if(!reduced.matches) { figure.advance(0); figure.advance(6000); }
+  };
   document.querySelector("#miss").onclick=()=>{ type(null); if(speed) delay=440; };
   document.querySelector("#slow").onclick=e=>e.currentTarget.setAttribute("aria-pressed",String(slow=!slow));
   document.querySelector("#night").onclick=e=>{
@@ -107,8 +122,10 @@ function start() {
       }
       delay-=dt;
     }
-    if (!reduced.matches) render(figure.step(dt,dark));
-    else if (dirty) render(still.draw(dark));
+    if (!reduced.matches) {
+      figure.advance(dt);
+      paint(figure,dark);
+    } else if (dirty) paint(figure,dark,true);
     dirty=false; requestAnimationFrame(frame);
   }
   letters(); auto(0); requestAnimationFrame(frame);

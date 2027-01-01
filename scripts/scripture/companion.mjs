@@ -1,6 +1,7 @@
 /** node src/kit/tools/cdp-run.mjs scripts/scripture/companion.mjs */
 import { checks, hands, OUT, URL_ } from "./hands.mjs";
 
+const capture = (page, name) => process.env.NO_SHOTS ? undefined : page.shot(name);
 const text = "hear there simple chance result write low today give answer here water get send decide big night son enough explain leave side field perfect please death health price experience";
 const visible = "!!window.companionMask()";
 const absent = "!document.querySelector('.sa-companion')";
@@ -15,6 +16,11 @@ function prepare(save, pose) {
   HTMLCanvasElement.prototype.getContext = function (type, options) {
     if (!this.matches(".sa-companion") || !type.startsWith("webgl")) return get.call(this, type, options);
     const gl = get.call(this, type, { ...options, preserveDrawingBuffer: true });
+    if (gl && !gl.observed) {
+      gl.observed = true;
+      const draw = gl.drawElements.bind(gl);
+      gl.drawElements = (...args) => { window.effectsDrawn = true; return draw(...args); };
+    }
     if (gl && save.options.motion === "reduce" && !gl.counting) {
       gl.counting = true;
       const clear = gl.clear.bind(gl);
@@ -31,7 +37,7 @@ function prepare(save, pose) {
     const room = canvas.parentElement.getBoundingClientRect();
     if (r.width <= 100 || r.height <= 100 || !canvas.width || !canvas.height) return null;
     const copy = document.createElement("canvas");
-    copy.width = 96;
+    copy.width = 160;
     copy.height = 68;
     const ctx = copy.getContext("2d");
     ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
@@ -63,7 +69,9 @@ function prepare(save, pose) {
 }
 
 async function waitFor(page, test) {
-  for (let i = 0; i < 60; i++) {
+  // A cold Vite import through the WSL mount may take several seconds.
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
     if (await page.eval(test) === true) return true;
     await page.sleep(25);
   }
@@ -116,6 +124,7 @@ async function watchLayout() {
       const top = ["clip", "hidden"].includes(clip) ? Math.max(art.top, room.top) : art.top;
       result.frames++;
       result.safe &&= top >= Math.max(rect(".sa-meaning").bottom, rect(".sa-lines").bottom) - 0.1
+        && art.width <= room.width + .1 && Math.abs(art.width / art.height - 1600 / 680) < .01
         && art.bottom <= rect(".sa-message").top + 0.1 && art.width > 0 && art.bottom > top
         && Math.abs(art.left + art.width / 2 - innerWidth / 2) < 1 && getComputedStyle(canvas).pointerEvents === "none";
     }
@@ -159,16 +168,16 @@ async function stroke(page, hand, key, blind = false) {
 async function reactions(page, hand, check) {
   const hit = await stroke(page, hand, text[0]);
   const miss = await stroke(page, hand, "x");
-  await page.shot(`${OUT}/companion-stun.png`);
+  await capture(page, `${OUT}/companion-stun.png`);
   check("wrong key stuns", !!hit && !!miss && miss !== hit);
   await page.eval("window.resumePose()");
   await page.sleep(7000);
   const idle = await page.eval("window.companionMask()");
-  await page.shot(`${OUT}/companion-meditation.png`);
+  await capture(page, `${OUT}/companion-meditation.png`);
   check("meditation after 7s", !!idle && idle !== miss && idle !== hit);
 
   const blind = await stroke(page, hand, "x", true);
-  await page.shot(`${OUT}/companion-blind.png`);
+  await capture(page, `${OUT}/companion-blind.png`);
   check("Blind strikes instead of stunning", !!blind && blind === hit && blind !== miss);
 
   await open(page, { motion: "reduce" });
@@ -179,7 +188,7 @@ async function reactions(page, hand, check) {
   const still = await page.eval(`document.querySelector('.sa').dataset.motion === "reduce"
     && window.paints === ${paints} && ${visible}`);
   check("reduced motion paints once", ready && paints === 1 && still === true, { paints, after: await page.eval("window.paints") });
-  await page.shot(`${OUT}/companion-reduce.png`);
+  await capture(page, `${OUT}/companion-reduce.png`);
 }
 
 export default async function (page) {
@@ -187,7 +196,8 @@ export default async function (page) {
   const { out, check } = checks();
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-  for (const [w, h] of [[1440, 900], [1280, 720], [1920, 1080]]) {
+  const sizes = process.env.NARROW ? [[390, 844]] : [[1440, 900], [1280, 720], [1920, 1080], [390, 844]];
+  for (const [w, h] of sizes) {
     await page.viewport(w, h);
     for (const theme of ["day", "night"]) {
       const name = `${theme}-${w}x${h}`;
@@ -199,14 +209,17 @@ export default async function (page) {
       const loaded = await waitFor(page, visible);
       await hand.type(text.slice(12, 30), 450);
       const painted = await page.eval(visible);
-      await page.shot(`${OUT}/companion-${name}.png`);
+      if (process.env.NARROW) await page.sleep(1100);
+      await capture(page, `${OUT}/companion-${name}.png`);
       await toggle(hand, page);
       const removed = await waitFor(page, absent);
       await page.eval("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
       const layout = await page.eval("window.stopLayout()");
+      layout.effectsDrawn = !!await page.eval("window.effectsDrawn");
       check(name, loaded && painted === true && removed && layout.frames > 0 && layout.safe && layout.shift < .5, layout);
     }
   }
+  if (process.env.NARROW) return out;
   await page.viewport(1440, 900);
   for (const wpm of [80, 130]) {
     for (const enabled of [false, true]) {

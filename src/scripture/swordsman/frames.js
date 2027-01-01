@@ -1,0 +1,152 @@
+import { Motion } from "./motion.js";
+
+const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+const contactCell = name => name+(name==="nhay"?5:4);
+function blade(m, id, time, impact=false) {
+  const {point}=m.transform(id,time,impact), cell=m.atlas.cells[id];
+  return {t:time,tip:point(cell.tip),grip:point(cell.grip)};
+}
+
+function strike(m,big) {
+  const {move,contact,gap}=m;
+  const start=blade(m,move+3,0);
+  const hit=blade(m,contactCell(move),contact,true);
+  const end=blade(m,move+(move==="nhay"?6:5),m.follow);
+  const keys=[start];
+  if(move==="nhay") keys.push(blade(m,move+4,contact*.48));
+  keys.push(hit,end);
+  // Rotate the measured blade around its moving guard. Never cut across the
+  // arc with a chord, except on a thrust. Include the exact contact sample.
+  const path=[start];
+  for(let i=1;i<keys.length;i++) {
+    const a=keys[i-1], b=keys[i];
+    const angle=p=>Math.atan2(p.tip[1]-p.grip[1],p.tip[0]-p.grip[0]);
+    const length=p=>Math.hypot(p.tip[0]-p.grip[0],p.tip[1]-p.grip[1]);
+    const theta=angle(a), diff=angle(b)-theta, turn=Math.atan2(Math.sin(diff),Math.cos(diff));
+    const n=Math.ceil((b.t-a.t)/4);
+    for(let j=1;j<n;j++) {
+      const f=j/n, grip=between(a.grip,b.grip,f), r=length(a)*(1-f)+length(b)*f;
+      const tip=move==="dam" ? between(a.tip,b.tip,f) :
+        [grip[0]+r*Math.cos(theta+turn*f),grip[1]+r*Math.sin(theta+turn*f)];
+      path.push({t:a.t+(b.t-a.t)*f,tip,grip});
+    }
+    path.push(b);
+  }
+  const prev=path[path.indexOf(hit)-1].tip;
+  return {contact,path,hit:hit.tip,angle:Math.atan2(hit.tip[1]-prev[1],hit.tip[0]-prev[0])*180/Math.PI,big,gap};
+}
+
+export class Frames {
+  constructor(atlas) {
+    this.m=new Motion(atlas);
+    this.energyState=[0,1];
+    this.seated=false;
+    this.hold=0;
+  }
+
+  // Optional art may fail to decode or lose a GL resource mid-run.
+  send(method,...args) {
+    try { return this.show?.[method](...args); }
+    catch { this.show=undefined; this.hold=0; }
+  }
+  attach(show) {
+    this.show=show;
+    this.send("energy",...this.energyState);
+    this.send("rest",this.seated);
+    this.aim();
+  }
+  aim() {
+    const m=this.m;
+    this.send("aim",blade(m,contactCell(m.plan()),0,true).tip,m.left===1,m.left);
+  }
+  word(left) {
+    this.m.left=left;
+    this.aim();
+  }
+  energy(fill,flow) {
+    this.energyState=[fill,flow];
+    this.send("energy",fill,flow);
+  }
+  wake() {
+    this.hold=0;
+    if(this.seated) this.send("rest",false);
+    this.seated=false;
+  }
+  key(big) {
+    this.wake();
+    this.m.key(big);
+    this.fresh=true;
+    this.stopped=false;
+    this.send("strike",strike(this.m,big));
+    this.aim();
+  }
+  miss() {
+    this.wake();
+    this.fresh=false;
+    this.m.miss();
+    this.send("miss");
+  }
+  advance(ms) {
+    const m=this.m;
+    // The first paint belongs to the key, even after a long previous frame.
+    const held=this.fresh ? ms : Math.min(ms,this.hold);
+    this.fresh=false;
+    this.hold=Math.max(0,this.hold-held);
+    m.step(ms,held);
+    this.send("step",ms-held);
+    if(this.show && m.mode==="fight" && m.age>=m.contact && !this.stopped) {
+      this.hold=this.show.hold || 0;
+      this.stopped=this.hold>0;
+    }
+
+    if(!this.seated && m.mode==="sit") {
+      this.seated=true;
+      this.send("rest",true);
+    }
+  }
+
+  draw(night=false,still=false) {
+    const m=this.m, id=still ? m.moves[0]+1 : m.pose();
+    const pose=still ? new Motion(m.atlas).transform(id) : m.transform(id);
+    const batches=[];
+    const quad=({id,point},opacity=1,rim=0,dx=0,dy=0)=>{
+      const {page,x,y,w,h}=m.atlas.cells[id];
+      let batch=batches.at(-1);
+      if(batch?.page!==page) {
+        batch={page,vertices:[]};
+        batches.push(batch);
+      }
+      for(const [u,v] of [[0,0],[w,0],[0,h],[0,h],[w,0],[w,h]]) {
+        const [px,py]=point([u,v]);
+        batch.vertices.push(px+dx,py+dy,x+u,y+v,opacity,rim);
+      }
+    };
+    const seated=id==="thien4";
+    if(!still && this.last && this.last.id!==id) {
+      this.echo=m.mode==="fight" && m.age<m.recover ? this.last : null;
+      this.life=2;
+    }
+    if(!still && this.echo && this.life>0) quad(this.echo,.065*this.life--);
+    if(!still) this.last=pose;
+    const mix=seated ? (1-Math.cos((m.age-5975)*Math.PI/1450))/2 : 0;
+    const breath=seated ? m.transform("thien5") : null;
+    if(night) for(const [x,y] of [[-1,0],[1,0],[0,1],[0,-1]]) {
+      quad(pose,.62*(1-mix),1,x,y);
+      if(breath) quad(breath,.62*mix,1,x,y);
+    }
+    quad(pose,1-mix**8,night?-1.13:0);
+    if(breath) quad(breath,mix,night?-1.13:0);
+    if(!still && m.mode==="dizzy" && m.age<320) {
+      const paper=m.atlas.cells.paper;
+      const u=m.age/115, d=Math.max(0,u-1);
+      const cx=-48+360*Math.max(0,1-u)+d*55;
+      const cy=207+75*Math.max(0,1-u)+50*d-88*d*d;
+      const cos=Math.cos(u*4)*.21,sin=Math.sin(u*4)*.21;
+      quad({id:"paper",point:([x,y])=>{
+        x-=paper.w/2; y-=paper.h/2;
+        return [cx+x*cos-y*sin,cy-x*sin-y*cos];
+      }},Math.min(1,(320-m.age)/80));
+    }
+    return batches;
+  }
+}
