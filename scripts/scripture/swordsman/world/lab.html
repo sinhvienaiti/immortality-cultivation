@@ -17,7 +17,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
 <button id="load">Open PNG</button><input hidden id="image" type="file" accept="image/png">
 <button id="hit">Strike</button><button id="fall">Fall</button><button id="leap">Leap</button>
 <label><input id="slow" type="checkbox"> 0.25×</label><button id="pause">Pause</button>
-<a href="#sheet">Sheet</a>
+<a href="#sheet">Sheet</a><a href="#strip">24 screens</a>
 </nav>
 <canvas id="play" width="1600" height="680"></canvas>
 <footer><output id="status">Loading art…</output></footer>
@@ -29,7 +29,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
     /* ACTOR */
     return {Frames,stage}
   })()
-  const {map,frames,pages,scenes,atlas,sprites={}}=/* DATA */
+  const {map,frames,pages,world}=/* DATA */
   const $=id=>document.getElementById(id)
   async function decode(data){
     const img=new Image()
@@ -38,38 +38,15 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
     return img
   }
   const cv=$("play"), sheet=location.hash==="#sheet"
-  const base=await decode(atlas)
-  let art=base
-  // Ghép các PNG trong suốt vào cùng atlas khi nạp. Không vẽ thêm nét.
-  async function packSprites(){
-    const entries=Object.entries(sprites)
-    if(!entries.length) return
-    const strip=document.createElement("canvas")
-    strip.width=base.width
-    let x=4,y=base.height+4,row=0
-    const images=[]
-    for(const [id,data] of entries){
-      const img=await decode(data)
-      const scale=Math.min(1,512/Math.max(img.width,img.height))
-      const w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale))
-      if(x+w+4>strip.width){y+=row+4;x=4;row=0}
-      map.cells[id]={x,y,w,h}
-      images.push([img,x,y,w,h])
-      row=Math.max(row,h)
-      x+=w+4
-    }
-    strip.height=map.height=y+row+4
-    const ctx=strip.getContext("2d")
-    ctx.drawImage(base,0,0)
-    for(const image of images) ctx.drawImage(...image)
-    art=strip
-  }
-  await packSprites()
-  const backgrounds=Object.keys(scenes)
-  for(const name of backgrounds) $("scene").add(new Option(name,name))
-  const labels={lantern:"Lantern",grass:"Grass",bush:"Bush",branch:"Branch",bamboo:"Bamboo",vine:"Vine",mushroom:"Mushroom",crow:"Crow",spirit:"Wood spirit"}
+  const strip=location.hash==="#strip"
+  const [sheet0,sheet1]=await Promise.all(world.images.map(decode))
+  const images={sheet0,sheet1}
+  const artStatus=world.absent.length?world.absent.length+" missing sheets · ":""
+  let art=sheet0
+  const labels={auto:"Forest mix",lantern:"Lantern",grass:"Grass",fern:"Fern",bush:"Bush",branch:"Dry branch",vine:"Hanging moss",mushroom:"Mushroom",crow:"Crow",spirit:"Wood spirit"}
+  for(let seed=19;seed<24;seed++) $("scene").add(new Option("Seed "+seed,seed))
   for(const [id,label] of Object.entries(labels)){
-    const missing=id!=="lantern" && !map.cells[id]
+    const missing=id!=="auto" && id!=="lantern" && !map.cells[id]
     $("prop").add(new Option(label+(missing?" · lamp test":""),id))
   }
   const {gl,paint}=stage(cv,await Promise.all(pages.map(decode)))
@@ -82,17 +59,16 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
   if(!sheet) cv.height=880
   async function restart(){
     paused=true
-    const file=$("scene").value
-    const images=file?{scene:await decode(scenes[file])}:{}
-    const layers=[{cell:"scene",rate:1,crop:sheet ? .88 : 1}]
+    const seed=+$("scene").value
+    const layers={...world.layout,seed,inset:sheet}
     scene?.dispose()
     scene=sheet?undefined:new Scroll(gl,images,layers)
     show?.dispose()
-    show=new Show(gl,art,{...map,world:{seed:19,images:sheet?images:undefined,layers}})
+    show=new Show(gl,art,{...map,world:{seed,images:sheet?images:undefined,layers}})
     // Đèn là mẫu thử mặt cắt. Không dùng vụn giấy thay các hạt còn thiếu.
     const kind=$("prop").value
-    show.material=map.cells[kind]?kind:"lantern"
-    if(kind!=="lantern" && !map.cells[kind]){
+    show.material=kind==="auto"?undefined:map.cells[kind]?kind:"lantern"
+    if(kind!=="auto" && kind!=="lantern" && !map.cells[kind]){
       const take=show.props.take.bind(show.props)
       show.props.take=(...args)=>{
         const p=take(...args)
@@ -100,7 +76,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
         return p
       }
     }
-    actor=new Frames(frames,19)
+    actor=new Frames(frames,seed)
     word=5
     actor.word(word)
     if(sheet) actor.m.next="chem-cheo"
@@ -108,7 +84,8 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
     actor.energy(.56,1)
     until=300
     paused=false
-    window.lab={actor,show,scene,draw,key}
+    window.lab={actor,show,scene,draw,key,gl,get calls(){return calls},world:world.layout}
+    if(!sheet) $("status").textContent=artStatus+"Loaded"
     $("pause").textContent="Pause"
   }
   function key(){
@@ -119,11 +96,33 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
   }
   function draw(){
     calls=0
-    paint(actor,false,false,scene)
+    paint(actor,true,false,scene)
     if(!actor.show) throw Error("Effects detached")
   }
   await restart()
   window.onhashchange=()=>location.reload()
+  if(strip){
+    document.querySelector("nav").style.display="none"
+    cv.style.cssText="width:960px;height:600px;position:absolute;left:-2400px"
+    cv.width=960;cv.height=600
+    $("status").textContent="24 consecutive screens · seed 19"+" · "+artStatus
+    const row=document.createElement("section")
+    $("sheet").append(row)
+    for(let n=0;n<24;n++){
+      scene.distance=n*1600
+      show.now=scene.distance*1000/876
+      gl.viewport(0,0,cv.width,cv.height)
+      scene.paint(false)
+      scene.paint(true)
+      const out=document.createElement("canvas")
+      out.width=640; out.height=400
+      out.title="Screen "+(n+1)
+      out.getContext("2d").drawImage(cv,0,0,640,400)
+      row.append(out)
+    }
+    document.title="Strip ready"
+    return
+  }
   if(sheet){
     document.querySelector("nav").hidden=true
     document.querySelector("nav").style.display="none"
@@ -132,6 +131,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
     cv.style.left="-2000px"
     $("status").textContent="Impact study   ·   −12 / +36 / +150 / +520 ms   ·   Missing art uses the lantern cut only"
     for(const [kind,label] of Object.entries(labels)){
+      if(kind==="auto") continue
       $("prop").value=kind
       await restart()
       const row=document.createElement("section"), title=document.createElement("h3")
@@ -164,8 +164,16 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
     if(!file) return
     const reader=new FileReader()
     reader.onload=async()=>{
-      sprites.custom=reader.result.split(",")[1]
-      await packSprites()
+      const img=await decode(reader.result.split(",")[1])
+      const scale=Math.min(1,512/Math.max(img.width,img.height))
+      const w=Math.round(img.width*scale),h=Math.round(img.height*scale)
+      if(sheet0.height+h+4>4096) throw Error("No room for custom sprite")
+      art=document.createElement("canvas")
+      art.width=sheet0.width;map.height=art.height=sheet0.height+h+4
+      const ctx=art.getContext("2d")
+      ctx.drawImage(sheet0,0,0)
+      ctx.drawImage(img,0,sheet0.height+4,w,h)
+      map.cells.custom={x:0,y:sheet0.height+4,w,h}
       if(!labels.custom){
         labels.custom="Custom"
         $("prop").add(new Option("Custom","custom"))
@@ -180,7 +188,7 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
   $("fall").onclick=()=>{actor.miss();until=1000}
   $("leap").onclick=()=>{if(!actor.m.pace.fallen) actor.miss();key();until=520}
   $("pause").onclick=()=>{paused=!paused;$("pause").textContent=paused?"Resume":"Pause"}
-  let last=performance.now(), samples=[], framesMs=[]
+  let last=performance.now(), samples=[], framesMs=[],peak=0
   const p95=a=>a.sort((x,y)=>x-y)[Math.floor(a.length*.95)].toFixed(2)
   function loop(now){
     const dt=now-last
@@ -200,9 +208,10 @@ section{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}h3{grid-column:
       draw()
       samples.push(performance.now()-start)
       framesMs.push(dt)
+      peak=Math.max(peak,calls)
       if(samples.length>=240){
-        $("status").textContent="P95 CPU "+p95(samples)+" ms   ·   frame "+p95(framesMs)+" ms   ·   "+calls+" draws   ·   "+show.cut.pieces.length+"/24 pieces"
-        samples=[];framesMs=[]
+        $("status").textContent=artStatus+"P95 CPU "+p95(samples)+" ms   ·   frame "+p95(framesMs)+" ms   ·   "+peak+" draws   ·   "+show.cut.pieces.length+"/24 pieces"
+        samples=[];framesMs=[];peak=0
       }
     }
     requestAnimationFrame(loop)

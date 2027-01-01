@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import {pathToFileURL} from "node:url"
+import {splitSheet} from "./pack.mjs"
 import {Show} from "../../../../src/scripture/swordsman/vfx/show.js"
 import {Scroll} from "../../../../src/scripture/swordsman/world/scroll.js"
+import {Forest,forest,soilWidth,overlap,weatherAt} from "../../../../src/scripture/swordsman/world/forest.js"
+import {speedAt} from "../../../../src/scripture/swordsman/pace.js"
 import {forestLayers} from "../../../../src/scripture/swordsman/world/layers.js"
 import {Props} from "../../../../src/scripture/swordsman/world/props.js"
 import {Cut} from "../../../../src/scripture/swordsman/world/cut.js"
@@ -16,9 +19,89 @@ export function layers(){
   const s=new Scroll(null,cells)
   s.travel(100)
   assert.deepEqual(forestLayers.map(l=>l.rate),[0,.1,.28,.45,.75,1,1.5])
-  for(const l of forestLayers) close(s.phase(l),100*l.rate/1550)
-  s.travel(1550*1000-100)
-  for(const l of forestLayers) close(s.phase(l),0)
+  close(s.distance,100)
+  const run=new Forest(7)
+  for(const d of [0,10,1240,5200,16040,90122,510510,33,90122])
+    assert.deepEqual(run.at(d),forest(7,d))
+  const sky=weatherAt(34,400)
+  assert.ok(sky.age>=0 && sky.age<40)
+}
+
+export function diversity(atlas){
+  const seed=19, scene=new Forest(seed,atlas), samples=[], openings=new Set()
+  const speed=speedAt(100)
+  for(let i=0;i<5;i++){
+    const run=new Forest(seed+i,atlas), first=[]
+    for(let t=0;t<10;t+=.5) first.push(run.at(t*speed).map(p=>p.id))
+    openings.add(JSON.stringify(first))
+  }
+  assert.equal(openings.size,5)
+  const started=new Map(), counts=new Map()
+  let longest=0
+  for(let tick=0;tick<1200;tick++){
+    const distance=tick*speed/2
+    const view=scene.at(distance)
+    const ground=view.filter(p=>p.group==="soil")
+    if(!atlas || atlas.soil1) assert.ok(ground[0].x<=0 && ground.at(-1).x+soilWidth>=1600)
+    for(let j=1;j<ground.length;j++) close(ground[j-1].x+soilWidth-ground[j].x,overlap)
+    for(const g of ground) if((!atlas || atlas.frond) && g.x>=0 && g.x<1552)
+      assert.ok(view.some(p=>p.order===77 && Math.abs(p.x+p.w/2-g.x-48)<.001))
+    const ids=new Set()
+    for(const p of view){
+      const key=p.id+":"+p.flip
+      assert.ok(!ids.has(key),"duplicate "+key+" at "+distance)
+      ids.add(key)
+      const anchor=p.x+distance*p.rate+p.w/2
+      if(p.group==="plant" || p.group==="landmark"){
+        const at=(anchor-1600)/p.rate, prev=started.get(p.id)
+        if(prev!==undefined && Math.abs(at-prev)>1e-5)
+          assert.ok(at-prev>=(p.group==="plant"?8800:180*speed)-.001)
+        started.set(p.id,at)
+      }
+    }
+    for(const layer of [1,2]){
+      let prev="",n=0
+      for(const p of view.filter(p=>p.group==="tree" && p.layer===layer).sort((a,b)=>a.x+a.w/2-b.x-b.w/2)){
+        n=p.species===prev?n+1:1
+        prev=p.species
+        longest=Math.max(longest,n)
+      }
+    }
+    // Ô rộng 80 đơn vị (5% màn hình), tính chiều và lớp, bỏ qua sắc và cỡ.
+    const list=view.map(p=>[p.layer,p.id,+p.flip,Math.floor((p.x+p.w/2)/80)].join("/"))
+    for(const id of list) if(!counts.has(id)) counts.set(id,counts.size)
+    samples.push(list.map(id=>counts.get(id)))
+  }
+  const marks=new Int32Array(counts.size)
+  let peak=0,pairs=0
+  for(let i=9;i<samples.length;i++){
+    const a=samples[i]
+    for(const k of a) marks[k]=i
+    for(let j=0;j<i-8;j++){
+      const b=samples[j]
+      let same=0
+      for(const k of b) if(marks[k]===i) same++
+      peak=Math.max(peak,same/Math.min(a.length,b.length))
+      pairs++
+    }
+  }
+  console.log({speed,pieces:scene.parts.length,samples:samples.length,pairs,peak,openings:openings.size,longest})
+  assert.ok(peak<=.35 && longest<=2)
+}
+export function chroma(){
+  // Mẫu RGB nhỏ với hai vùng rời và một điểm trộn 50% phông.
+  const w=13,h=10,pixels=Buffer.alloc(w*h*3)
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const direct=x>=1 && x<4 && y>=2 && y<7 || x>=8 && x<12 && y>=1 && y<9
+    const blend=x===4 && y===4
+    pixels.set(direct?[22,40,62]:blend?[11,116,63]:[0,192,64],(y*w+x)*3)
+  }
+  const parts=splitSheet({pixels,w,h,n:3},["a b"])
+  assert.deepEqual(parts.map(p=>[p.name,p.w,p.h,p.foot]),[["a",4,5,1],["b",4,8,1]])
+  assert.equal(parts[0].pixels[15],0)
+  const edge=parts[0].pixels.subarray(44,48)
+  assert.ok(edge[3]>110 && edge[3]<150 && edge[1]<edge[2])
+  assert.throws(()=>splitSheet({pixels,w,h,n:3},["a b c"]))
 }
 export function timing(){
   const props=new Props(cells), plan={kind:"cut",lane:"high",eta:200}
@@ -124,6 +207,6 @@ export function deterministic(){
   for(const hz of [60,240]) assert.equal(replay(hz),ref)
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  layers();timing();cuts();recipes();deterministic()
+  layers();diversity();chroma();timing();cuts();recipes();deterministic()
   console.log("130 WPM CPU ms/frame, p95 per key interval without GL",replay(120,true))
 }

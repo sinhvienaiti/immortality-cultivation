@@ -1,6 +1,8 @@
 import type { Frames } from "./frames.js";
 export interface Scene {
   distance: number;
+  hero?: [number, number];
+  dispose?(): void;
   paint(front: boolean): void;
 }
 export type Picture = HTMLImageElement | ImageBitmap;

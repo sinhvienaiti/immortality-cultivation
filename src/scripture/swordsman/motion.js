@@ -150,13 +150,17 @@ export class Motion {
   // A running card starts on the leg opposite the last planted leg.
   runCard() {
     const choices=this.deck.running.filter(c=>c.right===this.right);
+    // While only one starting leg has arrived, an intervening aerial or
+    // sliding string can supply the missing step. Never join like feet.
+    if(!choices.length && !running[this.move]) choices.push(...this.deck.running);
     const fresh=c=>!c.beats.some(s=>this.deck.recent.includes(s.hit));
     if((this.runs>>1)&1) choices.reverse();
     const first=choices.find(fresh) ?? choices[0];
     if(!first) return;
     if(this.pace.target<=820) return first;
     const other=choices.find(c=>c!==first);
-    if(!other) return first;
+    // A single available sheet still shares one plant across two blows.
+    if(!other) return {...first,double:true};
     return {...first, double:true, beats:first.beats.flatMap((s,i)=>[s,other.beats[i]])};
   }
 
@@ -206,7 +210,10 @@ export class Motion {
     const waking=this.pace.fallen && !!this.rebound;
     const moving=this.pace.target>120 && this.deck.running.length>0;
     if(!beat) {
-      if(c.right!==undefined) this.runs++;
+      if(c.right!==undefined) {
+        this.runs++;
+        this.right=c.right;
+      }
       else if(!waking) this.deck.spend(c,big);
       this.sliding=moving && !waking && c.right===undefined && !this.aerial(c);
       if(moving && !waking) this.cards++;
@@ -235,11 +242,17 @@ export class Motion {
   predict(stroke) {
     // Aim must use the very same clock, pivot and root as the actual hit.
     const sample=Object.create(this);
+    const card=this.choice();
+    const waking=this.pace.fallen && stroke===this.rebound;
+    if(card!==this.active) {
+      sample.sliding=this.pace.target>120 && this.deck.running.length>0 && !waking &&
+        card.right===undefined && !this.aerial(card);
+    }
     sample.stroke=stroke;
-    sample.begin(stroke,this.pose(),this.age,this.pace.fallen && stroke===this.rebound);
+    sample.begin(stroke,this.pose(),this.age,waking);
     if(running[stroke.sheet]) {
-      const card=this.choice();
       sample.walk(this.pace.eta);
+      sample.pace=press(sample.pace);
       if(!card.double || card!==this.active || this.beat%2===1) sample.touchdown(card.double);
     }
     return sample.transform(stroke.hit,sample.contact,true);

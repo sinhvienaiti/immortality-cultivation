@@ -11,7 +11,9 @@ export interface VfxMap {
     seed?: number
     material?: string
     images?: Record<string, TexImageSource>
-    layers?: {cell:string; rate:number; width?:number; front?:boolean; crop?:number}[]
+    layers?: {seed?:number; inset?:boolean; cells:Record<string,{
+      x:number; y:number; w:number; h:number; foot?:number; page?:number
+    }>}
   }
   starts?: { end:Point; guard:Point; base?:number; peak?:number; carry?:boolean; tip?:Point; grip?:Point; next?:Point }[]
   missing: string[]

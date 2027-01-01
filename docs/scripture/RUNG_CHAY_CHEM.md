@@ -16,7 +16,7 @@ Chủ dự án, 01/01/2027: nhân vật không đứng im nữa. Gõ chậm thì
 
 ## Nhận xét
 Ý tưởng hợp: tốc độ gõ thành tốc độ chạy là thứ nhìn là hiểu, không cần thêm con số. Ba chỗ dễ hỏng:
-1. **Rối mắt khi gõ.** Cảnh trôi sau chữ làm khó đọc. Nên vùng chữ chỉ có sương gần như đứng yên; mọi thứ trôi nằm ở 40 % dưới màn hình.
+1. **Rối mắt khi gõ.** Cảnh trôi sau chữ làm khó đọc. Nên sau chữ rừng vẫn trôi, nhưng chỉ lớp xa, chậm, tối và ít tương phản; mọi thứ nhanh và sáng nằm ở 40 % dưới màn hình.
 2. **Ngã quá nhiều.** Gõ 92 % đúng là cứ 12 phím ngã một lần. Ngã phải ngắn, cắt được ngay bằng phím đúng kế tiếp, và cú bật dậy phải sướng để lỗi không gây chán.
 3. **Chân trượt.** Vừa chạy vừa chém mà chân không khớp đất thì giả. Nên mỗi phím là một bước chân và một nhát.
 
@@ -72,7 +72,7 @@ Tranh `rung2-a` là **mẫu nhìn**, không phải nền để cuộn. Rừng d�
 
 Lớp xa dùng lại mảnh cây, thu nhỏ, phủ xanh đậm, làm mềm: không cần tranh thêm. Mỗi lớp có dãy ngẫu nhiên riêng nên không bao giờ cùng lặp một lúc.
 
-**Đo:** chạy giả 10 phút ở 100 WPM, mỗi 0,5 giây ghi danh sách mảnh, chiều và vị trí trên màn hình; so mọi cặp cách nhau trên 4 giây: giống nhau **≤ 35 %**. Năm lượt gõ liền nhau có 10 giây đầu khác nhau. Rồi xem bằng mắt dải 24 màn hình liên tiếp.
+**Đo:** chạy giả 10 phút ở 100 WPM, mỗi 0,5 giây ghi danh sách mảnh, chiều và vị trí trên màn hình; so mọi cặp cách nhau trên 4 giây: giống nhau **≤ 35 %**. Đo cả trên **ảnh chụp thật**, vùng giữa và vùng dưới riêng, vì danh sách mảnh không thấy được thứ dán đứng yên. Năm lượt gõ liền nhau có 10 giây đầu khác nhau. Rồi xem bằng mắt dải 24 màn hình liên tiếp.
 
 ## Trúng đòn theo chất liệu
 Mọi vật đều **chẻ theo đúng đường kiếm** (cắt ảnh theo `angle`, hai mảnh bay hai phía, mép cắt sáng rồi cháy tàn), cộng lớp riêng:
@@ -95,5 +95,6 @@ Làn A giữ dáng và tốc độ, làn B giữ cảnh và vật. `Show` thêm,
 - Vật đứng chờ giữa màn hình, nhảy vị trí, hoặc biến mất thay vì vỡ ra.
 - Mảnh vỡ giống nhau cho mọi chất liệu; hạt tròn sáng rắc đều; sao dính mũi kiếm.
 - Lặp một bức tranh dài; hai mảnh giống hệt nhau trong cùng màn hình.
-- Máu, thịt. Cảnh trôi hoặc rung sau vùng chữ.
+- Máu, thịt. Cảnh rung, chớp hoặc lướt nhanh sau vùng chữ.
+- Dán một dải cảnh đứng yên sau chữ, hay thứ gì đè lên người và lửa (đã hỏng 01/01/2027: 24 màn hình giống hệt nhau ở phần giữa).
 - Ngã khoá phím, hoặc bắt người chơi chờ hết cú ngã.

@@ -65,6 +65,9 @@ export function stage(canvas, image) {
       const unit=.54*(guard.scale ?? 1);
       const scale=h*.24/((guard.foot[1]-4)*unit);
       const hip=-112+(guard.hip[0]-guard.foot[0])*unit;
+      const id=still ? actor.m.guard : actor.m.pose();
+      const [x,y]=actor.m.transform(id).point(actor.m.atlas.cells[id].hip);
+      scene.hero=[576+(x-hip)*scale*1600/w,840-y*scale*1000/h];
       scene.distance=actor.m.pace.distance*scale*1600/w;
       scene.paint(false);
       gl.viewport(Math.round(w*.36-(800+hip)*scale),Math.round(h*.16-16*scale),

@@ -183,3 +183,28 @@ it("runs 5,000 keys with exactly 8% mistakes on full and published sheets", () =
 it.each([30,60,100])("keeps the six-hit cooldown across short words at %i WPM", wpm => {
   expect(simulate(full,1904,wpm)).toMatchObject({keys:5000,repeat:0,openRepeat:0,substitutes:0});
 });
+
+it.each(Object.keys(running))("keeps using %s between other moves while its partner is missing", sheet => {
+  const art = fixture([...attacks, "chay", sheet]);
+  const actor = new Frames(art, 104);
+  const recent: string[] = [];
+  let completed = 0, step = -1, paired = 0;
+  for (let i = 0; i < 180; i++) {
+    actor.key(false);
+    const { move, stroke, beat } = actor.m;
+    expect(recent.slice(-6)).not.toContain(stroke.hit);
+    recent.push(stroke.hit);
+    if (move === sheet && i > 35) {
+      if (beat === 0) step = actor.m.stride;
+      if (beat === 1) {
+        expect(actor.m.stride).toBe(step);
+        paired++;
+      }
+    }
+    if (move === sheet && beat === 2) completed++;
+    actor.advance(0);
+    actor.advance(120);
+  }
+  expect(completed).toBeGreaterThan(3);
+  expect(paired).toBeGreaterThan(3);
+});

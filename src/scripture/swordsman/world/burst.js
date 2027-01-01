@@ -2,14 +2,14 @@
 export const materials={
   grass:    {images:"leaf:14-22 seed:6",        aim:.84,drag:3.1,g:670, spin:9, wind:.33},
   bush:     {images:"leaf:9 twig:5 berry:4",    aim:.65,drag:2.1,g:860, spin:6, wind:.25},
-  branch:   {images:"chip:9 sawdust:12",        aim:1.2,drag:1.4,g:1240,spin:12,wind:.12},
-  bamboo:   {images:"joint:3 drop:7",           aim:.75,drag:.8, g:1450,spin:8, wind:.08},
+  branch:   {images:"chip:9 needle:4 sawdust:12",        aim:1.2,drag:1.4,g:1240,spin:12,wind:.12},
+  fern:     {images:"leaf:11-16 twig:3",       aim:.78,drag:3.6,g:562, spin:7, wind:.37},
   vine:     {images:"fiber:8",                  aim:.12,drag:4,  g:415, spin:3, wind:.16},
   mushroom: {images:"spore:21",                 aim:.22,drag:3,  g:93,  spin:2, wind:.39},
   crow:     {images:"feather:11 smoke:4",       aim:.38,drag:2.7,g:405, spin:5, wind:.42},
   spirit:   {images:"bark:12 smoke:6",          aim:1.1,drag:1,  g:1050,spin:10,wind:.18}
 }
-const sizes={leaf:24,seed:6,twig:22,berry:10,chip:17,sawdust:5,joint:33,drop:8,
+const sizes={leaf:24,seed:6,twig:22,berry:10,chip:17,sawdust:5,grassBlade:31,needle:18,
   fiber:32,spore:9,feather:31,smoke:62,bark:28,dust:68}
 function variant(cells,name,id){
   return cells[name+(2+id%3)]||cells[name]
@@ -35,7 +35,7 @@ export class Burst {
     p.time=time; p.end=time+life; p.x=x; p.y=y
     p.vx=vx; p.vy=vy; p.spin=spin; p.drag=drag; p.g=g; p.wind=wind
     p.phase=this.rand()*6.28
-    p.float=name==="leaf" || name==="feather"
+    p.float=name==="grassBlade" || name==="leaf" || name==="feather"
     // Bụi mực bốc lên. Lá và mảnh nặng ngừng lăn khi đã chạm đất.
     if(name==="smoke") {p.vy*=.33;p.g=0}
     p.land=life*.001
@@ -52,7 +52,8 @@ export class Burst {
     const m=materials[kind]
     if(!m) return
     for(const group of m.images.split(" ")){
-      const [name,range]=group.split(":")
+      const [base,range]=group.split(":")
+      const name=kind==="grass" && base==="leaf" && this.cells.grassBlade?"grassBlade":base
       if(!this.cells[name]) continue
       const [min,max=min]=range.split("-").map(Number)
       const n=min+Math.floor((max-min+1)*this.rand())

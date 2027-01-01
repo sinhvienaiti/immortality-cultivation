@@ -5,7 +5,7 @@ import { Frames } from "../../../src/scripture/swordsman/frames.js";
 import { airborne, strings, finishers } from "../../../src/scripture/swordsman/strings.js";
 import { attacks, Motion } from "../../../src/scripture/swordsman/motion.js";
 
-const url=new URL(process.argv.includes("--local") ? "frames.json" : "../../../public/assets/scripture/swordsman/frames.json",import.meta.url);
+const url=new URL(process.argv.includes("--local") || process.env.SWORDSMAN_LOCAL==="1" ? "frames.json" : "../../../public/assets/scripture/swordsman/frames.json",import.meta.url);
 export const atlas=existsSync(url) ? JSON.parse(readFileSync(url,"utf8")) : undefined;
 
 export function checkCells(atlas) {
@@ -54,7 +54,9 @@ function run(data,gap,dt) {
         // Recover the sole from the actual triangle vertices, including shear.
         const [u,v]=[cell.foot[0]/cell.w,cell.foot[1]/cell.h];
         const at=i=>vertices[i]*(1-u-v)+vertices[i+6]*u+vertices[i+12]*v;
-        drift=Math.max(drift,Math.hypot(at(0)+112-m.offset,at(1)));
+        const t=Math.min(1,m.age/m.ready);
+        const expected=m.sliding ? m.offset*t*t*(3-2*t) : m.offset;
+        drift=Math.max(drift,Math.hypot(at(0)+112-expected,at(1)));
       }
       t+=delta;
     }

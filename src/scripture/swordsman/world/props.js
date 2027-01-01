@@ -1,9 +1,9 @@
 import { defaultTarget } from "../vfx/target.js"
 
 // Tên đòn bên Frames độc lập với tên tranh.
-const lowKinds=["grass","bush","bamboo","mushroom"]
+const lowKinds=["grass","bush","fern","mushroom"]
 const highKinds=["branch","vine","crow"]
-const propWidths={grass:88,bush:120,branch:130,bamboo:63,vine:65,mushroom:66,crow:96,spirit:138,root:109}
+const propWidths={grass:88,bush:120,branch:130,fern:112,vine:65,mushroom:66,crow:96,spirit:138,root:109}
 const limitRate=v=>Math.max(.75,Math.min(1.25,v))
 
 // Tích phân smoothstep theo quãng đường, không tăng vận tốc theo từng khung.
@@ -34,7 +34,8 @@ export class Props {
   }
   make(kind,lane,big,x,y,distance){
     const lamp=kind==="lantern", spec=lamp && (big?this.target?.large:this.target?.small)
-    const r=this.cells[spec?spec.cell:kind]
+    const id=spec?spec.cell:kind
+    const r=(!spec && this.serial%2 && this.cells[id+"2"]) || this.cells[id]
     if(!r) return
     const w=(spec?spec.width:(propWidths[kind]||90)*(big?1.52:1))*
       (big?1+.032*Math.min(9,this.length-1):1)
@@ -92,7 +93,7 @@ export class Props {
     const near=Math.max(0,1-Math.abs(p.x+40)/101)
     p.rot=p.spec?this.target.tilt*Math.sin(time*.004+p.phase):0
     if(!p.locked && (p!==this.current || p.x<20)){
-      if(p.kind==="grass") p.rot=near*1.16
+      if(p.kind==="grass" || p.kind==="fern") p.rot=near*1.16
       if(p.kind==="bush") p.rot=near*.19*Math.sin((p.x+40)*.17)
     }
     // Xoay quanh gốc để cỏ rạp vẫn bám đất.

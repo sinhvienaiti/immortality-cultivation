@@ -17,10 +17,12 @@ export interface Swordsman {
 
 type Module = { Show: new (gl: WebGLRenderingContext, picture: HTMLImageElement, map: unknown) => Effects };
 
-type World = { images?: Record<string, string>; layers?: {cell: string; rate: number; front?: boolean}[] };
-type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layers?: World["layers"]) => Scene };
+type Layout = { cells: Record<string, { page?: number }>; preview?: boolean };
+type World = { images?: Record<string, string> | string[]; layout?: Layout; layers?: Layout };
+type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layout: Layout & { seed: number }) => Scene };
+type SceneFactory = (seed: number) => Scene;
 
-async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Scene | undefined> {
+async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<SceneFactory | undefined> {
   // A lazy glob becomes an empty map in builds without lane B.
   const load = import.meta.glob<Module>("./vfx/show.js")["./vfx/show.js"];
   if (!load) return;
@@ -36,26 +38,38 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Scene 
   const world: World | undefined = map.world;
   actor.attach(new Show(gl, picture, { ...map, world: { ...world, images: undefined } }));
   const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
-  if (!scenery || !world?.images || !Object.keys(world.images).length) return;
+  const layout = world?.layout ?? world?.layers;
+  if (!scenery || !world?.images || !layout?.cells || layout.preview) return;
   const images: Record<string, HTMLImageElement> = {};
   const { Scroll } = await scenery();
   await Promise.all(Object.entries(world.images).map(async ([cell, file]) => {
     const layer = new Image();
     layer.src = new URL(file, picture.src).href;
     await layer.decode();
-    images[cell] = layer;
+    images[Array.isArray(world.images) ? "sheet" + cell : cell] = layer;
   }));
-  if (!gl.isContextLost()) return new Scroll(gl, images, world.layers);
+  if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
+      Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
+  return seed => new Scroll(gl, images, { ...layout, seed });
 }
 
 export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Picture | Picture[]): Swordsman {
   const { gl, paint } = stage(canvas, picture);
   const actor = new Frames(atlas);
   let started = false;
+  let seed = 1904;
+  let makeScene: SceneFactory | undefined;
   let scene: Scene | undefined;
   return {
     get scene() { return !!scene; },
-    reset: seed => actor.reset(seed),
+    reset(next) {
+      actor.reset(next);
+      seed = next;
+      if (makeScene) {
+        scene?.dispose?.();
+        scene = makeScene(seed);
+      }
+    },
     key: wordEnd => actor.key(wordEnd),
     miss: () => actor.miss(),
     word: left => actor.word(left),
@@ -64,7 +78,10 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     frame(ms, night) {
       if (!started) {
         started = true;
-        void effects(gl, actor).then(value => { scene = value; }).catch(error => {
+        void effects(gl, actor).then(value => {
+          scene = value?.(seed);
+          makeScene = value;
+        }).catch(error => {
           if (import.meta.env.DEV) console.warn("Swordsman effects unavailable", error);
         });
       }

@@ -48,7 +48,10 @@ function review(pair) {
     }
     paint(actor,false);
     const s=canvas.width/1600;
-    const left=join ? 368 : w/2+15*s, base=h-22;
+    // Keep both ends of a trailing blade in view, even on a long stride.
+    const cell=atlas.cells[id];
+    const center=!next && m.transform(id).point([cell.w/2,cell.h/2])[0];
+    const left=join ? 368 : w/2+(next ? 15 : -center)*s, base=h-22;
     const dx=i%2*w;
     ctx.drawImage(canvas,800*s-left,664*s-base,w,h,dx,0,w,h);
     if(!next) {
@@ -113,6 +116,22 @@ export default async function(page) {
   }
   const pairs=(process.env.SOI ?? "chem-cheo").split(";");
   const results=[];
-  for(const pair of pairs) results.push(await page.eval("("+review+")("+JSON.stringify(pair)+")"));
+  for(const pair of pairs) {
+    const call="("+review+")("+JSON.stringify(pair)+")";
+    results.push(await page.eval(!process.env.COMPACT ? call : `(async()=>{
+      const result=${call};
+      const board=document.createElement("canvas");
+      board.width=740;
+      board.height=900;
+      const ctx=board.getContext("2d");
+      for(const [i,src] of result.crops.entries()) {
+        const img=new Image();
+        img.src=src;
+        await img.decode();
+        ctx.drawImage(img,0,300*i,740,300);
+      }
+      return {error:result.error,crops:[board.toDataURL("image/jpeg",.92)]};
+    })()`));
+  }
   return results.length===1 ? results[0] : results;
 }

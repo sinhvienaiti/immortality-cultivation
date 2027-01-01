@@ -1,7 +1,7 @@
 import { defaultTarget } from "./target.js"
 import { Sweep, sat, mix, ease } from "./sweep.js"
 import { Batch } from "./batch.js"
-import { Scroll } from "../world/scroll.js"
+import { Scroll, bindForestClock } from "../world/scroll.js"
 import { Props } from "../world/props.js"
 import { Cut } from "../world/cut.js"
 import { Burst } from "../world/burst.js"
@@ -27,6 +27,8 @@ export class Show {
     this.target=map.target===undefined?defaultTarget:map.target
     this.batch=new Batch(gl,picture,map,this.target)
     this.cells=map.cells
+    this.streak=0
+    bindForestClock(gl,this)
     this.scroll=new Scroll(gl,map.world?.images,map.world?.layers)
     this.props=new Props(this.cells,this.target,map.world?.seed)
     this.cut=new Cut()
@@ -66,6 +68,7 @@ export class Show {
   }
   travel(px){ this.scroll.travel(px) }
   fall(){
+    this.streak=0
     this.burst.ground("slide",this.now,-40,this.distance)
     this.props.current=undefined
     this.fallen=true
@@ -94,7 +97,7 @@ export class Show {
     this.advance(false)
     this.resting=seated
   }
-  miss(){ this.missed=this.now }
+  miss(){ this.streak=0; this.missed=this.now }
   energy(fill,flow) {
     fill=sat(fill)
     if(fill!==this.fill){
@@ -129,6 +132,7 @@ export class Show {
     this.move=this.now
   }
   strike(blow,leap=false){
+    this.streak++
     this.fallen=false
     if(!this.running) this.advance(true)
     const s=this.slashes[this.id%this.slashes.length]

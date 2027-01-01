@@ -19,7 +19,7 @@ function setup(data: Atlas = art) {
   const actor = new Frames(data);
   const show = {
     aim: vi.fn(), strike: vi.fn<(blow: Blow) => void>(), step: vi.fn(), rest: vi.fn(),
-    energy: vi.fn(), miss: vi.fn(), front: vi.fn(), back: vi.fn(), hold: 35,
+    energy: vi.fn(), miss: vi.fn(), fall: vi.fn(), front: vi.fn(), back: vi.fn(), hold: 35,
   };
   actor.word(1);
   actor.energy(.4, 1.5);
@@ -67,7 +67,8 @@ it("interrupts a hold on the next key, wakes immediately and can always paint a 
   actor.advance(16);
   expect(actor.m.age).toBe(16);
   actor.miss();
-  expect(show.miss).toHaveBeenCalledOnce();
+  expect(show.fall).toHaveBeenCalledOnce();
+  expect(show.miss).toHaveBeenCalledTimes(art.moves.includes("nga") ? 0 : 1);
   actor.advance(5600);
   expect(actor.m.mode).toBe("dizzy");
   actor.key(false);

@@ -1,44 +1,45 @@
-import { forestLayers } from "./layers.js"
+import { Forest, weatherAt } from "./forest.js"
 
-// Chồng hai đầu ảnh trên 1/32 bề rộng. Qua chu kỳ, cả giá trị và
-// độ dốc đều nối ở cùng một texel bên trong ảnh, kể cả ảnh NPOT.
+// Show và cảnh dùng chung đồng hồ, dù Stage đổi viewport giữa hai lượt vẽ.
+const forestClocks=new WeakMap()
+export function bindForestClock(gl,show){
+  if(gl) forestClocks.set(gl,show)
+}
 const scrollVertex=`
-attribute vec2 corner;
-varying highp vec2 uv;
+attribute vec4 point,grade,style;
+varying highp vec4 uv, tone, mode;
 void main(){
-  uv=vec2(.5+.5*corner.x,.5-.5*corner.y);
-  gl_Position=vec4(corner,0.,1.);
+  gl_Position=vec4(point.x/800.-1.,1.-point.y/500.,0.,1.);
+  uv=vec4(point.zw,point.y,style.w);
+  tone=grade;
+  mode=style;
 }`
 const scrollFragment=`
 precision highp float;
-varying vec2 uv;
-uniform sampler2D picture;
-uniform vec4 tile;
+uniform sampler2D sheet0,sheet1;
+varying vec4 uv,tone,mode;
 void main(){
-  float a=smoothstep(.60,.645,uv.y);
-  if(tile.z>1.5) a=smoothstep(.90,.97,uv.y);
-  vec2 pos=vec2(uv.x,uv.y*tile.w);
-  // Tranh liền dùng thử có ngọn cây ngay dưới dải sương. Giữ mẫu
-  // sương đứng yên trong phần giao, tránh để lại bóng thân cây cụt.
-  vec2 still=pos;
-  if(tile.z<.5 && tile.y>0.) still.y=min(still.y,.55*tile.w);
-  if(a==0.){
-    if(tile.z>.5) discard;
-    gl_FragColor=texture2D(picture,still);return;
-  }
-  if(tile.y==0.) {gl_FragColor=texture2D(picture,pos)*(tile.z<.5?1.:a);return;}
-  float u=fract(uv.x*tile.y+tile.x)*.96875;
-  vec4 c=texture2D(picture,vec2(u,pos.y));
-  if(u<.03125) c=mix(texture2D(picture,vec2(u+.96875,pos.y)),c,smoothstep(0.,.03125,u));
-  gl_FragColor=tile.z<.5 ? mix(texture2D(picture,still),c,a) : c*a;
+  // Rừng trôi liền một khối. Sau chữ chỉ tối và dịu đi, không dán cảnh tĩnh.
+  float calm=smoothstep(40.,230.,uv.z)*(1.-smoothstep(470.,700.,uv.z))*mode.y;
+  vec4 p=mode.x<.5?texture2D(sheet0,uv.xy):texture2D(sheet1,uv.xy);
+  float alpha=p.a*tone.w;
+  if(mode.z>.5) alpha*=smoothstep(0.,96.,uv.w);
+  float depth=tone.x;
+  vec3 fog=vec3(.074,.114,.165);
+  vec3 paint=mix(p.rgb*tone.y,fog*p.a,depth);
+  if(tone.z>0.) paint=mix(paint,vec3(.60,.77,.91)*p.a,tone.z);
+  paint=mix(paint,min(vec3(.082,.112,.153)*p.a,paint*.63),calm);
+  gl_FragColor=vec4(paint*(alpha/max(p.a,.00001)),alpha);
 }`
 
 export class Scroll {
-  constructor(gl,images={},layers=forestLayers){
+  constructor(gl,images={},layout={}){
     this.distance=0
-    this.layers=layers.filter(l=>images[l.cell])
-    this.front=this.layers.some(l=>l.front)
-    if(!gl || !this.layers.length) return
+    this.seed=layout.seed??1
+    if(!gl || !layout.cells || !images.sheet0) return
+    this.inset=layout.inset
+    this.cells=layout.cells
+    this.forest=new Forest(this.seed,this.cells)
     const g=this.gl=gl, p=this.program=g.createProgram()
     for(const [type,code] of [[g.VERTEX_SHADER,scrollVertex],[g.FRAGMENT_SHADER,scrollFragment]]){
       const s=g.createShader(type)
@@ -50,54 +51,124 @@ export class Scroll {
     }
     g.linkProgram(p)
     if(!g.getProgramParameter(p,g.LINK_STATUS)) throw Error(g.getProgramInfoLog(p))
-    this.tile=g.getUniformLocation(p,"tile")
-    this.corner=g.getAttribLocation(p,"corner")
+    g.useProgram(p)
+    this.attrs=["point","grade","style"].map(k=>g.getAttribLocation(p,k))
     this.buffer=g.createBuffer()
+    this.data=new Float32Array(12*6*256)
     g.bindBuffer(g.ARRAY_BUFFER,this.buffer)
-    g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW)
+    g.bufferData(g.ARRAY_BUFFER,this.data.byteLength,g.STREAM_DRAW)
     g.activeTexture(g.TEXTURE0)
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false)
-    this.textures=this.layers.map(l=>{
+    this.sheets=[images.sheet0,images.sheet1].filter(Boolean).map((img,i)=>{
       const tex=g.createTexture()
       g.bindTexture(g.TEXTURE_2D,tex)
-      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,images[l.cell])
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,img)
       for(const k of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D,k,g.LINEAR)
       for(const k of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D,k,g.CLAMP_TO_EDGE)
-      return tex
+      return {tex,w:img.width,h:img.height}
     })
+    g.uniform1i(g.getUniformLocation(p,"sheet1"),this.sheets.length-1)
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
   }
   travel(px){ this.distance+=px }
-  phase(l){
-    const x=this.distance*l.rate/((l.width||1600)*.96875)
-    return x-Math.floor(x)
+  quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false){
+    const r=this.cells[id]
+    if(!r || alpha<=0 || this.used+72>this.data.length) return
+    const page=r.page||0, sheet=this.sheets[page], a=this.data
+    const c=Math.cos(angle),s=Math.sin(angle)
+    for(let i=0;i<6;i++){
+      const u=+(i===1||i>=4), v=+(i===2||i===3||i===5)
+      const dx=(u-.5)*w,dy=(v-.5)*h
+      let j=this.used
+      a[j++]=x+w*.5+dx*c-dy*s
+      a[j++]=y+h*.5+dy*c+dx*s
+      a[j++]=(r.x+.5+(flip?1-u:u)*(r.w-1))/sheet.w
+      a[j++]=(r.y+.5+v*(r.h-1))/sheet.h
+      a[j++]=depth;a[j++]=tint;a[j++]=light;a[j++]=alpha
+      a[j++]=page;a[j++]=this.inset?0:1;a[j++]=+soil;a[j++]=u*w
+      this.used=j
+    }
+  }
+  part(p){
+    const depth=p.layer===1?.78:p.layer===2?.21:p.layer===4?.13:0
+    this.quad(p.id,p.x,p.y,p.w,p.h,p.angle,p.flip,depth,p.tint*(p.layer===6?.42:1),
+      0,1,p.group==="soil")
+  }
+  atmosphere(t,state){
+    const drift=this.distance*.45
+    const [hx,hy]=this.hero??[576,737]
+    for(let i=0;i<5;i++){
+      const x=((i*493-drift)%2465+2465)%2465-820
+      this.quad("mist",x,575+34*Math.sin(i+t*.12),820,345,0,i%2,.46,1,.85,.29*state.mist)
+    }
+    this.quad("mist",hx-485,hy-274,970,560,.04,true,0,1,1,.63*state.mist)
+    this.quad("mist",hx-316,hy-209,640,412,-.08,false,0,1,1,.52)
+    for(let i=0;i<25;i++){
+      const x=((i*317-drift+17*Math.cos(i*7+t))%1760+1760)%1760-75
+      const y=700+102*Math.sin(i*39+.64*t)
+      this.quad("ember",x,y,5,6,0,false,0,1,.91,state.flies*(.5+.5*Math.sin(i*8+2*t)))
+    }
+    if(state.rain>0) for(let i=0;i<46;i++){
+      const p=(i*.618+t*(1.2+.1*(i%5)))%1
+      this.quad("spark",(i*379)%1720-84*p,575+p*290,16,1.6,-1.26,false,0,1,.8,.34*state.rain*Math.sin(p*Math.PI))
+    }
+    const u=state.age/4
+    if(u>=1) return
+    const event={flock:"crow",gust:"leaf",beast:"beast",flash:"flash"}[state.event]
+    if(!this.cells[event]) return
+    const n=event==="crow"?6:event==="leaf"?17:1
+    for(let i=0;i<n;i++){
+      const bird=event==="crow" && this.cells.crow2 && Math.sin(t*14+i)>0
+      const id=bird?"crow2":event, r=this.cells[id]
+      const w=event==="leaf"?25:event==="crow"?76:370
+      this.quad(id,1690-2240*u+i*21,640+54*Math.sin(i*7+u*5),w,w*r.h/r.w,
+        event==="leaf"?t*4+i:0,false,.45,1,0,.86*Math.sin(u*Math.PI))
+    }
   }
   paint(front){
     const g=this.gl
-    if(!g || (front && !this.front)) return
+    if(!g) return
+    this.used=0
+    if(!front){
+      const clock=forestClocks.get(g)
+      const t=(clock?.now??this.distance*1000/876)/1000
+      const state=weatherAt(this.seed,t,clock?.streak)
+      g.clearColor(.104,.158,.222,1)
+      g.clear(g.COLOR_BUFFER_BIT)
+      this.visible=this.forest.at(this.distance)
+      this.quad("sky",0,0,1600,1000,0,false,.43,1,0,1)
+      this.quad("mist",190,-235,1260,520,0,false,0,1,.6,state.moon*.32)
+      this.quad("moon",966,14,125,125,0,false,.3,1,0,state.moon)
+      for(const p of this.visible) if(p.layer<3) this.part(p)
+      this.atmosphere(t,state)
+      for(const p of this.visible) if(p.layer>3 && p.layer<6) this.part(p)
+    }else{
+      for(const p of this.visible) if(p.layer===6) this.part(p)
+    }
+    if(!this.used) return
     g.useProgram(this.program)
     g.disable(g.DEPTH_TEST)
     g.disable(g.CULL_FACE)
     g.enable(g.BLEND)
     g.blendEquation(g.FUNC_ADD)
     g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA)
-    g.activeTexture(g.TEXTURE0)
-    g.bindBuffer(g.ARRAY_BUFFER,this.buffer)
-    g.enableVertexAttribArray(this.corner)
-    g.vertexAttribPointer(this.corner,2,g.FLOAT,false,0,0)
-    for(let i=0;i<this.layers.length;i++){
-      const l=this.layers[i]
-      if(!!l.front!==front) continue
-      g.bindTexture(g.TEXTURE_2D,this.textures[i])
-      g.uniform4f(this.tile,this.phase(l),l.rate?1600/((l.width||1600)*.96875):0,front?2:i?1:0,l.crop||1)
-      g.drawArrays(g.TRIANGLE_STRIP,0,4)
+    for(let i=this.sheets.length-1;i>=0;i--){
+      g.activeTexture(g.TEXTURE0+i)
+      g.bindTexture(g.TEXTURE_2D,this.sheets[i].tex)
     }
+    g.bindBuffer(g.ARRAY_BUFFER,this.buffer)
+    g.bufferSubData(g.ARRAY_BUFFER,0,this.data.subarray(0,this.used))
+    for(let i=0;i<3;i++){
+      g.enableVertexAttribArray(this.attrs[i])
+      g.vertexAttribPointer(this.attrs[i],4,g.FLOAT,false,48,i*16)
+    }
+    g.drawArrays(g.TRIANGLES,0,this.used/12)
   }
   dispose(){
     if(!this.gl) return
-    this.gl.disableVertexAttribArray(this.corner)
-    for(const t of this.textures) this.gl.deleteTexture(t)
+    for(const attr of this.attrs) this.gl.disableVertexAttribArray(attr)
+    for(const {tex} of this.sheets) this.gl.deleteTexture(tex)
     this.gl.deleteBuffer(this.buffer)
     this.gl.deleteProgram(this.program)
   }

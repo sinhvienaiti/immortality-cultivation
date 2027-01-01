@@ -213,7 +213,7 @@ export class Sweep {
       this.arc(x-span,y-12,x-.68*span,y+14,x-.24*span,y-8,x,y,dir*39)
     }else if(this.kind==="kick"){
       const dir=x<gx?-1:1
-      this.arc(x-dir*107,y-97,x-dir*36,y-88,x-dir*5,y-43,x,y,-dir*24)
+      this.arc(x-dir*107,y-21,x-dir*56,y+13,x-dir*22,y+9,x,y,-dir*24)
     }else if(this.kind==="plunge"){
       const dx=gx-x,dy=gy-y,scale=168/Math.max(1,Math.hypot(dx,dy))
       this.arc(x+dx*scale,y+dy*scale,x+dx*scale*.66,y+dy*scale*.66,

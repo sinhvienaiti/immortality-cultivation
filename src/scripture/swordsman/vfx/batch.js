@@ -174,12 +174,11 @@ void main(){
     float strands=flame*smoothstep(.39,.74,vein+.19*n)*(1.-y);
     float erosion=smoothstep(164.,220.,b);
     float fade=1.-smoothstep(.91,1.04,y*.86+erosion*1.05+.075*n+.14*u);
-    float edge=layers.z*(1.-smoothstep(.022,.044,y));
+    float edge=layers.z*(1.-smoothstep(.042,.057,y));
     float core=layers.y*max(mantle,strands);
     float heat=.71+.21*vein+.14*n+.06*seed-1.27*y;
     col=mix(ramp(.32),ramp(max(.36,heat)),min(1.,core*2.));
-    col=mix(col,vec3(1.,1.,.98),edge);
-    col=mix(col,ramp(.32),(1.-night)*(1.-smoothstep(.003,.012,y)));
+    col=mix(col,vec3(1.),edge);
     a*=fade*max(edge,max(core,layers.x*mantle))*(1.-smoothstep(207.,220.,b));
   }else{
     col=c.rrr;

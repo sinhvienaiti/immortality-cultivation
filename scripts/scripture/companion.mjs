@@ -55,13 +55,20 @@ function prepare(save, pose) {
 
   // Compare the same instant of three first strokes, independent of screenshot latency.
   if (pose) {
+    // page.ts draws the run seed once. Leave all other randomness untouched.
+    const random = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = array => {
+      if (!(array instanceof Uint32Array) || array.length !== 1) return random(array);
+      delete crypto.getRandomValues;
+      array[0] = 1904;
+      return array;
+    };
     const raf = requestAnimationFrame.bind(window);
-    const start = performance.now();
     let pressed = Infinity;
-    addEventListener("keydown", () => { pressed = performance.now(); }, { once: true });
+    addEventListener("keydown", event => { pressed = event.timeStamp; }, { once: true });
     window.requestAnimationFrame = fn => raf(now => {
       const elapsed = Math.min(200, Math.max(0, now - pressed));
-      fn(start + elapsed);
+      fn(pressed === Infinity ? now : pressed + elapsed);
       window.poseReady = elapsed === 200;
     });
     window.resumePose = () => { window.requestAnimationFrame = raf; };
@@ -85,7 +92,8 @@ async function open(page, options, pose = false) {
   });
   await page.goto(URL_);
   await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-  if (!await waitFor(page, "!!document.querySelector('.sa-spoken')?.textContent")) throw Error("Typing page did not load");
+  if (!await waitFor(page, "!!document.querySelector('.sa-spoken')?.textContent"))
+    throw Error("Typing page did not load " + JSON.stringify([await page.eval("document.title"), page.exceptions, page.logs.slice(-3)]));
   await page.eval("document.fonts.ready.then(() => true)");
 }
 
@@ -171,6 +179,9 @@ async function reactions(page, hand, check) {
   await capture(page, `${OUT}/companion-stun.png`);
   check("wrong key stuns", !!hit && !!miss && miss !== hit);
   await page.eval("window.resumePose()");
+  // A fallen swordsman stays down until a correct key.
+  await hand.press("Backspace");
+  await hand.press(text[0]);
   await page.sleep(7000);
   const idle = await page.eval("window.companionMask()");
   await capture(page, `${OUT}/companion-meditation.png`);
@@ -200,6 +211,11 @@ export default async function (page) {
   const { out, check } = checks();
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  if (process.env.REACTIONS_ONLY) {
+    await page.viewport(1440, 900);
+    await reactions(page, hand, check);
+    return out;
+  }
   const sizes = process.env.NARROW ? [[390, 844]] : [[1440, 900], [1280, 720], [1920, 1080], [390, 844]];
   for (const [w, h] of sizes) {
     await page.viewport(w, h);
