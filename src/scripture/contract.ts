@@ -30,3 +30,5 @@ export interface ScriptureHost {
   exit(): void;
 }
 
+
+export { mountScripture } from "./ui/page";

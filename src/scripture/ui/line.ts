@@ -1,0 +1,175 @@
+/**
+ * The typing line: three rows, a gliding caret, its own scrolling. Rows are
+ * broken once per run, so nothing typed can move a letter; only the rows
+ * near the caret are in the page, and letter positions are measured once.
+ */
+import type { Engine, WordState } from "../sim/engine";
+import { LINE_CHARS } from "../rules";
+import { el } from "./dom";
+
+/** Side room for the caret (style.css .sa-track). */
+const EDGE = 4;
+
+interface Row { readonly first: number; readonly last: number; node: HTMLElement | null }
+interface WordView { readonly node: HTMLElement; readonly letters: HTMLElement[]; readonly marks: string[]; readonly x: number[]; extra: HTMLElement | null; extraText: string }
+
+/** Greedy rows of at most `chars` characters and `width` px. */
+export function breakRows(words: readonly string[], chars: number, width: number, measure: (text: string) => number): { first: number; last: number }[] {
+  const rows: { first: number; last: number }[] = [];
+  const space = measure(" ");
+  let first = 0;
+  let length = 0;
+  let px = 0;
+  words.forEach((word, i) => {
+    const w = measure(word);
+    if (i > first && (length + 1 + word.length > chars || px + space + w > width)) {
+      rows.push({ first, last: i - 1 });
+      first = i;
+      length = 0;
+      px = 0;
+    }
+    length += (i > first ? 1 : 0) + word.length;
+    px += (i > first ? space : 0) + w;
+  });
+  if (words.length > 0) rows.push({ first, last: words.length - 1 });
+  return rows;
+}
+
+export class LineView {
+  readonly root = el("div", "sa-lines");
+  private readonly track = el("div", "sa-track");
+  private readonly caret = el("div", "sa-caret");
+  private readonly context = document.createElement("canvas").getContext("2d")!;
+  private engine: Engine | null = null;
+  private rows: Row[] = [];
+  private rowOf: number[] = [];
+  private readonly views = new Map<number, WordView>();
+  private rowHeight = 0;
+  private top = 0;
+
+  constructor() {
+    this.root.setAttribute("aria-hidden", "true");
+    this.track.append(this.caret);
+    this.root.append(this.track);
+  }
+
+  setRun(engine: Engine): void {
+    this.engine = engine;
+    this.layout();
+  }
+
+  /** Breaks the rows again: a new run, a resize, another text size, a font that has just loaded. */
+  layout(): void {
+    const engine = this.engine;
+    if (engine === null) return;
+    const style = getComputedStyle(this.root);
+    this.context.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+    this.context.fontKerning = "none";
+    this.rowHeight = parseFloat(style.lineHeight);
+    const measure = (text: string) => this.context.measureText(text).width;
+    const words = engine.words.map((word) => word.target);
+    const room = (this.root.parentElement?.clientWidth ?? 0) - 2 * EDGE;
+    this.rows = breakRows(words, LINE_CHARS, room, measure).map((row) => ({ ...row, node: null }));
+    // As wide as its longest row, so the block sits in the middle of the page.
+    const longest = this.rows.reduce((most, row) => Math.max(most, measure(words.slice(row.first, row.last + 1).join(" "))), 0);
+    this.root.style.width = Math.min(room, Math.ceil(longest) + 2) + 2 * EDGE + "px";
+    this.rowOf = [];
+    this.rows.forEach((row, r) => { for (let i = row.first; i <= row.last; i += 1) this.rowOf[i] = r; });
+    this.views.clear();
+    this.track.replaceChildren(this.caret);
+    this.root.classList.add("sa-still");
+    this.place();
+    // One style flush with transitions off, so a new run does not glide in from the old place.
+    void this.track.offsetWidth;
+    this.root.classList.remove("sa-still");
+  }
+
+  /** Paints what an input changed: the current word, its neighbours and `also`. */
+  update(also: readonly number[] = []): void {
+    if (this.engine === null) return;
+    const i = this.engine.index;
+    for (const word of new Set([i - 1, i, i + 1, ...also])) this.paint(word);
+    this.place();
+  }
+
+  /** Centre of a word in the page, for effects; null when its row is not shown. */
+  centre(word: number): { x: number; y: number } | null {
+    const view = this.views.get(word);
+    if (view === undefined) return null;
+    const box = this.root.getBoundingClientRect();
+    return { x: box.left + EDGE + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + (this.rowOf[word]! - this.top + 0.5) * this.rowHeight };
+  }
+
+  private place(): void {
+    const engine = this.engine!;
+    const index = Math.min(engine.index, engine.words.length - 1);
+    const row = this.rowOf[index]!;
+    this.top = Math.max(0, Math.min(row - 1, this.rows.length - 3));
+    for (let r = 0; r < this.rows.length; r += 1) {
+      const near = r >= this.top - 1 && r <= this.top + 3;
+      if (near && this.rows[r]!.node === null) this.build(r);
+      else if (!near && this.rows[r]!.node !== null) this.drop(r);
+    }
+    const view = this.views.get(index)!;
+    const typed = engine.index > index ? view.letters.length : Math.min(engine.words[index]!.typed.length, view.letters.length);
+    this.track.style.transform = "translate3d(0," + -this.top * this.rowHeight + "px,0)";
+    this.caret.style.transform = "translate3d(" + view.x[typed]! + "px," + row * this.rowHeight + "px,0)";
+  }
+
+  private build(r: number): void {
+    const row = this.rows[r]!;
+    const node = el("div", "sa-row");
+    node.style.transform = "translateY(" + r * this.rowHeight + "px)";
+    const fresh: [number, WordView][] = [];
+    for (let i = row.first; i <= row.last; i += 1) {
+      const word = el("span", "sa-word");
+      const letters = [...this.engine!.words[i]!.target].map((c) => el("span", "", c));
+      word.append(...letters);
+      node.append(word, i < row.last ? " " : "");
+      fresh.push([i, { node: word, letters, marks: letters.map(() => ""), x: [], extra: null, extraText: "" }]);
+    }
+    row.node = node;
+    this.track.append(node);
+    for (const [i, view] of fresh) {
+      // A word is its letters' offset parent (the extra letters hang from it).
+      const from = view.node.offsetLeft;
+      for (const letter of view.letters) view.x.push(from + letter.offsetLeft);
+      view.x.push(from + view.node.offsetWidth);
+      this.views.set(i, view);
+      this.paint(i);
+    }
+  }
+
+  private drop(r: number): void {
+    const row = this.rows[r]!;
+    row.node!.remove();
+    row.node = null;
+    for (let i = row.first; i <= row.last; i += 1) this.views.delete(i);
+  }
+
+  private paint(i: number): void {
+    const view = this.views.get(i);
+    const word = this.engine!.words[i];
+    if (view === undefined || word === undefined) return;
+    view.letters.forEach((letter, pos) => {
+      const mark = markOf(word, pos);
+      if (view.marks[pos] === mark) return;
+      view.marks[pos] = mark;
+      letter.className = mark;
+    });
+    const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (word.done && !word.correct ? " sa-bad" : "");
+    if (view.node.className !== name) view.node.className = name;
+    const extra = word.typed.slice(word.target.length);
+    if (extra !== view.extraText) {
+      view.extraText = extra;
+      if (view.extra === null) { view.extra = el("span", "sa-extra"); view.node.append(view.extra); }
+      view.extra.textContent = extra;
+    }
+  }
+}
+
+function markOf(word: WordState, pos: number): string {
+  const typed = word.typed[pos];
+  if (typed === undefined) return word.done ? "sa-miss" : "";
+  return typed === word.target[pos] ? "sa-ok" : "sa-no";
+}

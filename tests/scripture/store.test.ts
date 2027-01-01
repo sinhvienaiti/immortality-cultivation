@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import type { ScriptureResult } from "../../src/scripture/contract";
+import { BACKUP, dayOf, freshSave, KEY, kindOf, loadSave, moreAt, recordRun, repeatAt, takeChest, upgrade, usualWpm, writeSave, type Store } from "../../src/scripture/store";
+
+const memory = (): Store & { data: Map<string, string> } => {
+  const data = new Map<string, string>();
+  return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); return true; } };
+};
+const NOW = new Date(2027, 0, 1, 12).getTime();
+const run = (over: Partial<ScriptureResult> = {}): ScriptureResult => ({
+  v: 1, id: "r" + Math.round((over.endedAt ?? NOW) + (over.wpm ?? 0)), endedAt: NOW, mode: "time", size: 60, textId: null, wpm: 50, raw: 52, accuracy: 97, consistency: 80,
+  words: 50, cleanWords: 45, bestChain: 20, ink: 300, chest: 2, missed: [], ...over,
+});
+
+describe("scripture store", () => {
+  it("writes, reads back, and survives a broken main slot", () => {
+    const store = memory();
+    const save = freshSave();
+    save.lifetime = 120;
+    writeSave(save, store);
+    save.lifetime = 240;
+    writeSave(save, store);
+    expect(loadSave(store)).toEqual(save);
+    store.data.set(KEY, "{broken");
+    expect(loadSave(store).lifetime).toBe(120);
+    // A broken value never replaces the good backup.
+    writeSave(save, store);
+    expect(JSON.parse(store.data.get(BACKUP)!).lifetime).toBe(120);
+    expect(loadSave(memory())).toEqual(freshSave());
+  });
+  it("repairs odd values and refuses other versions", () => {
+    expect(upgrade({ v: 2 })).toBeNull();
+    expect(upgrade([])).toBeNull();
+    const save = upgrade({ v: 1, options: { mode: "zen", time: 17, textSize: 500, wordLevel: -3 }, lifetime: 600, ink: "x", owned: ["nope", "ink-lapis"], worn: { ink: "ink-plum" }, runs: [{}, null], pending: [{ kind: "treasure", id: "nope" }] })!;
+    expect(save.options).toEqual(freshSave().options);
+    expect(save.ink).toBe(0);
+    expect(save.owned).toContain("ink-lapis");
+    expect(save.owned).toContain("ink-spring");
+    expect(save.worn.ink).toBe("ink-jade");
+    expect(save.runs).toEqual([]);
+    expect(save.pending).toEqual([]);
+  });
+  it("usual speed is the median of the last ten runs of the same kind", () => {
+    const save = freshSave();
+    expect(usualWpm(save, "time:60")).toBeNull();
+    for (let i = 1; i <= 12; i += 1) recordRun(save, run({ wpm: i * 10 }), 1);
+    recordRun(save, run({ size: 15, wpm: 500 }), 1);
+    expect(usualWpm(save, kindOf("time", 60))).toBe(75);
+  });
+  it("first run sets the record quietly; later ones announce it; careless runs never do", () => {
+    const save = freshSave();
+    expect(recordRun(save, run(), 1).newBest).toBe(false);
+    expect(recordRun(save, run({ wpm: 60 }), 1)).toMatchObject({ newBest: true, best: 60, usual: 50 });
+    expect(recordRun(save, run({ wpm: 90, accuracy: 60, ink: 0 }), 1)).toMatchObject({ newBest: false, best: 60 });
+  });
+  it("more pages in a row pay more, until a ten-minute rest", () => {
+    const save = freshSave();
+    expect(moreAt(save, NOW)).toBe(1);
+    for (let i = 0; i < 7; i += 1) recordRun(save, run({ endedAt: NOW + i * 60_000 }), 1);
+    expect(moreAt(save, NOW + 7 * 60_000)).toBe(1.5);
+    expect(moreAt(save, NOW + 17 * 60_000)).toBe(1);
+  });
+  it("a passage pays less each time the same day", () => {
+    const save = freshSave();
+    const seen: number[] = [];
+    for (let i = 0; i < 5; i += 1) { seen.push(repeatAt(save, "L001-P001", NOW)); recordRun(save, run({ mode: "passage", textId: "L001-P001" }), 1); }
+    expect(seen).toEqual([1, 0.6, 0.3, 0.1, 0.1]);
+    expect(repeatAt(save, "L001-P002", NOW)).toBe(1);
+    expect(repeatAt(save, null, NOW)).toBe(1);
+    expect(repeatAt(save, "L001-P001", NOW + 86_400_000)).toBe(1);
+    expect(dayOf(NOW)).toBe("2027-1-1");
+  });
+  it("opens pages on lifetime words and takes one thing from a chest", () => {
+    const save = freshSave();
+    save.lifetime = 470;
+    expect(recordRun(save, run(), 0.5).pages).toEqual([]);
+    expect(save.lifetime).toBe(495);
+    expect(recordRun(save, run({ ink: 0 }), 1).pages).toEqual([]);
+    save.pending = [{ kind: "treasure", id: "ink-lapis" }, { kind: "fragment", words: 15 }];
+    expect(takeChest(save, 1)).toEqual([0]);
+    expect(save.owned).toContain("ink-spring");
+    expect(save.pending).toBeNull();
+    save.pending = [{ kind: "treasure", id: "ink-lapis" }];
+    takeChest(save, 0);
+    expect(save.worn.ink).toBe("ink-lapis");
+    expect(takeChest(save, 0)).toEqual([]);
+  });
+});
