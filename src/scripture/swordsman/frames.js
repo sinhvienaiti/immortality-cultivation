@@ -121,12 +121,24 @@ export class Frames {
     this.send("energy",fill,flow);
   }
   // The page's rules decide when a foe comes and falls. The show only plays it.
-  chase(on,foe,trap=null,metres,hunter) {
+  chase(on,foe,trap=null,metres,hunter,gift=null) {
     const flee=hunter!==undefined;
-    this.chaseState=[on,foe,trap,metres,flee];
+    this.chaseState=[on,foe,trap,metres,flee,gift];
     if(flee!==(this.hunter!==undefined)) { this.anchor=flee ? ahead : front; this.lag=undefined; this.stepped=0; }
     this.hunter=hunter;
-    this.send("chasing",on,foe,trap,metres,flee);
+    this.send("chasing",on,foe,trap,metres,flee,gift);
+  }
+  gift(won) { this.send("gift",won); }
+  // Top of each head on the page, for what they say. `view` is set by the stage.
+  heads() {
+    const v=this.view;
+    if(!v) return null;
+    const chase=this.show?.chase, flee=this.hunter!==undefined, at=(x,y)=>[v.middle+x*v.scale,v.ground-y*v.scale];
+    // Cảnh kết: nàng trong tay kiếm khách, kẻ cướp ngồi bệt phía trước.
+    if(this.ending) { const x=chase?.end?.hero ?? 0; return {hero:at(x+20,250),lady:at(x-45,226),thief:at(x+345,190),seen:true,speed:0}; }
+    const far=flee ? 0 : chase?.gap ?? 1e4, hero=flee ? -(this.lag ?? 0) : 0;
+    return {hero:at(hero+12,(this.m.pace.fallen && !flee ? 120 : 232)+this.lift),thief:at(far+10,230),lady:at(far-52,250),
+      seen:flee ? hero*v.scale+v.middle>20 : far<(chase?.reach ?? 0)-20,speed:this.m.pace.speed,tossing:chase?.throwing===2};
   }
   // The page is won or lost: a last dash, then the lady is in his arms.
   finale(won) {

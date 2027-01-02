@@ -1,7 +1,8 @@
 /*
  * Scripture Ascent: one airy sky, the typed line in the middle, light only behind it.
  * Roles: --ink what is read or typed next · --ink-2 labels and help · --typed what is right · --wrong mistakes ·
- * --accent what can be pressed or is chosen · --golden rewards. Serif for names, sans for everything else.
+ * --accent what can be pressed or is chosen · --golden rewards.
+ * On the road: --lucky a present · --foe a monster · --snare a trap. Serif for names, sans for everything else.
  */
 .sa {
   /* --ground --surface --ink --ink-2 --later --theme-typed --wrong --accent --on-accent come from the theme (ui/themes.ts). */
@@ -16,10 +17,10 @@
   --glow: color-mix(in srgb, var(--accent) 16%, transparent);
   --golden: #6f3c00;
   --gold: #a8660a;
-  --lucky: #7a2fa8;
+  --lucky: #7d4e00;
   --raw: #b4762a;
-  --foe: #8a5600;
-  --foe-typed: #b04a00;
+  --foe: #b02c08;
+  --snare: #6425a8;
   --gloom: none;
   --aura: 150 178 250;
   --aura-x: .55;
@@ -44,11 +45,11 @@
 .sa[data-theme="night"] {
   --golden: #ffd38a;
   --gold: #ffd38a;
-  --lucky: #dcb0ff;
+  --lucky: #ffd23f;
   --raw: #d99a4e;
-  --foe: #ffd23f;
-  --foe-typed: #ff9f45;
-  --gloom: 0 0 14px rgb(255 190 40 / .45);
+  --foe: #ff7a5c;
+  --snare: #c8a2ff;
+  --gloom: 0 0 14px color-mix(in srgb, currentColor 42%, transparent);
   --aura-x: .2;
   --surge: 140 104 40;
   --shade: 0 24px 64px rgb(0 0 0 / .5);
@@ -291,9 +292,11 @@
 .sa[data-tier="4"] .sa-aura-flow { opacity: .85; }
 .sa[data-tier="5"] .sa-aura-flow { opacity: 1; }
 .sa[data-surge="on"] .sa-aura-surge { opacity: 1; }
-.sa-golden { color: var(--lucky); }
-.sa-golden::before { content: ""; position: absolute; inset: auto 0 .3em; height: 2px; border-radius: 1px; background: var(--lucky); opacity: .75; }
-.sa-golden .sa-ok { color: var(--lucky); }
+/* A present: gold, on a dotted line a glint runs along. */
+.sa-golden { color: var(--lucky); text-shadow: var(--gloom); }
+.sa-golden::after { content: ""; position: absolute; inset: auto 0 .16em; height: 5px; background: radial-gradient(circle, var(--lucky) 2px, transparent 2.6px) 50% 50% / 9px 5px repeat-x; -webkit-mask: linear-gradient(100deg, rgb(0 0 0 / .55) 42%, #000 50%, rgb(0 0 0 / .55) 58%) 0 0 / 260% 100%; mask: linear-gradient(100deg, rgb(0 0 0 / .55) 42%, #000 50%, rgb(0 0 0 / .55) 58%) 0 0 / 260% 100%; animation: sa-glint 1.6s linear infinite; }
+.sa-golden .sa-ok { color: color-mix(in srgb, var(--lucky) 72%, var(--typed)); }
+@keyframes sa-glint { from { -webkit-mask-position: 130% 0; mask-position: 130% 0; } to { -webkit-mask-position: -30% 0; mask-position: -30% 0; } }
 .sa-streaks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sa-streaks i { position: absolute; left: -60px; top: -3px; width: 120px; height: 6px; border-radius: 50%; opacity: 0; background: linear-gradient(90deg, transparent, var(--typed)); }
 .sa-streaks .sa-gold { background: linear-gradient(90deg, transparent, #c98a12); }
@@ -494,13 +497,17 @@
 .sa[data-motion="reduce"] .sa-aura div { transition: opacity 120ms linear !important; }
 
 /* The chase: a word with a monster at it, a second lost, a gourd to drink. */
-.sa-foe::after { content: ""; position: absolute; inset: auto 0 .22em; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #ffd23f, #ff8a2b, #ffd23f); background-size: 200% 100%; animation: sa-foe 1.1s linear infinite; }
-.sa-foe, .sa-trap { color: var(--foe); text-shadow: var(--gloom); }
-:is(.sa-foe, .sa-trap) .sa-ok { color: var(--foe-typed); }
-:is(.sa-foe, .sa-trap) .sa-no { color: var(--wrong); }
+.sa-foe::after { content: ""; position: absolute; inset: auto 0 .22em; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--foe), color-mix(in srgb, var(--foe) 45%, #ffb13d), var(--foe)); background-size: 200% 100%; animation: sa-foe 1.1s linear infinite; }
+.sa-foe { color: var(--foe); text-shadow: var(--gloom); }
+.sa-trap { color: var(--snare); text-shadow: var(--gloom); }
+.sa-foe .sa-ok { color: color-mix(in srgb, var(--foe) 66%, var(--typed)); }
+.sa-trap .sa-ok { color: color-mix(in srgb, var(--snare) 66%, var(--typed)); }
+/* A slip on a coloured word is a filled letter: its colour alone could pass for a monster's. */
+:is(.sa-foe, .sa-trap, .sa-golden) .sa-no { color: var(--ground); background: var(--wrong); border-radius: .16em; text-shadow: none; }
 @keyframes sa-foe { to { background-position: -200% 0; } }
 .sa-cell:has(> .sa-loss) { position: relative; }
 .sa-loss { position: absolute; left: 0; bottom: 100%; font: 700 1.3em var(--body); color: var(--wrong); opacity: 0; pointer-events: none; }
+.sa-loss.sa-gain { color: var(--lucky); }
 .sa-gourd { visibility: hidden; }
 .sa-gourd kbd { font: 600 .92em/1.5 var(--body); padding: .05em .6em; border: 1px solid var(--golden); border-radius: 6px; color: var(--golden); }
 .sa-gourd .sa-label { color: var(--golden); }
@@ -508,9 +515,25 @@
 .sa[data-gourd="full"] .sa-gourd kbd { animation: sa-gourd 900ms ease-in-out infinite alternate; }
 .sa[data-gourd="drunk"] .sa-gourd kbd { display: none; }
 @keyframes sa-gourd { to { box-shadow: 0 0 14px rgb(255 190 90 / .75); transform: translateY(-1px); } }
-.sa[data-motion="reduce"] :is(.sa-foe::after, .sa-gourd kbd) { animation: none; }
+.sa[data-motion="reduce"] :is(.sa-foe::after, .sa-golden::after, .sa-gourd kbd) { animation: none; }
 /* A trap has teeth under its word. */
-.sa-trap::after { content: ""; position: absolute; inset: auto 0 .16em; height: 7px; background: linear-gradient(135deg, #ffb02e 50%, transparent 50%) 0 0 / 7px 7px repeat-x, linear-gradient(225deg, #ffb02e 50%, transparent 50%) 0 0 / 7px 7px repeat-x; }
+.sa-trap::after { content: ""; position: absolute; inset: auto 0 .16em; height: 7px; background: linear-gradient(135deg, var(--snare) 50%, transparent 50%) 0 0 / 7px 7px repeat-x, linear-gradient(225deg, var(--snare) 50%, transparent 50%) 0 0 / 7px 7px repeat-x; }
+/* What they say: small, by the speaker, under the words, gone before it is in the way. */
+.sa-talk { position: absolute; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
+.sa-says { position: absolute; left: 0; top: 0; width: max-content; max-width: min(17.5em, 62vw); margin: 0; opacity: 0; transition: opacity 200ms ease-out; will-change: transform; }
+.sa-says[data-on] { opacity: 1; transition-duration: 90ms; }
+.sa-says > span { display: block; padding: .38em .85em .42em; border-radius: 1.05em; background: color-mix(in srgb, var(--voice) 17%, color-mix(in srgb, var(--ground) 91%, transparent)); color: var(--ink); font: 600 1em/1.28 var(--body); text-align: center; text-wrap: balance; transform-origin: var(--tail, 50%) 120%; }
+.sa-says::after { content: ""; position: absolute; top: calc(100% - 1px); left: calc(var(--tail, 50%) - 6px); border: 6px solid transparent; border-top: 8px solid color-mix(in srgb, var(--voice) 17%, color-mix(in srgb, var(--ground) 91%, transparent)); border-bottom: 0; }
+/* The speaker is out of the picture: the tail points at the side he is on. */
+.sa-says[data-out="right"]::after { inset: calc(50% - 6px) auto auto calc(100% - 1px); border: 6px solid transparent; border-left: 8px solid color-mix(in srgb, var(--voice) 17%, color-mix(in srgb, var(--ground) 91%, transparent)); border-right: 0; }
+.sa-says[data-out="left"]::after { inset: calc(50% - 6px) calc(100% - 1px) auto auto; border: 6px solid transparent; border-right: 8px solid color-mix(in srgb, var(--voice) 17%, color-mix(in srgb, var(--ground) 91%, transparent)); border-left: 0; }
+.sa-says { --voice: #7fb0ff; }
+.sa-says[data-who="thief"] { --voice: #ff9a4d; }
+.sa-says[data-who="lady"] { --voice: #ff86b4; }
+/* The three coloured words, explained in the settings. */
+.sa-wordkey dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .7em 1.4em; padding: .9em 0 1.3em; margin: 0; }
+.sa-wordkey dt, .sa-wordkey dd { margin: 0; }
+.sa-wordkey .sa-word { position: relative; display: inline-block; font: 500 1.2em/1.9 var(--body); margin-top: -.3em; text-shadow: none; }
 .sa-chase { position: relative; }
 .sa[data-danger="on"] .sa-chase strong { color: var(--wrong); }
 /* The chase is over: the words step back and the two at the front have the stage. */

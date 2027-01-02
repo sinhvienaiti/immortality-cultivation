@@ -221,6 +221,14 @@ const PRACTICE_NAMES: Record<Practice, readonly [string, string]> = {
 const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Theme", "Text", "Screen", "Backup"] as const;
 export type Tab = (typeof TABS)[number];
 const sign = (tab: Tab) => tab.toLowerCase() as IconName;
+/** The coloured words of the chase, each in its own colour. */
+const wordKey = () => el("div", "sa-wordkey", el("p", "sa-quiet sa-hintline", "Type faster than usual to catch the bandit and win the lady back. Three kinds of word are coloured:"),
+  el("dl", "", ...([
+    ["sa-foe", "red", "A monster. Type it right to cut it down. A wrong key costs a second of a time page."],
+    ["sa-trap", "violet", "A trap. Type it right to jump it. A wrong key throws you back. Some traps are hidden."],
+    ["sa-golden", "gold", "A chest, or a present from the lady. Type it with no mistake to pick it up."],
+  ] as const).flatMap(([name, word, text]) => [el("dt", "", el("span", "sa-word " + name, word)), el("dd", "sa-quiet", text)])),
+  el("p", "sa-quiet sa-hintline", "When the gourd is full, tap Ctrl to drink and run faster."));
 const hint = (text: string) => el("p", "sa-quiet sa-hintline", text);
 
 /** The usual sizes, and one of the player's own. `again`: the panel changes; not after a number, whose change comes with the click on the next button. */
@@ -409,7 +417,8 @@ export class SettingsPanel {
           bandit ? choice("The swordsman runs at", [[0, "My usual speed"], [1, "A speed I set"]] as const, options.hunter === 0 ? 0 : 1, (own) => set({ hunter: own === 0 ? 0 : 40 }, true)) : null,
           bandit && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
           bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : onOff("The chase", options.chase, (chase) => set({ chase }, true)),
-          !bandit && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
+          !bandit && options.chase ? wordKey() : null,
+          bandit || options.chase ? choice("Chatter", [["off", "Off"], ["some", "Now and then"], ["often", "Often"]] as const, options.talk, (talk) => set({ talk })) : null,
           options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Screen, set Motion to Full to animate the swordsman.") : null,
           choice("Place", [["change", "New after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
           choice("Behind the words", [["plain", "Plain"], ["clear", "See-through"], ["mist", "Open"]] as const, options.backdrop, (backdrop) => set({ backdrop })),

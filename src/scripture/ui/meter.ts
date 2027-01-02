@@ -1,6 +1,6 @@
 /** The quiet row over the line and the light behind the line: flow, ink, one goal. Listens to the run, computes nothing of its own. */
 import { PAGES } from "../data/treasures";
-import { CHASE, CHEST, FLEE, FLOW, SURGE, TRAP } from "../rules";
+import { CHASE, CHEST, FLEE, FLOW, GIFT, SURGE, TRAP } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
 import type { Options } from "../store";
@@ -107,7 +107,7 @@ export class Meter {
     const time = engine.config.mode === "time";
     const zen = engine.config.mode === "zen";
     setText(this.leftLabel, time ? "seconds" : zen ? "words" : "words left");
-    this.scale(this.leftBar, zen ? 0 : time ? Math.max(0, engine.leftMs) / (engine.config.size * 1000) : engine.wordsLeft / Math.max(1, engine.words.length));
+    this.scale(this.leftBar, zen ? 0 : time ? Math.max(0, Math.min(1, engine.leftMs / (engine.config.size * 1000))) : engine.wordsLeft / Math.max(1, engine.words.length));
     setText(this.left, String(zen ? engine.index : time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));
     const tier = flowTier(engine.chain);
     const step = FLOW[tier]!;
@@ -139,21 +139,29 @@ export class Meter {
   on(event: EngineEvent, at: { x: number; y: number } | null): void {
     if (event.type === "word" && event.ink > 0 && at !== null && !this.vessel.hidden) this.pour(at, event.golden);
     else if (event.type === "foe" && event.phase === "bite") {
-      if (this.engine.config.mode === "time") this.lose(this.loss, this.left);
+      if (this.engine.config.mode === "time") this.note(this.loss, this.left, "−1s");
       this.slipped(CHASE.biteM);
     } else if (event.type === "trap" && event.phase === "sprung") this.slipped(TRAP.backM);
+    else if (event.type === "golden" && event.phase === "won") {
+      if (event.gift === "slipper") this.note(this.slip, this.gap, "−" + GIFT.slipperM + "m", true);
+      else if (event.gift === "peach" && this.engine.config.mode === "time") this.note(this.loss, this.left, "+" + GIFT.peachMs / 1000 + "s", true);
+      else if (event.gift === "peach") this.note(this.slip, this.gap, "−" + GIFT.peachM + "m", true);
+    }
     else if (event.type === "chain" && event.tier > event.from) this.aura.animate([{ transform: "scale(.94)", filter: "brightness(1.25)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 480, easing: "ease-out" });
   }
 
   private slipped(metres: number): void {
-    setText(this.slip, "+" + metres + "m");
-    this.lose(this.slip, this.gap);
+    this.note(this.slip, this.gap, "+" + metres + "m");
   }
 
-  private lose(note: HTMLElement, number: HTMLElement): void {
+  /** A gain or a loss beside its number. */
+  private note(note: HTMLElement, number: HTMLElement, text: string, good = false): void {
+    setText(note, text);
+    note.classList.toggle("sa-gain", good);
+    const color = good ? "var(--lucky)" : "var(--wrong)";
     for (const old of note.getAnimations()) old.cancel();
     note.animate([{ transform: "translateY(4px) scale(1.5)", opacity: 0 }, { transform: "none", opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.6 }, { transform: "translateY(-16px)", opacity: 0 }], { duration: 900, easing: "ease-out" });
-    number.animate([{ color: "var(--wrong)" }, { color: "var(--wrong)", offset: 0.5 }, {}], { duration: 700 });
+    number.animate([{ color }, { color, offset: 0.5 }, {}], { duration: 700 });
   }
 
   private pour(from: { x: number; y: number }, golden: boolean): void {

@@ -9,6 +9,7 @@ import {Forest,forest,horizon,soilWidth,overlap,weatherAt} from "../../../../src
 import {speedAt,pace,press,near,advancePace} from "../../../../src/scripture/swordsman/pace.js"
 import {forestLayers} from "../../../../src/scripture/swordsman/world/layers.js"
 import {line} from "../../../../src/scripture/swordsman/world/props.js"
+import {Chase} from "../../../../src/scripture/swordsman/world/chase.js"
 import {Cut} from "../../../../src/scripture/swordsman/world/cut.js"
 import {Burst,materials} from "../../../../src/scripture/swordsman/world/burst.js"
 
@@ -206,9 +207,8 @@ export function duel(){
     // Gõ sai thì bị đánh: quái chồm tới rồi lùi về, kẻ cướp chạy xa thêm.
     show.chasing(true,{id:9,roll:.1,left:0})
     step(time+2500)
-    const gap=show.chase.gap
     show.bite()
-    assert.ok(show.chase.gap>gap)
+    assert.ok(show.chase.jeer>show.now)
     step(time+900)
     assert.equal(p.speed,0)
     assert.ok(Math.abs(props.pose(props.foe,p.distance,show.now).cx-props.foe.x)<25)
@@ -218,6 +218,75 @@ export function duel(){
     if(hz===60) console.log(wpm+" WPM duel: strikes",strikes,"of 36, runs",runs,"foe at the first yellow key",Math.round(late))
     assert.ok(strikes>=27)
   }
+}
+// Kẻ cướp: người ngã thì hắn vẫn chạy và cười, rồi chờ người chạy lại mới để đuổi gần.
+export function bandit(){
+  for(const hz of [30,60,144]) for(const speed of [300,620,1100]){
+    const c=new Chase({},3), ms=1000/hz
+    c.ready=true; c.metres=12
+    let worst=0
+    const run=(time,v)=>{
+      for(let t=0;t<time;t+=ms){
+        const gap=c.gap, seen=gap<c.reach
+        c.step(ms,v,t,v*ms/1000)
+        // Trong khung hình hắn không bao giờ trượt lùi trên đất.
+        if(seen) worst=Math.min(worst,c.gap-gap+v*ms/1000)
+      }
+    }
+    run(6000,speed)
+    const near=c.gap, steps=c.steps
+    assert.ok(Math.abs(near-(430+7*23))<40,"gap "+near)
+    run(900,0)
+    assert.ok(c.gap>near+220,"he waited: "+(c.gap-near))
+    run(6000,0)
+    assert.ok(c.gap>c.reach,"still in view")
+    run(6000,speed)
+    assert.ok(Math.abs(c.gap-near)<40,"never came back: "+c.gap)
+    assert.ok(worst>-.01,"slid back "+worst)
+  }
+}
+// Quà: nằm hoặc rơi trước mặt, tới chân khi gõ xong từ, mỗi từ một món.
+export function gifts(){
+  const frames=JSON.parse(readFileSync(new URL("../../../../public/assets/scripture/swordsman/frames.json",import.meta.url)))
+  const poses=Object.fromEntries(["thief","thiefLook","thiefToss","thiefLaugh"].flatMap(n=>[1,2,3,4,5].map(i=>[n+i,{...r}])))
+  const things=Object.fromEntries(["chest","chestOpen","bundle","bundleOpen","peach","wine","slipper"].map(n=>[n,{...r}]))
+  let thrown=0
+  for(const wpm of [20,50,80,130]) for(const hz of [30,60,144]) for(const metres of [8,60]){
+    const show=new Show(null,null,{cells:{...cells,...poses,...things},world:{seed:5}}), props=show.props, key=12000/wpm, actor=new Frames(frames,3)
+    show.span(1.2,800,1000)
+    actor.attach(show)
+    actor.chase(true,null,null,metres)
+    let time=0
+    const step=ms=>{
+      const end=time+ms
+      while(time<end-1e-6){
+        const dt=Math.min(1000/hz,end-time), known=new Set(props.gifts)
+        actor.advance(dt);actor.draw(true);show.back(true);show.front(true)
+        for(const p of props.gifts) if(!known.has(p)){
+          if(p.from===undefined) assert.ok(p.at-show.distance>=props.reach,"a present popped in")
+          else thrown++
+        }
+        time+=dt
+      }
+    }
+    for(let k=0;k<20;k++){ step(key);actor.key(false) }
+    const rooms=[], kinds=["chest","peach","wine","slipper","bundle"]
+    kinds.forEach((kind,id)=>{
+      for(let k=30;k>0;k--){
+        actor.chase(true,null,null,metres,undefined,{id,kind,keys:k,size:6})
+        step(key)
+        if(k===1){ rooms.push(props.gift.at-show.distance); actor.gift(id!==1) }
+        actor.key(k===1)
+      }
+      assert.equal(props.gifts.filter(p=>p.id===id).length,1)
+      assert.equal(props.gifts.find(p=>p.id===id).state,id===1?"passed":"won")
+      actor.chase(true,null,null,metres)
+      step(1500)
+    })
+    assert.ok(rooms.every(x=>x>-40 && x<420),wpm+" WPM present at the last key "+rooms.map(Math.round))
+    if(hz===60) console.log(wpm+" WPM present at the last key",rooms.map(Math.round).join(" "))
+  }
+  assert.ok(thrown>0,"she never threw anything")
 }
 // Bẫy: vào từ ngoài khung, tới chân đúng lúc gõ hết từ, nhảy qua được, dính thì bị hất lùi một lần.
 export function traps(){

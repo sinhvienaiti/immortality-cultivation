@@ -76,7 +76,7 @@ vi.mock("../../src/scripture/ui/companion", () => ({
     lively(on: boolean) { return on; }
     at(place: string) { places.push(place); }
     finale() { return 3600; }
-    reset() {} progress() {} sync() {} commit() {} on() {} warm() {} dispose() {}
+    reset() {} progress() {} says() {} sync() {} commit() {} on() {} warm() {} dispose() {}
   },
 }));
 

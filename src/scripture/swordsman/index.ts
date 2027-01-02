@@ -8,6 +8,10 @@ export type { Atlas };
 export interface Foe { readonly id: number; readonly roll: number; readonly left: number }
 /** The next trap: keys left until its word is done, and how many the word has. */
 export interface Snare { readonly id: number; readonly roll: number; readonly hidden: boolean; readonly keys: number; readonly size: number }
+/** What lies at the golden word ahead, counted like a trap. */
+export interface Present { readonly id: number; readonly kind: string; readonly keys: number; readonly size: number }
+/** Where the speakers' heads are, in page pixels from the canvas corner; the bandit may be out of sight. */
+export interface Heads { readonly hero: readonly [number, number]; readonly thief: readonly [number, number]; readonly lady: readonly [number, number]; readonly seen: boolean; readonly speed: number; /** The lady is throwing something. */ readonly tossing?: boolean }
 export interface Swordsman {
   lock?(): void;
   /** The run is over and nobody sees the road: the next place may be built now. */
@@ -19,7 +23,10 @@ export interface Swordsman {
   word(left: number): void;
   energy(fill: number, flow: number): void;
   /** Foes come from the page's rules instead of the road's own. */
-  chase?(on: boolean, foe: Foe | null, trap: Snare | null, metres: number, hunter?: number): void;
+  chase?(on: boolean, foe: Foe | null, trap: Snare | null, metres: number, hunter?: number, gift?: Present | null): void;
+  /** The present at the golden word is picked up, or left behind. */
+  gift?(won: boolean): void;
+  heads?(): Heads | null;
   /** The swordsman has reached the bandit: won for the player, or lost. */
   finale?(won: boolean): void;
   /** The foe strikes back, or the next blow fells it. */
@@ -169,7 +176,9 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
     word: left => actor.word(left),
     energy: (fill, flow) => actor.energy(fill, flow),
     advance: ms => actor.advance(ms),
-    chase: (on, foe, trap, metres, hunter) => actor.chase(on, foe, trap, metres, hunter),
+    chase: (on, foe, trap, metres, hunter, gift) => actor.chase(on, foe, trap, metres, hunter, gift),
+    gift: won => actor.gift(won),
+    heads: () => (scene && canvas.classList.contains("sa-panorama") ? actor.heads() : null),
     finale: won => actor.finale(won),
     trap: (phase, hidden) => actor.trap(phase, hidden),
     foe: phase => actor.foe(phase),

@@ -3,9 +3,12 @@ import { FLOW, GOURD } from "../rules";
 import { flowTier } from "../sim/reward";
 import type { Engine, EngineEvent, EngineInput, WordState } from "../sim/engine";
 import { fits } from "../sim/vietnamese";
-import type { Atlas, Foe, Snare, Swordsman } from "../swordsman/index";
+import type { Atlas, Foe, Heads, Present, Snare, Swordsman } from "../swordsman/index";
 import { sceneFile } from "../swordsman/places";
 import { el } from "./dom";
+import { Talk } from "./talk";
+import type { Options } from "../store";
+import type { Moment } from "../sim/talk";
 
 async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swordsman> {
   const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/";
@@ -65,11 +68,19 @@ export class Companion {
   private chase = false;
   private foe: Foe | null = null;
   private trap: Snare | null = null;
+  private gift: Present | null = null;
   private metres = 0;
   private hunter?: number;
   private hasted = false;
   private place = "pine";
   private warming?: AbortController;
+  private readonly talk: Talk;
+  private chatter: Options["talk"] = "off";
+  /** A coloured word is under the caret or next. */
+  private busy = false;
+  /** The end of the chase is playing: until when. */
+  private ending = false;
+  private tossed = false;
   private writing = false;
   private between = false;
 
@@ -115,7 +126,7 @@ export class Companion {
     const energy = newRun || gourd !== this.fill || flow !== this.flow;
     this.remaining = left;
     this.fill = gourd;
-    this.foe = this.trap = null;
+    this.foe = this.trap = this.gift = null;
     /** Keys from the caret to the start of a word. */
     const until = (word: number) => {
       let keys = index < word ? left : 0;
@@ -131,6 +142,12 @@ export class Companion {
       const size = words[next.word]!.target.length + (next.word < words.length - 1 ? 1 : 0);
       this.trap = { id: next.id, roll: next.roll, hidden: next.hidden, size, keys: next.word <= index ? left : until(next.word) + size };
     }
+    if (engine.golden !== null && engine.gift !== null) {
+      const size = words[engine.golden]!.target.length + (engine.golden < words.length - 1 ? 1 : 0);
+      this.gift = { id: engine.golden, kind: engine.gift, size, keys: engine.golden <= index ? left : until(engine.golden) + size };
+    }
+    const word = current ? current.target.length + separator : 0;
+    this.busy = [this.foe?.left, this.trap?.hidden ? undefined : this.trap && this.trap.keys - this.trap.size, this.gift && this.gift.keys - this.gift.size].some((keys) => typeof keys === "number" && keys <= Math.min(left, word));
     this.metres = engine.gapM;
     this.hunter = config.flee;
     this.chase = config.chase === true || config.flee !== undefined;
@@ -138,13 +155,14 @@ export class Companion {
     if (!this.actor || this.reduced) return;
     try {
       if (newRun) this.actor.reset(config.seed);
-      this.actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
+      this.actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter, this.gift);
       if (energy) this.actor.energy(gourd, flow);
       if (changed) this.actor.word(left);
     } catch { this.fail(); }
   }
 
   constructor(private readonly app: HTMLElement, private readonly room: HTMLElement, private readonly factory = load) {
+    this.talk = new Talk(app);
     const { signal } = this.life;
     document.addEventListener("visibilitychange", this.refresh, { signal });
     this.tall.addEventListener("change", this.refresh, { signal });
@@ -158,7 +176,25 @@ export class Companion {
     this.key = undefined;
     this.finished = false;
     this.hasted = false;
+    this.ending = false;
+    this.talk.reset();
   }
+
+  /** How much the three of them say to each other. */
+  says(chatter: Options["talk"]): void {
+    if (this.chatter === chatter) return;
+    this.chatter = chatter;
+    this.talk.set(chatter);
+    if (chatter !== "off") this.voices();
+  }
+
+  private voices(): void {
+    if (this.chatter === "off" || !this.actor) return;
+    const { chatter } = this;
+    void import("../data/talk").then(({ LINES, SCENES }) => { this.talk.ready(LINES, SCENES); this.talk.set(chatter); }, () => { /* They run in silence. */ });
+  }
+
+  private tell(moment: Moment): void { if (this.chase && this.chatter !== "off") this.talk.tell(moment); }
 
   /** Will the road be seen moving on a page that starts now? */
   lively(enabled: boolean): boolean {
@@ -169,6 +205,9 @@ export class Companion {
   finale(won: boolean): number {
     if (!this.actor?.finale || !this.actor.scene || this.small || this.reduced || this.paused || document.hidden) return 0;
     try { this.actor.finale(won); } catch { this.fail(); return 0; }
+    this.ending = true;
+    this.talk.reset();
+    this.tell(won ? "won" : "caught");
     return FINALE_MS;
   }
 
@@ -182,14 +221,19 @@ export class Companion {
       }
     }
     if (event.type === "word") this.finished = true;
-    if (event.type !== "foe" && event.type !== "drink" && event.type !== "trap") return;
+    if (event.type !== "foe" && event.type !== "drink" && event.type !== "trap" && event.type !== "golden") return;
     if (event.type === "drink") this.hasted = event.phase === "start";
     if (!this.actor || this.reduced || this.paused) return;
     try {
       if (event.type === "drink") this.actor.haste?.(this.hasted);
-      else if (event.phase === "shown") return;
+      else if (event.phase === "shown") { if (event.type === "trap" && !event.hidden) this.tell("drop"); return; }
+      else if (event.type === "golden") { if (event.gift !== null) this.actor.gift?.(event.phase === "won"); }
       else if (event.type === "trap") this.actor.trap?.(event.phase, event.hidden);
       else this.actor.foe?.(event.phase);
+      if (event.type === "drink") { if (this.hasted) this.tell("drink"); }
+      else if (event.type === "golden") { if (event.gift !== null) this.tell(event.phase === "lost" ? "missed" : event.gift === "slipper" && this.hunter === undefined ? "slap" : "gift"); }
+      else if (event.type === "trap") this.tell(event.phase === "sprung" ? "trapped" : "jumped");
+      else this.tell(event.phase === "bite" ? "hurt" : "slain");
     } catch { this.fail(); }
   }
 
@@ -220,11 +264,16 @@ export class Companion {
         this.actor.advance(input.t - this.last);
         this.last = input.t;
       }
+      const fell = this.fallen;
       this.fallen = !(ok || blind);
       if (!this.fallen) {
         this.actor.key(ok && end);
         this.refreshWord = true;
-      } else this.actor.miss();
+        if (fell && this.hunter === undefined) this.tell("rise");
+      } else {
+        this.actor.miss();
+        if (!fell) this.tell(this.hunter === undefined ? "fall" : "trip");
+      }
     } catch { this.fail(); }
   }
 
@@ -251,7 +300,7 @@ export class Companion {
       else actor.reset(this.seed);
     }
     if (this.writing) actor.lock?.();
-    actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
+    actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter, this.gift);
     actor.haste?.(this.hasted);
     actor.energy(this.fill, this.flow);
     actor.word(this.remaining);
@@ -295,6 +344,7 @@ export class Companion {
       void this.factory(canvas, session.signal).then((actor) => {
         if (session.signal.aborted) return releaseActor(actor, canvas);
         this.actor = actor;
+        this.voices();
         if (!this.reduced) this.updateActor(actor);
         this.refresh();
       }).catch(() => { if (!session.signal.aborted) this.fail(); });
@@ -320,7 +370,9 @@ export class Companion {
       const night = panorama || this.night;
       if (this.reduced || this.paused) this.actor.still(night);
       else {
-        this.actor.frame(this.last === undefined ? 0 : Math.max(0, now - this.last), night);
+        const ms = this.last === undefined ? 0 : Math.max(0, now - this.last);
+        this.actor.frame(ms, night);
+        if (this.actor?.heads) this.speak(ms, this.actor.heads());
         if (!this.actor || this.between || this.paused || this.reduced || document.hidden) return;
         this.last = Math.max(now, this.last ?? now);
         this.frame = requestAnimationFrame(this.draw);
@@ -328,7 +380,16 @@ export class Companion {
     } catch { this.fail(); }
   };
 
+  private speak(ms: number, heads: Heads | null): void {
+    const { tossing = false } = heads ?? {};
+    if (tossing && !this.tossed) this.tell("toss");
+    this.tossed = tossing;
+    const talking = this.chase && this.chatter !== "off" && (this.writing || this.ending);
+    this.talk.frame(ms, this.canvas!, talking ? heads : null, { metres: this.metres, flee: this.hunter !== undefined, busy: this.busy });
+  }
+
   private stop(): void {
+    this.talk.hush();
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.last = undefined;
@@ -344,6 +405,7 @@ export class Companion {
     this.session?.abort();
     this.session = undefined;
     this.canvas?.remove();
+    this.talk.remove();
     if (this.actor && this.canvas) releaseActor(this.actor, this.canvas);
     this.panorama = false;
     this.canvas = undefined;

@@ -87,7 +87,7 @@ export class Show {
     this.chase.reach=right
   }
   at(place){ this.props.settle(place) }
-  chasing(on,foe,trap=null,metres,flee=false){
+  chasing(on,foe,trap=null,metres,flee=false,gift=null){
     if(flee!==this.chase.flee){
       this.chase.flee=flee
       this.chase.trip=-Infinity
@@ -99,6 +99,13 @@ export class Show {
     this.props.guide(on,foe)
     this.chase.metres=on?metres:undefined
     this.props.lurk(on?trap:null)
+    this.props.offer(on?gift:null)
+  }
+  gift(won){
+    const p=this.props.pick(won,this.now,this.distance,this.speed), c=this.chase
+    if(!p || !won) return
+    if(p.kind==="wine") p.goal=()=>[mouthX,mouthY]
+    if(p.kind==="slipper" && !c.flee){ p.goal=()=>[c.gap-30,170]; this.slap=p.took+430 }
   }
   // Kẻ cướp do người chơi điều khiển bị vấp.
   stumble(){
@@ -136,9 +143,9 @@ export class Show {
     const p=this.props.trap
     if(!p) return
     p.state=phase
-    if(phase==="sprung"){ p.snap=this.now+150; this.streak=0 }
+    if(phase==="sprung"){ p.snap=this.now+150; this.streak=0; this.chase.mock(this.now,2200) }
   }
-  // Từ vàng đã gõ đúng: nhát kế tiếp hạ con quái, dù nó còn đang lao tới.
+  // Từ đỏ đã gõ đúng: nhát kế tiếp hạ con quái, dù nó còn đang lao tới.
   slay(){
     this.lethal=true
     if(this.props.foe) this.props.foe.sure=true
@@ -148,7 +155,7 @@ export class Show {
     const f=this.props.foe
     if(f) f.lunge=this.now
     this.bitten=this.now+130
-    this.chase.gap+=170
+    this.chase.mock(this.now)
   }
   haste(on){
     if(on) this.drunk=this.now
@@ -158,6 +165,7 @@ export class Show {
   fall(){
     this.streak=0
     this.burst.ground("slide",this.now,-40,this.distance)
+    this.chase.mock(this.now)
   }
   leap(blow){
     this.burst.ground("jump",this.now,-40,this.distance)
@@ -335,6 +343,12 @@ export class Show {
     if(this.running){
       this.burst.run(cursor,t,road,end)
       this.props.move(end,ms)
+      this.props.present(end,this.chase,this.speed,this.now)
+      if(this.now>=(this.slap??Infinity)){
+        this.slap=Infinity
+        this.chase.struck(this.now)
+        if(this.chase.gap<this.props.reach) this.burst.hit("grass",this.chase.gap-20,150,.6,0,this.now,end)
+      }
       const drop=this.props.place(end,this.chase)
       if(drop) this.chase.panic=this.now+900
       for(const p of this.props.traps) if(p.snap<=this.now && !p.burst){
@@ -348,7 +362,7 @@ export class Show {
       const calm=this.props.fight || this.speed<20 || t-(this.bitten??-1e6)<700
       this.aside=mix(this.aside??0,+calm,1-Math.exp(-ms/150))
       this.props.travel(end,this.material)
-      this.chase.step(ms,this.speed,this.now)
+      this.chase.step(ms,this.speed,this.now,end-this.distance)
       this.cheer()
     }else this.place()
     this.distance=end

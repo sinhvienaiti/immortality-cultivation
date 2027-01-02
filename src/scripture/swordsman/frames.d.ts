@@ -1,6 +1,7 @@
 import type { Gait } from "./pace.js";
 import type { Kind, Lane } from "./strings.js";
 import type { Motion, Atlas, Point } from "./motion.js";
+import type { Heads, Present } from "./index";
 export interface Blow {
   lane: Lane; release: number; kind: Kind; beat: number; last: boolean; move: string;
   contact: number; hit: Point; angle: number; big: boolean; gap: number;
@@ -14,7 +15,8 @@ export interface Effects {
   travel?(px: number): void;
   fall?(): void;
   leap?(blow: Blow): void;
-  chasing?(on: boolean, foe: Foe | null, trap: Snare | null, metres?: number, flee?: boolean): void;
+  chasing?(on: boolean, foe: Foe | null, trap: Snare | null, metres?: number, flee?: boolean, gift?: Present | null): void;
+  gift?(won: boolean): void;
   stumble?(): void;
   behind?(lag: number): void;
   finale?(ms?: number, hero?: number, tall?: number): void;
@@ -42,7 +44,9 @@ export declare class Frames {
   miss(): void;
   word(left: number): void;
   energy(fill: number, flow: number): void;
-  chase(on: boolean, foe: Foe | null, trap?: Snare | null, metres?: number, hunter?: number): void;
+  chase(on: boolean, foe: Foe | null, trap?: Snare | null, metres?: number, hunter?: number, gift?: Present | null): void;
+  gift(won: boolean): void;
+  heads(): Heads | null;
   finale(won: boolean): void;
   anchor: number;
   trap(phase: "sprung" | "passed", hidden: boolean): void;

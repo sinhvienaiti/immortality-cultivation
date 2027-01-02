@@ -4,6 +4,7 @@ import { stepAt } from "../pace.js"
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 // Lệch giữa người hắn và giữa tranh, để thân không lắc ngang khi đổi hình.
 const sway=[8,-2,-7,3,-2,-7]
+const swayLaugh=[10,7,9,10,8,9], swayToss=[0,-4,-14,9,15,-14]
 export const nearest=430, farthest=1700, tall=238
 
 export class Chase {
@@ -12,7 +13,15 @@ export class Chase {
     // Hình thứ sáu trùng dáng hình thứ ba.
     this.run=[1,2,3,4,5,3].map(i=>cells["thief"+i])
     this.look=[1,2,3,4,5,3].map(i=>cells["thiefLook"+i])
+    this.laugh=[1,2,3,4,5,3].map(i=>cells["thiefLaugh"+i])
+    this.toss=[1,2,3,4,5,3].map(i=>cells["thiefToss"+i])
     this.cells=cells
+    this.own=0           // tốc độ của chính hắn trên đường
+    this.jeer=-Infinity  // cười tới lúc nào
+    this.hit=-Infinity   // lúc bị chiếc hài ném trúng
+    this.peek=-Infinity  // ló mặt ra tới lúc nào
+    this.peeked=false
+    this.throwing=0      // 0 không, 1 chờ đúng nhịp chân, 2 đang ném
     this.flee=false      // người chơi là kẻ cướp: hắn đứng ở gốc toạ độ
     this.trip=-Infinity  // lúc vấp gần nhất
     this.ready=this.run.every(Boolean)
@@ -30,7 +39,7 @@ export class Chase {
   stride(at){
     const moved=at-(this.at??at)
     this.at=at
-    if(moved>0 && moved<400) this.steps+=moved/stepAt(this.speed??0)
+    if(moved>0 && moved<400) this.steps+=moved/stepAt(this.metres===undefined || this.flee || this.end?this.speed??0:this.own)
     return Math.floor(this.steps*3)%6
   }
   rand(){
@@ -42,7 +51,12 @@ export class Chase {
     this.seen=0
     this.left=close?5000+3000*this.rand():5000+6000*this.rand()
   }
-  step(ms,speed,now=0){
+  // Cười người vừa ngã.
+  mock(now,ms=1500){ this.jeer=now+ms }
+  // Mỹ nhân ném quà: trả lời có đang ném không, `released` là lúc món quà rời tay.
+  throw(){ if(!this.throwing && this.toss.every(Boolean)) this.throwing=1; return this.throwing>0 }
+  struck(now){ this.hit=now; this.throwing=0; this.jeer=-Infinity }
+  step(ms,speed,now=0,moved=speed*ms/1000){
     if(ms<=0) return
     const s=ms/1000
     this.speed=speed
@@ -51,10 +65,27 @@ export class Chase {
       return
     }
     if(this.metres!==undefined){
-      // Trang gõ giữ số mét thật, ở đây chỉ đặt hắn đúng chỗ. Người dừng thì hắn chạy khuất.
-      this.away=Math.max(0,Math.min(1300,(this.away??0)+(speed>0?-900:420)*s))
-      const goal=nearest+(this.metres-5)*23+this.away
-      this.gap+=(goal-this.gap)*(1-Math.exp(-3*s))
+      // Trang gõ giữ số mét thật, ở đây hắn tự chạy tới đúng chỗ. Người ngã hay dừng thì hắn cứ chạy tiếp.
+      let goal=nearest+(this.metres-5)*23
+      const seen=this.gap<this.reach+tall
+      if(speed>200) this.usual+=(speed-this.usual)*(1-Math.exp(-ms/4000))
+      // Đang bỏ xa thì thỉnh thoảng hắn chạy chậm lại cho thấy mặt, cười một trận rồi vọt đi.
+      if(goal>this.reach-60 && speed>200){
+        this.left-=ms
+        if(this.left<=0){ this.peek=now+4200; this.left=11000+7000*this.rand() }
+        if(now<this.peek){
+          goal=this.reach-250
+          if(this.gap<this.reach-120 && !this.peeked){ this.peeked=true; this.mock(now,1900) }
+        }else this.peeked=false
+      }
+      const cruise=clamp(this.usual,380,720), pull=2.2*(goal-this.gap)
+      const want=now-this.hit<520?speed*.35:speed<60?cruise:speed+clamp(pull,seen?-.75*speed:-1500,700)
+      this.own+=(want-this.own)*(1-Math.exp(-ms/(speed<60?260:180)))
+      if(!seen && pull<0 && speed>=60) this.own=Math.min(this.own,want)
+      if(seen) this.own=Math.max(0,this.own)
+      // Người bị hất lùi thì hắn vẫn ở nguyên chỗ trên đường.
+      this.gap=clamp(this.gap+this.own*s-moved,nearest-40,farthest)
+      if(this.gap===farthest) this.own=Math.min(this.own,speed)
       if(this.gap<this.reach*.72 || now<(this.panic??-1)) this.looking=true
       else if(this.gap>this.reach*.72+90) this.looking=false
       return
@@ -88,13 +119,22 @@ export class Chase {
     const i=this.stride(distance+this.gap)
     if(!this.ready || this.gap-tall>this.reach) return
     const still=this.flee && this.stand(show.now)
-    const r=still || this.looking && this.look[i] || this.run[i]
-    const k=still?tall*1.04/(this.cells.thiefPant1??still).h:tall/(r===this.look[i]?this.look:this.run)[0].h, air=!still && i%3===2, foot=r.foot??1
+    const now=show.now, hurt=!this.flee && now-this.hit<520 && this.cells[now-this.hit<300?"thiefTrip":"thiefSkid"]
+    // Cú ném bắt đầu ở đầu một bước chân, kéo dài hai bước.
+    const beat=Math.floor(this.steps*3)
+    if(this.throwing===1 && i%3===0){ this.throwing=2; this.cast=beat }
+    else if(this.throwing===2 && beat-this.cast>5) this.throwing=0
+    const arm=beat-this.cast
+    const set=this.throwing===2?this.toss:!this.flee && now<this.jeer && this.laugh[i]?this.laugh:this.looking && this.look[i]?this.look:this.run
+    this.released=this.throwing===2 && arm>=2
+    const at=set===this.toss?arm:i, pose=still || hurt, r=pose || set[at]
+    const k=pose?tall*1.04/(this.cells.thiefPant1??pose).h:tall/set[0].h, air=!pose && i%3===2, foot=r.foot??1
     // Đỉnh đầu lên xuống một đường liền: chân trụ nhún, chân bay thì rời đất.
     const top=236+4*Math.cos(2*Math.PI*(this.steps%1-5/6)), stand=r.h*k*foot
-    const h=still || air?r.h*k:r.h*k*Math.min(1.06,Math.max(.94,top/stand)), y=(air?Math.max(3,top-stand):0)+h*(foot-.5)
+    const h=pose || air?r.h*k:r.h*k*Math.min(1.06,Math.max(.94,top/stand)), y=(air?Math.max(3,top-stand):0)+h*(foot-.5)
     show.glow(this.gap,2,r.w*k*.8,26,air?.13:.16)
-    show.batch.quad(r,this.gap+(r===this.look[i]?sway[i]*k:0),y,r.w*k,h,0,9,1)
+    const aside=set===this.look?sway[i]*k:set===this.laugh?swayLaugh[i]:set===this.toss?swayToss[at]:0
+    show.batch.quad(r,this.gap+(pose?0:aside),y,r.w*k,h,0,9,1)
   }
   // Cảnh kết: kiếm khách giành lại mỹ nhân, bế bổng và cười vang, kẻ cướp văng ra ngồi xoay mắt.
   finale(show){

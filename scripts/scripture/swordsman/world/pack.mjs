@@ -16,7 +16,10 @@ const objectSheets=[
   ["vat-b/be-nang","win1 win2 win3","win4 win5 -"],
   ["vat-b/ke-cuop-vap","thiefTrip thiefSkid thiefPant1","thiefPant2 thiefDown -"],
   ["vat-b/quai-di","spiritGo1 spiritGo2 spiritGo3 spiritGo4","crowGo1 crowGo2 crowGo3 crowGo4","mothGo1 mothGo2 mothGo3 mothGo4","beeGo1 beeGo2 beeGo3 -"],
-  ["vat-b/bay","snare snareGo snareUp snareHid","pit pitGo pitOpen pitHid","puff puffOpen puffHid -"]
+  ["vat-b/bay","snare snareGo snareUp snareHid","pit pitGo pitOpen pitHid","puff puffOpen puffHid -"],
+  ["vat-b/ke-cuop-cuoi","thiefLaugh1 thiefLaugh2 thiefLaugh3","thiefLaugh4 thiefLaugh5 -"],
+  ["vat-b/my-nhan-nem","thiefToss1 thiefToss2 thiefToss3","thiefToss4 thiefToss5 -"],
+  ["vat-b/vat-pham","chest chestOpen coins","peach wine slipper","bundle bundleOpen -"]
 ]
 
 export const sheetRows=slot=>[...scenes.flatMap(s=>s.sheets),...objectSheets].find(s=>s[0]===slot)?.slice(1)
@@ -33,7 +36,8 @@ export function splitSheet({w,h,n,pixels},rows,file=""){
   const rgba=Buffer.alloc(w*h*4), labels=new Int32Array(w*h), queue=new Int32Array(w*h)
   for(let p=0;p<w*h;p++){
     const i=p*n,r=pixels[i],g=pixels[i+1],b=pixels[i+2]
-    const spill=(g-(r+b)/2)/(green-(red+blue)/2)
+    // Vàng kim cũng nhiều lục hơn lam: ở tờ vật phẩm chỉ phần lục trội hẳn mới là phông.
+    const spill=file==="vat-b/vat-pham"?(g-Math.max(r,b))/(green-Math.max(red,blue)):(g-(r+b)/2)/(green-(red+blue)/2)
     let a=1-Math.max(0,spill)
     if(a<.09) continue
     if(a>.90) a=1
@@ -215,9 +219,9 @@ export function packWorld(dir,map){
     const url=new URL(file+".png",dir)
     if(!existsSync(url)){absent.push(file);continue}
     try{
-      const parts=splitSheet(read(url),rows)
+      const parts=splitSheet(read(url),rows,file)
       const target=file.startsWith("vat-")?props:scenery
-      if(target===props && !file.includes("ke-cuop")) parts.forEach(lift)
+      if(target===props && !/ke-cuop|nem|vat-pham/.test(file)) parts.forEach(lift)
       if(target===scenery) parts.forEach(softSide)
       target.push(...parts)
       console.log(file,parts.map(p=>p.name+" "+p.w+"×"+p.h+" @"+p.foot.toFixed(2)).join(", "))

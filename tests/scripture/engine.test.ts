@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine, type EngineConfig, type EngineEvent, type EngineInput } from "../../src/scripture/sim/engine";
-import { CHASE, FLEE, GOLDEN, GOURD, MAX_EXTRA, SURGE, TRAP } from "../../src/scripture/rules";
+import { CHASE, FLEE, GIFT, GOLDEN, GOURD, MAX_EXTRA, SURGE, TRAP } from "../../src/scripture/rules";
 import { config as runConfig } from "../../scripts/scripture/measure";
 import { typeRun } from "../../scripts/scripture/typist";
 
@@ -444,5 +444,56 @@ describe("scripture engine: the player is the bandit", () => {
     hand.type("x");
     expect(before - engine.gapM).toBeGreaterThan(FLEE.tripM - 0.01);
     expect(before - engine.gapM).toBeLessThan(FLEE.tripM + 0.2);
+  });
+});
+
+describe("scripture engine: presents", () => {
+  const long = Array.from({ length: 400 }, () => "stone").join(" ");
+  type Golden = Extract<EngineEvent, { type: "golden" }>;
+  const run = (over: Partial<EngineConfig>) => {
+    const engine = make(long, { mode: "time", size: 120, usual: 300, ...over });
+    const hand = hands(engine);
+    return { engine, hand, golden: () => hand.events.filter((event): event is Golden => event.type === "golden") };
+  };
+
+  it("holds something at every golden word of a chase, clear of foes and traps, and nothing on other pages", () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const { engine, hand, golden } = run({ seed, chase: true });
+      for (let i = 0; i < 150; i += 1) {
+        hand.type("stone ");
+        if (engine.golden === null) continue;
+        expect(engine.gift).not.toBeNull();
+        for (const other of [...engine.traps, ...(engine.foe ? [engine.foe] : [])]) expect(Math.abs(other.word - engine.golden)).toBeGreaterThanOrEqual(TRAP.apart);
+      }
+      for (const event of golden()) kinds.add(event.gift!);
+    }
+    expect([...kinds].sort()).toEqual(Object.keys(GIFT.ink).sort());
+    const plain = run({});
+    for (let i = 0; i < 60; i += 1) plain.hand.type("stone ");
+    expect(plain.golden().length).toBeGreaterThan(0);
+    expect(plain.golden().every((event) => event.gift === null)).toBe(true);
+    const flee = run({ flee: 40 });
+    for (let i = 0; i < 60; i += 1) flee.hand.type("stone ");
+    expect(flee.golden().every((event) => event.gift === "chest")).toBe(true);
+  });
+
+  it("gives what it holds for a clean word and nothing for a slipped one", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40; seed += 1) for (const clean of [true, false]) {
+      const { engine, hand } = run({ seed, chase: true });
+      while (engine.golden === null) hand.type("stone ");
+      const { gift } = engine;
+      while (engine.index < engine.golden) hand.type("stone ");
+      hand.type(clean ? "stone" : "x<stone");
+      const before = { left: engine.leftMs, gap: engine.gapM, charge: engine.charge };
+      hand.type(" ");
+      const gained = engine.leftMs - before.left > 0;
+      const closer = before.gap - engine.gapM > GIFT.slipperM - 2;
+      const poured = engine.charge - before.charge > 0.1;
+      expect([gained, closer, poured]).toEqual([clean && gift === "peach", clean && gift === "slipper", clean && gift === "wine" && before.charge < 1]);
+      if (clean) seen.add(gift!);
+    }
+    expect(seen.size).toBe(5);
   });
 });

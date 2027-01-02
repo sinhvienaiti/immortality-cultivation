@@ -107,6 +107,8 @@ export interface Options {
   swordsman: boolean;
   /** Foes on the road and the gourd, while the swordsman is on. */
   chase: boolean;
+  /** How much the three on the road say to each other. */
+  talk: (typeof TALKS)[number];
   /** Who the player runs as, and the average WPM of the swordsman behind a bandit (0: the player's own usual speed). */
   role: (typeof ROLES)[number];
   hunter: number;
@@ -168,6 +170,7 @@ export interface Options {
   /** A wrong key has its own sound. */
   slip: boolean;
 }
+export const TALKS = ["off", "some", "often"] as const;
 export const ROLES = ["swordsman", "bandit"] as const;
 export const ROWS = [3, 1] as const;
 
@@ -210,7 +213,7 @@ export function freshSave(): Save {
     v: 1,
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
-      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
+      read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, talk: "some", role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
@@ -285,6 +288,7 @@ export function upgrade(value: unknown): Save | null {
       keyboard: flag(options.keyboard, false),
       swordsman: flag(options.swordsman, base.options.swordsman),
       chase: flag(options.chase, base.options.chase),
+      talk: pick(options.talk, TALKS, "some"),
       role: pick(options.role, ROLES, "swordsman"),
       hunter: count(options.hunter) === 0 ? 0 : Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], Math.round(count(options.hunter)))),
       specials: flag(options.specials, true),

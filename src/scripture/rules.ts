@@ -45,6 +45,12 @@ export const SETTLE = [
 ] as const;
 
 export const GOLDEN = { minMs: 8_000, maxMs: 15_000, notice: 3, minLetters: 3, search: 4, x: 5 } as const;
+/**
+ * In the chase a golden word has something at it: a chest on the road, or a present the lady throws back.
+ * Each pays `ink` times the word; a peach gives `peachMs` to a time page (`peachM` metres on the others), wine fills the gourd
+ * like `wine` right keys, a slipper hits the bandit for `slipperM` metres. Shown `notice` words ahead: a throw takes its time.
+ */
+export const GIFT = { ink: { chest: 5, bundle: 4, peach: 2, wine: 2, slipper: 2 }, peachMs: 2_000, peachM: 6, wine: 30, slipperM: 8, notice: 5 } as const;
 /** The chase: a foe guards a word every `every` words; each wrong key at it costs `biteMs` of a time page, `bites` times at most. */
 export const FOE = { first: 4, every: [5, 9], notice: 3, minLetters: 3, search: 4, biteMs: 1_000, bites: 3 } as const;
 /** The gourd fills with `keys` right keys (a foe is worth `foe` of them). Drunk, it lasts `lengthMs`. */

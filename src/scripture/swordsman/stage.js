@@ -82,6 +82,7 @@ export function stage(canvas, image) {
       wide=Math.max(1,Math.max(middle,w-middle)/(800*scale));
       gl.viewport(Math.round(middle-800*scale*wide),Math.round(h*.16-16*scale),
         Math.round(1600*scale*wide),Math.round(680*scale));
+      actor.view={middle:middle/ratio,scale:scale/ratio,ground:h*.84/ratio};
       actor.show?.span?.(wide,middle/scale,(w-middle)/scale,true);
     } else actor.show?.span?.(1,800,800);
     if(!still) actor.send("back",night);

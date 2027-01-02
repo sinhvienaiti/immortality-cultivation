@@ -36,9 +36,11 @@ export const near=(p,extra=0)=>!p.road || p.road.fight ||
 // He reaches a trap with the last key of its word: run up to it, then tread
 // carefully. `lead` is the ground left to it with so many keys to go.
 export const lead=(keys,size)=>keys<=size ? 70+190*keys/size : 260+(keys-size)*110;
-function timed(p,{at,keys,size}) {
+// A present is run to at an even pace: nothing has to be faced while its word is typed.
+export const reachGift=keys=>70+110*keys;
+function timed(p,{at,keys,size,even}) {
   const free=speedAt(p.wpm)*(p.boost ?? 1);
-  const want=(at-p.shift-p.distance-lead(Math.max(0,keys-2),size))*1000/p.eta;
+  const want=(at-p.shift-p.distance-(even ? reachGift(Math.max(0,keys-1)) : lead(Math.max(0,keys-2),size)))*1000/p.eta;
   return Math.min(1.5*free,Math.max(.3*free,want));
 }
 

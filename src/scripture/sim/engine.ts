@@ -6,7 +6,7 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { CHASE, FLEE, FLOOR, FOE, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
+import { CHASE, FLEE, FLOOR, FOE, GIFT, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
 import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
@@ -90,6 +90,10 @@ export interface WordState {
 }
 const wordOf = (target: string): WordState => ({ target, typed: "", slipped: false, done: false, correct: false, chainBefore: 0, times: [], hint: 0, counted: [], wrong: [], errors: 0, poured: 0 });
 
+/** What lies at a golden word of the chase. */
+export type Gift = keyof typeof GIFT.ink;
+const GIFTS: readonly Gift[] = ["chest", "bundle", "peach", "wine", "slipper"];
+
 /** How the chase ended: the hero caught the bandit or not, the bandit was caught or got away. */
 export type Outcome = "won" | "away" | "caught" | "free";
 
@@ -112,7 +116,7 @@ export type EngineEvent =
   | { readonly type: "key"; readonly ok: boolean; readonly word: number; readonly pos: number }
   | { readonly type: "word"; readonly word: number; readonly correct: boolean; readonly clean: boolean; readonly ink: number; readonly total: number; readonly golden: boolean; readonly surge: boolean; readonly chain: number }
   | { readonly type: "chain"; readonly chain: number; readonly tier: number; readonly from: number }
-  | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number }
+  | { readonly type: "golden"; readonly phase: "shown" | "won" | "lost"; readonly word: number; readonly gift: Gift | null }
   | { readonly type: "surge"; readonly phase: "start" | "end" }
   | { readonly type: "foe"; readonly phase: "shown" | "bite" | "won"; readonly word: number }
   | { readonly type: "trap"; readonly phase: "shown" | "sprung" | "passed"; readonly word: number; readonly hidden: boolean }
@@ -144,6 +148,8 @@ export class Engine {
   correctWords = 0;
   cleanWords = 0;
   golden: number | null = null;
+  /** What the golden word holds; null on pages without a chase. */
+  gift: Gift | null = null;
   /** The last key was refused: stop-on-mistake holds the caret. */
   held = false;
   /** Active ms the surge ends at, or null. */
@@ -165,6 +171,7 @@ export class Engine {
   private readonly goldenRng: RngStream;
   private readonly surgeRng: RngStream;
   private readonly foeRng: RngStream;
+  private readonly giftRng: RngStream;
   private nextFoe: number = FOE.first;
   private foes = 0;
   private readonly trapRng: RngStream;
@@ -206,6 +213,7 @@ export class Engine {
     this.surgeRng = new RngStream(Math.imul(config.seed ^ 0x2f0b4c47, 0x85ebca6b));
     this.foeRng = new RngStream(Math.imul(config.seed ^ 0x3c6ef372, 0xc2b2ae35));
     this.trapRng = new RngStream(Math.imul(config.seed ^ 0x6a09e667, 0x9e3779b1));
+    this.giftRng = new RngStream(Math.imul(config.seed ^ 0x1f83d9ab, 0x85ebca6b));
     this.gapM = config.flee !== undefined ? FLEE.startM : this.startM();
     this.roadGap = this.gapM;
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
@@ -373,12 +381,26 @@ export class Engine {
     if (this.config.chase !== true || this.foe !== null || this.index + FOE.notice < this.nextFoe) return;
     const first = Math.max(this.nextFoe, this.index + 1);
     for (let i = first; i < Math.min(this.words.length, first + FOE.search); i += 1) {
-      if (this.words[i]!.target.length < FOE.minLetters || this.traps.some((trap) => Math.abs(trap.word - i) < TRAP.apart)) continue;
+      if (this.words[i]!.target.length < FOE.minLetters || this.near(i, this.traps)) continue;
       this.foes += 1;
       this.foe = { id: this.foes, word: i, roll: this.foeRng.float(), bites: 0 };
       this.out.push({ type: "foe", phase: "shown", word: i });
       return;
     }
+  }
+
+  /** Does a word stand too close to one of these, or to the golden word? */
+  private near(i: number, others: readonly { readonly word: number }[]): boolean {
+    return others.some(({ word }) => Math.abs(word - i) < TRAP.apart) || (this.gift !== null && this.golden !== null && Math.abs(this.golden - i) < TRAP.apart);
+  }
+
+  /** What the golden word held is the player's. */
+  private take(gift: Gift): void {
+    if (gift === "peach") {
+      if (this.config.mode === "time") this.limitMs += GIFT.peachMs;
+      else this.move(-GIFT.peachM);
+    } else if (gift === "wine") this.pour(GIFT.wine);
+    else if (gift === "slipper") this.move(-GIFT.slipperM);
   }
 
   /** One danger at a time: a trap keeps its distance from the foe and from the other trap. */
@@ -390,7 +412,7 @@ export class Engine {
       const first = Math.max(next, this.index + TRAP.notice);
       for (let i = first; i < Math.min(this.words.length, first + TRAP.search); i += 1) {
         if (this.words[i]!.target.length < TRAP.minLetters) continue;
-        if ([...this.traps, ...(this.foe === null ? [] : [this.foe])].some((other) => Math.abs(other.word - i) < TRAP.apart)) continue;
+        if (this.near(i, this.foe === null ? this.traps : [...this.traps, this.foe])) continue;
         this.trapCount += 1;
         this.traps = [...this.traps, { id: this.trapCount, word: i, roll: this.trapRng.float(), hidden }];
         this.out.push({ type: "trap", phase: "shown", word: i, hidden });
@@ -590,7 +612,7 @@ export class Engine {
       }
       for (const at of word.times) this.good(at);
       if (space) this.good(this.activeMs);
-      ink = wordInk(word.target.length, this.chain, this.pace(), (golden && clean ? GOLDEN.x : 1) * (surge ? SURGE.x : 1));
+      ink = wordInk(word.target.length, this.chain, this.pace(), (golden && clean ? (this.gift === null ? GOLDEN.x : GIFT.ink[this.gift]) : 1) * (surge ? SURGE.x : 1));
       this.ink += ink;
     } else {
       this.chain = dropChain(this.chain);
@@ -599,9 +621,11 @@ export class Engine {
     this.out.push({ type: "word", word: i, correct, clean, ink, total: this.ink, golden: golden && clean, surge: surge && correct, chain: this.chain });
     this.chainMoved(from);
     if (golden) {
-      this.golden = null;
+      const { gift } = this;
+      if (clean && gift !== null) this.take(gift);
+      this.golden = this.gift = null;
       this.nextGolden = this.activeMs + this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
-      this.out.push({ type: "golden", phase: clean ? "won" : "lost", word: i });
+      this.out.push({ type: "golden", phase: clean ? "won" : "lost", word: i, gift });
     }
     this.openGolden();
     if (correct && this.foe !== null && i >= this.foe.word) {
@@ -668,13 +692,17 @@ export class Engine {
   /** Shows a golden word early enough that it is reached 8–15 s after the last one, never less than 3 words ahead. */
   private openGolden(): void {
     if (this.golden !== null || this.index === 0) return;
+    const { chase = false, flee } = this.config;
+    const notice = chase ? GIFT.notice : GOLDEN.notice;
     const perWord = this.activeMs / this.index;
-    if (this.activeMs + perWord * GOLDEN.notice < this.nextGolden) return;
-    const first = this.index + GOLDEN.notice;
+    if (this.activeMs + perWord * notice < this.nextGolden) return;
+    const first = this.index + notice;
     for (let i = first; i < Math.min(this.words.length, first + GOLDEN.search); i += 1) {
-      if (this.words[i]!.target.length < GOLDEN.minLetters) continue;
+      if (this.words[i]!.target.length < GOLDEN.minLetters || this.near(i, this.foe === null ? this.traps : [...this.traps, this.foe])) continue;
       this.golden = i;
-      this.out.push({ type: "golden", phase: "shown", word: i });
+      // A bandit has his hands full: he only ever finds a chest.
+      this.gift = chase ? GIFTS[this.giftRng.int(0, GIFTS.length - 1)]! : flee !== undefined ? "chest" : null;
+      this.out.push({ type: "golden", phase: "shown", word: i, gift: this.gift });
       return;
     }
   }
