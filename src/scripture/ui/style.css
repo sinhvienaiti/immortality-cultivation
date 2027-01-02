@@ -153,9 +153,19 @@
 .sa-room { flex: 1 1 min(225px, calc(23vh + 12px)); align-self: flex-start; width: min(100%, calc(100vw - 2 * clamp(28px, 4vw, 96px))); position: relative; overflow: clip; container-type: size; pointer-events: none; }
 .sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 42.5cqw); width: auto; aspect-ratio: 1600 / 680; pointer-events: none; }
 .sa > .sa-companion.sa-panorama { opacity: var(--sa-scenery, 1); position: absolute; inset: 0; width: 100%; height: 100%; transform: none; aspect-ratio: auto; }
-/* The words stand on the theme's own ground; it thins out downwards, where the chase runs. */
-.sa:has(> .sa-panorama) .sa-sky { background: linear-gradient(var(--ground) 0%, color-mix(in srgb, var(--ground) 95%, transparent) calc(var(--fog, 52vh) - 46px), color-mix(in srgb, var(--ground) 84%, transparent) var(--fog, 52vh), color-mix(in srgb, var(--ground) 28%, transparent) calc(var(--fog, 52vh) + 11vh), transparent calc(var(--fog, 52vh) + 21vh)); }
-.sa[data-backdrop="mist"]:has(> .sa-panorama) .sa-sky { background: linear-gradient(color-mix(in srgb, var(--ground) 84%, transparent) 0%, color-mix(in srgb, var(--ground) 80%, transparent) var(--fog, 52vh), color-mix(in srgb, var(--ground) 24%, transparent) calc(var(--fog, 52vh) + 12vh), transparent calc(var(--fog, 52vh) + 22vh)); }
+/* A veil of the theme's ground lies over the scenery, and a denser, soft-edged patch of it behind the words. By day it takes more of it: dark letters on a night scene. */
+.sa { --veil: 26%; --patch: .54; --soft-edge: 32px; }
+.sa[data-theme="day"] { --veil: 72%; --patch: .66; --soft-edge: 58px; }
+.sa[data-backdrop="mist"] { --veil: 12%; --patch: .36; }
+.sa[data-theme="day"][data-backdrop="mist"] { --veil: 46%; --patch: .7; }
+.sa[data-backdrop="plain"] { --veil: 97%; --patch: 0; }
+.sa:has(> .sa-panorama) .sa-sky { background: linear-gradient(color-mix(in srgb, var(--ground) var(--veil), transparent) var(--fog, 52vh), transparent calc(var(--fog, 52vh) + 20vh)); }
+.sa:has(> .sa-panorama) .sa-stage { z-index: 0; }
+.sa:has(> .sa-panorama) .sa-stage::before { content: ""; position: absolute; z-index: -1; inset: -30px -70px; border-radius: 80px; background: var(--ground); opacity: var(--patch); filter: blur(var(--soft-edge)); will-change: transform; pointer-events: none; }
+.sa[data-theme="day"]:has(> .sa-panorama) .sa-track { color: color-mix(in srgb, var(--later) 84%, var(--ink)); }
+/* The menu has its own, and takes it along when it steps back. */
+.sa:has(> .sa-panorama) .sa-top { position: relative; z-index: 0; }
+.sa:has(> .sa-panorama) .sa-top::before { content: ""; position: absolute; z-index: -1; left: 50%; top: -40px; bottom: -70px; width: 100vw; transform: translateX(-50%); background: linear-gradient(color-mix(in srgb, var(--ground) 52%, transparent) 56%, transparent); pointer-events: none; }
 /* Under the road the scenery sinks back into the ground, and the foot stands on that. */
 .sa:has(> .sa-panorama) .sa-sky::after { content: ""; position: absolute; inset: auto 0 0; height: 15vh; background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 82%, transparent) 46%, var(--ground) 68%); }
 .sa-write:has(.sa-keyboard:not([hidden])) .sa-room { flex-basis: 0; }
@@ -416,6 +426,7 @@
 .sa-colors label { display: flex; align-items: center; gap: 12px; padding: .35em .6em; border-radius: 9px; background: var(--panel); cursor: pointer; }
 .sa-colors input { flex: none; width: 2.4em; height: 1.9em; padding: 0; border: 0; background: none; cursor: pointer; }
 .sa-hintline { margin-top: -1.2em !important; max-width: 62em; }
+.sa-pane h3 + .sa-hintline { margin-top: -.5em !important; }
 .sa-colors ~ .sa-hintline { margin-top: 0 !important; grid-column: 2; }
 .sa-field-box { display: flex; align-items: center; gap: 12px; }
 .sa-level :is(input, select), .sa-own textarea { font: inherit; color: inherit; border: 1px solid transparent; border-radius: 9px; background: var(--panel); transition: border-color 140ms; }

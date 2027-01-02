@@ -65,6 +65,8 @@ describe("scripture store", () => {
     expect(options({ theme: "day", showInk: true })).toMatchObject({ theme: "night", showInk: false });
     expect(options({ theme: "day", swordsman: false }).theme).toBe("day");
     expect(options({ theme: "day", showInk: true, backdrop: "clear" })).toMatchObject({ theme: "day", showInk: true });
+    expect(options({ backdrop: "plain" }).backdrop).toBe("plain");
+    expect(options({ backdrop: "fog" }).backdrop).toBe("clear");
     expect(options({ colors: { ink: "#abcdef", typed: "red;x", nope: 1 } }).colors).toEqual({ ...freshSave().options.colors, ink: "#abcdef" });
     expect(options({ fontName: 'Comic "Sans"; x{}' }).fontName).toBe("Comic Sans x");
   });

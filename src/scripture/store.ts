@@ -56,7 +56,8 @@ export type OwnColors = Record<(typeof COLORS)[number], string>;
 export const FONTS = ["clean", "plain", "book", "novel", "wide", "typewriter", "computer", "own"] as const;
 export const WEIGHTS = ["light", "medium", "bold"] as const;
 /** What is behind the words: the theme's plain ground, or some of the scenery. */
-export const BACKDROPS = ["clear", "mist"] as const;
+/** What lies between the scenery and the words: the theme's ground, a veil of it, hardly anything. */
+export const BACKDROPS = ["plain", "clear", "mist"] as const;
 /** Another theme after each finished page: none, any, only dark or only light ones. */
 export const SHUFFLES = ["off", "any", "night", "day"] as const;
 /** A second caret that runs at the player's own speed, or at one they set. */

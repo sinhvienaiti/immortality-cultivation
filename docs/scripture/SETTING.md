@@ -98,6 +98,13 @@ Chủ dự án đăng nhập Monkeytype để xem trực tiếp: "hiện tại n
 | Order | My text | As written, Shuffled |
 | Open a text file, Clear | My text | tệp .txt, .md |
 
+### Cảnh hiện xuyên qua nền theme (02/01/2027)
+Chủ dự án: "k nên che mất cả khung cảnh như vậy, nên làm kiểu mờ mờ xuyên thấu". Giờ một lớp mỏng màu theme phủ cả trang (`--veil`), sau dòng chữ là một vùng đậm hơn viền tan mềm (`--patch`). Menu có lớp mờ riêng, biến mất khi gõ. Theme sáng cần lớp dày hơn vì cảnh là cảnh đêm.
+
+Chase › Behind the words: **See-through** (mặc định), Open (thấy cảnh rõ nhất), Plain (nền trơn như trước). Đo ở 8 cặp theme và cảnh: chữ tương phản từ 4,2:1 ở chỗ xấu nhất; khung hình không chậm đi.
+
+Cùng lượt: mục bật/tắt thành hai nút Off và On; mục ba lựa chọn đều nằm cột phải, không còn so le.
+
 ## Bỏ, và lý do
 | Setting | Lý do |
 |---|---|

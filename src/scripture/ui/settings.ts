@@ -38,7 +38,8 @@ const about = (label: string, note = NOTES[label] ?? "") => {
 function picks(texts: readonly string[], nodes: readonly HTMLElement[]): HTMLElement {
   const longest = Math.max(...texts.map((text) => text.length));
   const n = nodes.length;
-  const wide = n > 6 || (n > 3 && longest > 10) || (n === 3 && longest > 14);
+  // The right column holds all but the long lists: two lines of it at most.
+  const wide = n > 6 || (n > 4 && longest > 10) || (n === 4 && longest > 17) || (n === 3 && longest > 14);
   const room = wide ? (longest <= 10 ? 7 : longest <= 20 ? 5 : 4) : longest <= 6 ? 5 : longest <= 10 ? 4 : longest <= 14 ? 3 : longest <= 24 ? 2 : 1;
   const row = el("div", "sa-picks" + (wide ? " sa-many" : ""), ...nodes);
   // Full rows where they can be had, and no lonely button on the last one.
@@ -66,6 +67,9 @@ function choice<T extends string | number>(label: string, items: readonly (reado
   return entry(label, picks(texts, radios(items.map(([id]) => id), value, pick, (_, at) => el("span", "", texts[at]!))));
 }
 /** Things that are on or off, each by itself. */
+/** One thing that is there or not. */
+const onOff = (label: string, on: boolean, pick: (on: boolean) => void) => choice(label, [["off", "Off"], ["on", "On"]] as const, on ? "on" : "off", (id) => pick(id === "on"));
+
 function toggles(label: string, items: readonly (readonly [string, boolean, (on: boolean) => void])[]): HTMLElement {
   return entry(label, picks(items.map(([text]) => text), items.map(([text, on, pick]) => {
     const input = el("input");
@@ -377,8 +381,8 @@ export class SettingsPanel {
         this.mistakes(options, set),
         choice("Difficulty", [["normal", "Normal"], ["expert", "Expert"], ["master", "Master"]] as const, options.difficulty, (difficulty) => set({ difficulty }, true)),
         options.difficulty === "normal" ? "" : hint(options.difficulty === "expert" ? "The page ends at the first wrong word." : "The page ends at the first wrong key."),
-        choice("Backspace", [["word", "Back to a wrong word"], ["here", "This word only"], ["off", "Off"]] as const, options.erase, (erase) => set({ erase })),
-        vietnamese ? "" : toggles("Space", [["Too early is a mistake and stays on the word", options.strict, (strict) => set({ strict })]]),
+        choice("Backspace", [["word", "To a slip"], ["here", "This word"], ["off", "Off"]] as const, options.erase, (erase) => set({ erase })),
+        vietnamese ? "" : onOff("Strict space", options.strict, (strict) => set({ strict })),
         ...floor("Lowest speed", "WPM", FLOOR.wpm, 30, options.minWpm, (minWpm, again) => set({ minWpm }, again)),
         ...floor("Lowest accuracy", "Percent", FLOOR.accuracy, 90, options.minAccuracy, (minAccuracy, again) => set({ minAccuracy }, again)),
       ];
@@ -394,25 +398,26 @@ export class SettingsPanel {
       ],
       Rules: [
         ...rules,
-        toggles("Also", [["Blind: mistakes show only at the end", options.blind, (blind) => set({ blind })], ["Special page after every three", options.specials, (specials) => set({ specials })]]),
+        onOff("Blind", options.blind, (blind) => set({ blind })),
+        onOff("Special pages", options.specials, (specials) => set({ specials })),
         choice("New page", [["enter", "Tab, then Enter"], ["tab", "Tab alone"]] as const, options.restart, (restart) => set({ restart })),
       ],
       Chase: [
-        toggles("On the page", [["Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)]]),
+        onOff("Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)),
         ...(!options.swordsman ? [] : [
           choice("You run as", [["swordsman", "The swordsman"], ["bandit", "The bandit"]] as const, options.role, (role) => set({ role }, true)),
           bandit ? choice("The swordsman runs at", [[0, "My usual speed"], [1, "A speed I set"]] as const, options.hunter === 0 ? 0 : 1, (own) => set({ hunter: own === 0 ? 0 : 40 }, true)) : null,
           bandit && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
-          bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]),
+          bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : onOff("The chase", options.chase, (chase) => set({ chase }, true)),
           !bandit && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
           options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Screen, set Motion to Full to animate the swordsman.") : null,
           choice("Place", [["change", "New after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
-          choice("Behind the words", [["clear", "Plain ground"], ["mist", "Mist"]] as const, options.backdrop, (backdrop) => set({ backdrop })),
+          choice("Behind the words", [["plain", "Plain"], ["clear", "See-through"], ["mist", "Open"]] as const, options.backdrop, (backdrop) => set({ backdrop })),
           choice("Scenery", SCENERIES.map((n) => [n, n === 100 ? "Full" : n === 70 ? "Dimmed" : "Faint"] as const), options.scenery, (scenery) => set({ scenery })),
         ]),
       ],
       Learning: [
-        choice("Meaning", [["always", "Under the line"], ["hold", "Hold Ctrl or point"], ["off", "Off"]] as const, options.meaning, (meaning) => set({ meaning })),
+        choice("Meaning", [["always", "Always"], ["hold", "On demand"], ["off", "Off"]] as const, options.meaning, (meaning) => set({ meaning })),
         choice("Read aloud", [["off", "Off"], ["word", "Each word"], ["meaning", "Word and meaning"], ["page", "The page"]] as const, options.read, (read) => set({ read }, true)),
         choice("Reading speed", READ_RATES.map((n) => [n, n === 1 ? "Normal" : n < 1 ? "Slow" : "Fast"] as const), options.readRate, (readRate) => set({ readRate })),
         choice("Reading volume", VOLUMES.map((n) => [n, n + "%"] as const), options.readVolume, (readVolume) => set({ readVolume })),
@@ -420,32 +425,32 @@ export class SettingsPanel {
       Sound: sounds.choices.length < 2 ? [hint("The key sounds are not on this server, so the page is silent.")] : [
         soundChoice(sounds, options.sound, (sound) => { options.sound = sound; this.actions.heard(); }),
         choice("Key volume", VOLUMES.map((n) => [n, n + "%"] as const), options.volume, (volume) => { options.volume = volume; this.actions.heard(); }),
-        toggles("Mistakes", [["A wrong key has its own sound", options.slip, (slip) => set({ slip })]]),
+        onOff("Mistake sound", options.slip, (slip) => set({ slip })),
       ],
       Screen: [
         toggles("While typing", [
-          ["Time or words left", options.showLeft, (showLeft) => set({ showLeft }, true)],
+          ["Left to go", options.showLeft, (showLeft) => set({ showLeft }, true)],
           ["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })],
           ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })],
           ["Flow", options.showFlow, (showFlow) => set({ showFlow })],
           ["Ink", options.showInk, (showInk) => set({ showInk })],
           ["Next goal", options.showGoal, (showGoal) => set({ showGoal })],
         ]),
-        !options.showLeft ? null : choice("Left to go", [["number", "Number"], ["bar", "Bar"], ["both", "Both"]] as const, options.leftStyle, (leftStyle) => set({ leftStyle })),
+        !options.showLeft ? null : choice("Left to go as", [["number", "Number"], ["bar", "Bar"], ["both", "Both"]] as const, options.leftStyle, (leftStyle) => set({ leftStyle })),
         toggles("Help", [
           ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
           ["Key hints", options.hints, (hints) => set({ hints })],
-          ["Caps Lock warning", options.caps, (caps) => set({ caps })],
+          ["Caps Lock", options.caps, (caps) => set({ caps })],
         ]),
         choice("Speed in", [["wpm", "Words a minute"], ["cpm", "Characters a minute"]] as const, options.unit, (unit) => set({ unit })),
-        toggles("Numbers", [["Two decimals", options.decimals, (decimals) => set({ decimals })]]),
+        onOff("Two decimals", options.decimals, (decimals) => set({ decimals })),
         choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion }, true)),
       ],
       Theme: [
         themes(options, (theme) => set({ theme }, true)),
         options.theme === "own" ? ownColors(options, (colors) => set({ colors })) : null,
         choice("Change of theme", [["off", "Never"], ["any", "Any"], ["night", "Dark"], ["day", "Light"]] as const, options.shuffle, (shuffle) => set({ shuffle })),
-        toggles("Swap", [["Words to come in the brighter colour", options.swap, (swap) => set({ swap })]]),
+        onOff("Swap colours", options.swap, (swap) => set({ swap })),
         ...LOOKS.flatMap(([kind, label]) => {
           const owned = save.owned.map(lookOf).filter((look) => look?.kind === kind);
           return owned.length < 2 || (kind === "ink" && (options.theme === "own" || options.swap)) || (kind === "caret" && options.caret !== "bar") ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
@@ -460,10 +465,10 @@ export class SettingsPanel {
         choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
         choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
         choice("Line width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]] as const, options.width, (width) => set({ width })),
-        choice("Stands out", [["off", "Nothing"], ["word", "This word"], ["next", "This word and the next"]] as const, options.highlight, (highlight) => set({ highlight })),
+        choice("Stands out", [["off", "Nothing"], ["word", "This word"], ["next", "And the next"]] as const, options.highlight, (highlight) => set({ highlight })),
         choice("Written words", [["shown", "Stay"], ["faded", "Fade"], ["hidden", "Vanish"]] as const, options.done, (done) => set({ done })),
-        toggles("Extra letters", [["Shown under the word", options.extra, (extra) => set({ extra })]]),
-        choice("Wrong letters", [["mark", "Marked"], ["below", "What I typed below"], ["instead", "What I typed instead"]] as const, options.typos, (typos) => set({ typos })),
+        onOff("Extra letters", options.extra, (extra) => set({ extra })),
+        choice("Wrong letters", [["mark", "Marked"], ["below", "Below"], ["instead", "Instead"]] as const, options.typos, (typos) => set({ typos })),
         choice("Caret", [["bar", "Bar"], ["block", "Block"], ["frame", "Frame"], ["under", "Underline"], ["off", "None"]] as const, options.caret, (caret) => set({ caret }, true)),
         choice("Caret motion", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual"], ["best", "My best"], ["last", "Last page"], ["own", "I set it"]] as const, options.pace, (pace) => set({ pace }, true)),
@@ -502,7 +507,7 @@ export class SettingsPanel {
   }
 
   private mistakes(options: Options, set: (change: Partial<Options>, again?: boolean) => void): HTMLElement {
-    return el("div", "", choice("Mistakes count", [["all", "Every one"], ["once", "Once per letter"], ["forgive", "Only if left wrong"]] as const, options.mistakes, (mistakes) => set({ mistakes }, true)),
+    return el("div", "", choice("Mistakes count", [["all", "Every one"], ["once", "Once a letter"], ["forgive", "If left wrong"]] as const, options.mistakes, (mistakes) => set({ mistakes }, true)),
       options.mistakes === "all" ? null : hint("This is for the accuracy you see. The ink is still settled by every mistake."));
   }
 

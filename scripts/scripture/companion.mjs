@@ -104,8 +104,9 @@ async function open(page, options, pose = false) {
 async function toggle(hand, page, name = "Swordsman") {
   await hand.press("Escape");
   await page.eval(`(() => {
-    const label = [...document.querySelectorAll('.sa-pane label')].find(l => l.textContent === ${JSON.stringify(name)});
-    label.querySelector('input').click();
+    const box = [...document.querySelectorAll('.sa-pane fieldset')].find(f => f.querySelector('legend').textContent === ${JSON.stringify(name)});
+    // Off and On are two buttons; the aids under Help are one each.
+    (box?.querySelector('input:not(:checked)') ?? [...document.querySelectorAll('.sa-pane label')].find(l => l.textContent === ${JSON.stringify(name)}).querySelector('input')).click();
     [...document.querySelectorAll('dialog[open] .sa-actions button')].find(b => b.textContent === "Back").click();
   })()`);
 }
