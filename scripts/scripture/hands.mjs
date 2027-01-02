@@ -30,7 +30,7 @@ export function hands(page) {
     view: () => page.eval("document.querySelector('.sa').dataset.view"),
     /** Starts from a clean or given save, full motion. Without the chase, which would end a page early, unless asked for. */
     async open(given = {}) {
-      const save = { ...given, options: { chase: false, ...given.options } };
+      const save = { ...given, options: { chase: false, backdrop: "clear", ...given.options } };
       await page.goto(URL_, { settle: 300 });
       await page.eval("(() => { const k = 'immortality-cultivation:scripture:v1'; localStorage.removeItem(k + ':bak'); localStorage.setItem(k, " + JSON.stringify(JSON.stringify({ v: 1, ...save })) + "); })()");
       await page.goto(URL_, { settle: 300 });

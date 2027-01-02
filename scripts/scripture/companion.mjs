@@ -90,7 +90,7 @@ async function waitFor(page, test) {
 }
 
 async function open(page, options, pose = false) {
-  const save = { v: 1, text, options: { mode: "custom", theme: "day", swordsman: true, motion: "system", sound: "off", ...options } };
+  const save = { v: 1, text, options: { mode: "custom", theme: "day", backdrop: "clear", swordsman: true, motion: "system", sound: "off", ...options } };
   const { identifier } = await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(${prepare})(${JSON.stringify(save)}, ${pose})`,
   });

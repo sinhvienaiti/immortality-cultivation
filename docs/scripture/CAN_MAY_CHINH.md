@@ -62,3 +62,6 @@ Thiếu hoặc hỏng một trong hai tệp, kiếm khách tự ẩn. Người c
 
 ## Tranh rừng trên web (01/01/2027)
 Rừng và khung người đang là PNG, tổng khoảng 21 MB trong `public/assets/scripture/swordsman/`. Trước khi đưa lên web cần nén sang WebP và để chung kho tranh; `public/assets` không nằm trong git nên máy Mac phải chép hoặc gói lại.
+
+## Font khi ghép vào trang chính (02/01/2027)
+`scripture.html` nạp thêm Be Vietnam Pro 700 và Noto Sans 400, 500, 700. Trang chính mở chế độ này cũng phải nạp các tệp đó, không thì font Plain và nét Bold rơi về font của máy.

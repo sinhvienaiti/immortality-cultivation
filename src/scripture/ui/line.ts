@@ -86,12 +86,6 @@ export class LineView {
     const words = engine.words.map((word) => word.target);
     const room = (this.root.parentElement?.clientWidth ?? 0) - 2 * EDGE;
     this.rows = breakRows(words, this.chars, room, measure).map((row) => ({ ...row, node: null }));
-    // As wide as its longest row, so the block sits in the middle of the page.
-    const longest = this.rows.reduce((most, row) => Math.max(most, measure(words.slice(row.first, row.last + 1).join(" "))), 0);
-    const wide = Math.min(room, Math.ceil(longest) + 2) + 2 * EDGE + "px";
-    this.root.style.width = wide;
-    // The row of numbers and the meaning start where the text starts.
-    this.root.parentElement?.style.setProperty("--row", wide);
     this.rowOf = [];
     this.rows.forEach((row, r) => { for (let i = row.first; i <= row.last; i += 1) this.rowOf[i] = r; });
     this.views.clear();

@@ -33,8 +33,9 @@ import { goalText, Meter } from "./meter";
 import { pieces, Reader } from "./reader";
 import { QuickBar } from "./quick";
 import { resultsView } from "./results";
-import { SettingsPanel } from "./settings";
+import { SettingsPanel, type Tab } from "./settings";
 import { KeySounds } from "./sound";
+import { FONT_NAMES, themeOf, wear } from "./themes";
 import { Tiles } from "./tiles";
 import { setUnits, speedText, unitName } from "./units";
 import "./style.css";
@@ -130,7 +131,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const quick = new QuickBar((change) => { Object.assign(save.options, change); side = null; store(); begin(); });
   const top = el("header", "sa-top", el("h1", "", "Scripture Ascent"), quick.root,
     el("div", "", button("sa-quiet-button", "History", openHistory), button("sa-quiet-button", "Settings", () => openSettings())));
-  const foot = el("footer", "sa-foot", again, keys);
+  const themeButton = button("sa-quiet-button", "", () => openSettings("Theme"));
+  const fontButton = button("sa-quiet-button", "", () => openSettings("Text"));
+  const foot = el("footer", "sa-foot", again, themeButton, fontButton, keys);
   const write = el("main", "sa-write", top, field, spoken, keyboard.root, note, foot);
   const sky = el("div", "sa-sky");
   sky.setAttribute("aria-hidden", "true");
@@ -214,14 +217,21 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const { options } = save;
     app.style.setProperty("--sa-scale", String(options.textSize / 100));
     app.dataset.motion = options.motion === "system" ? (reduced.matches ? "reduce" : "full") : options.motion;
-    app.dataset.ink = save.worn.ink;
+    const worn = themeOf(options, dark.matches);
+    wear(app, worn);
+    app.dataset.backdrop = options.backdrop;
+    // Colours of the player's own are not painted over by an ink.
+    app.dataset.ink = options.theme === "own" ? "" : save.worn.ink;
     app.dataset.caret = save.worn.caret;
     app.dataset.aura = save.worn.aura;
     app.dataset.blind = options.blind ? "on" : "off";
     app.style.setProperty("--sa-rows", String(options.rows));
-    app.dataset.theme = options.theme === "system" ? (dark.matches ? "night" : "day") : options.theme;
     syncCompanion();
     app.dataset.font = options.font;
+    app.dataset.weight = options.weight;
+    app.style.setProperty("--own-font", options.fontName === "" ? "var(--body)" : '"' + options.fontName + '"');
+    setText(themeButton, "Theme: " + worn.name);
+    setText(fontButton, "Font: " + (options.font === "own" && options.fontName !== "" ? options.fontName : FONT_NAMES[options.font]));
     app.dataset.glide = options.glide;
     app.dataset.highlight = options.highlight;
     app.dataset.done = options.done;
@@ -508,6 +518,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (engine.config.mode === "zen") free.setRun(engine, save.options.rows, chars);
     else line.setRun(engine, save.options.rows, plan!.special, chars);
     effects.fit();
+    // The plain ground reaches down to where the words end.
+    app.style.setProperty("--fog", Math.round(stage.getBoundingClientRect().bottom - app.getBoundingClientRect().top) + "px");
   }
 
   /** The small keyboard: the next key, unless finding it is the point of the page. */
@@ -824,10 +836,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     setText(veilText, document.activeElement === again && document.hasFocus() ? "Press Enter for a new page, or keep typing." : "Click here or keep typing to go on.");
   }
 
-  function openSettings(): void {
+  function openSettings(tab: Tab = "Page"): void {
     calm(false);
     feed({ k: "blur", t: performance.now() });
-    settings.show(save);
+    settings.show(save, tab);
     syncCompanion();
   }
 

@@ -85,13 +85,13 @@ export default async function (page) {
   await page.eval("(() => { const s = document.querySelector('.sa-search'); s.value = 'zzz'; s.dispatchEvent(new Event('input')); })()");
   check("search: nothing found is said", await page.eval("[...document.querySelectorAll('.sa-panes .sa-quiet')].some((n) => n.offsetWidth > 0 && /No setting/.test(n.textContent))"));
   for (const tab of ["Screen", "Rules", "Chase", "Backup"]) { await click(tab, ".sa-tab"); await page.sleep(250); await page.shot(OUT + "/tab-" + tab.toLowerCase() + ".png"); }
-  await page.eval("(() => { document.querySelector('.sa-own textarea').value = JSON.stringify({ scripture: 1, options: { theme: 'night', unit: 'cpm' } }); })()");
+  await page.eval("(() => { document.querySelector('.sa-own textarea').value = JSON.stringify({ scripture: 1, options: { theme: 'pine', unit: 'cpm' } }); })()");
   await click("Use pasted settings", "button");
-  check("backup: pasted settings are used", (await option("theme")) === "night" && (await option("unit")) === "cpm" && (await page.eval("document.querySelector('.sa').dataset.theme")) === "night");
+  check("backup: pasted settings are used", (await option("theme")) === "pine" && (await option("unit")) === "cpm" && (await page.eval("document.querySelector('.sa').dataset.theme")) === "night");
   await click("Reset all settings", "button");
-  check("reset asks first", (await option("theme")) === "night");
+  check("reset asks first", (await option("theme")) === "pine");
   await click("Press again to reset", "button");
-  check("reset", (await option("theme")) === "day" && (await option("unit")) === "wpm");
+  check("reset", (await option("theme")) === "night" && (await option("unit")) === "wpm");
 
   await hand.open({ options: { mode: "words", words: 10 } });
   const old = await hand.text();

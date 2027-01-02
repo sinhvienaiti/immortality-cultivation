@@ -60,6 +60,14 @@ describe("scripture store", () => {
     expect(options({ hunter: 9000 }).hunter).toBeLessThanOrEqual(200);
     expect(options({ hunter: "fast" }).hunter).toBe(0);
   });
+  it("gives old saves the dark page they saw over the scenery, and keeps later choices", () => {
+    const options = (over: object) => upgrade({ v: 1, options: over })!.options;
+    expect(options({ theme: "day", showInk: true })).toMatchObject({ theme: "night", showInk: false });
+    expect(options({ theme: "day", swordsman: false }).theme).toBe("day");
+    expect(options({ theme: "day", showInk: true, backdrop: "clear" })).toMatchObject({ theme: "day", showInk: true });
+    expect(options({ colors: { ink: "#abcdef", typed: "red;x", nope: 1 } }).colors).toEqual({ ...freshSave().options.colors, ink: "#abcdef" });
+    expect(options({ fontName: 'Comic "Sans"; x{}' }).fontName).toBe("Comic Sans x");
+  });
   it("keeps sizes of the player's own and the old caret choice", () => {
     expect(upgrade({ v: 1, options: { time: 45, words: 75, glide: false } })!.options).toMatchObject({ time: 45, words: 75, glide: "off" });
     expect(upgrade({ v: 1, options: { glide: true } })!.options.glide).toBe("normal");

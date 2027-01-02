@@ -46,8 +46,16 @@ export const SCENERIES = [100, 70, 45] as const;
 /** How a page is worked: copied, or its words found. Which of them a mode has: practiceOf(). */
 export const PRACTICES = ["copy", "recall", "listen", "cloze", "order"] as const;
 export type Practice = (typeof PRACTICES)[number];
-export const THEMES = ["day", "night", "system"] as const;
-export const FONTS = ["clean", "book", "typewriter"] as const;
+/** Page themes (ui/themes.ts), the computer's own light or dark, or the player's six colours. */
+export const THEMES = ["night", "slate", "pine", "plum", "cinnabar", "gold", "sea", "day", "tea", "jade", "peach", "snow", "system", "own"] as const;
+export type ThemeId = (typeof THEMES)[number];
+export const COLORS = ["ground", "ink", "later", "typed", "wrong", "accent"] as const;
+export type OwnColors = Record<(typeof COLORS)[number], string>;
+/** "own": a font of the player's computer, by its name. */
+export const FONTS = ["clean", "plain", "book", "novel", "wide", "typewriter", "computer", "own"] as const;
+export const WEIGHTS = ["light", "medium", "bold"] as const;
+/** What is behind the words: the theme's plain ground, or some of the scenery. */
+export const BACKDROPS = ["clear", "mist"] as const;
 /** A second caret that runs at the player's own speed. */
 export const PACES = ["off", "usual", "best"] as const;
 export const SOURCES = ["level", ...SHELVES] as const;
@@ -101,7 +109,11 @@ export interface Options {
   mistakes: Mistakes;
   fix: Fix;
   theme: (typeof THEMES)[number];
+  colors: OwnColors;
   font: (typeof FONTS)[number];
+  fontName: string;
+  weight: (typeof WEIGHTS)[number];
+  backdrop: (typeof BACKDROPS)[number];
   /** How the caret goes from letter to letter; off: it jumps. */
   glide: (typeof GLIDES)[number];
   pace: (typeof PACES)[number];
@@ -179,8 +191,8 @@ export function freshSave(): Save {
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
-      practice: "copy", mistakes: "all", fix: "retype", theme: "day", font: "clean", glide: "normal", pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
-      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: true, showGoal: true,
+      practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
+      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
@@ -188,6 +200,9 @@ export function freshSave(): Save {
     more: { count: 0, last: 0 }, repeats: { day: "", played: {} }, bags: {}, text: "", review: {}, lessons: {}, pending: null,
   };
 }
+
+/** A font's name as it may stand in a style: letters, digits, spaces and a few marks. */
+export const fontName = (text: string): string => text.replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 60);
 
 type Loose = Record<string, unknown>;
 const isObject = (value: unknown): value is Loose => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -219,6 +234,9 @@ export function upgrade(value: unknown): Save | null {
   const empty = mode === "custom" && (textLanguage === "vi" ? toVietnameseWords(text) : toWords(text)).length === 0;
   const more = isObject(value.more) ? value.more : {};
   const repeats = isObject(value.repeats) ? value.repeats : {};
+  // Saves from before the themes: over the scenery their page was always dark, and its top row fuller.
+  const old = options.backdrop === undefined;
+  const colors = isObject(options.colors) ? options.colors : {};
   return {
     v: 1,
     options: {
@@ -255,8 +273,12 @@ export function upgrade(value: unknown): Save | null {
       practice: pick(options.practice, PRACTICES, "copy"),
       mistakes: pick(options.mistakes, MISTAKES, "all"),
       fix: pick(options.fix, FIXES, "retype"),
-      theme: pick(options.theme, THEMES, "day"),
+      theme: old && options.theme === "day" && options.swordsman !== false ? "night" : pick(options.theme, THEMES, "night"),
+      colors: Object.fromEntries(COLORS.map((key) => [key, typeof colors[key] === "string" && /^#[0-9a-f]{6}$/.test(colors[key]) ? colors[key] : base.options.colors[key]])) as OwnColors,
       font: pick(options.font, FONTS, "clean"),
+      fontName: typeof options.fontName === "string" ? fontName(options.fontName) : "",
+      weight: pick(options.weight, WEIGHTS, "light"),
+      backdrop: pick(options.backdrop, BACKDROPS, "clear"),
       // It was on or off at first.
       glide: options.glide === false ? "off" : pick(options.glide, GLIDES, "normal"),
       pace: pick(options.pace, PACES, "off"),
@@ -275,8 +297,8 @@ export function upgrade(value: unknown): Save | null {
       decimals: flag(options.decimals, false),
       showLeft: flag(options.showLeft, true),
       showFlow: flag(options.showFlow, true),
-      showInk: flag(options.showInk, true),
-      showGoal: flag(options.showGoal, true),
+      showInk: !old && flag(options.showInk, false),
+      showGoal: !old && flag(options.showGoal, false),
       caps: flag(options.caps, true),
       hints: flag(options.hints, true),
       highlight: pick(options.highlight, HIGHLIGHTS, "word"),
@@ -333,7 +355,7 @@ export function takeOptions(save: Save, text: string): boolean {
   try { value = JSON.parse(text); } catch { return false; }
   if (!isObject(value) || value.scripture !== 1 || !isObject(value.options)) return false;
   const input = value.options;
-  const { options } = upgrade({ v: 1, options: input, text: save.text })!;
+  const { options } = upgrade({ v: 1, options: { backdrop: "clear", ...input }, text: save.text })!;
   if (!Object.entries(options).some(([key, choice]) => input[key] === choice) && typeof input.glide !== "boolean") return false;
   Object.assign(save.options, options);
   return true;

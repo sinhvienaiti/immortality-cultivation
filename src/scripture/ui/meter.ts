@@ -54,8 +54,7 @@ export class Meter {
     this.speedCell, this.accuracyCell,
     this.flowCell,
     this.inkCell,
-    this.chase, this.gourd,
-    this.goal, this.vessel);
+    this.goal, this.gourd, this.chase, this.vessel);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
   /** Over the page: the ink that runs from a word to the vessel. */
   readonly streaks = el("div", "sa-streaks", ...Array.from({ length: STREAKS }, () => el("i")));

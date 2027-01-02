@@ -8,7 +8,7 @@ export default async function (page) {
   const out = {};
   const check = (name, ok, detail) => { out[name] = (ok ? "ok" : "FAIL") + (detail === undefined ? "" : " " + JSON.stringify(detail)); };
   const options = { mode: "words", words: 100, wordLevel: 2, textSize: 100, motion: "full" };
-  await hand.open({ options, lifetime: 450 });
+  await hand.open({ options: { ...options, showInk: true, showGoal: true }, lifetime: 450 });
 
   const words = (await hand.text()).split(" ");
   let golden = false; let surge = false; let last = 0; let tier = 0; let fell = null;

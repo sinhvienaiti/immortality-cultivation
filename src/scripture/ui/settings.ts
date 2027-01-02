@@ -5,10 +5,12 @@ import { CUSTOM, FLEE, FLOOR, OWN_SIZE, SIZES } from "../rules";
 import { toWords } from "../sim/texts";
 import { toVietnameseWords } from "../sim/vietnamese";
 import { TYPING_FX_INTENSITIES, TYPING_FX_INTENSITY_NAMES, TYPING_FX_STYLE_NAMES, TYPING_FX_STYLES } from "../../kit/feedback/typing-fx/settings";
-import { freshSave, optionsText, practiceOf, practicesOf, READ_RATES, ROWS, SCENERIES, takeOptions, TEXT_SIZES, VOLUMES, type Options, type Practice, type Save } from "../store";
+import { COLORS, fontName, freshSave, optionsText, practiceOf, practicesOf, READ_RATES, ROWS, SCENERIES, takeOptions, TEXT_SIZES, THEMES, VOLUMES, type Options, type OwnColors, type Practice, type Save, type ThemeId } from "../store";
 import { button, el, setText } from "./dom";
 import { MODE_NAMES } from "./quick";
+import { NOTES } from "./notes";
 import type { KeySounds } from "./sound";
+import { contrast, FONT_NAMES, themeOf, wear } from "./themes";
 
 export interface SettingsActions {
   /** A change that needs no new run is applied at once. */
@@ -23,29 +25,52 @@ export interface SettingsActions {
   exit(): void;
 }
 
+/** A name with its sentence on the left, what can be picked on the right. */
+const about = (label: string, note = NOTES[label] ?? "") => {
+  const name = el("strong", "", label);
+  // The legend says it already.
+  name.setAttribute("aria-hidden", "true");
+  return el("div", "sa-about", name, note === "" ? null : el("span", "", note));
+};
+/** Buttons of one width: as many in a row as their words allow. */
+function picks(texts: readonly string[], nodes: readonly HTMLElement[]): HTMLElement {
+  const longest = Math.max(...texts.map((text) => text.length));
+  const room = longest <= 7 && nodes.length === 5 ? 5 : longest <= 5 ? 5 : longest <= 10 ? 4 : longest <= 14 ? 3 : longest <= 24 ? 2 : 1;
+  const n = nodes.length;
+  const row = el("div", "sa-picks", ...nodes);
+  // No lonely button on a second row: five go three and two, not four and one.
+  row.style.setProperty("--picks", String(n <= room ? n : n % room === 1 && room > 2 ? room - 1 : room));
+  return row;
+}
 let group = 0;
-function choice<T extends string | number>(label: string, items: readonly (readonly [T, string])[], value: T, pick: (value: T) => void): HTMLElement {
+function radios<T extends string | number>(ids: readonly T[], value: T, pick: (value: T) => void, face: (id: T, at: number) => HTMLElement): HTMLElement[] {
   const name = "sa-choice-" + (group += 1);
-  return el("fieldset", "sa-choice", el("legend", "", label), ...items.map(([id, text]) => {
+  return ids.map((id, at) => {
     const input = el("input");
     input.type = "radio";
     input.name = name;
     input.value = String(id);
     input.checked = id === value;
     input.addEventListener("change", () => pick(id));
-    return el("label", "", input, el("span", "", text));
-  }));
+    return el("label", "", input, face(id, at));
+  });
+}
+const entry = (label: string, ...rest: HTMLElement[]) => el("fieldset", "sa-choice", el("legend", "sa-spoken", label), about(label), ...rest);
+function choice<T extends string | number>(label: string, items: readonly (readonly [T, string])[], value: T, pick: (value: T) => void): HTMLElement {
+  const texts = items.map(([, text]) => text);
+  return entry(label, picks(texts, radios(items.map(([id]) => id), value, pick, (_, at) => el("span", "", texts[at]!))));
 }
 /** Things that are on or off, each by itself. */
 function toggles(label: string, items: readonly (readonly [string, boolean, (on: boolean) => void])[]): HTMLElement {
-  return el("fieldset", "sa-choice", el("legend", "", label), ...items.map(([text, on, pick]) => {
+  return entry(label, picks(items.map(([text]) => text), items.map(([text, on, pick]) => {
     const input = el("input");
     input.type = "checkbox";
     input.checked = on;
     input.addEventListener("change", () => pick(input.checked));
     return el("label", "", input, el("span", "", text));
-  }));
+  })));
 }
+function field(label: string, ...rest: Node[]): HTMLLabelElement { return el("label", "sa-level", about(label), el("div", "sa-field-box", ...rest)); }
 function shelf(label: string, items: readonly Shelf[], value: string, pick: (id: string) => void): HTMLElement {
   const select = el("select");
   const groups = new Map<string, HTMLElement>([["", select]]);
@@ -63,7 +88,7 @@ function shelf(label: string, items: readonly Shelf[], value: string, pick: (id:
   }
   select.value = value;
   select.addEventListener("change", () => pick(select.value));
-  return el("label", "sa-level", el("span", "", label), select);
+  return field(label, select);
 }
 function level(label: string, max: number, value: number, pick: (value: number) => void, min = 1): HTMLLabelElement {
   const input = el("input");
@@ -76,13 +101,62 @@ function level(label: string, max: number, value: number, pick: (value: number) 
     input.value = String(next);
     pick(next);
   });
-  return el("label", "sa-level", el("span", "", label), input, el("span", "sa-quiet", min + "–" + max));
+  return field(label, input, el("span", "sa-quiet", min + "–" + max));
+}
+
+/** Every theme as a small page of its own. */
+function themes(options: Options, pick: (theme: ThemeId) => void): HTMLElement {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cards = radios(THEMES, options.theme, pick, (id) => {
+    const worn = themeOf({ theme: id, colors: options.colors }, dark);
+    const card = el("span", "sa-theme", el("b", "", id === "system" ? "As this computer" : worn.name), el("span", "sa-theme-line", el("i", "sa-ok", "swift "), el("i", "sa-now", "blade "), el("i", "", "moon")));
+    wear(card, worn);
+    return card;
+  });
+  const box = entry("Theme", el("div", "sa-themes", ...cards));
+  box.classList.add("sa-whole");
+  return box;
+}
+const COLOR_NAMES: Record<keyof OwnColors, string> = { ground: "Background", ink: "Word in hand", later: "Words to come", typed: "Written", wrong: "Mistakes", accent: "Buttons, caret" };
+function ownColors(options: Options, pick: (colors: OwnColors) => void): HTMLElement {
+  const note = el("p", "sa-quiet sa-hintline");
+  note.setAttribute("role", "status");
+  const tell = () => {
+    const pale = COLORS.filter((key) => key !== "ground" && contrast(options.colors[key], options.colors.ground) < 3);
+    setText(note, pale.length === 0 ? "" : "Hard to read on this background: " + pale.map((key) => COLOR_NAMES[key].toLowerCase()).join("; ") + ".");
+  };
+  const box = entry("My own colours", el("div", "sa-colors", ...COLORS.map((key) => {
+    const input = el("input");
+    input.type = "color";
+    input.value = options.colors[key];
+    input.addEventListener("input", () => { pick({ ...options.colors, [key]: input.value }); tell(); });
+    return el("label", "", input, el("span", "", COLOR_NAMES[key]));
+  })), note);
+  tell();
+  return box;
+}
+function fonts(value: Options["font"], pick: (font: Options["font"]) => void): HTMLElement {
+  const ids = Object.keys(FONT_NAMES) as Options["font"][];
+  return entry("Font", picks(ids.map((id) => FONT_NAMES[id]), radios(ids, value, pick, (id) => {
+    const face = el("span", "sa-face", FONT_NAMES[id]);
+    face.dataset.font = id;
+    return face;
+  })));
+}
+function ownFont(value: string, pick: (name: string) => void): HTMLElement {
+  const input = el("input", "sa-font-name");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = "Comic Sans MS";
+  input.spellcheck = false;
+  input.addEventListener("change", () => { input.value = fontName(input.value); pick(input.value); });
+  return field("Font name", input);
 }
 
 /** The player's own text: pasting is welcome here, and only here. */
 function ownText(save: Save, changed: () => void): HTMLElement {
   const area = el("textarea", "sa-own-text");
-  area.rows = 6;
+  area.rows = 14;
   area.maxLength = CUSTOM.chars;
   area.value = save.text;
   area.spellcheck = false;
@@ -117,10 +191,10 @@ function soundChoice(sounds: KeySounds, saved: string | null, pick: (id: string)
   }
   select.value = sounds.chosen(saved);
   select.addEventListener("change", () => pick(select.value));
-  return el("label", "sa-level", el("span", "", "Key sound"), select);
+  return field("Key sound", select);
 }
 
-const LOOKS: readonly (readonly [LookKind, string])[] = [["ink", "Ink"], ["caret", "Caret"], ["aura", "Light"], ["title", "Title"]];
+const LOOKS: readonly (readonly [LookKind, string])[] = [["ink", "Ink"], ["caret", "Caret shape"], ["aura", "Light"], ["title", "Title"]];
 
 const PRACTICE_NAMES: Record<Practice, readonly [string, string]> = {
   copy: ["Copy", ""],
@@ -129,8 +203,8 @@ const PRACTICE_NAMES: Record<Practice, readonly [string, string]> = {
   cloze: ["Fill the gaps", "Some words are missing. Their meaning is the clue; → shows a letter."],
   order: ["Order the words", "Put each sentence together from its words."],
 };
-const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "Backup"] as const;
-type Tab = (typeof TABS)[number];
+const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Theme", "Text", "Screen", "Backup"] as const;
+export type Tab = (typeof TABS)[number];
 const hint = (text: string) => el("p", "sa-quiet sa-hintline", text);
 
 /** The usual sizes, and one of the player's own. `again`: the panel changes; not after a number, whose change comes with the click on the next button. */
@@ -215,12 +289,12 @@ export class SettingsPanel {
 
   get open(): boolean { return this.dialog.open; }
 
-  show(save: Save): void {
-    this.tab = "Page";
+  show(save: Save, tab: Tab = "Page"): void {
+    this.tab = tab;
     this.search.value = "";
     this.render(save);
     if (!this.dialog.open) this.dialog.showModal();
-    this.dialog.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+    this.dialog.querySelector<HTMLInputElement>(".sa-pane:not([hidden]) input:checked")?.focus({ preventScroll: true });
     void Promise.all([loadCatalog(), loadLessons()]).then(([catalog, lessons]) => {
       if (!this.open || (catalog === this.catalog && lessons === this.lessons)) return;
       this.catalog = catalog;
@@ -313,8 +387,9 @@ export class SettingsPanel {
           bandit && options.hunter > 0 ? level("His speed, WPM", FLEE.wpm[1], options.hunter, (hunter) => set({ hunter }), FLEE.wpm[0]) : null,
           bandit ? hint("You carry the lady off and the swordsman comes after you. Type fast to stay ahead. A wrong key trips you, and if you stop, he does not. Nothing stands in your way.") : toggles("The chase", [["Monsters, traps and the gourd", options.chase, (chase) => set({ chase }, true)]]),
           !bandit && options.chase ? hint("Type faster than usual to catch the bandit and win the lady back. A yellow word has a monster or a trap at it. Type it right to cut the monster down or to jump the trap. A wrong key at a monster costs a second of a time page, three at most; at a trap it throws you back. Some traps are hidden: watch the road. When the gourd is full, tap Ctrl to drink and run faster.") : null,
-          options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Look, set Motion to Full to animate the swordsman.") : null,
-          choice("Place", [["change", "A new one after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
+          options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Screen, set Motion to Full to animate the swordsman.") : null,
+          choice("Place", [["change", "New after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
+          choice("Behind the words", [["clear", "Plain ground"], ["mist", "Mist"]] as const, options.backdrop, (backdrop) => set({ backdrop })),
           choice("Scenery", SCENERIES.map((n) => [n, n === 100 ? "Full" : n === 70 ? "Dimmed" : "Faint"] as const), options.scenery, (scenery) => set({ scenery })),
         ]),
       ],
@@ -345,6 +420,23 @@ export class SettingsPanel {
         ]),
         choice("Speed in", [["wpm", "Words a minute"], ["cpm", "Characters a minute"]] as const, options.unit, (unit) => set({ unit })),
         toggles("Numbers", [["Two decimals", options.decimals, (decimals) => set({ decimals })]]),
+        choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion }, true)),
+      ],
+      Theme: [
+        themes(options, (theme) => set({ theme }, true)),
+        options.theme === "own" ? ownColors(options, (colors) => set({ colors })) : null,
+        ...LOOKS.flatMap(([kind, label]) => {
+          const owned = save.owned.map(lookOf).filter((look) => look?.kind === kind);
+          return owned.length < 2 || (kind === "ink" && options.theme === "own") ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
+        }),
+      ],
+      Text: [
+        fonts(options.font, (font) => set({ font }, true)),
+        options.font === "own" ? ownFont(options.fontName, (fontName) => set({ fontName })) : null,
+        choice("Weight", [["light", "Light"], ["medium", "Medium"], ["bold", "Bold"]] as const, options.weight, (weight) => set({ weight })),
+        choice("Text size", TEXT_SIZES.map((n) => [n, n + "%"] as const), options.textSize, (textSize) => set({ textSize })),
+        choice("Letter effect", TYPING_FX_STYLES.map((id) => [id, TYPING_FX_STYLE_NAMES[id]] as const), options.effect, (effect) => set({ effect })),
+        choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
         choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
         choice("Line width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]] as const, options.width, (width) => set({ width })),
         choice("Stands out", [["off", "Nothing"], ["word", "This word"], ["next", "This word and the next"]] as const, options.highlight, (highlight) => set({ highlight })),
@@ -353,18 +445,6 @@ export class SettingsPanel {
         choice("Caret", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual speed"], ["best", "My best"]] as const, options.pace, (pace) => set({ pace }, true)),
         options.pace === "off" ? null : hint("A second, pale caret runs ahead at that speed. It needs one finished page of the same kind."),
-      ],
-      Look: [
-        choice("Light", [["day", "Day"], ["night", "Night"], ["system", "As system"]] as const, options.theme, (theme) => set({ theme })),
-        choice("Line font", [["clean", "Clean"], ["book", "Book"], ["typewriter", "Typewriter"]] as const, options.font, (font) => set({ font })),
-        choice("Text size", TEXT_SIZES.map((n) => [n, n + "%"] as const), options.textSize, (textSize) => set({ textSize })),
-        choice("Letter effect", TYPING_FX_STYLES.map((id) => [id, TYPING_FX_STYLE_NAMES[id]] as const), options.effect, (effect) => set({ effect })),
-        choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
-        choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion }, true)),
-        ...LOOKS.flatMap(([kind, label]) => {
-          const owned = save.owned.map(lookOf).filter((look) => look?.kind === kind);
-          return owned.length < 2 ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
-        }),
       ],
       Backup: backup(save, this.news, (news) => { this.news = news; set({}, true); }),
     };
@@ -421,7 +501,12 @@ export class SettingsPanel {
     for (const node of this.dialog.querySelectorAll<HTMLElement>("[data-tab]")) {
       const on = node.dataset.tab === tab;
       if (node.classList.contains("sa-pane")) node.hidden = !on;
-      else { node.setAttribute("aria-selected", String(on)); node.tabIndex = on ? 0 : -1; }
+      else {
+        node.setAttribute("aria-selected", String(on));
+        node.tabIndex = on ? 0 : -1;
+        // On a phone the tabs are one row to swipe.
+        if (on) node.parentElement!.scrollLeft = node.offsetLeft - node.parentElement!.offsetLeft - 40;
+      }
     }
   }
 

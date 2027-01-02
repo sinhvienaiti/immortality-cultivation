@@ -28,7 +28,6 @@ export class FreeLine {
     this.context.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
     this.context.fontKerning = "none";
     this.width = Math.min(this.root.clientWidth - 8, this.context.measureText("n").width * this.chars);
-    this.root.parentElement?.style.setProperty("--row", "100%");
     this.starts = [0];
     for (let i = 1; i < this.engine.words.length; i += 1) this.wrap(i);
     this.draw();

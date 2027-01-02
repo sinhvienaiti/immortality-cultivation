@@ -13,6 +13,7 @@ const buttons = new Map<string, ElementStub>();
 const fields = new Map<string, ElementStub>();
 
 class ElementStub extends EventTarget {
+  getBoundingClientRect() { return { top: 0, bottom: 0 }; }
   dataset = {};
   classList = { toggle() {}, add() {}, remove() {} };
   style = { setProperty() {} };

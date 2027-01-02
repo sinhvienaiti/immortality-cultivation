@@ -50,13 +50,36 @@ Chủ dự án: "tôi thấy nó còn thiếu khá nhiều thứ setting". Bản
 | Phím sai có tiếng riêng hay không | Sound | |
 | Chép thiết lập ra chữ, dán vào, đặt lại | Backup | chỉ thiết lập; mực, đồ, trang cũ giữ nguyên |
 
+## Bố cục và theme (02/01/2027, sau khi chủ dự án so với Monkeytype)
+Chủ dự án: "tôi thấy cách bố cục của monkey vẫn đẹp hơn bạn rất nhiều". So hai bên thì đúng vậy; đã sửa theo cách của mình, không chép code hay CSS.
+
+| Chỗ thua | Đã sửa |
+|---|---|
+| Chữ trần đè lên cảnh, khó đọc | chữ đứng trên nền trơn của theme, nền tan dần xuống chỗ chạy (`--fog` đo theo đáy dòng chữ) |
+| Mỗi thứ một lề | tên, thanh chọn, số liệu, dòng chữ, chân trang chung một cột (`--col`) |
+| Thanh chọn rời rạc hai hàng | gom ba nhóm có khung; điện thoại vuốt ngang |
+| Quá nhiều số | mặc định còn thời gian, flow, khoảng cách tới kẻ cướp; Ink và Next goal bật lại ở Screen |
+| Settings không giải thích, nút so le | trái: tên và một câu (`ui/notes.ts`); phải: nút bằng nhau, mục chưa chọn cũng có khung |
+| Ô My text nhỏ | cao 14 dòng, rộng hết bảng |
+
+Bảng giờ có chín mục: Page, Rules, Chase, Learning, Sound, **Theme**, **Text**, Screen, Backup. Mục Look bỏ; chuyện chữ dời từ Screen sang Text. Chân trang có nút Theme và Font.
+
+| Setting mới | Ghi chú |
+|---|---|
+| Theme: 12 bảng màu, theo máy, hoặc tự phối 6 màu | `ui/themes.ts`; kiểm thử giữ độ tương phản từ 4,4:1. Tự phối mà khó đọc thì có câu nhắc |
+| Font: 8 lựa chọn, có font tự điền tên | Clean, Plain, Book, Novel, Wide, Typewriter, System, My own |
+| Weight | Light, Medium, Bold |
+| Behind the words | nền trơn, hoặc sương để lộ cảnh |
+
+Bản lưu cũ: theme "day" khi đang bật kiếm khách đổi thành Moonlit, vì trước đây trang đó vốn luôn tối.
+
 ## Bỏ, và lý do
 | Setting | Lý do |
 |---|---|
 | Min burst, freedom (mở lại từ đúng), delete on error | từ đã trả thưởng không mở lại; Stop đã giữ người chơi ở chỗ sai |
 | Funbox, layout, British English, lazy mode | ngoài mục tiêu |
 | Tape (một dòng chạy ngang) | phá bố cục ba hàng và hàng nghĩa dưới từ; chọn One row thì gần giống |
-| Flip colours, colourful, nền tự chọn, hàng trăm theme | làm rối; màu mực là phần thưởng |
+| Flip colours, colourful, ảnh nền tự chọn, hàng trăm theme | làm rối; 12 theme và một theme tự phối là đủ |
 | Time warning | cần âm thu thật |
 | Command line | thay bằng ô tìm trong bảng thiết lập |
 | Quảng cáo, tài khoản, lưu kết quả lên mạng | thuộc trang web của họ |

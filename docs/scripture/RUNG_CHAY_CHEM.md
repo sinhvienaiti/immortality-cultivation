@@ -98,3 +98,10 @@ Làn A giữ dáng và tốc độ, làn B giữ cảnh và vật. `Show` thêm,
 - Máu, thịt. Cảnh rung, chớp hoặc lướt nhanh sau vùng chữ.
 - Dán một dải cảnh đứng yên sau chữ, hay thứ gì đè lên người và lửa (đã hỏng 01/01/2027: 24 màn hình giống hệt nhau ở phần giữa).
 - Ngã khoá phím, hoặc bắt người chơi chờ hết cú ngã.
+
+## Chạy một đường, không nhảy (02/01/2027)
+Chủ dự án: "nó nhìn như kiểu nhảy nhảy liên tục chứ k phải chạy nữa". Lý do: bàn chân bị ghim xuống đất nên cả người giật tới lui theo từng hình, điểm hông ghi sai tới 110 điểm, hình bay nhấc thêm 13–37, bước dài ngắn theo nhịp phím.
+- Hông giữ một đường (`runLine`), chỉ nhún vài điểm; hình chân trụ giãn hoặc nén nhẹ, hình bay rời đất vừa đủ.
+- Hông đo lại từ chóp nón và thắt lưng, ghi ở `frames.meta.json`.
+- Bước theo tốc độ: `stepAt`. Đi chậm không có hình bay. Kẻ cướp guồng chân theo cùng luật.
+- Kiểm thử: hông lệch ngang không quá 12, lên xuống không quá 8.

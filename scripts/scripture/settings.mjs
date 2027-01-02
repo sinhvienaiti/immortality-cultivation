@@ -87,17 +87,31 @@ export default async function (page) {
   await open({ swordsman: false }); // The road is always at night, whatever the page is.
   await hand.press("Escape");
   await page.sleep(300);
-  for (const tab of ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "Backup"]) {
+  for (const tab of ["Page", "Rules", "Chase", "Learning", "Sound", "Theme", "Text", "Screen", "Backup"]) {
     await click(tab, ".sa-tab");
     const fit = await page.eval("(() => { const p = [...document.querySelectorAll('.sa-pane')].filter((n) => !n.hidden); return p.length === 1 && p[0].scrollWidth <= p[0].clientWidth; })()");
     check("tab " + tab, fit);
   }
-  await click("Look", ".sa-tab");
-  for (const [label, name, value] of [["Night", "color-scheme", "dark"], ["Day", "color-scheme", "light"]]) { await click(label, ".sa-pane:not([hidden]) label"); check("Light: " + label, (await style(".sa", name)) === value); }
-  for (const label of ["Book", "Typewriter", "Clean"]) {
+  await click("Theme", ".sa-tab");
+  // Every theme: the page, the words and the card that stays chosen.
+  const ids = await page.eval("[...document.querySelectorAll('.sa-themes input')].map((n) => n.value)");
+  check("themes", ids.length === 14, ids.length);
+  const grounds = new Set();
+  for (const id of ids.filter((n) => n !== "system")) {
+    await page.eval("document.querySelector('.sa-themes input[value=" + id + "]').click()");
+    await page.sleep(60);
+    const ground = await style(".sa", "background-color");
+    grounds.add(ground);
+    check("theme " + id, ground === await page.eval("getComputedStyle(document.querySelector('.sa-themes input[value=" + id + "] + .sa-theme')).backgroundColor") && await page.eval("document.querySelector('.sa-themes input:checked').value") === id);
+  }
+  check("themes differ", grounds.size === 13, grounds.size);
+  check("own colours: a picked one shows at once", await page.eval("(() => { const n = document.querySelector('.sa-colors input'); n.value = '#204060'; n.dispatchEvent(new Event('input', { bubbles: true })); return getComputedStyle(document.querySelector('.sa')).backgroundColor; })()") === "rgb(32, 64, 96)");
+  check("own colours: pale words are told", await page.eval("(() => { const n = document.querySelectorAll('.sa-colors input')[2]; n.value = '#305070'; n.dispatchEvent(new Event('input', { bubbles: true })); return document.querySelector('.sa-colors ~ .sa-hintline').textContent; })()") === "Hard to read on this background: words to come.");
+  await click("Text", ".sa-tab");
+  for (const label of ["Plain", "Book", "Novel", "Wide", "Typewriter", "System", "Clean"]) {
     await click(label, ".sa-pane:not([hidden]) label");
     await page.sleep(250);
-    check("Line font: " + label, await page.eval("(() => { const l = document.querySelector('.sa-lines'); const w = Math.max(...[...document.querySelectorAll('.sa-row')].map((r) => r.offsetWidth)); return w <= l.clientWidth && w > l.clientWidth * .9; })()"), (await style(".sa-lines", "font-family")).slice(0, 20));
+    check("Line font: " + label, await page.eval("(() => { const l = document.querySelector('.sa-lines'); const w = Math.max(...[...document.querySelectorAll('.sa-row')].map((r) => r.offsetWidth)); return w <= l.clientWidth && w > l.clientWidth * .6; })()"), (await style(".sa-lines", "font-family")).slice(0, 20));
   }
   for (const [effect, strength, motion, some] of [["flare", "normal", "full", true], ["flare", "off", "full", false], ["flare", "ultra", "reduce", true]]) {
     await open({ effect, strength, motion });
