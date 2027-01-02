@@ -85,7 +85,7 @@ export const foeKit=(place,cells)=>(foeKits[place]??foeKits.pine).filter(s=>s.go
 
 // Bẫy ở từ tím: phải nhảy qua. veil: bẫy giấu, chỉ lộ một tia sáng.
 const trapKits={
-  city:{seen:[{set:"oranges",sprung:"orangesUp",w:190,burst:["rind","straw"],by:"kick"},{set:"bench",sprung:"benchUp",w:190,burst:["plank"],by:"kick"}],
+  city:{seen:[{set:"oranges",sprung:"orangesUp",w:190,burst:["straw","plank"],by:"kick"},{set:"bench",sprung:"benchUp",w:190,burst:["plank"],by:"kick"}],
     veil:[{hidden:"slab",sprung:"slabUp",w:170,burst:["shard"]}]},
   town:{seen:[{set:"pills",sprung:"pillsUp",w:180,burst:["plank","mushroom"],by:"hurl"},{set:"formation",sprung:"formationUp",w:200,burst:["crystal","paper"],by:"stamp"}],
     veil:[{hidden:"flag",sprung:"flagUp",w:170,burst:["shard"]}]},
