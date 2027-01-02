@@ -529,7 +529,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     pointed = null;
     meaning.begin();
     const current = engine;
-    if (!plan.vietnamese && mode !== "zen") void loadGlosses(plan.words).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; openKnown(); explain(); } });
+    if (mode !== "zen") void loadGlosses(plan.words, plan.vietnamese).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; openKnown(); explain(); } });
     meter.begin(engine, save.lifetime);
     if (!settings.open && !picker.open) focusLine();
     veilNow();
@@ -768,7 +768,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const entry = span === null ? undefined : meaning.glosses.entries.get(span.key);
     const text = span?.exact === true && entry !== undefined ? entry.en : bare(engine!.words[place]!.target);
     if (text === "") return;
-    reader.read([{ text, vietnamese: vietnamese() }, ...(read === "meaning" && entry !== undefined ? [{ text: entry.vi, vietnamese: true }] : [])], readRate, readVolume / 100);
+    // An English word of a Vietnamese page is read by the English voice.
+    reader.read([{ text, vietnamese: vietnamese() && span === null }, ...(read === "meaning" && entry !== undefined ? [{ text: entry.vi, vietnamese: true }] : [])], readRate, readVolume / 100);
   }
 
   /**

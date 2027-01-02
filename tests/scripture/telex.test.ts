@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/scripture/sim/engine";
-import { compose, fits, sameWord } from "../../src/scripture/sim/vietnamese";
+import { TECH } from "../../src/scripture/data/tech";
+import { compose, englishWords, fits, sameWord } from "../../src/scripture/sim/vietnamese";
 
 const RHYMES = ("a ac ach ai am an ang anh ao ap at au ay ăc ăm ăn ăng ăp ăt âc âm ân âng âp ât âu ây e ec em en eng eo ep et ê êch êm ên ênh êp êt êu i ich im in inh ip it iu ia iêc iêm iên iêng iêp iêt iêu "
   + "o oc oi om on ong op ot oa oac oach oai oam oan oang oanh oat oay oăc oăm oăn oăng oăt oe oen oeo oet oong ô ôc ôi ôm ôn ông ôp ôt ơ ơi ơm ơn ơp ơt u uc ui um un ung up ut ua uân uâng uât uây uê uêch uênh uôc uôi uôm uôn uông uôt uơ uy uya uych uynh uyên uyêt uyt uyu ư ưc ưi ưng ưt ưu ưa ươc ươi ươm ươn ương ươp ươt ươu y yêm yên yêng yêt yêu").split(" ");
@@ -75,5 +76,22 @@ describe("scripture: Telex and VNI keys in any order", () => {
     for (let n = 1; n <= 5; n += 1) engine.input({ k: "text", s: compose("motoj".slice(0, n), "một"), t: n * 100 });
     engine.input({ k: "char", c: " ", t: 700 });
     expect([engine.accuracy, engine.cleanWords, engine.index]).toEqual([100, 1, 1]);
+  });
+});
+
+describe("scripture: the English words of a Vietnamese page", () => {
+  const english = (text: string) => { const words = text.split(" "); return words.filter((_, i) => englishWords(words)[i]); };
+  it("finds them, and leaves Vietnamese words without marks alone", () => {
+    expect(english("Khi không có cache, một request sẽ tạo layout, truy vấn route và git log")).toEqual(["cache,", "request", "layout,", "route", "git", "log"]);
+    expect(english("so sánh hai trang danh sang bên kia, hay do tin nhanh trong khi xem quanh hoa xoan")).toEqual([]);
+    expect(english("set map hit chain root")).toEqual(["set", "map", "hit", "chain", "root"]);
+  });
+  it("a word of both languages is English only between two English ones", () => {
+    expect(english("nhấn add to cart rồi so request với on")).toEqual(["add", "to", "cart", "request"]);
+    expect(english("request, so cache")).toEqual(["request,", "cache"]);
+  });
+  it("the words of the trade are whole", () => {
+    expect(TECH.size).toBeGreaterThan(75);
+    for (const [key, entry] of TECH) expect([key, /^[a-z-]+$/.test(key), /^\/[^/]+\/$/.test(entry.ipa), entry.vi !== ""]).toEqual([key, true, true, true]);
   });
 });

@@ -171,6 +171,19 @@ export class EnglishWord {
   }
 }
 
+/** Syllables Vietnamese writes without any mark. One that ends in c, ch, p or t always has a tone, so "set" and "map" are not among them. */
+const BARE_SYLLABLE = /^(?:(?:b|ch|d|g|h|kh|l|m|n|ng|nh|p|ph|r|s|t|th|tr|v|x)?(?:a|ai|am|an|ang|anh|ao|au|ay|i|im|in|inh|iu|ia|o|oi|om|on|ong|oa|oai|oan|oang|oanh|oay|oe|u|ui|um|un|ung|ua|uy|uya|uynh|e|em|en|eng|eo)|c(?:a|o|u)(?:i|m|n|ng|nh|o|u|y)?|k(?:h?e(?:m|n|o)?|i(?:m|n|nh|a)?|y)|qu(?:a|ai|an|ang|anh|ay|e|en|y)|(?:gh|ngh)(?:e|em|en|eo|i)|gi(?:a|ai|an|ang|ao|o|u)?|[hlmstv]?y)$/;
+
+/**
+ * Which words of a Vietnamese page are English. A plain word that could be
+ * Vietnamese too ("so", "hay", "on") is English only between two that are not.
+ */
+export function englishWords(words: readonly string[]): boolean[] {
+  const names = words.map((word) => word.toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
+  const sure = names.map((name) => name !== "" && isPlain(name) && !BARE_SYLLABLE.test(name));
+  return names.map((name, i) => sure[i]! || (name !== "" && isPlain(name) && sure[i - 1] === true && sure[i + 1] === true && /[a-z]$/i.test(words[i - 1]!) && /[a-z]$/i.test(words[i]!)));
+}
+
 export const isPlain = (word: string): boolean => /^[\x20-\x7e]*$/.test(word);
 
 /** What a Vietnamese keyboard can write: plain characters and Vietnamese letters, single spaces. */

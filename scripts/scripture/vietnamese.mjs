@@ -93,6 +93,17 @@ export default async function (page) {
   for (const c of "ột x") await hand.press(c);
   check("an empty character before a rewrite is no space", await page.eval("document.querySelectorAll('.sa-bad').length === 0 && document.querySelectorAll('.sa-done').length === 1"));
 
+  // A mixed page: English words have a meaning, Vietnamese ones do not.
+  await hand.open({ options: { ...base, meaning: "always" }, text: "cache rollback so với nhau" });
+  await page.sleep(900);
+  const row = "document.querySelector('.sa-meaning').classList.contains('sa-blank') ? '' : document.querySelector('.sa-meaning').textContent";
+  const first = await page.eval(row);
+  for (const c of "cache ") await hand.press(c);
+  const second = await page.eval(row);
+  await page.shot(OUT + "/vietnamese-meaning.png");
+  for (const c of "rollback ") await hand.press(c);
+  check("English words of a mixed page show meaning and sound", /cache.+\/.+\//.test(first) && /quay lui.*\/.+\//.test(second) && (await page.eval(row)) === "", [first, second]);
+
   // A missing tone: wrong at the space, Backspace reopens it.
   await hand.open({ options: base, text: "bạn bè" });
   for (const c of "ban ") await hand.press(c);
