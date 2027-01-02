@@ -135,9 +135,9 @@ export class Frames {
     if(!v) return null;
     const chase=this.show?.chase, flee=this.hunter!==undefined, at=(x,y)=>[v.middle+x*v.scale,v.ground-y*v.scale];
     // Cảnh kết: nàng trong tay kiếm khách, kẻ cướp ngồi bệt phía trước.
-    if(this.ending) { const x=chase?.end?.hero ?? 0; return {hero:at(x+20,250),lady:at(x-45,226),thief:at(x+345,190),seen:true,speed:0}; }
+    if(this.ending) { const x=chase?.end?.hero ?? 0; return {scale:v.scale,hero:at(x+20,250),lady:at(x-45,226),thief:at(x+345,190),seen:true,speed:0}; }
     const far=flee ? 0 : chase?.gap ?? 1e4, hero=flee ? -(this.lag ?? 0) : 0;
-    return {hero:at(hero+12,(this.m.pace.fallen && !flee ? 120 : 232)+this.lift),thief:at(far+10,230),lady:at(far-52,250),
+    return {scale:v.scale,hero:at(hero+12,(this.m.pace.fallen && !flee ? 120 : 232)+this.lift),thief:at(far+10,230),lady:at(far-52,250),
       seen:flee ? hero*v.scale+v.middle>20 : far<(chase?.reach ?? 0)-20,speed:this.m.pace.speed,tossing:chase?.throwing===2};
   }
   // The page is won or lost: a last dash, then the lady is in his arms.

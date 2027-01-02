@@ -6,7 +6,9 @@ import { el } from "./dom";
 
 const EDGE = 14;
 const GAP = 16;
-interface Bubble { readonly node: HTMLElement; readonly text: HTMLElement; who: Who; until: number; y: number; fresh: boolean; w: number; h: number; on: boolean }
+/** From the middle of a head to the clear air behind it, on the road's scale. The bandit has her on his shoulder. */
+const REACH = { hero: 84, thief: 170, lady: 108 } as const;
+interface Bubble { readonly node: HTMLElement; readonly text: HTMLElement; who: Who; until: number; y: number; fresh: boolean; w: number; h: number; on: boolean; beside: boolean | null }
 
 export class Talk {
   /** Made with the first lines: a page without a road never has one. */
@@ -24,7 +26,7 @@ export class Talk {
       const text = el("span");
       const node = el("p", "sa-says", text);
       root.append(node);
-      return { node, text, who, until: 0, y: 0, fresh: true, w: 0, h: 0, on: false };
+      return { node, text, who, until: 0, y: 0, fresh: true, w: 0, h: 0, on: false, beside: null };
     };
     this.bubbles = [bubble("hero"), bubble("thief")];
   }
@@ -68,12 +70,15 @@ export class Talk {
       const [x, y] = heads[bubble.who];
       // The swordsman's stands back from the road ahead of him; the other two lean away from him.
       const lean = bubble.who === "hero" ? 0.74 : 0.34;
-      const left = Math.min(width - bubble.w - EDGE, Math.max(EDGE, x - bubble.w * lean));
-      const goal = Math.max(floor + 8, y - bubble.h - GAP);
+      // A low window has no room between the words and a head: then the line stands behind it. Settled once a line, in sight.
+      const behind = x - bubble.w - REACH[bubble.who] * heads.scale;
+      if (bubble.beside === null && x < width) bubble.beside = floor + 8 > y - bubble.h - 4 && behind > EDGE;
+      const left = Math.min(width - bubble.w - EDGE, Math.max(EDGE, bubble.beside ? behind : x - bubble.w * lean));
+      const goal = Math.max(floor + 8, bubble.beside ? y + 6 : y - bubble.h - GAP);
       // Heads bob at every step; the words do not.
       bubble.y = bubble.fresh ? goal : bubble.y + (goal - bubble.y) * (1 - Math.exp(-ms / 130));
       bubble.fresh = false;
-      const out = x < EDGE ? -1 : x > width - EDGE ? 1 : 0;
+      const out = x < EDGE ? -1 : bubble.beside || x > width - EDGE ? 1 : 0;
       bubble.node.dataset.out = out === 0 ? "" : out < 0 ? "left" : "right";
       bubble.node.style.transform = `translate3d(${left.toFixed(1)}px,${bubble.y.toFixed(1)}px,0)`;
       bubble.node.style.setProperty("--tail", Math.min(bubble.w - 20, Math.max(20, x - left)).toFixed(0) + "px");
@@ -84,6 +89,7 @@ export class Talk {
     const bubble = this.bubbles[who === "hero" ? 0 : 1]!;
     bubble.who = who;
     bubble.until = until;
+    bubble.beside = null;
     bubble.text.textContent = text;
     bubble.node.dataset.who = who;
     // Two balanced rows are narrower than the widest bubble: fit it to them.

@@ -11,7 +11,7 @@ export interface Snare { readonly id: number; readonly roll: number; readonly hi
 /** What lies at the golden word ahead, counted like a trap. */
 export interface Present { readonly id: number; readonly kind: string; readonly keys: number; readonly size: number }
 /** Where the speakers' heads are, in page pixels from the canvas corner; the bandit may be out of sight. */
-export interface Heads { readonly hero: readonly [number, number]; readonly thief: readonly [number, number]; readonly lady: readonly [number, number]; readonly seen: boolean; readonly speed: number; /** The lady is throwing something. */ readonly tossing?: boolean }
+export interface Heads { readonly scale: number; readonly hero: readonly [number, number]; readonly thief: readonly [number, number]; readonly lady: readonly [number, number]; readonly seen: boolean; readonly speed: number; /** The lady is throwing something. */ readonly tossing?: boolean }
 export interface Swordsman {
   lock?(): void;
   /** The run is over and nobody sees the road: the next place may be built now. */
