@@ -10,7 +10,8 @@ import type { Difficulty, Erase, Fix, Mistakes, StopOn } from "./sim/engine";
 import type { SpecialKind } from "./sim/special";
 import { TYPING_FX_INTENSITIES, TYPING_FX_STYLES, type TypingFxIntensity, type TypingFxStyle } from "../kit/feedback/typing-fx/settings";
 import { median } from "./sim/score";
-import { EMPTY_BAG, type BagState } from "./sim/texts";
+import { EMPTY_BAG, toWords, type BagState } from "./sim/texts";
+import { toVietnameseWords } from "./sim/vietnamese";
 
 export const KEY = "immortality-cultivation:scripture:v1";
 export const BACKUP = KEY + ":bak";
@@ -197,6 +198,7 @@ const within = (value: unknown, [min, max]: readonly [number, number], fallback:
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
 const name = (value: unknown, fallback: string): string => (typeof value === "string" && /^[a-z][a-z.-]*$/.test(value) ? value : fallback);
 const counts = (value: unknown): Record<string, number> => (isObject(value) ? Object.fromEntries(Object.entries(value).filter(([, n]) => count(n) > 0)) as Record<string, number> : {});
+const indices = (value: unknown) => Object.fromEntries(Object.entries(counts(value)).filter(([, n]) => Number.isSafeInteger(n)));
 
 /** Any stored value → a valid save; null when it is not one of ours. A later version adds its step here. */
 export function upgrade(value: unknown): Save | null {
@@ -213,12 +215,14 @@ export function upgrade(value: unknown): Save | null {
   }
   const text = typeof value.text === "string" ? value.text.slice(0, CUSTOM.chars) : "";
   const mode = pick(options.mode, PLAY_MODES, base.options.mode);
+  const textLanguage = pick(options.textLanguage, LANGUAGES, "en");
+  const empty = mode === "custom" && (textLanguage === "vi" ? toVietnameseWords(text) : toWords(text)).length === 0;
   const more = isObject(value.more) ? value.more : {};
   const repeats = isObject(value.repeats) ? value.repeats : {};
   return {
     v: 1,
     options: {
-      mode: mode === "custom" && text.trim() === "" ? base.options.mode : mode,
+      mode: empty ? base.options.mode : mode,
       time: within(options.time, OWN_SIZE.time, base.options.time),
       words: within(options.words, OWN_SIZE.words, base.options.words),
       wordLevel: level(options.wordLevel, 100, base.options.wordLevel),
@@ -246,7 +250,7 @@ export function upgrade(value: unknown): Save | null {
       role: pick(options.role, ROLES, "swordsman"),
       hunter: count(options.hunter) === 0 ? 0 : Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], Math.round(count(options.hunter)))),
       specials: flag(options.specials, true),
-      textLanguage: pick(options.textLanguage, LANGUAGES, "en"),
+      textLanguage,
       lesson: Math.floor(count(options.lesson)),
       practice: pick(options.practice, PRACTICES, "copy"),
       mistakes: pick(options.mistakes, MISTAKES, "all"),
@@ -291,20 +295,24 @@ export function upgrade(value: unknown): Save | null {
     owned: [...owned],
     worn,
     more: { count: count(more.count), last: count(more.last) },
-    repeats: { day: typeof repeats.day === "string" ? repeats.day : "", played: counts(repeats.played) },
+    repeats: { day: typeof repeats.day === "string" ? repeats.day : "", played: indices(repeats.played) },
     bags: isObject(value.bags) ? Object.fromEntries(Object.entries(value.bags).flatMap(([key, bag]) =>
       isObject(bag) && Array.isArray(bag.left) ? [[key, { left: bag.left.filter((id): id is string => typeof id === "string"), last: typeof bag.last === "string" ? bag.last : null } satisfies BagState]] : [])) : {},
     text,
     review: isObject(value.review) ? Object.fromEntries(Object.entries(value.review).flatMap(([word, card]) =>
       isObject(card) && reviewable(word) ? [[word, { step: Math.floor(count(card.step)), due: count(card.due), wrong: count(card.wrong, 1) }]] : [])) : {},
-    lessons: counts(value.lessons),
+    lessons: indices(value.lessons),
     pending: Array.isArray(value.pending) ? value.pending.filter((o): o is ChestOption =>
       isObject(o) && ((o.kind === "treasure" && typeof o.id === "string" && lookOf(o.id) !== undefined) || (o.kind === "fragment" && count(o.words) > 0))) : null,
   };
 }
 
 function read(store: Store, key: string): Save | null {
-  try { return upgrade(JSON.parse(store.getItem(key) ?? "null")); } catch { return null; }
+  try {
+    const raw: unknown = JSON.parse(store.getItem(key) ?? "null");
+    const save = upgrade(raw);
+    return save && isObject(raw) && Object.keys(raw).some(k => k !== "v" && Object.hasOwn(save, k)) ? save : null;
+  } catch { return null; }
 }
 
 export const loadSave = (store: Store = disk): Save => read(store, KEY) ?? read(store, BACKUP) ?? freshSave();
@@ -324,7 +332,10 @@ export function takeOptions(save: Save, text: string): boolean {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return false; }
   if (!isObject(value) || value.scripture !== 1 || !isObject(value.options)) return false;
-  Object.assign(save.options, upgrade({ v: 1, options: value.options, text: save.text })!.options);
+  const input = value.options;
+  const { options } = upgrade({ v: 1, options: input, text: save.text })!;
+  if (!Object.entries(options).some(([key, choice]) => input[key] === choice) && typeof input.glide !== "boolean") return false;
+  Object.assign(save.options, options);
   return true;
 }
 

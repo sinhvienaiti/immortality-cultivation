@@ -31,6 +31,13 @@ async function load(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<Swo
 
 const FINALE_MS = 3_600;
 
+function releaseActor(actor: Swordsman, canvas: HTMLCanvasElement): void {
+  try { actor.dispose?.(); } finally {
+    const gl = canvas.getContext("webgl") ?? canvas.getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}
+
 export class Companion {
   private readonly tall = matchMedia("(min-height: 560px)");
   private readonly life = new AbortController();
@@ -62,6 +69,9 @@ export class Companion {
   private hunter?: number;
   private hasted = false;
   private place = "pine";
+  private warming?: AbortController;
+  private writing = false;
+  private between = false;
 
   /** Where the next page runs. The road changes before a page's first key, never under a run. */
   at(place: string): void {
@@ -71,13 +81,16 @@ export class Companion {
 
   /** Brings a place's pictures into the browser's cache while the results are read. */
   async warm(place: string): Promise<void> {
-    if (this.failed) return;
+    this.warming?.abort();
+    // A retained actor already loads its next place through at().
+    if (this.failed || this.life.signal.aborted || this.actor) return;
+    const { signal } = this.warming = new AbortController();
     const base = import.meta.env.BASE_URL + "assets/scripture/swordsman/";
     try {
-      const response = await fetch(base + sceneFile(place) + ".json", { signal: this.life.signal });
+      const response = await fetch(base + sceneFile(place) + ".json", { signal });
       if (!response.ok) return;
       const map = await response.json();
-      for (const file of Object.values<string>((map.world ?? map).images ?? {})) await (await fetch(base + file, { signal: this.life.signal })).blob();
+      for (const file of Object.values<string>((map.world ?? map).images ?? {})) await (await fetch(base + file, { signal })).blob();
     } catch { /* The page loads them itself. */ }
   }
 
@@ -138,6 +151,7 @@ export class Companion {
   }
 
   reset(): void {
+    this.writing = false;
     this.fallen = false;
     this.seed = undefined;
     this.reached.length = 0;
@@ -160,7 +174,13 @@ export class Companion {
 
   /** Keep only the last key of a rewrite, including across composition updates. */
   on(event: EngineEvent): void {
-    if (event.type === "key") this.key = event;
+    if (event.type === "key") {
+      this.key = event;
+      if (!this.writing) {
+        this.writing = true;
+        try { this.actor?.lock?.(); } catch { this.fail(); }
+      }
+    }
     if (event.type === "word") this.finished = true;
     if (event.type !== "foe" && event.type !== "drink" && event.type !== "trap") return;
     if (event.type === "drink") this.hasted = event.phase === "start";
@@ -208,7 +228,8 @@ export class Companion {
     } catch { this.fail(); }
   }
 
-  sync(enabled: boolean | "small" | "off", paused: boolean): void {
+  sync(enabled: boolean | "small" | "off", paused: boolean, between = false): void {
+    this.between = between;
     this.small = enabled === "small";
     this.enabled = !!enabled && enabled !== "off";
     this.paused = paused;
@@ -218,13 +239,18 @@ export class Companion {
 
   dispose(): void {
     this.life.abort();
+    this.warming?.abort();
     this.release();
     this.reset();
   }
 
   private updateActor(actor: Swordsman): void {
     actor.at?.(this.place);
-    if (this.seed !== undefined) actor.reset(this.seed);
+    if (this.seed !== undefined) {
+      if (this.writing) actor.reset(this.seed, true);
+      else actor.reset(this.seed);
+    }
+    if (this.writing) actor.lock?.();
     actor.chase?.(this.chase, this.foe, this.trap, this.metres, this.hunter);
     actor.haste?.(this.hasted);
     actor.energy(this.fill, this.flow);
@@ -233,11 +259,25 @@ export class Companion {
 
   private readonly refresh = (): void => {
     if (this.life.signal.aborted || this.failed) return;
+    // Keep pending scenery for the next reset, out of the results and off the frame loop.
+    if (this.between && this.session && this.tall.matches) {
+      this.stop();
+      if (this.canvas && this.panorama) {
+        this.canvas.classList.toggle("sa-panorama", false);
+        this.room.append(this.canvas);
+        this.panorama = false;
+      }
+      this.night = undefined;
+      try { this.actor?.unlock?.(); } catch { this.fail(); }
+      return;
+    }
     if (!this.enabled || !this.tall.matches) return this.release();
     const reduced = this.app.dataset.motion === "reduce";
     if (this.reduced !== reduced) {
       this.night = undefined;
-      if (!reduced && this.actor) this.updateActor(this.actor);
+      if (!reduced && this.actor) {
+        try { this.updateActor(this.actor); } catch { return this.fail(); }
+      }
     }
     const changed = this.night !== (this.app.dataset.theme === "night");
     this.reduced = reduced;
@@ -253,9 +293,9 @@ export class Companion {
       canvas.addEventListener("webglcontextlost", this.fail, { signal: session.signal });
       this.room.append(canvas);
       void this.factory(canvas, session.signal).then((actor) => {
-        if (session.signal.aborted) return;
-        if (!this.reduced) this.updateActor(actor);
+        if (session.signal.aborted) return releaseActor(actor, canvas);
         this.actor = actor;
+        if (!this.reduced) this.updateActor(actor);
         this.refresh();
       }).catch(() => { if (!session.signal.aborted) this.fail(); });
     }
@@ -281,6 +321,7 @@ export class Companion {
       if (this.reduced || this.paused) this.actor.still(night);
       else {
         this.actor.frame(this.last === undefined ? 0 : Math.max(0, now - this.last), night);
+        if (!this.actor || this.between || this.paused || this.reduced || document.hidden) return;
         this.last = Math.max(now, this.last ?? now);
         this.frame = requestAnimationFrame(this.draw);
       }
@@ -303,10 +344,7 @@ export class Companion {
     this.session?.abort();
     this.session = undefined;
     this.canvas?.remove();
-    if (this.actor && this.canvas) {
-      const gl = this.canvas.getContext("webgl2") ?? this.canvas.getContext("webgl");
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    }
+    if (this.actor && this.canvas) releaseActor(this.actor, this.canvas);
     this.panorama = false;
     this.canvas = undefined;
     this.actor = undefined;

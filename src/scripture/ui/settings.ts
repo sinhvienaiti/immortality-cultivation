@@ -81,7 +81,7 @@ function level(label: string, max: number, value: number, pick: (value: number) 
 
 /** The player's own text: pasting is welcome here, and only here. */
 function ownText(save: Save, changed: () => void): HTMLElement {
-  const area = el("textarea");
+  const area = el("textarea", "sa-own-text");
   area.rows = 6;
   area.maxLength = CUSTOM.chars;
   area.value = save.text;
@@ -221,13 +221,14 @@ export class SettingsPanel {
       this.catalog = catalog;
       this.lessons = lessons;
       // Only while nothing is being written here.
-      if (!(document.activeElement instanceof HTMLTextAreaElement) && document.activeElement !== this.search) this.render(save, true);
+      if (!(document.activeElement instanceof HTMLTextAreaElement) && this.search.value === "") this.render(save, true);
     });
   }
   hide(): void { this.dialog.close(); }
 
   private start(): void {
-    const area = this.dialog.querySelector("textarea");
+    // The backup's box is a textarea too, and nearly always empty.
+    const area = this.dialog.querySelector<HTMLTextAreaElement>(".sa-own-text");
     // Accents count as letters here: an empty English page is caught when it starts.
     if (area !== null && toVietnameseWords(area.value).length === 0) return area.focus();
     this.actions.close(true);

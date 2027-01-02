@@ -155,7 +155,10 @@ export class Engine {
   /** Metres between the swordsman and the bandit, whichever the player is. */
   gapM: number;
   /** How full the gourd is, 0–1. */
-  charge = 0;
+  get charge(): number { return this.drops / GOURD.keys; }
+  private drops = 0;
+  private roadAt = 0;
+  private roadGap: number;
   /** Active ms the drink wears off at, or null. */
   hasteEnd: number | null = null;
 
@@ -204,6 +207,7 @@ export class Engine {
     this.foeRng = new RngStream(Math.imul(config.seed ^ 0x3c6ef372, 0xc2b2ae35));
     this.trapRng = new RngStream(Math.imul(config.seed ^ 0x6a09e667, 0x9e3779b1));
     this.gapM = config.flee !== undefined ? FLEE.startM : this.startM();
+    this.roadGap = this.gapM;
     this.limitMs = config.mode === "time" ? config.size * 1000 : Infinity;
     this.nextGolden = this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
     this.nextSurge = this.surgeRng.int(SURGE.minMs, SURGE.maxMs);
@@ -231,21 +235,27 @@ export class Engine {
     if (this.ended) return this.out;
     if (input.k === "blur") this.running = false;
     else if (input.k === "drink") this.drink();
-    else if (input.k !== "tick") this.key(input, t);
+    else if (input.k !== "tick") {
+      this.key(input, t);
+      this.roadAt = this.activeMs;
+      this.roadGap = this.gapM;
+    }
     return this.out;
   }
 
   /** Moves the active clock to `t`, stopping at the idle limit and at the end of a time run. */
   private advance(t: number): void {
     if (this.running) {
-      const before = this.activeMs;
       // The swordsman does not wait for an idle bandit.
       const idle = this.config.flee === undefined ? this.lastKey + IDLE_MS : Infinity;
       const until = Math.min(t, idle);
       this.activeMs = Math.min(this.limitMs, this.activeMs + Math.max(0, until - this.clock));
       this.clock = Math.max(this.clock, until);
-      this.flee(before);
-      this.hunt(before);
+      this.stopAtFloor();
+      // Recompute from the last key. Intermediate frames must not change the pace or distance.
+      this.gapM = this.roadGap;
+      this.flee(this.roadAt);
+      this.hunt(this.roadAt);
       if (t >= idle) this.running = false;
     }
     if (this.surgeEnd !== null && this.activeMs >= this.surgeEnd) {
@@ -253,11 +263,28 @@ export class Engine {
       this.out.push({ type: "surge", phase: "end" });
     }
     if (this.hasteEnd !== null && this.activeMs >= this.hasteEnd) this.sober();
-    if (this.caught || this.activeMs >= this.limitMs) return this.finish();
-    const { minWpm = 0, minAccuracy = 0 } = this.config;
-    if (this.zen || this.activeMs < FLOOR.graceMs) return;
-    if (this.wpm < minWpm) this.fail("speed");
-    else if (this.accuracy < minAccuracy) this.fail("accuracy");
+    if (this.caught || this.activeMs >= this.limitMs || this.floorReason() !== null) this.finish();
+  }
+
+  private floorReason(): Reason | null {
+    if (this.zen || this.activeMs < FLOOR.graceMs) return null;
+    if (this.wpm < (this.config.minWpm ?? 0)) return "speed";
+    return this.accuracy < (this.config.minAccuracy ?? 0) ? "accuracy" : null;
+  }
+
+  /** Between keys accuracy is constant and WPM can only fall. */
+  private stopAtFloor(): void {
+    if (this.floorReason() === null) return;
+    const min = this.config.minWpm ?? 0;
+    let from: number = FLOOR.graceMs;
+    let to = this.activeMs;
+    if (this.accuracy < (this.config.minAccuracy ?? 0)) to = from;
+    while (from < to) {
+      const mid = Math.floor((from + to) / 2);
+      if (wpmOf(this.goodChars, mid) < min) to = mid;
+      else from = mid + 1;
+    }
+    this.activeMs = to;
   }
 
   /** Metres the swordsman behind has run by then. */
@@ -286,7 +313,7 @@ export class Engine {
 
   private drink(): void {
     if (this.charge < 1 || this.hasteEnd !== null) return;
-    this.charge = 0;
+    this.drops = 0;
     this.hasteEnd = this.activeMs + GOURD.lengthMs;
     this.out.push({ type: "drink", phase: "start" });
   }
@@ -322,7 +349,7 @@ export class Engine {
 
   /** The gourd fills only between two drinks. */
   private pour(keys: number): void {
-    if (this.hasteEnd === null) this.charge = Math.min(1, this.charge + keys / GOURD.keys);
+    if (this.hasteEnd === null) this.drops = Math.min(GOURD.keys, this.drops + keys);
   }
 
   private trip(): void {
@@ -403,7 +430,7 @@ export class Engine {
       else this.letter(input.c);
     } else if (input.k === "text") this.text(input.s);
     else this.back(input.k === "backWord");
-    if ((this.reached && !this.whole) || this.caught) this.finish();
+    if ((this.reached && !this.whole) || this.caught || this.activeMs >= this.limitMs || this.floorReason() !== null) this.finish();
   }
 
   private press(ok: boolean, pos: number): void {
@@ -476,7 +503,6 @@ export class Engine {
     word.typed = s;
     word.times.length = Math.min(word.times.length, s.length);
     while (word.times.length < s.length) word.times.push(this.activeMs);
-    let wrong = false;
     for (let pos = same; pos < s.length; pos += 1) {
       const ok = fits(s, word.target, pos);
       if (ok) {
@@ -485,10 +511,15 @@ export class Engine {
       } else if (word.wrong[pos] !== baseAt(s, pos)) {
         this.press(false, pos);
         word.wrong[pos] = baseAt(s, pos);
-        wrong = true;
+        const master = this.config.difficulty === "master";
+        if (master || this.caught || this.activeMs >= this.limitMs) {
+          word.typed = s.slice(0, pos + 1);
+          word.times.length = pos + 1;
+          if (master) this.fail("key");
+          return;
+        }
       }
     }
-    if (wrong && this.config.difficulty === "master") return this.fail("key");
     this.last(word);
   }
 
@@ -673,6 +704,7 @@ export class Engine {
 
   private finish(): void {
     if (this.ended) return;
+    this.reason ??= this.floorReason();
     const last = this.words[this.index];
     // The bell may ring between the last letter and the space: the word still counts.
     if (last !== undefined && last.typed !== "" && this.reason === null && this.right(last)) this.close(false);

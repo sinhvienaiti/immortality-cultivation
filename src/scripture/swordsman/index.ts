@@ -9,7 +9,11 @@ export interface Foe { readonly id: number; readonly roll: number; readonly left
 /** The next trap: keys left until its word is done, and how many the word has. */
 export interface Snare { readonly id: number; readonly roll: number; readonly hidden: boolean; readonly keys: number; readonly size: number }
 export interface Swordsman {
-  reset(seed: number): void;
+  lock?(): void;
+  /** The run is over and nobody sees the road: the next place may be built now. */
+  unlock?(): void;
+  dispose?(): void;
+  reset(seed: number, resuming?: boolean): void;
   key(wordEnd: boolean): void;
   miss(): void;
   word(left: number): void;
@@ -100,24 +104,31 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
   let places: Places | undefined;
   let place = "pine";
   let asked: string | undefined;
+  let revision = 0;
+  let disposed = false;
   let makeScene: SceneFactory | undefined;
   /** A place that is ready but waits for the run to end. */
   let waiting: SceneFactory | undefined;
   let running = false;
   let scene: Scene | undefined;
   const build = () => {
+    if (disposed || gl.isContextLost()) return;
+    if (!waiting && scene?.renew) return scene.renew(seed);
     makeScene = waiting ?? makeScene;
     waiting = undefined;
     if (!makeScene) return;
+    const next = makeScene(seed);
     scene?.dispose?.();
-    scene = makeScene(seed);
+    scene = next;
   };
   const unavailable = (error: unknown) => { if (import.meta.env.DEV) console.warn("Swordsman effects unavailable", error); };
   const go = () => {
-    if (!places || asked === place) return;
+    if (disposed || !places || asked === place || gl.isContextLost()) return;
+    const ticket = ++revision;
+    waiting = undefined;
     const wanted = asked = place;
     places(wanted).then(value => {
-      if (place !== wanted || !value || gl.isContextLost()) return;
+      if (disposed || revision !== ticket || !value || gl.isContextLost()) return;
       waiting = value;
       // The first scenery may come at any time; another never under a run.
       if (!scene || !running) build();
@@ -125,12 +136,20 @@ export function swordsman(canvas: HTMLCanvasElement, atlas: Atlas, picture: Pict
   };
   return {
     get scene() { return !!scene; },
+    lock() { running = true; },
+    unlock() { running = false; if (waiting) build(); },
+    dispose() {
+      disposed = true;
+      waiting = makeScene = places = undefined;
+      scene?.dispose?.();
+      scene = undefined;
+    },
     at(next) { place = next; go(); },
-    reset(next) {
+    reset(next, resuming = false) {
       actor.reset(next);
       seed = next;
-      running = false;
-      build();
+      running = resuming;
+      if (!scene || !running) build();
     },
     key(wordEnd) { running = true; actor.key(wordEnd); },
     miss() { running = true; actor.miss(); },

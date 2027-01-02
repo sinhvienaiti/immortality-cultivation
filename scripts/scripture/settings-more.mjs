@@ -92,5 +92,11 @@ export default async function (page) {
   check("reset asks first", (await option("theme")) === "night");
   await click("Press again to reset", "button");
   check("reset", (await option("theme")) === "day" && (await option("unit")) === "wpm");
+
+  await hand.open({ options: { mode: "words", words: 10 } });
+  const old = await hand.text();
+  await hand.press("Escape"); await page.sleep(400);
+  await hand.press("Enter"); await page.sleep(600);
+  check("Enter in the panel starts a page", (await page.eval("!document.querySelector('dialog[open]')")) && (await hand.text()) !== old);
   return out;
 }

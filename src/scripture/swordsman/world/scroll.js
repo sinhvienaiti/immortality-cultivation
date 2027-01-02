@@ -78,6 +78,14 @@ export class Scroll {
     g.uniform1i(g.getUniformLocation(p,"sheet1"),this.sheets.length-1)
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
   }
+  // Lượt mới ở cùng màn: xếp lại cảnh, giữ nguyên tranh đã nạp.
+  renew(seed){
+    this.distance=0
+    this.seed=seed
+    if(!this.gl) return
+    this.forest.seed=seed
+    this.forest.reset()
+  }
   travel(px){ this.distance+=px }
   quad(id,x,y,w,h,angle,flip,depth,tint,light,alpha,soil=false,calm=!this.inset,sway=0,top=false){
     const r=this.cells[id]

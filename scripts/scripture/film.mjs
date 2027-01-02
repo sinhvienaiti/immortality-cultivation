@@ -9,7 +9,7 @@ const SECONDS = 60;
 export default async function (page) {
   mkdirSync(DIR, { recursive: true });
   const hand = hands(page);
-  await hand.open({ options: { mode: "words", words: 50, wordLevel: 2, textSize: 100, motion: "full" }, lifetime: 462 });
+  await hand.open({ options: { mode: "words", words: 50, wordLevel: 2, textSize: 100, motion: "full", chase: true }, lifetime: 462 });
   const frames = [];
   let n = 0;
   let filming = true;

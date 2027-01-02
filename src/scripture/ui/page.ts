@@ -8,6 +8,7 @@ import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureHost, ScriptureResult } from "../contract";
 import { loadLesson, loadLessons, loadPassages, loadShelf, loadWords, type Lesson, type Passage } from "../data/load";
 import { loadGlosses } from "../data/gloss";
+import { FALLBACK_TEXT } from "../data/fallback";
 import { CHEST_LOOKS, lookOf, PAGES } from "../data/treasures";
 import { learningEvents, Learning } from "../learn";
 import type { ScriptureMode } from "../contract";
@@ -72,7 +73,7 @@ interface Source { readonly key: string; readonly passages: readonly Passage[]; 
 /** One page apart from the chosen mode: due words, the slips of the last page, or a special page. */
 type Side = { readonly k: "review" } | { readonly k: "retype"; readonly words: readonly string[] } | { readonly k: "special"; readonly kind: SpecialKind };
 /** What a page is made of. */
-interface Plan { mode: ScriptureMode; words: readonly string[]; size: number; textId: string | null; kind: string; bonus: number; about: string; vietnamese: boolean; special: Special | null; passage: string }
+interface Plan { mode: ScriptureMode; words: readonly string[]; size: number; textId: string | null; kind: string; bonus: number; about: string; vietnamese: boolean; special: Special | null; passage: string; lesson?: { id: number; part: number } }
 /** A page with words to find; null when this text has none that fit. */
 type Hard = { readonly special: Special; readonly textId: string; readonly passage: string } | null;
 /** Ctrl held longer than this asks for a meaning, not for a drink. */
@@ -178,6 +179,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   /** Words the portal says are due, less the ones typed clean since. */
   let portalDue: readonly string[] = [];
   let portalAsked: Promise<void> | null = null;
+  let portalReady = false;
+  let request = 0;
+  let composingWord = false;
   /** Word under the mouse, and whether Ctrl is held: both can call up a meaning. */
   let pointed: number | null = null;
   let held = false;
@@ -196,8 +200,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   function syncCompanion(): void {
     const visible = view === "write" && engine !== null && !save.options.keyboard;
-    companion.at(placeNow());
-    companion.sync(visible ? save.options.swordsman : false, settings.open || history.open);
+    if (view === "end" || !engine?.started) companion.at(placeNow());
+    const between = view === "end" && save.options.swordsman && !save.options.keyboard;
+    companion.sync(visible ? save.options.swordsman : false, settings.open || history.open, between);
   }
 
   function openHistory(): void {
@@ -259,16 +264,22 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const signature = () => {
     const { options } = save;
     const mode = playMode();
-    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, options.letters, options.strict, options.erase, options.minWpm, options.minAccuracy, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter, mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? textIdOf(own()) : mode === "everyday" ? nextPassage() : 0,
+    return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, options.letters, options.strict, options.erase, options.minWpm, options.minAccuracy, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter,
+      mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? [options.textLanguage, textIdOf(own())] : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
+  /** A chase nobody can see any more must not go on; a page without one is kept. */
+  const unseen = () => (engine?.config.chase === true || engine?.config.flee !== undefined)
+    && (save.options.blind || save.options.keyboard || !save.options.swordsman || app.dataset.motion === "reduce");
   const vietnamese = () => plan?.vietnamese === true;
   const onLine = () => stage.contains(document.activeElement);
   const focusLine = () => (vietnamese() ? ime : stage).focus({ preventScroll: true });
   const due = () => [...new Set([...dueWords(save.review, Date.now()), ...portalDue])];
 
   async function prepare(): Promise<void> {
+    const ticket = ++request;
     const key = sourceKey();
+    const stale = () => disposed || ticket !== request || key !== sourceKey();
     if (source?.key !== key || source.offline) {
       const { options } = save;
       const mode = playMode();
@@ -277,10 +288,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       let offline = false;
       if (mode === "everyday") {
         lessons = await loadLessons();
-        if (disposed || key !== sourceKey()) return;
+        if (stale()) return;
         const lesson = lessons.find((item) => item.id === options.lesson) ?? lessons[0];
         const got = lesson === undefined ? [] : (await loadLesson(lesson.id)).items;
-        if (disposed || key !== sourceKey()) return;
+        if (stale()) return;
         if (got.length === 0) {
           options.mode = "time";
           news = "The Everyday lessons are not on this server. Here is a page of words instead.";
@@ -292,11 +303,11 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       }
       if (mode === "passage") ({ items: passages, offline } = await loadPassages(options.passageLevel));
       else if (key !== "none") ({ items: pool, offline } = await (options.source === "level" ? loadWords(options.wordLevel) : loadShelf(options.source, options[options.source])));
-      if (disposed || key !== sourceKey()) return;
+      if (stale()) return;
       source = { key, offline, passages, pool };
     }
-    if (playMode() === "review") await (portalAsked ??= learning.due().then((words) => { portalDue = words; }));
-    if (disposed || key !== sourceKey()) return;
+    if (playMode() === "review") await (portalAsked ??= learning.due().then((words) => { portalDue = words; portalReady = true; }));
+    if (stale()) return;
     start();
   }
 
@@ -328,7 +339,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       if (at >= from.passages.length) at = 0;
       save.lessons[options.lesson] = at;
       const { id, words, title } = from.passages[at]!;
-      return page({ mode: "passage", words, textId: id, kind: "everyday", vietnamese: true, about: title + " · " + (at + 1) + " of " + from.passages.length + ". " + TELEX });
+      return page({ mode: "passage", words, textId: id, kind: "everyday", lesson: { id: options.lesson, part: at }, vietnamese: true, about: title + " · " + (at + 1) + " of " + from.passages.length + ". " + TELEX });
     }
     if (mode === "passage") {
       const ids = from.passages.map((item) => item.id);
@@ -349,7 +360,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     }
     if (mode === "review") {
       const back = side?.k === "retype" ? side.words : due();
-      return worked({ mode, words: reviewPage(back, from.pool, rng), bonus: 1 + REVIEW.bonus * reviewShare(back.length), about: back.length === 0 ? NOTHING_DUE : "" });
+      // A small shelf can be entirely due. Keep the two passes and fill only the spare places.
+      const pool = back.length * 2 < REVIEW.minWords && from.pool.every(word => back.includes(word))
+        ? toWords(FALLBACK_TEXT).map(bare).filter(reviewable) : from.pool;
+      return worked({ mode, words: reviewPage(back, pool, rng), bonus: 1 + REVIEW.bonus * reviewShare(back.length), about: back.length === 0 ? NOTHING_DUE : "" });
     }
     const size = mode === "time" ? options.time : options.words;
     const plain = randomWords(from.pool, mode === "time" ? options.time * WORDS_PER_SECOND : options.words, rng);
@@ -387,14 +401,15 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   /** A new run on the spot: everything it needs is already in memory. `next`: draw another passage. `kept`: the page as it is. */
   function start(next = false, kept = false): void {
+    request += 1;
     if (next && playMode() === "everyday" && source?.key === sourceKey() && nextPassage() >= source.passages.length) {
       // The lesson is finished: on to the one after it, or back to the first.
       save.lessons[save.options.lesson] = 0;
       save.options.lesson = (lessons[lessons.findIndex((item) => item.id === save.options.lesson) + 1] ?? lessons[0]!).id;
       store();
     }
-    const mode = playMode();
-    if (source === null || source.key !== sourceKey() || (mode === "review" && portalAsked === null)) return void prepare();
+    const mode = kept && plan ? plan.mode : playMode();
+    if (source === null || (!kept && (source.key !== sourceKey() || (mode === "review" && !portalReady)))) return void prepare();
     settleWords();
     const { options } = save;
     const now = Date.now();
@@ -425,6 +440,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     view = "write";
     app.dataset.view = view;
     companion.reset();
+    companion.at(placeNow());
     companion.progress(engine);
     syncCompanion();
     results.replaceChildren();
@@ -442,6 +458,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (app.dataset.motion !== "reduce") stage.animate([{ opacity: 0.2, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 190, easing: "cubic-bezier(.2,.8,.2,1)" });
     reader.stop();
     clearTimeout(burst);
+    composingWord = false;
     english = null;
     ime.value = "";
     ime.hidden = !plan.vietnamese;
@@ -514,7 +531,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
     settleWords();
     const told = recordRun(save, result, rate, page.kind, !failed && outcome !== "caught");
-    if (page.kind === "everyday" && !failed && outcome !== "caught") save.lessons[save.options.lesson] = nextPassage() + 1;
+    if (page.lesson && !failed && outcome !== "caught" && (save.lessons[page.lesson.id] ?? 0) === page.lesson.part) {
+      save.lessons[page.lesson.id] = page.lesson.part + 1;
+    }
     if (side === null) special.since += 1;
     const options = chestOptions(result.chest, CHEST_LOOKS, save.owned, new RngStream(current.config.seed ^ 0x6d2b79f5));
     save.pending = options.length > 0 ? options : null;
@@ -528,6 +547,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     setText(finaleTitle, outcome === "won" ? "You caught him!" : "Caught!");
     setText(finaleText, outcome === "won" ? "She is safe in your arms." : "The swordsman wins the lady back.");
     finale.hidden = false;
+    top.inert = foot.inert = ime.readOnly = true;
     app.dataset.finale = "on";
     veil.hidden = true;
     calm(false);
@@ -538,6 +558,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   function curtain(): void {
     clearTimeout(waiting?.timer);
     waiting = null;
+    top.inert = foot.inert = ime.readOnly = false;
     finale.hidden = true;
     delete app.dataset.finale;
   }
@@ -693,7 +714,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
    */
   function readField(t: number, composing: boolean, settled = false): void {
     clearTimeout(burst);
-    if (engine === null || view !== "write" || !vietnamese()) return;
+    if (engine === null || engine.ended || waiting !== null || view !== "write" || !vietnamese()) return;
     const text = ime.value.normalize("NFC");
     const space = text.search(/\s/);
     const at = engine.index;
@@ -712,7 +733,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     feed({ k: "char", c: " ", t });
     // A refused space leaves the word as it was typed.
     ime.value = engine.index === at ? text.slice(0, space) : text.slice(space + 1).trimStart();
-    if (engine.index !== at && ime.value !== "") readField(t, false);
+    if (!engine.ended && engine.index !== at && ime.value !== "") readField(t, false);
   }
 
   let burst: ReturnType<typeof setTimeout> | undefined;
@@ -728,13 +749,17 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     else if (!event.repeat) tapped = event.timeStamp;
     if (event.key === "Control" && !held) { held = true; explain(); }
     if (view === "end") return onResultKey(event);
-    if (waiting !== null && event.key !== "Tab") {
+    if (waiting !== null) {
       event.preventDefault();
       // Fingers are still writing when the page is won: only Enter or Escape goes on.
       if ((event.key === "Enter" || event.key === "Escape") && !event.repeat && event.timeStamp - endedAt > RESULT_GUARD_MS) { const { show } = waiting; curtain(); show(); }
       return;
     }
-    if (vietnamese() && isComposingKey(event)) { if (!onLine()) focusLine(); return; }
+    if (vietnamese() && (composingWord || isComposingKey(event))) {
+      if (event.key === "Tab") event.preventDefault();
+      if (!onLine()) focusLine();
+      return;
+    }
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (event.key === "Escape") { event.preventDefault(); return openSettings(); }
     if (event.key === "Tab") {
@@ -813,7 +838,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (begin) side = null;
     // Left without a text: there is nothing to type in that mode.
     if (options.mode === "custom" && own().length === 0) { options.mode = "time"; store(); }
-    const same = made === signature();
+    const same = made === signature() && !unseen();
     if (begin || (!same && view === "write")) start(view === "end");
     else if (view === "write") { focusLine(); veilNow(); }
     else results.focus({ preventScroll: true });
@@ -852,7 +877,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   veil.addEventListener("pointerdown", (event) => { event.preventDefault(); focusLine(); }, { signal });
   stage.addEventListener("focus", () => { if (vietnamese()) focusLine(); }, { signal });
   ime.addEventListener("input", (event) => readField(event.timeStamp, (event as InputEvent).isComposing), { signal });
-  ime.addEventListener("compositionend", (event) => readField(event.timeStamp, false), { signal });
+  ime.addEventListener("compositionstart", () => { composingWord = true; }, { signal });
+  ime.addEventListener("compositionend", (event) => { composingWord = false; readField(event.timeStamp, false); }, { signal });
   // A page is typed, not pasted.
   ime.addEventListener("beforeinput", (event) => { if (/^insertFrom(Paste|Drop)/.test(event.inputType)) event.preventDefault(); }, { signal });
   reduced.addEventListener("change", look, { signal });

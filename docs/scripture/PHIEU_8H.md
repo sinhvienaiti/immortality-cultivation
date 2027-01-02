@@ -19,3 +19,11 @@ Mã viết đêm 01 và 02/01 chưa được mắt thứ hai soát. Tìm lỗi k
 4. `companion.ts` và `swordsman/index.ts`: đổi màn lúc đang tải, mất WebGL, rời tab, hai lần đổi màn liền nhau; có rò texture hay vòng lặp vẽ không. Mới thêm đêm nay: `place`, `pages`, `placeNow()`, `companion.at()`, `companion.warm()`; màn chỉ được đổi giữa hai trang, không bao giờ giữa lượt.
 
 Mỗi lỗi sửa kèm một bài kiểm tra hỏng trước khi sửa. Không đổi luật chơi, không đổi chữ trên màn trừ khi sai. Không thấy lỗi ở mục nào thì ghi "không thấy", đừng bịa.
+
+## Kết quả
+
+Codex chạy 08:00–08:12 rồi bị ngắt vì phiên đăng nhập bị thu hồi, nên không có báo cáo; đọc từ phần sửa. Nó sửa: thắng hay thua không còn phụ thuộc nhịp khung hình; sàn tốc độ tính đúng mili giây; giọt cuối của bầu hồ lô; bản lưu hỏng; "Same page again"; bài Everyday không nhảy phần; yêu cầu Review về muộn; Tab và Esc khi đang ghép chữ; rò WebGL.
+
+Điều phối sửa lại hai chỗ của nó: cảnh đầu tiên được hiện cả khi đã gõ; bật kiếm khách giữa trang không làm mất trang. Và tự tìm thêm ba lỗi: Enter trong Settings không mở trang mới; danh sách bài Everyday không hiện; mỗi lần làm lại trang phải nạp lại tranh nền (365 ms, nay dưới 100).
+
+Còn lại: phím tới khung hình ở mức p95 là 20 ms khi có cảnh chạy, mục tiêu 17.
