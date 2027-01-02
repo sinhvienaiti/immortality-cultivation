@@ -50,6 +50,7 @@ export class LineView {
   private rows: Row[] = [];
   private rowOf: number[] = [];
   private readonly views = new Map<number, WordView>();
+  private paintedIndex = 0;
   private rowHeight = 0;
   private space = 0;
   private top = 0;
@@ -91,6 +92,7 @@ export class LineView {
     this.rowOf = [];
     this.rows.forEach((row, r) => { for (let i = row.first; i <= row.last; i += 1) this.rowOf[i] = r; });
     this.views.clear();
+    this.paintedIndex = engine.index;
     let chars = 0;
     this.starts = words.map((word) => { const at = chars; chars += word.length + 1; return at; });
     this.paced = 0;
@@ -107,7 +109,13 @@ export class LineView {
   update(also: readonly number[] = []): void {
     if (this.engine === null) return;
     const i = this.engine.index;
-    for (const word of new Set([i - 1, i, i + 1, ...also])) this.paint(word);
+    const changed = new Set([i - 1, i, i + 1, ...also]);
+    if (i !== this.paintedIndex) {
+      // Going back to a mistake also clears the former third word ahead.
+      changed.add(i + 2).add(i + 3).add(this.paintedIndex + 3);
+      this.paintedIndex = i;
+    }
+    for (const word of changed) this.paint(word);
     this.place();
   }
 
@@ -222,9 +230,19 @@ export class LineView {
       if (view.marks[pos] === mark + slip) return;
       view.marks[pos] = mark + slip;
       letter.className = mark;
-      if (slip === "") delete letter.dataset.slip; else letter.dataset.slip = slip;
+      if (slip === "") {
+        delete letter.dataset.slip;
+        delete letter.dataset.target;
+      } else {
+        letter.dataset.slip = slip;
+        letter.dataset.target = letter.textContent!;
+      }
     });
     const { foe, index, traps } = this.engine!;
+    const ahead = i - index;
+    if (ahead > 0 && ahead <= 3) {
+      if (view.node.dataset.ahead !== String(ahead)) view.node.dataset.ahead = String(ahead);
+    } else if (view.node.dataset.ahead !== undefined) delete view.node.dataset.ahead;
     const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : traps.some((trap) => !trap.hidden && trap.word === i) ? " sa-trap" : "") + (word.done ? (word.correct ? " sa-done" : " sa-done sa-bad") : "") + (i === index ? " sa-now" : "");
     if (view.node.className !== name) view.node.className = name;
     const extra = word.typed.slice(word.target.length);
@@ -240,6 +258,7 @@ export class LineView {
     const state = letterState(word, pos, this.engine!.config.vietnamese === true);
     // A word the player has to find keeps its letters to itself, except the ones a hint has shown.
     if (state === "" && this.special?.hidden.has(i) === true) return pos < word.hint ? "sa-hint" : this.special.kind === "order" ? "sa-later" : "sa-gap";
+    if (i === this.engine!.index && pos === word.typed.length) return "sa-next-letter";
     return MARKS[state];
   }
 }

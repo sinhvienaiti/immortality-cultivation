@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { Engine } from "../../src/scripture/sim/engine";
+import { Engine } from "../../src/scripture/sim/engine";
 import type { Options, Save } from "../../src/scripture/store";
 
 let save: Save;
@@ -125,6 +125,127 @@ function write(text: string) {
   input.value = text;
   input.dispatchEvent(new Event("input"));
 }
+
+function sample(mode: "words" | "time" = "words") {
+  return new Engine({ ...engine.config, mode, size: 30, words: Array<string>(30).fill("calm"), stop: "off" });
+}
+
+async function sampleLine() {
+  const { LineView } = await vi.importActual<typeof import("../../src/scripture/ui/line")>("../../src/scripture/ui/line");
+  // One word per row, with the next row already built.
+  vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "40px", fontSize: "24px" }));
+  document.createElement = (() => Object.assign(new ElementStub(), {
+    clientWidth: 300, offsetLeft: 0, offsetWidth: 10,
+    getContext: () => ({ measureText: (s: string) => ({ width: 10 * s.length }) }),
+    append(...children: unknown[]) {
+      for (const child of children) {
+        if (child instanceof ElementStub) Object.assign(child, { parentElement: this });
+        else if (typeof child === "string") Object.assign(this, { textContent: child });
+      }
+    },
+  })) as unknown as typeof document.createElement;
+  const run = sample();
+  const line = new LineView();
+  line.setRun(run, 3, null, 4);
+  const type = (s: string) => {
+    for (const c of s) { run.input({ k: "char", c, t: 0 }); line.update(); }
+  };
+  return { line, type };
+}
+
+it("points to the next letter and counts ahead across rows", async () => {
+  await mount({ highlight: "letter" });
+  const app = fields.get("sa")!;
+  expect(app.dataset).toMatchObject({ highlight: "letter" });
+  change({ highlight: "two" });
+  expect(app.dataset).toMatchObject({ highlight: "two" });
+  change({ highlight: "three" });
+  expect(app.dataset).toMatchObject({ highlight: "three" });
+  const { line, type } = await sampleLine();
+  const ahead = (i: number) => line.spot(i, 0)!.node.parentElement!.dataset.ahead;
+  type("c");
+  expect(fields.get("sa-next-letter")).toBe(line.spot(0, 1)!.node);
+  expect([ahead(1), ahead(2), ahead(3)]).toEqual(["1", "2", "3"]);
+  type("alm ");
+  expect([ahead(1), ahead(2), ahead(3)]).toEqual([undefined, "1", "2"]);
+});
+
+it("keeps the original glyphs for dots and distinguishes a wrong word", async () => {
+  await mount({ done: "dots" });
+  expect(fields.get("sa")!.dataset).toMatchObject({ done: "dots" });
+  const { line, type } = await sampleLine();
+  const first = line.spot(0, 0)!.node;
+  type("calm xalm ");
+  expect(first.textContent).toBe("c");
+  expect(fields.get("sa-word sa-done")).toBe(first.parentElement);
+  expect(fields.get("sa-word sa-done sa-bad")).toBe(line.spot(1, 0)!.node.parentElement);
+});
+
+it("keeps both the slip and its target until corrected", async () => {
+  await mount({ typos: "both" });
+  expect(fields.get("sa")!.dataset).toMatchObject({ typos: "both" });
+  const { line, type } = await sampleLine();
+  type("x");
+  expect(line.spot(0, 0)!.node.dataset).toMatchObject({ slip: "x", target: "c" });
+});
+
+async function sampleMeter(mode: "time" | "words" = "words") {
+  const { Meter } = await vi.importActual<typeof import("../../src/scripture/ui/meter")>("../../src/scripture/ui/meter");
+  const meter = new Meter(document.createElement("div"));
+  const run = sample(mode);
+  meter.live(save.options);
+  meter.begin(run, 0, null);
+  return { meter, run };
+}
+
+it("shows the last word's speed only after a space, in the chosen unit and size", async () => {
+  await mount({ wordSpeed: true, numberSize: "large", unit: "wps" });
+  expect(fields.get("sa")!.dataset).toMatchObject({ wordSpeed: "on", numberSize: "large" });
+  const { meter, run } = await sampleMeter();
+  const cell = fields.get("sa-cell sa-live sa-live-word")!;
+  const speed = fields.get("sa-word-speed")!;
+  expect(cell.style).toMatchObject({ visibility: "hidden" });
+  let t = 0;
+  for (const c of "calm ") {
+    run.input({ k: "char", c, t });
+    meter.paint();
+    t += 250;
+  }
+  expect(cell.style).toMatchObject({ visibility: "" });
+  expect(speed).toMatchObject({ textContent: "1.0" });
+  for (const c of "calm ") {
+    t += 350;
+    run.input({ k: "char", c, t });
+    meter.paint();
+  }
+  expect(speed).toMatchObject({ textContent: "0.5" });
+  meter.begin(sample(), 0, null);
+  expect(cell.style).toMatchObject({ visibility: "hidden" });
+});
+
+it.each(["time", "words"] as const)("reserves the count between flashes and holds the last five in %s", async (mode) => {
+  await mount({ leftStyle: "flash", showLeft: true });
+  expect(fields.get("sa")!.dataset).toMatchObject({ leftStyle: "flash" });
+  const { meter, run } = await sampleMeter(mode);
+  const cell = fields.get("sa-cell")!;
+  expect(cell).toMatchObject({ hidden: false, style: { visibility: "hidden" } });
+  expect(fields.get("sa-vessel sa-rail")).toMatchObject({ hidden: true });
+  const at = (ms: number, words: number) => {
+    run.activeMs = ms;
+    run.index = words;
+    meter.paint();
+    return cell.style;
+  };
+  const checkpoint = mode === "time" ? 15000 : 12000;
+  const count = mode === "time" ? 7 : 10;
+  expect(at(checkpoint - 1, count - 1)).toMatchObject({ visibility: "hidden" });
+  expect(at(checkpoint, count)).toMatchObject({ visibility: "" });
+  expect(at(checkpoint + 1499, count + 1)).toMatchObject({ visibility: "" });
+  expect(at(checkpoint + 1500, count + 1)).toMatchObject({ visibility: "hidden" });
+  expect(at(mode === "time" ? 25000 : 22000, mode === "time" ? 18 : 25)).toMatchObject({ visibility: "" });
+  expect(fields.get("sa-left")).toMatchObject({ textContent: "5" });
+  expect(at(28000, 28)).toMatchObject({ visibility: "" });
+});
 
 it("rebuilds the input field when only the language of plain text changes", async () => {
   await mount();

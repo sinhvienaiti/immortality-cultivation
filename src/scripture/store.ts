@@ -31,14 +31,15 @@ export const CASES = ["written", "lower", "upper"] as const;
 /** What the new page key is: Tab then Enter, or Tab alone. */
 /** The key that starts a new page by itself; off: Tab, then Enter. */
 export const QUICK = ["off", "esc", "tab", "enter"] as const;
-export const UNITS = ["wpm", "cpm"] as const;
-/** What stands out on the line: nothing, the word in hand, that and the next one. */
-export const HIGHLIGHTS = ["off", "word", "next"] as const;
+export const UNITS = ["wpm", "cpm", "wps", "cps", "wph"] as const;
+export const NUMBER_SIZES = ["small", "large"] as const;
+/** The next letter, or the word in hand with up to three ahead. */
+export const HIGHLIGHTS = ["off", "letter", "word", "next", "two", "three"] as const;
 export type Width = keyof typeof LINE_CHARS;
 export const WIDTHS: readonly Width[] = ["narrow", "normal", "wide"];
 export const GLIDES = ["off", "fast", "normal", "slow"] as const;
 /** What becomes of a word once it is written. */
-export const DONES = ["shown", "faded", "hidden"] as const;
+export const DONES = ["shown", "faded", "hidden", "dots"] as const;
 /** Places to run through. "change" takes the next one after each finished page. */
 export const PLACES = ["pine", "town", "wisteria", "rice", "palace", "city", "ghost"] as const;
 export type Place = (typeof PLACES)[number];
@@ -66,8 +67,8 @@ export const PACES = ["off", "usual", "best", "last", "own"] as const;
 /** What the caret looks like; "bar" wears the shapes from the chests. */
 export const CARETS = ["bar", "block", "frame", "under", "off"] as const;
 /** A wrong letter: marked, with what was typed under it, or what was typed in its place. */
-export const TYPOS = ["mark", "below", "instead"] as const;
-export const TIMES = ["number", "bar", "both"] as const;
+export const TYPOS = ["mark", "below", "instead", "both"] as const;
+export const TIMES = ["number", "bar", "both", "flash"] as const;
 export const ORDERS = ["written", "shuffled"] as const;
 export const SOURCES = ["level", ...SHELVES] as const;
 /** What is read aloud: nothing, each word, each word and its meaning, the page from start to end. */
@@ -142,6 +143,8 @@ export interface Options {
   order: (typeof ORDERS)[number];
   liveSpeed: boolean;
   liveAccuracy: boolean;
+  wordSpeed: boolean;
+  numberSize: (typeof NUMBER_SIZES)[number];
   /** What a letter does when it is typed, and how much of it. */
   effect: TypingFxStyle;
   strength: TypingFxIntensity;
@@ -219,6 +222,7 @@ export function freshSave(): Save {
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, talk: "some", role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
+      wordSpeed: false, numberSize: "small",
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showScore: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, bestScore: {}, lifetime: 0, ink: 0,
@@ -319,6 +323,8 @@ export function upgrade(value: unknown): Save | null {
       order: pick(options.order, ORDERS, "written"),
       liveSpeed: flag(options.liveSpeed, false),
       liveAccuracy: flag(options.liveAccuracy, false),
+      wordSpeed: flag(options.wordSpeed, false),
+      numberSize: pick(options.numberSize, NUMBER_SIZES, "small"),
       effect: pick(options.effect, TYPING_FX_STYLES, base.options.effect),
       strength: pick(options.strength, TYPING_FX_INTENSITIES, base.options.strength),
       readVolume: pick<number>(options.readVolume, VOLUMES, 100),

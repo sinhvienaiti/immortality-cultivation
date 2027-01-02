@@ -3,6 +3,7 @@ import { PAGES } from "../data/treasures";
 import { CHASE, CHEST, FLEE, FLOW, GIFT, SURGE, TRAP } from "../rules";
 import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
+import { wpmOf } from "../sim/score";
 import type { Options } from "../store";
 import { el, setText } from "./dom";
 import { percentText, pointsText, speedText, unitName } from "./units";
@@ -12,6 +13,7 @@ const STREAKS = 5;
 const FIRST_WPM = 40;
 /** A Zen page has no end to measure by. */
 const ZEN_LETTERS = 300;
+const FLASH_MS = 1500;
 const count = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
 
 export function goalText(goal: Goal): string {
@@ -42,6 +44,12 @@ export class Meter {
   private readonly speedCell = el("div", "sa-cell sa-live", this.speed, this.speedLabel);
   private readonly accuracy = el("strong");
   private readonly accuracyCell = el("div", "sa-cell sa-live sa-live-accuracy", this.accuracy);
+  private readonly wordSpeed = el("strong", "sa-word-speed");
+  private readonly wordLabel = el("span", "sa-label");
+  private readonly wordCell = el("div", "sa-cell sa-live sa-live-word", this.wordSpeed, this.wordLabel);
+  /** Active time at each space, starting at the first key. */
+  private readonly boundaries: number[] = [0];
+  private flash = false;
   /** Half seconds of the run: the speed is written once in each. */
   private beat = -1;
   private readonly gourdLabel = el("span", "sa-label", "drink");
@@ -60,7 +68,7 @@ export class Meter {
   private readonly inkCell = el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink"));
   readonly root = el("header", "sa-hud",
     this.leftCell, this.scoreCell,
-    this.speedCell, this.accuracyCell,
+    this.speedCell, this.accuracyCell, this.wordCell,
     this.flowCell,
     this.inkCell,
     this.goal, this.gourd, this.chase, this.vessel, this.leftRail);
@@ -79,16 +87,19 @@ export class Meter {
   }
 
   /** Which of the numbers are on the page. */
-  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "leftStyle" | "showScore" | "showFlow" | "showInk" | "showGoal">): void {
+  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "wordSpeed" | "showLeft" | "leftStyle" | "showScore" | "showFlow" | "showInk" | "showGoal">): void {
     this.speedCell.hidden = !shown.liveSpeed;
     this.accuracyCell.hidden = !shown.liveAccuracy;
+    this.wordCell.hidden = !shown.wordSpeed;
+    this.flash = shown.leftStyle === "flash";
     this.leftCell.hidden = !shown.showLeft || shown.leftStyle === "bar";
-    this.leftRail.hidden = !shown.showLeft || shown.leftStyle === "number";
+    this.leftRail.hidden = !shown.showLeft || shown.leftStyle === "number" || this.flash;
     this.scoreCell.hidden = !shown.showScore;
     this.flowCell.hidden = !shown.showFlow;
     this.inkCell.hidden = this.vessel.hidden = !shown.showInk;
     this.goal.hidden = !shown.showGoal;
     setText(this.speedLabel, unitName().toLowerCase());
+    setText(this.wordLabel, "last word · " + unitName().toLowerCase());
     this.beat = -1;
   }
 
@@ -96,6 +107,7 @@ export class Meter {
   begin(engine: Engine, lifetime: number, best: number | null): void {
     this.engine = engine;
     this.best = best;
+    this.boundaries.length = 1;
     this.beat = -1;
     const flee = engine.config.flee !== undefined;
     this.gourd.hidden = engine.config.chase !== true;
@@ -115,6 +127,24 @@ export class Meter {
     const { engine } = this;
     const time = engine.config.mode === "time";
     const zen = engine.config.mode === "zen";
+    const { index, activeMs } = engine;
+    const moved = index !== this.boundaries.length - 1;
+    if (moved) {
+      if (index < this.boundaries.length) this.boundaries.length = index + 1;
+      else this.boundaries[index] = activeMs;
+    }
+    if (!this.wordCell.hidden && (moved || this.beat < 0)) {
+      const word = engine.words[index - 1];
+      const ms = index === 0 ? 0 : this.boundaries[index]! - this.boundaries[index - 1]!;
+      this.wordCell.style.visibility = ms > 0 ? "" : "hidden";
+      // Include the space that closed the word, as in the page speed.
+      const chars = word === undefined ? 0 : word.typed.length + (index < engine.words.length ? 1 : 0);
+      setText(this.wordSpeed, ms > 0 ? speedText(wpmOf(chars, ms)) : "");
+    }
+    const checkpoint = time ? Math.floor(activeMs / 15000) * 15000 : this.boundaries[index - index % 10]!;
+    const last = time ? engine.leftMs <= 5000 : !zen && engine.wordsLeft <= 5;
+    const visibility = !this.flash || last || (checkpoint > 0 && activeMs - checkpoint < FLASH_MS) ? "" : "hidden";
+    if (this.leftCell.style.visibility !== visibility) this.leftCell.style.visibility = visibility;
     setText(this.leftLabel, time ? "seconds" : zen ? "words" : "words left");
     this.scale(this.leftBar, zen ? 0 : time ? Math.max(0, Math.min(1, engine.leftMs / (engine.config.size * 1000))) : engine.wordsLeft / Math.max(1, engine.words.length));
     setText(this.left, String(zen ? engine.index : time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));

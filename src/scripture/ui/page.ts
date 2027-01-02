@@ -274,6 +274,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.glide = options.glide;
     app.dataset.highlight = options.highlight;
     app.dataset.done = options.done;
+    app.dataset.numberSize = options.numberSize;
+    app.dataset.wordSpeed = options.wordSpeed ? "on" : "off";
+    app.dataset.leftStyle = options.leftStyle;
     app.dataset.width = options.width;
     app.dataset.extra = options.extra ? "on" : "off";
     app.style.setProperty("--sa-scenery", String(options.scenery / 100));

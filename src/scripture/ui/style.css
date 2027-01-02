@@ -145,6 +145,10 @@
 .sa-cell { display: inline-flex; align-items: baseline; gap: .35em; white-space: nowrap; }
 .sa-hud strong { min-width: 1.2em; font: 500 1.15em/1.3 var(--body); font-variant-numeric: tabular-nums lining-nums; }
 .sa-hud > .sa-cell:first-child strong { min-width: 0; font-size: 1.9em; line-height: 1.1; color: var(--accent); }
+.sa[data-left-style="flash"] .sa-hud .sa-left { min-width: 3ch; text-align: right; }
+.sa[data-number-size="large"] .sa-live strong { font-size: 1.6em; }
+.sa:is([data-word-speed="on"], [data-number-size="large"]) .sa-hud { flex-wrap: wrap; column-gap: 1em; }
+.sa-live .sa-word-speed { min-width: 4ch; text-align: right; }
 .sa-hud > :is(.sa-gourd, .sa-gourd[hidden] + .sa-chase) { margin-left: auto; }
 
 /* The text keeps its anchor even when the optional art is late or missing. */
@@ -202,11 +206,17 @@
 .sa[data-glide="fast"] .sa-caret:not(.sa-pace) { transition-duration: 45ms; }
 .sa[data-glide="slow"] .sa-caret:not(.sa-pace) { transition-duration: 150ms; }
 .sa[data-extra="off"] .sa-extra { display: none; }
-.sa[data-highlight="off"] .sa-now:not(.sa-foe, .sa-trap, .sa-golden) { color: inherit; }
-.sa[data-highlight="next"] :is(.sa-now + .sa-word, .sa-row:has(> .sa-now:last-child) + .sa-row > .sa-word:first-child):not(.sa-foe, .sa-trap, .sa-golden) { color: color-mix(in srgb, var(--ink) 62%, var(--later)); }
+.sa:is([data-highlight="off"], [data-highlight="letter"]) .sa-now:not(.sa-foe, .sa-trap, .sa-golden) { color: inherit; }
+.sa[data-highlight="letter"] .sa-now:not(.sa-foe, .sa-trap, .sa-golden) > .sa-next-letter { color: var(--ink); }
+.sa:is([data-highlight="next"], [data-highlight="two"], [data-highlight="three"]) [data-ahead="1"]:not(.sa-foe, .sa-trap, .sa-golden),
+.sa:is([data-highlight="two"], [data-highlight="three"]) [data-ahead="2"]:not(.sa-foe, .sa-trap, .sa-golden),
+.sa[data-highlight="three"] [data-ahead="3"]:not(.sa-foe, .sa-trap, .sa-golden) { color: color-mix(in srgb, var(--ink) 62%, var(--later)); }
 .sa-word { transition: opacity 160ms linear; }
 .sa[data-done="faded"] .sa-done:not(.sa-bad) { opacity: .38; }
 .sa[data-done="hidden"] .sa-done:not(.sa-bad) { opacity: 0; }
+/* Keep the original glyph in the flow, even in proportional fonts. */
+.sa[data-done="dots"] .sa-done:not(.sa-bad) > .sa-ok { position: relative; color: transparent; text-shadow: none; transition: none; }
+.sa[data-done="dots"] .sa-done:not(.sa-bad) > .sa-ok::after { content: "•"; position: absolute; inset: 0; display: grid; place-items: center; font-size: .58em; color: var(--typed); }
 .sa[data-blind="on"][data-done="faded"] .sa-bad { opacity: .38; }
 .sa[data-blind="on"][data-done="hidden"] .sa-bad { opacity: 0; }
 /* Other carets: over the letter, round it, under it. Chest shapes belong to the bar. */
@@ -216,10 +226,12 @@
 .sa[data-shape="under"] .sa-caret::before { top: 1.42em; height: 3px; background: var(--caret); }
 .sa[data-shape="off"] .sa-caret:not(.sa-pace) { visibility: hidden; }
 /* A slip: what was typed, under the letter or in its place. */
-.sa:is([data-typos="below"], [data-typos="instead"]):not([data-blind="on"]) .sa-no { position: relative; }
-.sa:is([data-typos="below"], [data-typos="instead"]):not([data-blind="on"]) .sa-no::after { content: attr(data-slip); position: absolute; left: 50%; top: 0; transform: translateX(-50%); color: var(--wrong); }
+.sa:is([data-typos="below"], [data-typos="instead"], [data-typos="both"]):not([data-blind="on"]) .sa-no { position: relative; }
+.sa:is([data-typos="below"], [data-typos="instead"], [data-typos="both"]):not([data-blind="on"]) .sa-no::after { content: attr(data-slip); position: absolute; left: 50%; top: 0; transform: translateX(-50%); color: var(--wrong); }
 .sa[data-typos="below"]:not([data-blind="on"]) .sa-no::after { top: 76%; font-size: .5em; line-height: 1; }
-.sa[data-typos="instead"]:not([data-blind="on"]) .sa-no { color: transparent; }
+.sa:is([data-typos="instead"], [data-typos="both"]):not([data-blind="on"]) .sa-no { color: transparent; transition: none; }
+.sa[data-typos="both"]:not([data-blind="on"]) .sa-no::before { content: attr(data-target); position: absolute; left: 50%; top: 76%; transform: translateX(-50%); font-size: .5em; line-height: 1; color: var(--ink); }
+.sa[data-typos="both"]:not([data-blind="on"]) :is(.sa-foe, .sa-trap, .sa-golden) .sa-no { background: none; }
 .sa[data-calm="off"] .sa-track .sa-caret:not(.sa-pace)::before { animation: sa-breathe 1.5s ease-in-out infinite; }
 .sa-pace { transition: none; opacity: .5; z-index: 0; }
 .sa-track .sa-pace::before { background: var(--ink-2) !important; box-shadow: none !important; }
@@ -479,6 +491,7 @@
   .sa-pane { padding-top: 2.4em; gap: 1.6em; }
   .sa-choice, .sa-level, .sa-desk { grid-template-columns: minmax(0, 1fr); }
   .sa-many { grid-template-columns: repeat(var(--few), minmax(0, 1fr)); }
+  .sa-picks:has(> label:nth-child(5)):not(:has(> label:nth-child(7))) { grid-template-columns: repeat(var(--few), minmax(0, 1fr)); }
   .sa-picks { gap: 6px; }
   .sa-picks label span { padding-inline: .2em; font-size: .95em; }
   .sa-themes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

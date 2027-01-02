@@ -13,6 +13,21 @@ const run = (over: Partial<ScriptureResult> = {}): ScriptureResult => ({
 });
 
 describe("scripture store", () => {
+  it.each([
+    ["highlight", "word", ["off", "letter", "word", "next", "two", "three"]],
+    ["done", "shown", ["shown", "faded", "hidden", "dots"]],
+    ["typos", "mark", ["mark", "below", "instead", "both"]],
+    ["unit", "wpm", ["wpm", "cpm", "wps", "cps", "wph"]],
+    ["wordSpeed", false, [true, false]],
+    ["numberSize", "small", ["small", "large"]],
+    ["leftStyle", "number", ["number", "bar", "both", "flash"]],
+  ] as const)("keeps %s and repairs missing or unknown choices", (key, initial, choices) => {
+    const read = (options: object) => upgrade({ v: 1, options })!.options[key];
+    expect(freshSave().options[key]).toBe(initial);
+    expect(read({})).toBe(initial);
+    expect(read({ [key]: "unknown" })).toBe(initial);
+    for (const value of choices) expect(read({ [key]: value })).toBe(value);
+  });
   it("enables the swordsman for old saves and remembers an explicit opt-out", () => {
     const store = memory();
     store.data.set(KEY, JSON.stringify({ v: 1, options: { theme: "night" } }));

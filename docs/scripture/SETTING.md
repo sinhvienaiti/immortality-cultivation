@@ -41,8 +41,8 @@ Chủ dự án: "tôi thấy nó còn thiếu khá nhiều thứ setting". Bản
 | Quick restart: Off, Esc, Tab, Enter | Rules, dòng đầu | một phím là ra trang mới, cả ở màn kết quả. Off: Tab rồi Enter. Chọn Esc thì Tab mở Settings. Trang Zen: Enter vẫn là kết thúc trang |
 | Gõ lại đúng trang vừa rồi | màn kết quả, "Same page again" | trả mực như lần lặp |
 | Ẩn hiện từng con số, gợi ý phím, báo Caps Lock | Screen | |
-| Đơn vị từ hoặc ký tự mỗi phút, hai số lẻ | Screen | cả kết quả, lịch sử, biểu đồ |
-| Độ rộng dòng, từ kế tiếp nổi lên, chữ đã gõ mờ hoặc biến, ẩn chữ thừa | Screen | |
+| Speed in, Two decimals | Screen | WPM, CPM, WPS, CPS, WPH. Số mỗi giây có ít nhất một chữ số lẻ, số mỗi giờ làm tròn. Bản lưu và sàn tốc độ vẫn dùng WPM |
+| Độ rộng dòng, ẩn chữ thừa | Text | |
 | Con trỏ: nhảy, nhanh, vừa, chậm; cỡ chữ 175 % | Screen | |
 | Thời gian trên màn kết quả | kết quả | |
 | Place (màn chạy) | Chase | mặc định đổi màn sau mỗi trang, hoặc giữ một màn mình thích |
@@ -92,10 +92,14 @@ Chủ dự án đăng nhập Monkeytype để xem trực tiếp: "hiện tại n
 |---|---|---|
 | Change of theme | Theme | Never, Any, Dark, Light; chỉ đổi giữa hai trang |
 | Swap | Theme | chữ sắp gõ sáng hơn chữ đã gõ |
-| Wrong letters | Text | Marked, What I typed below, What I typed instead |
+| Stands out | Text | Nothing, Letter, This word, Word + 1, Word + 2, Word + 3. Tính cả từ đầu hàng sau. Quái, bẫy và vàng giữ màu riêng |
+| Written words | Text | Stay, Fade, Vanish, Dots. Mỗi chữ trong từ đúng thành một chấm ngay chỗ cũ. Từ sai vẫn đọc được |
+| Wrong letters | Text | Marked, Below, Instead, Both. Với Both, chữ vừa gõ ở trên, chữ đúng nhỏ ở dưới |
 | Caret | Text | Bar, Block, Frame, Underline, None (dáng lấy từ rương chỉ đi với Bar) |
 | Pace caret | Text | thêm Last page và I set it (10–250 WPM) |
-| Left to go | Screen | Number, Bar, Both |
+| Word speed | Screen | Off, On. Từ thứ hai mới thấy tốc độ của từ vừa xong, tính cả dấu cách kết từ và trừ thời gian tạm dừng |
+| Number size | Screen | Small, Large. Cỡ chung của tốc độ trang, độ chính xác và tốc độ từ |
+| Left to go | Screen | Number, Bar, Both, Flash. Cứ gõ đủ 15 giây hoặc 10 từ thì hiện số trong 1,5 giây. Còn 5 giây hoặc 5 từ thì giữ số đến hết trang. Khi ẩn vẫn chừa chỗ |
 | Order | My text | As written, Shuffled |
 | Open a text file, Clear | My text | tệp .txt, .md |
 
@@ -123,16 +127,16 @@ Cùng lượt: mục bật/tắt thành hai nút Off và On; mục ba lựa ch�
 ## Đối chiếu từng lựa chọn với Monkeytype (02/01/2027, tối)
 Chủ dự án hỏi Quick restart đâu, rồi hỏi "sao lại làm dở? vậy là có những gì chưa hoàn thiện nữa vậy?". Mục đó từng có với tên "New page" và hai lựa chọn. Lần này so từng setting và **từng lựa chọn** với `packages/schemas/src/configs.ts`. Quick restart đã đủ bốn.
 
+### Chữ và số trên trang (02/01/2027)
+Giữ mặc định của bản cũ. Từ đang gõ sáng nhất, từ kế dịu hơn. Số tốc độ đứng cùng hàng với độ chính xác, nhãn đơn vị nhỏ hơn số. Nút năm hoặc sáu lựa chọn xếp lại trên điện thoại.
+
+Đối chiếu thêm qua mô tả ảnh của [Monkeytype](https://github.com/monkeytypegame/monkeytype/discussions/1892), [osu!mania](https://tl.net/forum/games/94258-game-osu?page=296) và [Forza Horizon 5](https://forums.forza.net/t/festival-playlist-events-and-rewards-jan-30-feb-6-summer-s43/759289?page=3). Chưa mở được ảnh gốc. Điểm dùng ở đây là tách tốc độ từng từ khỏi tốc độ chung, giữ dấu % sát độ chính xác và đặt đơn vị ngay cạnh tốc độ.
+
 ### Có rồi nhưng thiếu lựa chọn
 | Setting | Mình có | Còn thiếu |
 |---|---|---|
 | Keyboard | bật, tắt, sáng phím sắp gõ | sáng phím vừa gõ, đứng yên, kiểu xếp phím, chữ hoa hay thường, cỡ. Bật bàn phím thì kiếm khách bị ẩn |
-| Live speed, accuracy | hiện, ẩn | chữ nhỏ hay lớn; tốc độ của từng từ |
-| Stands out | không, từ này, từ kế | từng chữ; hai hoặc ba từ kế |
-| Written words | giữ, mờ, biến | thành dấu chấm |
-| Wrong letters | đánh dấu, bên dưới, thay vào | cả hai |
-| Speed in | từ, ký tự mỗi phút | mỗi giây, mỗi giờ |
-| Left to go | số, thanh, cả hai | chỉ nháy mỗi 15 giây; màu, độ đậm |
+| Left to go | số, thanh, cả hai, hiện theo mốc | màu, độ đậm |
 | Pace caret | năm kiểu tốc độ | dáng riêng; tự bật khi gõ lại cùng trang |
 | Change of theme | mọi, tối, sáng | chỉ trong các theme yêu thích; chọn theme sáng và tối đi theo máy |
 | Mistake sound | bật, tắt | chọn tiếng |
