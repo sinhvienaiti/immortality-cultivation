@@ -29,7 +29,8 @@ export const ERASES: readonly Erase[] = ["word", "here", "off"];
 /** Letters as the text has them, or all small, or all capitals. */
 export const CASES = ["written", "lower", "upper"] as const;
 /** What the new page key is: Tab then Enter, or Tab alone. */
-export const RESTARTS = ["enter", "tab"] as const;
+/** The key that starts a new page by itself; off: Tab, then Enter. */
+export const QUICK = ["off", "esc", "tab", "enter"] as const;
 export const UNITS = ["wpm", "cpm"] as const;
 /** What stands out on the line: nothing, the word in hand, that and the next one. */
 export const HIGHLIGHTS = ["off", "word", "next"] as const;
@@ -151,7 +152,7 @@ export interface Options {
   /** The page ends below these; 0: no limit. */
   minWpm: number;
   minAccuracy: number;
-  restart: (typeof RESTARTS)[number];
+  quick: (typeof QUICK)[number];
   unit: (typeof UNITS)[number];
   decimals: boolean;
   showLeft: boolean;
@@ -215,7 +216,7 @@ export function freshSave(): Save {
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, talk: "some", role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
-      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
+      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
@@ -323,7 +324,8 @@ export function upgrade(value: unknown): Save | null {
       erase: pick(options.erase, ERASES, "word"),
       minWpm: within(options.minWpm, FLOOR.wpm, 0),
       minAccuracy: within(options.minAccuracy, FLOOR.accuracy, 0),
-      restart: pick(options.restart, RESTARTS, "enter"),
+      // "restart" is the name in older saves: "tab", or "enter" for Tab and then Enter.
+      quick: pick(options.quick, QUICK, (options as Record<string, unknown>).restart === "tab" ? "tab" : "off"),
       unit: pick(options.unit, UNITS, "wpm"),
       decimals: flag(options.decimals, false),
       showLeft: flag(options.showLeft, true),

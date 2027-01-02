@@ -38,7 +38,7 @@ Chủ dự án: "tôi thấy nó còn thiếu khá nhiều thứ setting". Bản
 | Backspace: về từ sai, chỉ trong từ, tắt | Rules | Stop cần Backspace thì vẫn dùng được |
 | Space sớm là lỗi và ở lại từ | Rules | strict space |
 | Tốc độ thấp nhất, độ chính xác thấp nhất | Rules | xét từ giây thứ 8; trang bị dừng nói rõ vì sao |
-| Tab thôi cũng ra trang mới | Rules | mặc định vẫn Tab rồi Enter |
+| Quick restart: Off, Esc, Tab, Enter | Rules, dòng đầu | một phím là ra trang mới, cả ở màn kết quả. Off: Tab rồi Enter. Chọn Esc thì Tab mở Settings. Trang Zen: Enter vẫn là kết thúc trang |
 | Gõ lại đúng trang vừa rồi | màn kết quả, "Same page again" | trả mực như lần lặp |
 | Ẩn hiện từng con số, gợi ý phím, báo Caps Lock | Screen | |
 | Đơn vị từ hoặc ký tự mỗi phút, hai số lẻ | Screen | cả kết quả, lịch sử, biểu đồ |
@@ -119,3 +119,28 @@ Cùng lượt: mục bật/tắt thành hai nút Off và On; mục ba lựa ch�
 | Kiểu, cỡ, màu, vị trí của ô dịch | nghĩa có hàng riêng, không che chữ |
 | Số bài mỗi phiên | "One more page" đã làm việc này |
 | Chọn giọng đọc | kit tự chọn giọng |
+
+## Đối chiếu từng lựa chọn với Monkeytype (02/01/2027, tối)
+Chủ dự án hỏi Quick restart đâu, rồi hỏi "sao lại làm dở? vậy là có những gì chưa hoàn thiện nữa vậy?". Mục đó từng có với tên "New page" và hai lựa chọn. Lần này so từng setting và **từng lựa chọn** với `packages/schemas/src/configs.ts`. Quick restart đã đủ bốn.
+
+### Có rồi nhưng thiếu lựa chọn
+| Setting | Mình có | Còn thiếu |
+|---|---|---|
+| Keyboard | bật, tắt, sáng phím sắp gõ | sáng phím vừa gõ, đứng yên, kiểu xếp phím, chữ hoa hay thường, cỡ. Bật bàn phím thì kiếm khách bị ẩn |
+| Live speed, accuracy | hiện, ẩn | chữ nhỏ hay lớn; tốc độ của từng từ |
+| Stands out | không, từ này, từ kế | từng chữ; hai hoặc ba từ kế |
+| Written words | giữ, mờ, biến | thành dấu chấm |
+| Wrong letters | đánh dấu, bên dưới, thay vào | cả hai |
+| Speed in | từ, ký tự mỗi phút | mỗi giây, mỗi giờ |
+| Left to go | số, thanh, cả hai | chỉ nháy mỗi 15 giây; màu, độ đậm |
+| Pace caret | năm kiểu tốc độ | dáng riêng; tự bật khi gõ lại cùng trang |
+| Change of theme | mọi, tối, sáng | chỉ trong các theme yêu thích; chọn theme sáng và tối đi theo máy |
+| Mistake sound | bật, tắt | chọn tiếng |
+| Passage | ba mức | chọn đúng bài, tìm, đánh dấu yêu thích |
+| Line width | ba cỡ | số tự đặt |
+
+### Chưa có, hợp với game
+Quick end (từ cuối sai vẫn xong), tốc độ tối thiểu từng từ, xóa từ khi sai, báo sắp hết giờ, ẩn lời nhắc khi rời trang, danh sách từ đã gõ kèm màu nhanh chậm ở kết quả, trung bình 10 trang gần nhất lúc gõ, tắt cuộn mượt, hiện mọi hàng, biểu đồ bắt đầu từ 0, dòng chạy ngang (Tape), bắt buộc Shift đối bên.
+
+### Chưa có, vẫn đề nghị bỏ
+Funbox, British English, lazy mode, đổi layout phím, ảnh nền tự chọn, nhiều màu, không lưu kết quả, command line, quảng cáo, mở lại từ đúng (Freedom: từ đó đã trả thưởng).

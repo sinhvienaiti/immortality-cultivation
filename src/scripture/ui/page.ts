@@ -55,6 +55,7 @@ const SPECIALS: Record<SpecialKind, { readonly name: string; readonly about: str
 const BURST_MS = 20;
 /** Keys typed past the bell must not press anything on the results. */
 const RESULT_GUARD_MS = 700;
+const QUICK_NAMES = { Escape: "Esc", Tab: "Tab", Enter: "Enter" } as const;
 /** The chase in one line over the numbers. */
 const chaseLine = (outcome: Outcome, metres: number): string => ({
   won: "You caught the bandit and won the lady back.",
@@ -432,8 +433,16 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (plan === null) return;
     const kind = plan.special?.kind;
     keys.replaceChildren(...(plan.mode === "zen" ? [key("Enter", el("span", "", "finish"))] : []), ...(kind === "listen" ? [key("←", el("span", "", "hear again"))] : []), ...(kind !== undefined ? [key("→", el("span", "", "show a letter"))] : []),
-      save.options.restart === "tab" ? key("Tab", el("span", "", "new page")) : key("Tab", "Enter", el("span", "", "new page")), key("Esc", el("span", "", "settings")));
+      quickKey() === null ? key("Tab", "Enter", el("span", "", "new page")) : key(QUICK_NAMES[quickKey()!], el("span", "", "new page")), key(settingsKey() === "Tab" ? "Tab" : "Esc", el("span", "", "settings")));
   }
+
+  /** The key that starts a new page by itself. On a Zen page Enter is the end of it. */
+  function quickKey(): "Escape" | "Tab" | "Enter" | null {
+    const { quick } = save.options;
+    if (quick === "enter") return view !== "end" && plan?.mode === "zen" ? null : "Enter";
+    return quick === "esc" ? "Escape" : quick === "tab" ? "Tab" : null;
+  }
+  const settingsKey = () => (save.options.quick === "esc" ? "Tab" : "Escape");
 
   /** What Backspace may do: where the page waits for a correction, it has to work. */
   function eraseOf(stop: StopOn): Erase {
@@ -696,7 +705,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   const goal = el("p", "sa-goal");
   const paintGoal = () => setText(goal, goalText(nextGoal(save.lifetime, 0, 1, false)));
-  const pageLine = (page: number) => el("p", "sa-opened", PAGES[page]!.name + " opened: " + PAGES[page]!.look.name + " is yours. Press Esc to wear it.");
+  const pageLine = (page: number) => el("p", "sa-opened", PAGES[page]!.name + " opened: " + PAGES[page]!.look.name + " is yours. Press " + (settingsKey() === "Tab" ? "Tab" : "Esc") + " to wear it.");
 
   /** Takes the chest's thing once; a chest left open by a closed page is settled at the next start. */
   function claim(index: number): void {
@@ -815,13 +824,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       return;
     }
     const onButton = document.activeElement instanceof HTMLButtonElement;
-    if (event.key === "Escape") { event.preventDefault(); return openSettings(); }
-    if (event.key === "Tab") {
-      if (!onLine() && document.activeElement !== document.body) return;
-      event.preventDefault();
-      if (save.options.restart === "tab" && !event.shiftKey) { if (!event.repeat) again.click(); } else again.focus();
-      return;
-    }
+    // Away from the line Tab walks through the buttons, as on any page.
+    if (event.key === "Tab" && !onLine() && document.activeElement !== document.body) return;
+    const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (plain && event.key === quickKey() && !(onButton && event.key === "Enter")) { event.preventDefault(); if (!event.repeat) again.click(); return; }
+    if (event.key === settingsKey() && (plain || event.key === "Escape")) { event.preventDefault(); return openSettings(); }
+    if (event.key === "Tab") { event.preventDefault(); return again.focus(); }
     if (onButton && (event.key === "Enter" || event.key === " ")) return;
     if (event.key === "Enter" && plan?.mode === "zen") { event.preventDefault(); return feed({ k: "end", t: event.timeStamp }); }
     if (event.key === "ArrowRight" && plan !== null && plan.special !== null) { event.preventDefault(); return feed({ k: "hint", t: event.timeStamp }); }
@@ -859,9 +867,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   }
 
   function onResultKey(event: KeyboardEvent): void {
-    if (event.timeStamp - endedAt < RESULT_GUARD_MS) { if (event.key !== "Tab") event.preventDefault(); return; }
+    if (event.timeStamp - endedAt < RESULT_GUARD_MS) { if (event.key !== "Tab" || quickKey() === "Tab" || settingsKey() === "Tab") event.preventDefault(); return; }
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key === "Escape") { event.preventDefault(); openSettings(); }
+    if (!event.shiftKey && event.key === quickKey() && event.key !== "Enter") { event.preventDefault(); nextRun(); }
+    else if (!event.shiftKey && event.key === settingsKey()) { event.preventDefault(); openSettings(); }
     else if (chest !== null && save.pending !== null && /^[1-3]$/.test(event.key)) { event.preventDefault(); claim(Number(event.key) - 1); }
     else if (chest !== null && save.pending !== null && (event.key === "ArrowRight" || event.key === "ArrowLeft")) { event.preventDefault(); chest.select(chest.selected + (event.key === "ArrowRight" ? 1 : -1)); }
     else if (event.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement || document.activeElement?.tagName === "SUMMARY")) { event.preventDefault(); nextRun(); }

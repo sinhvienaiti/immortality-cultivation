@@ -42,11 +42,36 @@ export default async function (page) {
   check("lowest accuracy ends the page and says so", (await hand.view()) === "end" && /below 100% accuracy/.test(await page.eval("document.querySelector('.sa-end').textContent")), await hand.view());
 
   // One key for a new page; the same page again.
-  await open({ restart: "tab" });
-  const before = await hand.text();
+  const onStage = () => page.eval("document.activeElement.classList.contains('sa-stage') && !document.querySelector('dialog').open");
+  for (const [quick, key] of [["tab", "Tab"], ["esc", "Escape"], ["enter", "Enter"]]) {
+    await open({ quick, specials: false });
+    const before = await hand.text();
+    await hand.type(before.slice(0, 7), 200);
+    await hand.press(key);
+    await page.sleep(300);
+    const after = await hand.text();
+    check("Quick restart, " + quick + ": a new page under the fingers", before !== after && await onStage());
+    check("Quick restart, " + quick + ": shown at the foot", await page.eval("/^" + (quick === "esc" ? "Esc" : key) + "\\s*new page/.test(document.querySelector('.sa-keys').innerText.trim())"), await page.eval("document.querySelector('.sa-keys').innerText"));
+    if (quick === "enter") continue;
+    await hand.type(await page.eval(LINE), 300);
+    for (let i = 0; i < 40 && (await hand.view()) !== "end"; i += 1) await page.sleep(50);
+    await page.sleep(900);
+    await hand.press(key);
+    await page.sleep(300);
+    check("Quick restart, " + quick + ": also after the result", (await hand.view()) !== "end" && after !== (await hand.text()) && await onStage(), await hand.view());
+  }
+  await open({ mode: "zen", quick: "enter" });
+  await hand.type("calm water here", 300);
+  await hand.press("Enter");
+  await page.sleep(600);
+  check("Quick restart on Enter: a Zen page still ends with it", (await hand.view()) === "end", await hand.view());
+  await open({ quick: "esc" });
   await hand.press("Tab");
   await page.sleep(300);
-  check("Tab alone: a new page under the fingers", before !== (await hand.text()) && await page.eval("document.activeElement.classList.contains('sa-stage')"));
+  check("Quick restart on Esc: Tab opens the settings", await page.eval("document.querySelector('dialog').open"));
+  await hand.press("Escape");
+  await page.sleep(300);
+  check("and Esc closes them without a new page", await onStage());
   await open({});
   const same = await page.eval(LINE);
   await hand.type(same, 300);

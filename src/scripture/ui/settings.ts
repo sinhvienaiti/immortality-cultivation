@@ -405,10 +405,10 @@ export class SettingsPanel {
         options.mode === "review" ? hint("Words you slipped on, and words due in your learning record. A full page of them pays 25% more ink.") : null,
       ],
       Rules: [
+        choice("Quick restart", [["off", "Off"], ["esc", "Esc"], ["tab", "Tab"], ["enter", "Enter"]] as const, options.quick, (quick) => set({ quick })),
         ...rules,
         onOff("Blind", options.blind, (blind) => set({ blind })),
         onOff("Special pages", options.specials, (specials) => set({ specials })),
-        choice("New page", [["enter", "Tab, then Enter"], ["tab", "Tab alone"]] as const, options.restart, (restart) => set({ restart })),
       ],
       Chase: [
         onOff("Swordsman", options.swordsman, (swordsman) => set({ swordsman }, true)),

@@ -157,7 +157,7 @@ it("leaves the active place alone until a fresh page", async () => {
 });
 
 it("keeps Tab and Escape inside an active composition even without a key flag", async () => {
-  await mount({ textLanguage: "vi", restart: "tab" });
+  await mount({ textLanguage: "vi", quick: "tab" });
   const input = fields.get("sa-ime")!;
   const first = engine;
   input.dispatchEvent(new Event("compositionstart"));
@@ -168,6 +168,25 @@ it("keeps Tab and Escape inside an active composition even without a key flag", 
   expect(engine === first).toBe(true);
   press("Tab");
   expect(engine === first).toBe(false);
+});
+
+it.each([["esc", "Escape"], ["tab", "Tab"], ["enter", "Enter"]] as const)("Quick restart %s: that key alone starts a new page, in the middle of a word too", async (quick, key) => {
+  await mount({ quick });
+  const first = engine;
+  press("a");
+  for (const other of ["Escape", "Tab", "Enter"]) if (other !== key && other === "Enter") press(other);
+  expect(engine === first).toBe(true);
+  expect(press(key)).toBe(true);
+  expect(engine === first).toBe(false);
+});
+
+it("without Quick restart no single key throws a page away", async () => {
+  await mount({});
+  const first = engine;
+  press("a");
+  press("Enter");
+  press("Tab");
+  expect(engine === first).toBe(true);
 });
 
 it("replaying an Everyday part does not skip the next one", async () => {
@@ -211,7 +230,7 @@ it("can fill a Review page when every word on a small shelf is due", async () =>
 });
 
 it("Tab cannot bypass the catch scene, even with single-key restart", async () => {
-  await mount({ swordsman: true, role: "bandit", restart: "tab" });
+  await mount({ swordsman: true, role: "bandit", quick: "tab" });
   const first = engine;
   for (let i = 0; i < 10; i++) press("x");
   expect(first.ended).toBe(true);

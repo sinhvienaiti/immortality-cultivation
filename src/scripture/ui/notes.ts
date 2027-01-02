@@ -20,7 +20,7 @@ export const NOTES: Readonly<Record<string, string>> = {
   "Lowest accuracy": "Give up a page with too many mistakes.",
   Blind: "Mistakes show only at the end.",
   "Special pages": "After every three pages, one of another kind.",
-  "New page": "The keys that start over.",
+  "Quick restart": "One key for a new page. Off: Tab, then Enter. Esc: Tab opens settings.",
   Swordsman: "The runner and his world around the words.",
   "You run as": "Chase the bandit, or be the one who flees.",
   "The swordsman runs at": "How fast he comes after you.",

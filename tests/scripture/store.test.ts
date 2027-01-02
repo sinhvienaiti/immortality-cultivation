@@ -22,6 +22,13 @@ describe("scripture store", () => {
     writeSave(save, store);
     expect(loadSave(store).options.swordsman).toBe(false);
   });
+  it("keeps the restart key of older saves", () => {
+    const store = memory();
+    for (const [old, now] of [["tab", "tab"], ["enter", "off"]]) {
+      store.data.set(KEY, JSON.stringify({ v: 1, options: { restart: old } }));
+      expect(loadSave(store).options.quick).toBe(now);
+    }
+  });
   it("writes, reads back, and survives a broken main slot", () => {
     const store = memory();
     const save = freshSave();

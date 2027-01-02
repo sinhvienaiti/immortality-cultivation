@@ -49,7 +49,7 @@ Trong 300 bài, khoảng 46 % lượt từ không có đúng dạng trong `share
 - Hiệu ứng chữ mặc định là Minimal: các kiểu khác che chữ khi gõ nhanh (chủ dự án chê rối ngày 01/01/2027).
 - Màu chữ ba mức: đã gõ, từ đang gõ (rõ nhất), từ sau. Nên ghi vào `docs/games/OWNER_TASTE.md`: khen Monkeytype thoáng, chê vòng hiệu ứng chồng lên chữ.
 - **Gõ tiếng Việt thật** chưa thử: xem `TIENG_VIET.md`. Máy này không có giọng đọc tiếng Việt.
-- **Khựng lúc đầu:** lần gõ đầu của một Chrome vừa mở có vài khung dài 50–300 ms, kể cả khi tắt hiệu ứng, chuyển động hay nền. Trang mở lại trong cùng Chrome thì không thấy nữa. Chưa rõ nguyên nhân; cần đo trên máy chính.
+- **Khựng lúc đầu:** lần gõ đầu của một Chrome vừa mở có vài khung dài 50–300 ms, kể cả khi tắt hiệu ứng, chuyển động hay nền. Trang mở lại trong cùng Chrome thì không thấy nữa. Nguyên nhân (đo 02/01/2027): Chrome tự dựng shader để vẽ chữ của trang, không phải mã của game.
 - Nhân vật ra đòn theo phím: `NHAN_VAT_COMBO.md`.
 
 ## 11. Đưa kiếm khách lên kho media
