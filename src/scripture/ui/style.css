@@ -246,7 +246,7 @@
 /* Blind: nothing on the page tells a mistake before its end. */
 .sa[data-blind="on"] :is(.sa-no, .sa-part) { color: var(--typed); text-decoration: none; }
 .sa[data-blind="on"] .sa-miss { text-decoration: none; }
-.sa[data-blind="on"] :is(.sa-extra, .sa-aura, .sa-flow, .sa-ink, .sa-live-accuracy, .sa-hud .sa-goal), .sa[data-page="zen"] .sa-flow { visibility: hidden; }
+.sa[data-blind="on"] :is(.sa-extra, .sa-aura, .sa-score, .sa-flow, .sa-ink, .sa-live-accuracy, .sa-hud .sa-goal), .sa[data-page="zen"] :is(.sa-flow, .sa-score) { visibility: hidden; }
 .sa-keyboard { justify-self: center; display: grid; gap: 5px; margin: 8px 0; font-size: clamp(13px, .9vw, 20px); color: var(--ink-2); }
 .sa-keyboard div { display: flex; justify-content: center; gap: 5px; }
 .sa-keyboard span { display: grid; place-items: center; width: 2.3em; height: 2em; border: 1px solid var(--rule); border-radius: 7px; background: var(--lift); white-space: pre; transition: background-color 90ms, color 90ms; }
@@ -508,6 +508,15 @@
 .sa-cell:has(> .sa-loss) { position: relative; }
 .sa-loss { position: absolute; left: 0; bottom: 100%; font: 700 1.3em var(--body); color: var(--wrong); opacity: 0; pointer-events: none; }
 .sa-loss.sa-gain { color: var(--lucky); }
+.sa-hud .sa-score strong { font-size: 1.35em; font-weight: 600; }
+.sa[data-record="on"] .sa-score :is(strong, .sa-label) { color: var(--lucky); }
+.sa-graded { display: flex; align-items: baseline; gap: .5em; }
+.sa-grade { font: 700 2.6em/1 var(--head); color: var(--ink-2); }
+.sa-grade-a { color: var(--accent); }
+.sa-grade-s, .sa-grade-ss { color: var(--lucky); }
+.sa-side { min-width: 0; }
+.sa-parts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 1.3em 0 0; color: var(--ink-2); }
+.sa-parts strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sa-gourd { visibility: hidden; }
 .sa-gourd kbd { font: 600 .92em/1.5 var(--body); padding: .05em .6em; border: 1px solid var(--golden); border-radius: 6px; color: var(--golden); }
 .sa-gourd .sa-label { color: var(--golden); }

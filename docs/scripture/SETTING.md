@@ -144,3 +144,12 @@ Quick end (từ cuối sai vẫn xong), tốc độ tối thiểu từng từ, x
 
 ### Chưa có, vẫn đề nghị bỏ
 Funbox, British English, lazy mode, đổi layout phím, ảnh nền tự chọn, nhiều màu, không lưu kết quả, command line, quảng cáo, mở lại từ đúng (Freedom: từ đó đã trả thưởng).
+
+## Điểm số (02/01/2027, chủ dự án: "nên tạo thêm phần này để tăng sự ganh đua, tranh đấu")
+- Khác Linh Mặc: Linh Mặc đo theo mức quen của từng người, **điểm giống nhau cho mọi người** nên so được với nhau. Số ở `SCORE` trong `rules.ts`.
+- Từ đúng: 10 điểm mỗi chữ cái × chuỗi × (1 + tốc độ 10 giây gần nhất / 100). Từ từng gõ sai chỉ được nửa. Mỗi phím sai trừ 20, không xuống dưới 0.
+- Hạ quái 100, qua bẫy thấy được 60, nhặt quà 150. Không sai phím nào: thêm 10 %. Bắt được kẻ cướp: thưởng cả phần trang chưa gõ, nên bắt sớm không thiệt.
+- Hạng C, B, A, S, SS theo điểm mỗi phút, không tính thưởng cuối trang.
+- Kỷ lục giữ riêng cho từng cỡ trang, từng bài, và từng vai (đuổi, chạy trốn, không rượt đuổi). Đang gõ mà vượt thì số đổi vàng, ghi "new best".
+- Tắt ở Settings → Screen → While typing → Score. Zen và Blind không hiện điểm.
+- `ScriptureResult.score` đã gửi cho game, để sau làm bảng xếp hạng hoặc đấu nhiều người.

@@ -16,3 +16,4 @@ export const unitName = (): string => name;
 export const inUnit = (wpm: number): number => wpm * factor;
 export const speedText = (wpm: number): string => (wpm * factor).toFixed(digits);
 export const percentText = (percent: number): string => (digits === 0 ? String(Math.round(percent)) : percent.toFixed(digits)) + "%";
+export const pointsText = (points: number): string => points.toLocaleString("en-US");

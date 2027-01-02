@@ -441,6 +441,7 @@ export class SettingsPanel {
           ["Left to go", options.showLeft, (showLeft) => set({ showLeft }, true)],
           ["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })],
           ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })],
+          ["Score", options.showScore, (showScore) => set({ showScore })],
           ["Flow", options.showFlow, (showFlow) => set({ showFlow })],
           ["Ink", options.showInk, (showInk) => set({ showInk })],
           ["Next goal", options.showGoal, (showGoal) => set({ showGoal })],

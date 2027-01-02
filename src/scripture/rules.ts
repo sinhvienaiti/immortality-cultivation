@@ -74,6 +74,12 @@ export const CHASE = { perSecond: 0.5, startM: [14, 60], nearM: 5, farM: 120, fi
  * Getting away from a swordsman no slower than `fair` of the usual speed pays `freeX`.
  */
 export const FLEE = { startM: 15, farM: 80, key: 0.6, sway: 0.15, swayMs: 9_000, graceMs: 1_500, tripM: 1.5, dangerM: 6, fair: 0.9, freeX: 1.2, wpm: [10, 200] } as const;
+/**
+ * The score: the same for everyone, unlike ink, which is measured by the player's own speed. A right word pays `letter` a
+ * letter × flow × (1 + WPM of the last 10 s / 100), `slipped` of it after a wrong key; a wrong key costs `slip`.
+ * Felled foes, seen traps and presents pay flat; a page without a slip adds `clean` of it all. Grades: points a minute.
+ */
+export const SCORE = { letter: 10, slipped: 0.5, slip: 20, foe: 100, trap: 60, gift: 150, clean: 0.1, minWords: 10, floorMs: 2_000, keep: 400, grades: [["C", 0], ["B", 3_000], ["A", 6_000], ["S", 10_000], ["SS", 15_000]] } as const;
 export const SURGE = { minMs: 25_000, maxMs: 40_000, lengthMs: 8_000, chain: 15, x: 2 } as const;
 
 /**

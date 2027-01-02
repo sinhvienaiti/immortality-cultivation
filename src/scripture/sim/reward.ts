@@ -1,6 +1,6 @@
 /** Reward tables as functions (section 5.2–5.5). Pure. */
 import type { RngStream } from "../../kit/platform/rng";
-import { CHEST, FLOW, MAX_REWARD_WPM, MORE, PACE, PAGE_GOAL_WORDS, PAGE_WORDS, REPEAT, SETTLE } from "../rules";
+import { CHEST, FLOW, MAX_REWARD_WPM, MORE, PACE, PAGE_GOAL_WORDS, PAGE_WORDS, REPEAT, SCORE, SETTLE } from "../rules";
 
 export type ChestTier = 0 | 1 | 2 | 3 | 4;
 
@@ -29,6 +29,18 @@ export const moreX = (runsInARow: number): number => 1 + Math.min(MORE.max, MORE
 
 export function wordInk(letters: number, chain: number, pace: number, boost: number): number {
   return Math.round(letters * flowX(chain) * pace * boost);
+}
+
+/** `wpm`: speed of the last ten seconds. */
+export const wordPoints = (letters: number, chain: number, wpm: number, clean: boolean): number =>
+  Math.round(letters * SCORE.letter * flowX(chain) * (1 + Math.min(MAX_REWARD_WPM, wpm) / 100) * (clean ? 1 : SCORE.slipped));
+
+export type Grade = (typeof SCORE.grades)[number][0];
+/** `score` without the bonus at the end. Null for a page too short to say anything. */
+export function gradeOf(score: number, words: number, ms: number): Grade | null {
+  if (words < SCORE.minWords || ms <= 0) return null;
+  const rate = (score * 60_000) / ms;
+  return SCORE.grades.filter(([, from]) => rate >= from).at(-1)?.[0] ?? null;
 }
 
 export function settleInk(ink: number, run: { accuracy: number; wpm: number; more: number; repeat: number; bonus: number }): number {

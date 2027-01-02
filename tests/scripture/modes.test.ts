@@ -62,7 +62,7 @@ describe("scripture: difficulty", () => {
   });
   it("a page that ended early is no record and no history", () => {
     const save = freshSave();
-    const result = { v: 1 as const, id: "a", endedAt: 1, mode: "words" as const, size: 50, textId: null, wpm: 200, raw: 200, accuracy: 99, consistency: 90, words: 12, cleanWords: 12, bestChain: 12, ink: 50, chest: 0 as const, missed: [] };
+    const result = { v: 1 as const, id: "a", endedAt: 1, mode: "words" as const, size: 50, textId: null, wpm: 200, raw: 200, accuracy: 99, consistency: 90, words: 12, cleanWords: 12, bestChain: 12, score: 1000, ink: 50, chest: 0 as const, missed: [] };
     expect(recordRun(save, result, 1, "words:50", false).newBest).toBe(false);
     expect([save.runs.length, save.best, save.ink]).toEqual([0, {}, 50]);
   });

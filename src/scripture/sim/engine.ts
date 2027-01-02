@@ -6,8 +6,8 @@
  */
 import { RngStream } from "../../kit/platform/rng";
 import type { ScriptureMode, ScriptureResult } from "../contract";
-import { CHASE, FLEE, FLOOR, FOE, GIFT, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
-import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk } from "./reward";
+import { CHASE, FLEE, FLOOR, FOE, GIFT, GOLDEN, GOURD, IDLE_MS, MAX_EXTRA, PACE_MIN_MS, PACE_WINDOW_MS, SCORE, SETTLE, SURGE, TRAP, ZEN_MIN_LETTERS } from "../rules";
+import { chestTier, dropChain, flowTier, paceX, settleInk, wordInk, wordPoints } from "./reward";
 import { accuracyOf, consistencyOf, rawOf, wpmOf } from "./score";
 import { bare } from "./texts";
 import { baseAt, fits, sameWord } from "./vietnamese";
@@ -109,8 +109,14 @@ export type RunSummary = Omit<ScriptureResult, "v" | "id" | "endedAt"> & {
   readonly outcome: Outcome | null;
   /** What the chase made of the ink. */
   readonly outcomeX: number;
+  /** Where the points came from; they add up to `score`. */
+  readonly points: Points;
   readonly seconds: readonly { readonly raw: number; readonly wpm: number; readonly errors: number }[];
 };
+
+/** `extra`: what flow and speed made of the words. `slips` is negative. */
+export interface Points { words: number; extra: number; road: number; slips: number; finish: number }
+const totalOf = (points: Points): number => points.words + points.extra + points.road + points.slips + points.finish;
 
 export type EngineEvent =
   | { readonly type: "key"; readonly ok: boolean; readonly word: number; readonly pos: number }
@@ -121,6 +127,8 @@ export type EngineEvent =
   | { readonly type: "foe"; readonly phase: "shown" | "bite" | "won"; readonly word: number }
   | { readonly type: "trap"; readonly phase: "shown" | "sprung" | "passed"; readonly word: number; readonly hidden: boolean }
   | { readonly type: "drink"; readonly phase: "start" | "end" }
+  /** Points of the road; those of words are in `score`. */
+  | { readonly type: "points"; readonly points: number }
   | { readonly type: "end"; readonly summary: RunSummary };
 
 export const PLAIN_ACCURACY = SETTLE.find((step) => step.x === 1)!.from;
@@ -147,6 +155,8 @@ export class Engine {
   ink = 0;
   correctWords = 0;
   cleanWords = 0;
+  readonly points: Points = { words: 0, extra: 0, road: 0, slips: 0, finish: 0 };
+  get score(): number { return totalOf(this.points); }
   golden: number | null = null;
   /** What the golden word holds; null on pages without a chase. */
   gift: Gift | null = null;
@@ -471,6 +481,8 @@ export class Engine {
       else word.errors += 1;
       word.wrong[pos] ??= "";
       this.miss(word);
+      // A page never owes points.
+      if (!this.zen) this.points.slips -= Math.min(SCORE.slip, this.score);
     }
     this.out.push({ type: "key", ok, word: this.index, pos });
     if (!ok) { this.bite(); this.spring(); this.trip(); }
@@ -612,6 +624,10 @@ export class Engine {
       }
       for (const at of word.times) this.good(at);
       if (space) this.good(this.activeMs);
+      const points = wordPoints(word.target.length, this.chain, this.recentWpm(), clean);
+      const plain = Math.min(points, Math.round(word.target.length * SCORE.letter * (clean ? 1 : SCORE.slipped)));
+      this.points.words += plain;
+      this.points.extra += points - plain;
       ink = wordInk(word.target.length, this.chain, this.pace(), (golden && clean ? (this.gift === null ? GOLDEN.x : GIFT.ink[this.gift]) : 1) * (surge ? SURGE.x : 1));
       this.ink += ink;
     } else {
@@ -622,7 +638,7 @@ export class Engine {
     this.chainMoved(from);
     if (golden) {
       const { gift } = this;
-      if (clean && gift !== null) this.take(gift);
+      if (clean && gift !== null) { this.take(gift); this.earn(SCORE.gift); }
       this.golden = this.gift = null;
       this.nextGolden = this.activeMs + this.goldenRng.int(GOLDEN.minMs, GOLDEN.maxMs);
       this.out.push({ type: "golden", phase: clean ? "won" : "lost", word: i, gift });
@@ -633,9 +649,10 @@ export class Engine {
       this.nextFoe = this.index + this.foeRng.int(FOE.every[0], FOE.every[1]);
       this.pour(GOURD.foe);
       this.out.push({ type: "foe", phase: "won", word: i });
+      this.earn(SCORE.foe);
     }
     for (const trap of this.traps) if (trap.word <= i) {
-      if (correct && !trap.hidden) this.pour(TRAP.pour);
+      if (correct && !trap.hidden) { this.pour(TRAP.pour); this.earn(SCORE.trap); }
       this.closeTrap(trap, "passed");
     }
     this.openFoe();
@@ -674,6 +691,17 @@ export class Engine {
   private good(at: number): void {
     this.goodChars += 1;
     this.goodTimes.push(at);
+  }
+
+  private earn(points: number): void {
+    this.points.road += points;
+    this.out.push({ type: "points", points });
+  }
+
+  /** The speed the score sees: short starts are not taken for bursts. */
+  private recentWpm(): number {
+    const from = this.activeMs - PACE_WINDOW_MS;
+    return wpmOf(this.goodTimes.filter((at) => at > from).length, Math.min(PACE_WINDOW_MS, Math.max(SCORE.floorMs, this.activeMs)));
   }
 
   /** Speed over the last 10 s, in the same measure as the usual WPM: correct words only. */
@@ -756,6 +784,10 @@ export class Engine {
     // Zen has nothing to be right about: its ink is settled as it stands.
     const outcome = this.reason !== null ? null : config.flee !== undefined ? (this.caught ? "caught" : "free") : config.chase === true ? (this.reached ? "won" : "away") : null;
     const outcomeX = this.outcomeX(outcome);
+    if (this.reason === null && !zen) {
+      const earned = this.score;
+      this.points.finish = Math.round(earned * (outcomeX - 1) + (this.allKeys === this.rightKeys && this.correctWords >= SCORE.minWords ? earned * SCORE.clean : 0));
+    }
     const ink = settleInk(this.ink, { accuracy: zen ? PLAIN_ACCURACY : strict, wpm, more: config.more, repeat: config.repeat, bonus: config.bonus * outcomeX });
     const seconds: RunSummary["seconds"][number][] = [];
     let sum = 0;
@@ -768,7 +800,7 @@ export class Engine {
       mode: config.mode, size: zen ? this.correctWords : config.size, textId: config.textId,
       wpm, raw: rawOf(this.allKeys, ms), accuracy, consistency: consistencyOf(this.keysAt, ms),
       words: this.correctWords, cleanWords: this.cleanWords, bestChain: this.bestChain,
-      ink, chest: zen ? 0 : chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
+      ink, score: this.score, points: { ...this.points }, chest: zen ? 0 : chestTier(ink, { words: this.correctWords, wpm, usual: config.usual, ms }),
       missed: [...this.missed], ms, inkRaw: this.ink, strict, failed: this.reason !== null, reason: this.reason, outcome, outcomeX, seconds,
     };
   }

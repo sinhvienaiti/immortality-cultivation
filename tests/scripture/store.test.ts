@@ -9,7 +9,7 @@ const memory = (): Store & { data: Map<string, string> } => {
 const NOW = new Date(2027, 0, 1, 12).getTime();
 const run = (over: Partial<ScriptureResult> = {}): ScriptureResult => ({
   v: 1, id: "r" + Math.round((over.endedAt ?? NOW) + (over.wpm ?? 0)), endedAt: NOW, mode: "time", size: 60, textId: null, wpm: 50, raw: 52, accuracy: 97, consistency: 80,
-  words: 50, cleanWords: 45, bestChain: 20, ink: 300, chest: 2, missed: [], ...over,
+  words: 50, cleanWords: 45, bestChain: 20, ink: 300, score: 5000, chest: 2, missed: [], ...over,
 });
 
 describe("scripture store", () => {

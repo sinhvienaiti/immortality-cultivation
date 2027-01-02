@@ -3,7 +3,7 @@ import { gameStorage } from "../app/storage";
 import type { ScriptureResult } from "./contract";
 import { BASE_LOOKS, lookOf, PAGES, type LookKind } from "./data/treasures";
 import { SHELVES } from "./data/load";
-import { CUSTOM, FLEE, FLOOR, HISTORY_RUNS, LINE_CHARS, MORE, OWN_SIZE, PACE_WPM, USUAL_RUNS } from "./rules";
+import { CUSTOM, FLEE, FLOOR, HISTORY_RUNS, LINE_CHARS, MORE, OWN_SIZE, PACE_WPM, SCORE, USUAL_RUNS } from "./rules";
 import { moreX, pagesOpen, repeatX, type ChestOption } from "./sim/reward";
 import { noteOutcomes, reviewable, type ReviewDeck } from "./sim/review";
 import type { Difficulty, Erase, Fix, Mistakes, StopOn } from "./sim/engine";
@@ -157,6 +157,7 @@ export interface Options {
   decimals: boolean;
   showLeft: boolean;
   showFlow: boolean;
+  showScore: boolean;
   showInk: boolean;
   showGoal: boolean;
   caps: boolean;
@@ -182,13 +183,15 @@ export function practiceOf(options: Options, mode = options.mode): SpecialKind |
   const { practice } = options;
   return practice === "copy" || !practicesOf(mode).includes(practice) ? null : practice;
 }
-export interface RunRow { id: string; at: number; kind: string; wpm: number; accuracy: number; ink: number }
+export interface RunRow { id: string; at: number; kind: string; wpm: number; accuracy: number; ink: number; /** Older pages have none. */ score?: number }
 export interface Save {
   v: 1;
   options: Options;
   runs: RunRow[];
   /** Best WPM per kind, kept after its run left the history. */
   best: Record<string, number>;
+  /** Best score per scoreKind, oldest record first. */
+  bestScore: Record<string, number>;
   /** Words that count towards Scripture Pages. */
   lifetime: number;
   ink: number;
@@ -216,9 +219,9 @@ export function freshSave(): Save {
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, talk: "some", role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
-      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
+      letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showScore: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
-    runs: [], best: {}, lifetime: 0, ink: 0,
+    runs: [], best: {}, bestScore: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
     worn: { ink: "ink-jade", caret: "caret-needle", aura: "aura-moon", title: "title-novice" },
     more: { count: 0, last: 0 }, repeats: { day: "", played: {} }, bags: {}, text: "", review: {}, lessons: {}, pending: null,
@@ -330,6 +333,7 @@ export function upgrade(value: unknown): Save | null {
       decimals: flag(options.decimals, false),
       showLeft: flag(options.showLeft, true),
       showFlow: flag(options.showFlow, true),
+      showScore: flag(options.showScore, true),
       showInk: !old && flag(options.showInk, false),
       showGoal: !old && flag(options.showGoal, false),
       caps: flag(options.caps, true),
@@ -345,6 +349,7 @@ export function upgrade(value: unknown): Save | null {
     runs: (Array.isArray(value.runs) ? value.runs : []).filter((row): row is RunRow =>
       isObject(row) && typeof row.id === "string" && typeof row.kind === "string" && [row.at, row.wpm, row.accuracy, row.ink].every((n) => typeof n === "number" && Number.isFinite(n))).slice(-HISTORY_RUNS),
     best: counts(value.best),
+    bestScore: counts(value.bestScore),
     lifetime,
     ink: count(value.ink),
     owned: [...owned],
@@ -417,7 +422,29 @@ export function playedOnce(save: Save, textId: string, now: number): void {
   save.repeats.played[textId] ??= 1;
 }
 
-export interface RunNews { readonly newBest: boolean; readonly best: number; readonly usual: number | null; readonly pages: readonly number[] }
+/**
+ * Scores compare only between pages with the same chances: the same size or the same text, and the same road
+ * (foes and presents, a flight, or none).
+ */
+export const scoreKind = (kind: string, textId: string | null, road: "chase" | "flee" | "calm"): string =>
+  kind + (textId === null || kind.includes(":") ? "" : "#" + textId) + (road === "chase" ? "" : "~" + road);
+
+/** `before`: the score to beat, null on the first page of its sort. */
+export interface ScoreNews { readonly record: boolean; readonly before: number | null }
+export function recordScore(save: Save, kind: string, score: number, counted: boolean): ScoreNews {
+  const before = save.bestScore[kind] ?? null;
+  const record = counted && score > (before ?? 0);
+  if (record) {
+    delete save.bestScore[kind];
+    save.bestScore[kind] = score;
+    // Only records of single texts grow without end.
+    const kinds = Object.keys(save.bestScore).filter((name) => name.includes("#"));
+    for (const old of kinds.slice(0, Math.max(0, kinds.length - SCORE.keep))) delete save.bestScore[old];
+  }
+  return { record: record && before !== null, before };
+}
+
+export interface RunNews { /** Whether the page entered the history. */ readonly counted: boolean; readonly newBest: boolean; readonly best: number; readonly usual: number | null; readonly pages: readonly number[] }
 
 /** Writes a finished run into the save. `rate`: the repeat multiplier it was played with. `whole`: false for a page that ended at a mistake. */
 export function recordRun(save: Save, result: ScriptureResult, rate: number, kind = kindOf(result.mode, result.size), whole = true): RunNews {
@@ -428,7 +455,7 @@ export function recordRun(save: Save, result: ScriptureResult, rate: number, kin
   const newBest = counted && result.mode !== "zen" && result.wpm > (before ?? 0);
   if (newBest) save.best[kind] = result.wpm;
   // A few stray keys are no measure of anyone's usual speed.
-  if (counted) save.runs = [...save.runs, { id: result.id, at: result.endedAt, kind, wpm: result.wpm, accuracy: result.accuracy, ink: result.ink }].slice(-HISTORY_RUNS);
+  if (counted) save.runs = [...save.runs, { id: result.id, at: result.endedAt, kind, wpm: result.wpm, accuracy: result.accuracy, ink: result.ink, score: result.score }].slice(-HISTORY_RUNS);
   const row = inARow(save, result.endedAt);
   const pagesBefore = pagesOpen(save.lifetime);
   if (result.ink > 0) {
@@ -441,7 +468,7 @@ export function recordRun(save: Save, result: ScriptureResult, rate: number, kin
     if (save.repeats.day !== day) save.repeats = { day, played: {} };
     save.repeats.played[result.textId] = (save.repeats.played[result.textId] ?? 0) + 1;
   }
-  return { newBest: newBest && before !== undefined, best: save.best[kind] ?? result.wpm, usual, pages: pagesFrom(save, pagesBefore) };
+  return { counted, newBest: newBest && before !== undefined, best: save.best[kind] ?? result.wpm, usual, pages: pagesFrom(save, pagesBefore) };
 }
 
 /** Slipped words come back; clean ones wait longer. */

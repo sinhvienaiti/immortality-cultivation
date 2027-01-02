@@ -5,7 +5,7 @@ import type { Engine, EngineEvent } from "../sim/engine";
 import { flowTier, nextGoal, type Goal } from "../sim/reward";
 import type { Options } from "../store";
 import { el, setText } from "./dom";
-import { percentText, speedText, unitName } from "./units";
+import { percentText, pointsText, speedText, unitName } from "./units";
 
 const STREAKS = 5;
 /** Reading speed for the vessel's size before the player has a usual one. */
@@ -25,6 +25,12 @@ export class Meter {
   private readonly leftLabel = el("span", "sa-label");
   private readonly flowLabel = el("span", "sa-label", "flow");
   private readonly flow = el("strong");
+  private readonly points = el("strong");
+  private readonly pointsLabel = el("span", "sa-label");
+  /** Points the road has just given. */
+  private readonly gain = el("span", "sa-loss");
+  private readonly scoreCell = el("div", "sa-cell sa-score", this.points, this.pointsLabel, this.gain);
+  private best: number | null = null;
   private readonly ink = el("strong");
   private readonly inkBar = el("i");
   private readonly vessel = el("div", "sa-vessel", this.inkBar);
@@ -53,7 +59,7 @@ export class Meter {
   private readonly flowCell = el("div", "sa-cell sa-flow", this.flow, this.flowLabel);
   private readonly inkCell = el("div", "sa-cell sa-ink", this.ink, el("span", "sa-label", "ink"));
   readonly root = el("header", "sa-hud",
-    this.leftCell,
+    this.leftCell, this.scoreCell,
     this.speedCell, this.accuracyCell,
     this.flowCell,
     this.inkCell,
@@ -73,11 +79,12 @@ export class Meter {
   }
 
   /** Which of the numbers are on the page. */
-  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "leftStyle" | "showFlow" | "showInk" | "showGoal">): void {
+  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "leftStyle" | "showScore" | "showFlow" | "showInk" | "showGoal">): void {
     this.speedCell.hidden = !shown.liveSpeed;
     this.accuracyCell.hidden = !shown.liveAccuracy;
     this.leftCell.hidden = !shown.showLeft || shown.leftStyle === "bar";
     this.leftRail.hidden = !shown.showLeft || shown.leftStyle === "number";
+    this.scoreCell.hidden = !shown.showScore;
     this.flowCell.hidden = !shown.showFlow;
     this.inkCell.hidden = this.vessel.hidden = !shown.showInk;
     this.goal.hidden = !shown.showGoal;
@@ -85,8 +92,10 @@ export class Meter {
     this.beat = -1;
   }
 
-  begin(engine: Engine, lifetime: number): void {
+  /** `best`: the score to beat on this page. */
+  begin(engine: Engine, lifetime: number, best: number | null): void {
     this.engine = engine;
+    this.best = best;
     this.beat = -1;
     const flee = engine.config.flee !== undefined;
     this.gourd.hidden = engine.config.chase !== true;
@@ -115,6 +124,11 @@ export class Meter {
     setText(this.flowLabel, surge ? "flow · Surge ×" + SURGE.x : "flow");
     setText(this.flow, "×" + step.x.toFixed(1));
     setText(this.ink, String(engine.ink));
+    const { score } = engine;
+    const ahead = this.best !== null && score > this.best;
+    setText(this.points, pointsText(score));
+    setText(this.pointsLabel, this.best === null ? "points" : ahead ? "new best" : "/ " + pointsText(this.best) + " best");
+    this.mark("record", ahead ? "on" : "off");
     const beat = Math.floor(engine.activeMs / 500);
     if (beat !== this.beat) {
       this.beat = beat;
@@ -138,6 +152,7 @@ export class Meter {
 
   on(event: EngineEvent, at: { x: number; y: number } | null): void {
     if (event.type === "word" && event.ink > 0 && at !== null && !this.vessel.hidden) this.pour(at, event.golden);
+    else if (event.type === "points") this.note(this.gain, this.points, "+" + event.points, true);
     else if (event.type === "foe" && event.phase === "bite") {
       if (this.engine.config.mode === "time") this.note(this.loss, this.left, "−1s");
       this.slipped(CHASE.biteM);
@@ -184,7 +199,7 @@ export class Meter {
     const text = "scaleX(" + value.toFixed(3) + ")";
     if (bar.style.transform !== text) bar.style.transform = text;
   }
-  private mark(name: "tier" | "surge" | "gourd" | "danger", value: string): void {
+  private mark(name: "tier" | "surge" | "gourd" | "danger" | "record", value: string): void {
     if (this.app.dataset[name] !== value) this.app.dataset[name] = value;
   }
 }

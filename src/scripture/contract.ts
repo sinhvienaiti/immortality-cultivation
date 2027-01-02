@@ -20,6 +20,8 @@ export interface ScriptureResult {
   readonly bestChain: number;
   /** After the accuracy settlement. */
   readonly ink: number;
+  /** Points of the page, the same measure for every player. */
+  readonly score: number;
   readonly chest: 0 | 1 | 2 | 3 | 4;
   readonly missed: readonly string[];
 }

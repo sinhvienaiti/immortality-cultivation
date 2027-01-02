@@ -19,7 +19,7 @@ import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
 import { compose, EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, repeatAt, takeChest, THEMES, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, recordScore, repeatAt, scoreKind, takeChest, THEMES, usualWpm, writeSave, type Options, type PlayMode, type RunNews, type ScoreNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
@@ -530,7 +530,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     meaning.begin();
     const current = engine;
     if (mode !== "zen") void loadGlosses(plan.words, plan.vietnamese).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; openKnown(); explain(); } });
-    meter.begin(engine, save.lifetime);
+    meter.begin(engine, save.lifetime, save.bestScore[scoreKey()] ?? null);
     if (!settings.open && !picker.open) focusLine();
     veilNow();
     run();
@@ -592,6 +592,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const result: ScriptureResult = { v: 1, id: now.toString(36) + "-" + current.config.seed.toString(36) + "-" + random().toString(36), endedAt: now, ...rest };
     settleWords();
     const told = recordRun(save, result, rate, page.kind, !failed && outcome !== "caught");
+    const score = recordScore(save, scoreKey(), result.score, told.counted && result.mode !== "zen");
     if (page.lesson && !failed && outcome !== "caught" && (save.lessons[page.lesson.id] ?? 0) === page.lesson.part) {
       save.lessons[page.lesson.id] = page.lesson.part + 1;
     }
@@ -602,7 +603,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     sitting.last = now;
     try { host.onResult(result); } catch (error) { console.error("scripture: the host refused the result", error); }
     const scene = outcome === "won" || outcome === "caught" ? companion.finale(outcome === "won") : 0;
-    const show = () => showEnd(summary, told, options);
+    const show = () => showEnd(summary, told, score, options);
     if (scene === 0) return show();
     // The lady first, the numbers after.
     setText(finaleTitle, outcome === "won" ? "You caught him!" : "Caught!");
@@ -615,6 +616,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     waiting = { show, timer: setTimeout(() => { curtain(); show(); }, scene) };
   }
 
+  /** What the page's score is compared with. */
+  const scoreKey = () => scoreKind(plan!.kind, plan!.textId, engine!.config.chase === true ? "chase" : engine!.config.flee !== undefined ? "flee" : "calm");
+
   /** Puts the last scene away. */
   function curtain(): void {
     clearTimeout(waiting?.timer);
@@ -624,7 +628,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     delete app.dataset.finale;
   }
 
-  function showEnd(summary: RunSummary, told: RunNews, options: readonly ChestOption[]): void {
+  function showEnd(summary: RunSummary, told: RunNews, score: ScoreNews, options: readonly ChestOption[]): void {
     const current = engine!;
     const page = plan!;
     const now = Date.now();
@@ -645,7 +649,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const ahead = specialNext() ? " (" + SPECIALS[special.next].name + ")" : "";
     const tired = !sitting.told && now - sitting.from >= REST_REMINDER_MS;
     if (tired) sitting.told = true;
-    results.replaceChildren(resultsView(summary, told, {
+    results.replaceChildren(resultsView(summary, told, score, {
       title: lookOf(save.worn.title)?.name ?? "",
       chase: outcome === null ? null : chaseLine(outcome, Math.round(current.gapM)),
       ended: reason === null ? null : endedLine(reason, save.options),
@@ -753,7 +757,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (event.type === "word") { say(event.word); call(); }
     if (plan?.mode !== "zen") effects.on(event, engine!.chain);
     // Effects read positions: in the next frame, so the key itself never waits for a layout.
-    if ((event.type === "word" || event.type === "chain" || event.type === "foe" || event.type === "trap" || event.type === "golden") && app.dataset.motion !== "reduce") {
+    if ((event.type === "word" || event.type === "chain" || event.type === "foe" || event.type === "trap" || event.type === "golden" || event.type === "points") && app.dataset.motion !== "reduce") {
       requestAnimationFrame(() => { if (view === "write" && !disposed) meter.on(event, event.type === "word" ? line.centre(event.word) : null); });
     }
   }
