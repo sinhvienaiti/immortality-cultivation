@@ -420,7 +420,7 @@ export class SettingsPanel {
           !bandit && options.chase ? wordKey() : null,
           bandit || options.chase ? choice("Chatter", [["off", "Off"], ["some", "Now and then"], ["often", "Often"]] as const, options.talk, (talk) => set({ talk })) : null,
           options.motion === "system" ? el("p", "sa-quiet sa-hintline sa-motion-hint", "In Screen, set Motion to Full to animate the swordsman.") : null,
-          choice("Place", [["change", "New after each page"], ["pine", "Dark pines"], ["wisteria", "Wisteria garden"], ["palace", "Moonlit palace"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
+          choice("Place", [["change", "New after each page"], ["pine", "Dark pines"], ["town", "Cloud market"], ["wisteria", "Wisteria garden"], ["rice", "Rice village"], ["palace", "Moonlit palace"], ["city", "Lantern city"], ["ghost", "Hollow village"]] as const, options.place, (place) => set({ place })),
           choice("Behind the words", [["plain", "Plain"], ["clear", "See-through"], ["mist", "Open"]] as const, options.backdrop, (backdrop) => set({ backdrop })),
           choice("Scenery", SCENERIES.map((n) => [n, n === 100 ? "Full" : n === 70 ? "Dimmed" : "Faint"] as const), options.scenery, (scenery) => set({ scenery })),
         ]),

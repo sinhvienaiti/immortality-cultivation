@@ -10,10 +10,22 @@ export const materials={
   moth:     {images:"spore:18 smoke:2",        aim:.34,drag:2.9,g:190, spin:3, wind:.41},
   saplingProp:{images:"chip:10 needle:9 sawdust:10",aim:1.1,drag:1.5,g:1180,spin:11,wind:.14},
   bee:      {images:"fiber:5 smoke:3 spore:6",  aim:.4, drag:2.8,g:420, spin:6, wind:.4},
-  spirit:   {images:"bark:12 smoke:6",          aim:1.1,drag:1,  g:1050,spin:10,wind:.18}
+  spirit:   {images:"bark:12 smoke:6",          aim:1.1,drag:1,  g:1050,spin:10,wind:.18},
+  // Mảnh vỡ của đồ vật trong phố, làng, cung điện.
+  shard:    {images:"shard:9 sawdust:8 smoke:1",aim:1,  drag:1.2,g:1300,spin:11,wind:.1},
+  rind:     {images:"rind:8 berry:7 spore:4",   aim:.9, drag:1.3,g:1180,spin:9, wind:.12},
+  cloth:    {images:"scrap:7 fiber:3",          aim:.5, drag:3.2,g:430, spin:3, wind:.38},
+  straw:    {images:"straw:11 fiber:3 seed:8",  aim:.7, drag:2.6,g:620, spin:8, wind:.3},
+  paper:    {images:"paperBit:10 spore:5",      aim:.4, drag:3.6,g:330, spin:4, wind:.42},
+  plank:    {images:"plank:8 chip:5 sawdust:8", aim:1.1,drag:1.2,g:1240,spin:12,wind:.1},
+  crystal:  {images:"shard:5 spore:14 sawdust:6",aim:.9,drag:1.6,g:980, spin:9, wind:.2},
+  petal:    {images:"leaf:12 spore:10",         aim:.4, drag:3.4,g:300, spin:4, wind:.42},
+  leafy:    {images:"leaf:13 fiber:3",          aim:.7, drag:2.6,g:640, spin:7, wind:.3},
+  mud:      {images:"sawdust:16 bark:3 smoke:3",aim:.5, drag:1.5,g:1250,spin:5, wind:.1}
 }
 const sizes={leaf:24,seed:6,twig:22,berry:10,chip:17,sawdust:5,grassBlade:31,needle:18,
-  fiber:32,spore:9,feather:31,smoke:62,bark:28,dust:68}
+  fiber:32,spore:9,feather:31,smoke:62,bark:28,dust:68,
+  shard:34,rind:38,scrap:42,straw:36,paperBit:34,plank:38}
 function variant(cells,name,id){
   return cells[name+(2+id%3)]||cells[name]
 }
@@ -31,6 +43,8 @@ export class Burst {
     return this.seed/4294967296
   }
   emit(name,time,x,y,vx,vy,spin,drag,g,wind,life){
+    // Màn nâu đỏ không có lá xanh lam của rừng.
+    if(this.dry && name==="leaf" && this.cells.straw) name="straw"
     const r=variant(this.cells,name,this.write)
     if(!r) return
     const p=this.pool[this.write++%this.pool.length]
@@ -38,7 +52,7 @@ export class Burst {
     p.time=time; p.end=time+life; p.x=x; p.y=y
     p.vx=vx; p.vy=vy; p.spin=spin; p.drag=drag; p.g=g; p.wind=wind
     p.phase=this.rand()*6.28
-    p.float=name==="grassBlade" || name==="leaf" || name==="feather"
+    p.float=name==="grassBlade" || name==="leaf" || name==="feather" || name==="paperBit" || name==="scrap"
     // Bụi mực bốc lên. Lá và mảnh nặng ngừng lăn khi đã chạm đất.
     if(name==="smoke") {p.vy*=.33;p.g=0}
     p.land=life*.001

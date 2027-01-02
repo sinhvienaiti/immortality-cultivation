@@ -49,6 +49,55 @@ export const scenes=[
     look:{clear:[.081,.139,.147],fog:[.075,.124,.126],glint:[.59,.78,.73],
       wash:[.53,.67,.66],calm:[.067,.13,.135],moon:.55,mist:1.6,tint:.83},
     weather:{flies:.21,rain:1.22,fall:null}
+  },{
+    id:"town",
+    sheets:sceneSheets("town","elixirShop/house smithHouse/house spiritPillar/stone cliffPine/pine",
+      "townGate/gate teaHouse/house cloudBanner/gate bambooT/pine",
+      "jarStall/stall furnaceT/stall crystalLamp/lamp orchidT/flower swordRack/stall",
+      "cratesT/rock pineRock/rock lowWall/root herbBaskets/rock scrollCart/log",
+      "eaveT1 lampCord pineTop pennants","cloudBridge furnaceHall","shopRow dragonSpring"),
+    borrow:[],stretches:[{house:3,stall:2.4},{pine:3,flower:2},{gate:2.6,stone:2,lamp:3}],
+    seam:["rock","root","log"],
+    look:{clear:[.085,.175,.215],fog:[.062,.135,.168],glint:[.66,.87,.98],
+      wash:[.62,.74,.78],calm:[.063,.118,.146],moon:.95,mist:1.35,tint:1.05},
+    weather:{flies:.8,rain:.12,fall:"leaf"},
+    // Hai hiệu này vẽ nửa nhà: ghép với bóng gương của chính nó thành một nhà trọn.
+    twin:["elixirShop","smithHouse"],level:["house","gate","stone","stall","lamp"],
+    heights:{elixirShop:640,smithHouse:760,spiritPillar:620,townGate:560,teaHouse:600,cloudBanner:640,
+      jarStall:185,furnaceT:150,crystalLamp:150,orchidT:135,swordRack:130,pineRock:170,scrollCart:130,
+      cloudBridge:400,furnaceHall:430,shopRow:390,dragonSpring:360}
+  },{
+    id:"rice",
+    sheets:sceneSheets("rice","farmHouse/house waterMill/house persimmon/tree bambooR/bamboo",
+      "banyan/tree lookout/house haystack/straw areca/bamboo",
+      "riceClump/straw pampas/grass pumpkins/garden scarecrow/garden cageLamp/lamp",
+      "sheaves/rock waterJars/rock gourdFence/root plough/log fieldRock/rock",
+      "thatchTop bambooTop persimmonTop gourdTop","terraces buffalo","footBridge earthShrine"),
+    borrow:[],stretches:[{straw:3,grass:3},{house:3,garden:2.4},{tree:2.4,bamboo:2.4,lamp:2}],
+    seam:["rock","root","log"],
+    look:{clear:[.27,.17,.12],fog:[.215,.135,.095],glint:[1,.80,.46],
+      wash:[.82,.69,.55],calm:[.137,.092,.068],moon:.6,mist:.95,tint:1.05},
+    weather:{flies:1.5,rain:0,fall:"leaf"},
+    level:["house","lamp"],
+    heights:{farmHouse:470,waterMill:600,persimmon:620,bambooR:1000,lookout:560,haystack:360,areca:820,
+      riceClump:140,pampas:185,scarecrow:200,cageLamp:155,waterJars:112,plough:115,
+      terraces:400,buffalo:185,footBridge:230,earthShrine:250}
+  },{
+    id:"city",
+    sheets:sceneSheets("city","wineHouse/house drumTower/tower silkShop/house arcade/pillar",
+      "lanternTree/festive willowC/tree streetGate/tower dragonPole/festive",
+      "noodleCart/stall lotusLamp/lamp camellia/flower umbrellas/stall fruitStall/stall",
+      "wineJars/rock barrels/rock canalRail/root doorStone/rock sedan/log",
+      "lanternCord eaveC silkC signsC","moonBridgeC pleasureBoat","theatre nightMarket"),
+    borrow:[],stretches:[{house:3,stall:2.6},{festive:2.6,lamp:3},{tower:2.2,tree:2,flower:2}],
+    seam:["rock","root","log"],
+    look:{clear:[.25,.115,.15],fog:[.20,.088,.118],glint:[1,.68,.42],
+      wash:[.80,.62,.60],calm:[.132,.066,.088],moon:.7,mist:.8,tint:1.08},
+    weather:{flies:.9,rain:0,fall:"ember"},
+    level:["house","tower","pillar","festive","stall","lamp"],
+    heights:{wineHouse:860,drumTower:900,silkShop:600,lanternTree:560,willowC:720,streetGate:620,dragonPole:640,
+      noodleCart:200,lotusLamp:130,camellia:175,umbrellas:175,wineJars:135,doorStone:150,sedan:190,
+      moonBridgeC:340,pleasureBoat:240,theatre:430,nightMarket:340}
   }
 ]
 export function sceneOf(id){

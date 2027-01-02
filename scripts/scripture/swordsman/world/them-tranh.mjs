@@ -22,7 +22,7 @@ for(let y=0;y<h;y++) for(let x=0;x<w;x++){
 }
 // Dấu của Gemini luôn cách góc 120 điểm ảnh, xem như phông. Đè lên hình thì để nguyên, hình đó không dùng.
 const mx=w-120/k, my=h-120/k, mr=26/k
-if(!rows.at(-1).endsWith("-")) for(let y=Math.floor(my-mr);y<=my+mr;y++) for(let x=Math.floor(mx-mr);x<=mx+mr;x++) pixels.copy(pixels,(y*w+x)*4,(y*w+w-4)*4,(y*w+w-3)*4)
+if(!rows.at(-1).endsWith("-") && !slot.includes("/nguoi-")) for(let y=Math.floor(my-mr);y<=my+mr;y++) for(let x=Math.floor(mx-mr);x<=mx+mr;x++) pixels.copy(pixels,(y*w+x)*4,(y*w+w-4)*4,(y*w+w-3)*4)
 const parts=splitSheet({w,h,n:4,pixels},rows,slot)
 for(const p of parts){
   const tone=[]

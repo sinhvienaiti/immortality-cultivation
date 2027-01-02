@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 
 const dest = new URL("../../../public/assets/scripture/swordsman/", import.meta.url);
-const ONLY = (process.env.ONLY ?? "world,scene-wisteria,scene-palace,scene-ghost").split(",");
+const ONLY = (process.env.ONLY ?? "world,scene-town,scene-wisteria,scene-rice,scene-palace,scene-city,scene-ghost").split(",");
 const QUALITY = Number(process.env.QUALITY ?? .9);
 
 export default async function (page) {
@@ -13,8 +13,8 @@ export default async function (page) {
     const json = new URL(name + ".json", dest);
     if (!existsSync(json)) { out[name] = "absent"; continue; }
     const map = JSON.parse(readFileSync(json, "utf8"));
-    const images = (map.world ?? map).images;
-    for (const [sheet, file] of Object.entries(images)) {
+    const sets = [(map.world ?? map).images, map.cast?.images ?? {}];
+    for (const [images, sheet, file] of sets.flatMap((set) => Object.entries(set).map(([key, file]) => [set, key, file]))) {
       const png = new URL(file, dest);
       if (!file.endsWith(".png") || !existsSync(png)) continue;
       await page.eval("window.__in = []; 0");

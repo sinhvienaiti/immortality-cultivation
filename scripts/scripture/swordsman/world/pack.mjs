@@ -4,6 +4,7 @@ import {read} from "../atlas.mjs"
 import {dest} from "../vfx/pack.mjs"
 import {forestSheets,forestParts} from "../../../../src/scripture/swordsman/world/layers.js"
 import {scenes,sceneParts} from "../../../../src/scripture/swordsman/world/scenes.js"
+import {castOf} from "../../../../src/scripture/swordsman/world/things.js"
 
 // "-": hình không dùng, vì dấu của Gemini nằm đè lên đó.
 const objectSheets=[
@@ -22,8 +23,22 @@ const objectSheets=[
   ["vat-b/vat-pham","chest chestOpen coins","peach wine slipper","bundle bundleOpen -"]
 ]
 
-export const sheetRows=slot=>[...scenes.flatMap(s=>s.sheets),...objectSheets].find(s=>s[0]===slot)?.slice(1)
+export const sheetRows=slot=>[...scenes.flatMap(s=>s.sheets),...objectSheets,...scenes.flatMap(s=>castOf(s.id))].find(s=>s[0]===slot)?.slice(1)
 
+// Điểm ảnh cách phông lục không quá 4 điểm.
+function nearGreen({w,h,n,pixels},[red,green,blue]){
+  let a=new Uint8Array(w*h)
+  for(let p=0;p<w*h;p++){
+    const i=p*n
+    a[p]=Math.abs(pixels[i]-red)+Math.abs(pixels[i+1]-green)+Math.abs(pixels[i+2]-blue)<70?1:0
+  }
+  for(let k=0;k<4;k++){
+    const b=a.slice()
+    for(let p=w;p<w*(h-1);p++) if(!a[p] && (a[p-1] || a[p+1] || a[p-w] || a[p+w])) b[p]=1
+    a=b
+  }
+  return a
+}
 // Đo màu phông ở hai biên rồi khôi phục RGB trước khi nhân alpha.
 export function splitSheet({w,h,n,pixels},rows,file=""){
   const edge=[]
@@ -34,17 +49,21 @@ export function splitSheet({w,h,n,pixels},rows,file=""){
   if(!edge.length) throw Error("No green margin")
   const [red,green,blue]=[0,1,2].map(c=>edge.map(i=>pixels[i+c]).sort((a,b)=>a-b)[edge.length>>1])
   const rgba=Buffer.alloc(w*h*4), labels=new Int32Array(w*h), queue=new Int32Array(w*h)
+  // Tờ vật cản có dưa, lá xanh thật: chỉ viền sát phông mới khử lục, bên trong giữ nguyên màu.
+  const real=/\/(can|manh-2)$/.test(file) && nearGreen({w,h,n,pixels},[red,green,blue])
   for(let p=0;p<w*h;p++){
     const i=p*n,r=pixels[i],g=pixels[i+1],b=pixels[i+2]
     // Vàng kim cũng nhiều lục hơn lam: ở tờ vật phẩm chỉ phần lục trội hẳn mới là phông.
     const spill=file==="vat-b/vat-pham"?(g-Math.max(r,b))/(green-Math.max(red,blue)):(g-(r+b)/2)/(green-(red+blue)/2)
     let a=1-Math.max(0,spill)
+    const inner=real && !real[p] && spill<.62
+    if(inner) a=1
     if(a<.09) continue
     if(a>.90) a=1
     const clean=(v,bg)=>Math.min(255,Math.max(0,Math.round((v-bg*(1-a))/a)))
     const j=p*4
     rgba[j]=clean(r,red); rgba[j+2]=clean(b,blue)
-    rgba[j+1]=Math.min(clean(g,green),Math.max(rgba[j],rgba[j+2]))
+    rgba[j+1]=inner?g:Math.min(clean(g,green),Math.max(rgba[j],rgba[j+2]))
     rgba[j+3]=Math.round(255*a)
   }
   const blobs=[]
@@ -81,10 +100,17 @@ export function splitSheet({w,h,n,pixels},rows,file=""){
   let names=rows.map(row=>row.split(" ").map(x=>x.split("/")[0]))
   blobs.sort((a,b)=>b.area-a.area)
   // Ô "-" có khi trống hẳn: dấu mờ không đủ lớn để tính là một hình.
-  const real=names.flat().filter(name=>name!=="-").length, all=names.flat().length
-  if(real<all && !(blobs[all-1]?.area>=(blobs[real-1]?.area??0)/6)) names=names.map(row=>row.filter(name=>name!=="-"))
+  const used=names.flat().filter(name=>name!=="-").length, all=names.flat().length
+  if(used<all && !(blobs[all-1]?.area>=(blobs[used-1]?.area??0)/6)) names=names.map(row=>row.filter(name=>name!=="-"))
   const total=names.flat().length
   if(blobs.length<total) throw Error("Expected "+total+" separate subjects, found "+blobs.length)
+  // Tờ tán lá mỗi dải một vật, có khi vẽ thành hai cành rời ở hai đầu: cùng dải là cùng vật.
+  const strips=file.startsWith("canh/") && file.endsWith("/tan")
+  if(strips){
+    const first=[]
+    for(const v of blobs) if(first.length<total && !first.some(m=>v.y>m.t && v.y<m.b)) first.push(v)
+    blobs.sort((a,b)=>first.includes(b)-first.includes(a) || b.area-a.area)
+  }
   const main=blobs.slice(0,total).sort((a,b)=>a.y-b.y)
   const items=[]
   for(const row of names){
@@ -92,7 +118,7 @@ export function splitSheet({w,h,n,pixels},rows,file=""){
     line.forEach((m,i)=>items.push({...m,name:row[i],ids:new Set([m.id])}))
   }
   for(const v of blobs.slice(total)){
-    const dist=m=>Math.hypot(Math.max(0,m.l-v.x,v.x-m.r),Math.max(0,m.t-v.y,v.y-m.b))
+    const dist=m=>Math.hypot(strips?0:Math.max(0,m.l-v.x,v.x-m.r),Math.max(0,m.t-v.y,v.y-m.b))
     // Hai nửa cầu gãy cùng thuộc ô cuối.
     const bridge=file==="canh/ghost/rieng" && v.x>w/2 && v.y>h/2 && v.area>w*h*.005
     const m=bridge?items.at(-1):items.reduce((a,b)=>dist(a)<dist(b)?a:b)
@@ -190,6 +216,37 @@ function softSide(tile){
     }
   }
   return tile
+}
+// Ba màn nhà cửa: mép nào bị cắt thẳng thì chỉ làm tan đúng đoạn đó.
+function softCuts(tile){
+  const {w,h,pixels}=tile, at=(x,y)=>(y*w+x)*4+3
+  for(const x0 of [1,w-2]){
+    // Máy vẽ có khi chừa vài điểm ảnh trước chỗ cắt.
+    const solid=y=>{ for(let d=0;d<8;d++) if(pixels[at(x0===1?d:w-1-d,y)]>140) return true }
+    for(let y=0;y<h;){
+      let end=y
+      while(end<h && solid(end)) end++
+      if(end-y<34){ y=end+1; continue }
+      for(let v=y;v<end;v++){
+        const reach=w*(.085+.03*Math.sin(v*.061)+.022*Math.sin(v*.023+2)+.016*Math.sin(v*.29))
+        for(let d=0;d<reach;d++){
+          const u=d/reach, i=at(x0===1?d:w-1-d,v)
+          pixels[i]=Math.round(pixels[i]*u*u*(3-2*u))
+        }
+      }
+      y=end+1
+    }
+  }
+  return tile
+}
+function twin({w,h,pixels,...rest}){
+  // Bỏ mấy cột đầu chưa kín màu để hai nửa khít nhau.
+  let c=1
+  const ink=x=>{ let n=0; for(let y=0;y<h;y++) if(pixels[(y*w+x)*4+3]>200) n++; return n }
+  while(c<9 && ink(c)<h*.8*Math.min(1,ink(12)/h)) c++
+  const W=2*(w-c), out=Buffer.alloc(W*h*4)
+  for(let y=0;y<h;y++) for(let x=c;x<w;x++) for(const u of [w-c*2+x,w-1-x]) pixels.copy(out,(y*W+Math.min(W-1,u))*4,(y*w+x)*4,(y*w+x+1)*4)
+  return {...rest,w:W,h,pixels:out}
 }
 // Mặt đường của dải đất: hàng đầu tiên gần như kín màu.
 function surface({w,h,pixels}){
@@ -322,7 +379,7 @@ export function packScene(dir,map,scene){
     const names=new Map(parts.filter(p=>p.file===file).map(p=>[p.source??p.id,p.id]))
     try{
       for(const tile of splitSheet(read(url),rows,file))
-        if(names.has(tile.name)) tiles.push({...softSide(tile),name:names.get(tile.name)})
+        if(names.has(tile.name)) tiles.push({...(scene.twin?.includes(tile.name)?twin(tile):!scene.level || file.endsWith("/dat") || file.endsWith("/tan")?softSide(tile):softCuts(tile)),name:names.get(tile.name)})
     }catch(e){throw Error(file+": "+e.message)}
   }
   const common=sharedTiles(dir,map), cells={}, pages=[]
@@ -351,3 +408,56 @@ export function packScene(dir,map,scene){
   }
   return {layout:{cells},images:renderPages(pages),absent}
 }
+
+// So tranh n với tranh 1 của cùng người: lệch ngang bao nhiêu thì phần đứng yên trùng nhau nhất.
+function shift(a,b,from,to){
+  const lum=(t,x,y)=>{
+    if(x<0 || y<0 || x>=t.w || y>=t.h) return -60
+    const i=(y*t.w+x)*4
+    return t.pixels[i+3]<128?-60:t.pixels[i]*.3+t.pixels[i+1]*.6+t.pixels[i+2]*.1
+  }
+  const H=Math.min(a.h,b.h), c0=Math.round(a.w/2), c1=Math.round(b.w/2), span=Math.round(Math.max(a.w,b.w)/2)
+  let best=Infinity, at=0
+  for(let d=-70;d<=70;d++){
+    let sum=0
+    for(let v=Math.round(H*from);v<H*to;v+=3) for(let x=-span;x<span;x+=3)
+      sum+=Math.min(90,Math.abs(lum(a,c0+x,a.h-1-v)-lum(b,c1+x-d,b.h-1-v)))
+    sum*=1+Math.abs(d)*.0008
+    if(sum<best){best=sum;at=d}
+  }
+  return at
+}
+// Người, vật cản, mảnh vỡ và trò của kẻ cướp: một trang riêng cho mỗi màn.
+export function packCast(dir,place){
+  const tiles=[], absent=[]
+  for(const [file,...rows] of castOf(place)){
+    const url=new URL(file+".png",dir)
+    if(!existsSync(url)){absent.push(file);continue}
+    const parts=splitSheet(read(url),rows,file)
+    if(file.includes("/nguoi-")) for(let j=0;j<parts.length;j+=6){
+      const line=parts.slice(j,j+6), base=Math.max(...line.slice(0,4).map(p=>p.from[1]+p.h))
+      line.forEach((p,i)=>{
+        p.more={up:Math.max(0,base-p.from[1]-p.h),dx:i?shift(line[0],p,0,.42):0,top:shiftTop(line[0],p,i)}
+      })
+    }
+    tiles.push(...parts)
+  }
+  if(!tiles.length) return null
+  // Ruột bí đỏ và ruột củ cải: cùng hình miếng dưa, nhuộm lại.
+  const dye={rice:[[120,48,10],[255,176,82]],ghost:[[92,80,66],[250,240,214]]}[place]
+  if(dye) for(const p of tiles.filter(p=>p.name.startsWith("rind"))) for(let i=0;i<p.pixels.length;i+=4){
+    const l=Math.min(1,(p.pixels[i]*.5+p.pixels[i+1]*.35+p.pixels[i+2]*.15)/190)
+    if(l>.2) for(let c=0;c<3;c++) p.pixels[i+c]=Math.round(dye[0][c]+(dye[1][c]-dye[0][c])*l)
+  }
+  const page={tiles:[],height:0,x:4,y:4}, cells={}
+  for(const tile of tiles.sort((a,b)=>b.h-a.h)){
+    const {w,h,name,foot,more}=tile
+    if(page.x+w+4>4096){page.x=4;page.y=page.height+4}
+    const {x,y}=page
+    cells[name]={x,y,w,h,foot,...more}
+    page.tiles.push({...tile,x,y})
+    page.x+=w+4; page.height=Math.max(page.height,y+h+4)
+  }
+  return {cells,image:renderPages([page])[0],absent}
+}
+const shiftTop=(a,b,i)=>i?shift(a,b,.62,1):0

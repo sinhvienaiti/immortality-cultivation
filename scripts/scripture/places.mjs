@@ -1,7 +1,7 @@
 /** The places of the chase with real keys: the next one after a finished page, the same one after a restart, pine when a pack is gone. */
 import { checks, hands, LINE, OUT } from "./hands.mjs";
 
-const ORDER = ["world", "scene-wisteria", "scene-palace", "scene-ghost"];
+const ORDER = ["world", "scene-town", "scene-wisteria", "scene-rice", "scene-palace", "scene-city", "scene-ghost"];
 
 export default async function (page) {
   const hand = hands(page);
@@ -12,7 +12,7 @@ export default async function (page) {
   const packs = () => page.eval("window.__packs");
   const seen = async () => { for (let i = 0; i < 60; i += 1) { if (await page.eval("!!document.querySelector('.sa-panorama')")) return true; await page.sleep(100); } return false; };
   const day = await page.eval("new Date().getDate()");
-  const at = (n) => ORDER[(day + n) % 4];
+  const at = (n) => ORDER[(day + n) % ORDER.length];
 
   await open({});
   check("a place is there", await seen());

@@ -155,7 +155,8 @@ void main(){
     a*=tex(box,vec2(1.-x,y)).a*smoothstep(0.,.49,x)*(.64+.36*f);
   }else if(k>8.95 && k<9.05){
     float rim=(1.-smoothstep(.3,1.+3.*b,d))*min(1.,b*3.);
-    col=mix(c.rgb,ramp(.25+.8*b),rim);
+    // 9.01–9.05: người bên đường lùi vào bóng một chút.
+    col=mix(c.rgb*(1.-5.*max(0.,k-9.)),ramp(.25+.8*b),rim);
     a*=c.a;
   }else if(k>9. && k<10.){
     float w=tex(box,vec2(1.-x,y)).a;
@@ -203,6 +204,7 @@ export class Batch {
       this.views.push(this.data.subarray(0,n*12))
       this.indexViews.push(this.indices.subarray(0,n*3))
     }
+    this.runs=[]
     this.reset()
     if(!gl) return
     this.gl=gl
@@ -230,30 +232,51 @@ export class Batch {
     this.wide=1
     this.hush=0
     this.layers=gl.getUniformLocation(p,"layers")
-    gl.uniform2f(gl.getUniformLocation(p,"invSize"),1/map.width,1/map.height)
+    this.inv=gl.getUniformLocation(p,"invSize")
+    this.sizes=[[1/map.width,1/map.height]]
+    gl.uniform2f(this.inv,...this.sizes[0])
     const r=this.cells.ink
     gl.uniform4f(gl.getUniformLocation(p,"brush"),r.x,r.y,r.w,r.h)
     for(let i=0;i<8;i++){
       const f=this.cells["fire"+i]||r
       gl.uniform4f(gl.getUniformLocation(p,"frames["+i+"]"),f.x,f.y,f.w,f.h)
     }
-    this.texture=gl.createTexture()
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D,this.texture)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture)
-    for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)
-    for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR)
+    this.texture=this.upload(picture)
+    this.textures=[this.texture]
     this.buffer=gl.createBuffer()
     this.elements=gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer)
     gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.STREAM_DRAW)
   }
-  reset(){ this.count=0; this.used=0 }
+  // Trang thứ hai: người và vật cản của màn đang chạy.
+  sheet(picture,width,height){
+    const gl=this.gl
+    if(!gl) return
+    if(this.textures[1]) gl.deleteTexture(this.textures[1])
+    this.textures[1]=picture?this.upload(picture):undefined
+    this.sizes[1]=[1/width,1/height]
+  }
+  upload(picture){
+    const gl=this.gl, texture=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D,texture)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture)
+    for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)
+    for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR)
+    return texture
+  }
+  reset(){ this.count=this.used=this.runs.length=this.page=0 }
+  // Đổi trang ảnh giữa chừng thì ngắt lượt vẽ ở đây, thứ tự trước sau giữ nguyên.
+  turn(page){
+    this.runs.push(this.page,this.used)
+    this.page=page
+  }
   pair(x0,y0,x1,y1,u,kind,b,d,r,join,alpha=1) {
     const p=this.data,i=this.count
     if(i+2>16384) throw RangeError("VFX vertex budget")
+    if((r.sheet|0)!==this.page) this.turn(r.sheet|0)
     for(let j=0;j<2;j++) {
       const k=(i+j)*12
       p[k]=j?x1:x0; p[k+1]=j?y1:y0; p[k+2]=u; p[k+3]=j
@@ -285,13 +308,14 @@ export class Batch {
   polygon(p,fade,alpha){
     const data=this.data, first=this.count, r=p.r
     if(first+p.poly.length>16384) throw RangeError("VFX vertex budget")
+    if((r.sheet|0)!==this.page) this.turn(r.sheet|0)
     const c=Math.cos(p.rot),s=Math.sin(p.rot)
     for(const v of p.poly){
       const i=this.count++, k=i*12
       data[k]=p.x+v[0]*c-v[1]*s; data[k+1]=p.y+v[0]*s+v[1]*c
       data[k+2]=v[2]; data[k+3]=v[3]
       data[k+4]=r.x; data[k+5]=r.y; data[k+6]=r.w; data[k+7]=r.h
-      data[k+8]=9; data[k+9]=alpha; data[k+10]=fade; data[k+11]=v[4]
+      data[k+8]=p.tone??9; data[k+9]=alpha; data[k+10]=fade; data[k+11]=v[4]
       if(i>first+1){
         this.indices[this.used++]=first
         this.indices[this.used++]=i-1
@@ -325,14 +349,24 @@ export class Batch {
       g.enableVertexAttribArray(loc)
       g.vertexAttribPointer(loc,4,g.FLOAT,false,48,i*16)
     }
-    g.drawElements(g.TRIANGLES,this.used,g.UNSIGNED_SHORT,0)
+    let from=0
+    this.turn(0)
+    for(let i=0;i<this.runs.length;i+=2){
+      const page=this.runs[i], to=this.runs[i+1]
+      if(to>from && this.textures[page]){
+        g.bindTexture(g.TEXTURE_2D,this.textures[page])
+        g.uniform2f(this.inv,...this.sizes[page])
+        g.drawElements(g.TRIANGLES,to-from,g.UNSIGNED_SHORT,from*2)
+      }
+      from=to
+    }
   }
   dispose(){
     const g=this.gl
     if(!g) return
     for(const loc of this.attrs) g.disableVertexAttribArray(loc)
     g.deleteProgram(this.program)
-    g.deleteTexture(this.texture)
+    for(const t of this.textures) if(t) g.deleteTexture(t)
     g.deleteBuffer(this.elements)
     g.deleteBuffer(this.buffer)
   }

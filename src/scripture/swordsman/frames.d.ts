@@ -25,7 +25,7 @@ export interface Effects {
   slay?(): void;
   haste?(on: boolean): void;
   /** What stands in the road belongs to the place. */
-  at?(place: string): void;
+  at?(place: string, cast?: { cells: Record<string, unknown>; picture: TexImageSource; width: number; height: number }): void;
   strike(blow: Blow): void;
   miss(): void;
   rest(seated: boolean): void;

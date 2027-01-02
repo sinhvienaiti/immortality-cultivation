@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,existsSync,mkdirSync} from "node:fs"
 import {root} from "../atlas.mjs"
 import {dest,starts} from "../vfx/pack.mjs"
 import {diversity} from "./check.mjs"
-import {packWorld,packScene} from "./pack.mjs"
+import {packWorld,packScene,packCast} from "./pack.mjs"
 import {scenes} from "../../../../src/scripture/swordsman/world/scenes.js"
 
 const dir=new URL("../rung/",root)
@@ -11,7 +11,7 @@ const data=url=>readFileSync(url).toString("base64")
 const moduleText=name=>read(new URL("../../../../src/scripture/swordsman/"+name+".js",import.meta.url))
   .replace(/^import .*$/gm,"").replace(/^export /gm,"")
 const actor=["pace","strings","motion","frames","stage"].map(moduleText).join("\n")
-const code=["vfx/target","world/layers","world/scenes","world/forest","world/scroll","world/cut","world/props","world/chase","world/burst",
+const code=["vfx/target","world/layers","world/scenes","world/things","world/folk","world/forest","world/scroll","world/cut","world/props","world/chase","world/burst",
   "vfx/sweep","vfx/batch","vfx/show"].map(moduleText).join("\n")
 const map=JSON.parse(read(new URL("vfx.json",dest)))
 for(const key of ["co","den"]){
@@ -42,7 +42,16 @@ if(process.argv.includes("--public")){
     writeFileSync(new URL(name,dest),Buffer.from(img,"base64"))
     map.world.images["sheet"+i]=name
   }
+  const cast=place=>{
+    const packed=packCast(dir,place)
+    if(!packed) return
+    const file="cast-"+place+".png"
+    writeFileSync(new URL(file,dest),Buffer.from(packed.image,"base64"))
+    console.log("cast",place,Object.keys(packed.cells).length,"missing",packed.absent.join(", ")||"-")
+    return {cells:packed.cells,images:{sheet:file}}
+  }
   map.scenes=["pine"]
+  map.cast=cast("pine")
   for(const scene of scenes.slice(1)){
     const packed=packScene(dir,map,scene)
     if(!packed) continue
@@ -52,7 +61,7 @@ if(process.argv.includes("--public")){
       writeFileSync(new URL(name,dest),Buffer.from(img,"base64"))
       images["sheet"+i]=name
     }
-    writeFileSync(new URL(stem+".json",dest),JSON.stringify({layout:packed.layout,images})+"\n")
+    writeFileSync(new URL(stem+".json",dest),JSON.stringify({layout:packed.layout,images,cast:cast(scene.id)})+"\n")
     map.scenes.push(scene.id)
   }
   writeFileSync(new URL("world.json",dest),JSON.stringify(map)+"\n")

@@ -46,6 +46,8 @@ type Module = { Show: new (gl: WebGLRenderingContext, picture: Picture, map: unk
 
 type Layout = { cells: Record<string, { page?: number }>; preview?: boolean };
 type World = { images?: Record<string, string> | string[]; layout?: Layout; layers?: Layout };
+/** The people of a place and what lies in the way there: one more page of pictures. */
+type Cast = { cells: Record<string, unknown>; images: { sheet: string } };
 type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, Picture>, layout: Layout & { seed: number; scene: string }) => Scene };
 type SceneFactory = (seed: number) => Scene;
 type Places = (place: string) => Promise<SceneFactory | undefined>;
@@ -87,20 +89,23 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
   const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
   if (!scenery) return;
   const { Scroll } = await scenery();
-  const make = async (place: string, pack: World | undefined): Promise<SceneFactory | undefined> => {
+  const make = async (place: string, pack: World | undefined, cast?: Cast): Promise<SceneFactory | undefined> => {
     const layout = pack?.layout ?? pack?.layers;
     if (!pack?.images || !layout?.cells || layout.preview) return;
     const images: Record<string, Picture> = {};
     await Promise.all(Object.entries(pack.images).map(async ([cell, file]) => {
       images[Array.isArray(pack.images) ? "sheet" + cell : cell] = await picture(base + file, "premultiply");
     }));
+    // Without them the road is emptier, no more.
+    const people = cast && await picture(base + cast.images.sheet, "none").catch(() => undefined);
     if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
         Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
     return seed => {
-      show.at?.(place);
+      show.at?.(place, cast && people && { cells: cast.cells, picture: people, width: people.width, height: people.height });
       const scene = new Scroll(gl, images, { ...layout, seed, scene: place });
       // They are on the graphics card now, and a new run in this place reuses them (Scene.renew).
       Object.values(images).forEach(close);
+      if (people) close(people);
       return scene;
     };
   };
@@ -108,11 +113,12 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
   return async place => {
     if (place !== "pine" && Array.isArray(packed) && packed.includes(place)) {
       try {
-        const scene = await make(place, (await read(sceneFile(place))).map);
+        const pack = (await read(sceneFile(place))).map;
+        const scene = await make(place, pack, pack.cast);
         if (scene) return scene;
       } catch (error) { if (import.meta.env.DEV) console.warn("No " + place, error); }
     }
-    return make("pine", world);
+    return make("pine", world, map.cast);
   };
 }
 

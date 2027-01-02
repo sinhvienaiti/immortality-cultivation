@@ -1,6 +1,7 @@
 import { defaultTarget } from "../vfx/target.js"
 import { wind } from "./layers.js"
 import { lead, reachGift } from "../pace.js"
+import { stuff, foeKit, trapKit, peopled } from "./things.js"
 
 // Mọi vật vào từ mép phải và chỉ biến mất khi bị chém.
 // Cây mọc yên trên đất, chim bướm và mộc tinh tự tìm tới người.
@@ -8,8 +9,12 @@ const ground=["grass","bush","fern","mushroom","branch","saplingProp","grass","b
 const air=["crow","moth","vine","crow"]
 // Màn khác rừng thì gặp vật khác: cung điện có chậu cây và đèn lồng, không có cành rêu.
 const placeKits={
-  palace:{ground:["bush","saplingProp","lantern"],air:["lantern","crow","moth"]},
-  wisteria:{ground:["grass","bush","fern","mushroom","bush"],air:["lantern","moth","crow"]}
+  palace:{ground:["bush","saplingProp","lantern","tallVase","mirror"],air:["lantern","crow","moth"]},
+  wisteria:{ground:["grass","bush","fern","mushroom","flowerPot","flowerBall"],air:["lantern","moth","crow"]},
+  town:{ground:["pillJar","lantern","crystalT","scrollRoll"],air:["lantern","moth"]},
+  rice:{ground:["pumpkin","cabbage","basket","radish","hayRoll"],air:["moth","crow"]},
+  city:{ground:["lantern","melon","steamer","jug","barrel","silkRoll"],air:["lantern","moth"]},
+  ghost:{ground:["grass","bush","burialJar","fern","turnip","branch"],air:["crow","moth","vine"]}
 }
 const propWidths={grass:138,bush:160,branch:172,fern:168,vine:132,mushroom:112,crow:138,moth:116,bee:112,saplingProp:96,spirit:190,log:128}
 // Chỗ buộc dây trên từng cành, tính từ góc trên bên trái của tranh.
@@ -45,10 +50,16 @@ const gifts={chest:{w:128,open:"chestOpen",openW:136},bundle:{w:100,open:"bundle
 const sways={grass:.3,fern:.2,bush:.11,saplingProp:.13,branch:.07,mushroom:.02,vine:.16}
 // Quãng chạy trống giữa hai cụm vật, và tỉ lệ cụm có hơn một vật.
 const open=[520,700], pack=.28
+const smooth=u=>{ u=Math.min(1,Math.max(0,u)); return u*u*(3-2*u) }
 
 export class Props {
   constructor(cells,target=defaultTarget,seed=1){
-    this.cells=cells.beeGo1?{bee:cells.beeGo1,...cells}:cells
+    // Một bảng hình chung cho cả khung vẽ: đổi màn là thêm bớt ngay trong bảng này.
+    if(cells.beeGo1) cells.bee??=cells.beeGo1
+    this.cells=cells
+    this.chase=undefined
+    this.faced=[]  // ba vật cản gần nhất, để không gặp lại ngay
+    this.puffs=[]  // chỗ kẻ cướp vừa đá hoặc giậm, chờ tung bụi
     this.traps=[] // bẫy trên đường, cả cái đã sập
     this.gifts=[] // quà trên đường, cả món đã nhặt
     this.target=target
@@ -75,7 +86,11 @@ export class Props {
   settle(place){
     if(place===this.site) return
     this.site=place
-    this.items=this.items.filter(p=>p.taken || comes[p.kind])
+    this.items=this.items.filter(p=>!p.r.sheet && (p.taken || comes[p.kind]))
+    if(this.foe?.r.sheet) this.foe=undefined
+    this.traps=this.traps.filter(p=>!p.sort.kit)
+    this.faced=[]
+    this.snared=undefined
     this.recent=[]
     this.last=undefined
     this.start=this.distance
@@ -108,15 +123,16 @@ export class Props {
     const act=gait?.every(Boolean)?gait:undefined
     if(act) r=act[0]
     // Hai mộc tinh cao thấp khác nhau, lấy chiều cao làm chuẩn.
-    const shape=kind==="spirit"?Math.min(1,1.06*r.w/r.h):1
-    const w=act?go.w*(.94+.12*this.rand()):spec?spec.width:shape*(propWidths[kind]||90)*(.9+.24*this.rand())
+    const shape=kind==="spirit"?Math.min(1,1.06*r.w/r.h):1, thing=stuff[kind]
+    const w=act?go.w*(.94+.12*this.rand()):spec?spec.width:shape*(thing?.w??propWidths[kind]??90)*(.9+.24*this.rand())
     const h=w*r.h/r.w, knot=this.cells.rope && knots[r===this.cells[kind+"2"]?kind+"2":kind]
     // Cành vẽ rủ xuống được lật lại, mọc từ đất như cây con.
     if(kind==="branch") r={...r,y:r.y+r.h-1,h:2-r.h}
     const wings=!act && kind==="crow" && this.cells.crow2
     const high=kind==="bee" || air.includes(kind) || (lamp && index%2===1)
-    const y=high?178+44*this.rand():lamp?h/2+2:h/2
-    const body={act,index,kind,big,high,r,w,h,spec,knot,y,phase:index*2.4,
+    // Nơi có người đứng ven đường, đèn treo cao hơn đầu họ.
+    const y=high?(lamp && peopled(this.site)?222:178)+44*this.rand():lamp?h/2+2:h/2
+    const body={act,m:thing?.m,index,kind,big,high,r,w,h,spec,knot,y,phase:index*2.4,
       wings:wings && [{r,w,h},{r:wings,w:w*wings.w/r.w,h:w*wings.h/r.w}]}
     if(foe) return [body]
     const last=this.last
@@ -151,12 +167,27 @@ export class Props {
       return
     }
     if(this.foe?.id!==foe.id){
-      const kinds=Object.keys(comes).filter(k=>this.cells[k]), kind=kinds[Math.floor(foe.roll*kinds.length)]
-      if(!kind){ this.foe=undefined; return }
-      this.foe={...this.make(kind,foe.id+1000,true)[0],id:foe.id,at:this.distance+this.reach+400}
+      const kit=foeKit(this.site??"pine",this.cells), fresh=kit.filter(s=>!this.faced.includes(s.id)), list=fresh.length?fresh:kit
+      const kinds=Object.keys(comes).filter(k=>this.cells[k])
+      const sort=list[Math.floor(foe.roll*list.length)]??{id:kinds[Math.floor(foe.roll*kinds.length)]}
+      if(!sort.id){ this.foe=undefined; return }
+      this.faced.push(sort.id)
+      if(this.faced.length>Math.min(3,kit.length-2)) this.faced.shift()
+      this.foe={...(sort.w?this.shape(sort,foe.id):this.make(sort.id,foe.id+1000,true)[0]),id:foe.id,sort,
+        // Thấy kẻ cướp trong khung thì nó do chính tay hắn tạo ra.
+        wait:!!sort.by && this.sees(),at:this.distance+this.reach+400}
     }
     if(this.foe.left!==foe.left) this.foe.idle=0
     this.foe.left=foe.left
+  }
+  sees(room=40){
+    const c=this.chase
+    return !!c?.ready && !c.flee && !c.end && c.gap<this.reach-room
+  }
+  // Vật cản riêng của màn: lăn, nảy, bay, hoặc có hình cử động.
+  shape(sort,index){
+    const go=sort.go?.map(id=>this.cells[id]), r=go?.[0]??this.cells[sort.id], w=sort.w*(.95+.1*this.rand()), h=w*r.h/r.w
+    return {kit:sort,go,kind:sort.id,m:sort.m,index,r,w,h,k:w/r.w,y:h/2,big:!!sort.big,high:sort.move==="hover",phase:index*2.4}
   }
   get trap(){ return this.traps.find(p=>p.state==="set") }
   // Cái bẫy người đang tiến tới, cho nhịp chạy tính bước.
@@ -259,17 +290,27 @@ export class Props {
     else p.state="passed"
   }
   // Kẻ cướp đang thấy trong khung thì tự tay thả bẫy, không thì bẫy nằm sẵn ngoài mép phải.
-  place(distance,chase){
+  place(distance,chase,now=0,speed=0){
     this.traps=this.traps.filter(p=>p.at-distance>-this.left-p.w)
     const t=this.due
     if(!t || this.placed===t.id || this.trap) return
     const need=lead(t.keys,t.size), edge=this.reach+150, seen=!t.hidden && chase?.ready && chase.gap<this.reach-60
-    if(need>(seen?chase.gap:edge+40)) return
-    const own=snares.filter(s=>this.cells[s.set] && this.cells[s.sprung] && this.cells[s.hidden])
-    const list=own.length?own:spare.filter(s=>this.cells[s.set] && this.cells[s.cover]), sort=list[Math.floor(t.roll*list.length)]
+    if(need>(seen?chase.gap+speed*.4:edge+40)) return
+    if(this.snared?.id!==t.id){
+      const own=trapKit(this.site,t.hidden,this.cells), base=snares.filter(s=>this.cells[s.set] && this.cells[s.sprung] && this.cells[s.hidden])
+      const all=own.length?own.map(s=>({...s,kit:true})):base.length?base:spare.filter(s=>this.cells[s.set] && this.cells[s.cover])
+      const key=s=>s.sprung, fresh=all.filter(s=>key(s)!==this.last3), list=fresh.length?fresh:all
+      this.snared={id:t.id,sort:list[Math.floor(t.roll*list.length)]}
+    }
+    const sort=this.snared.sort
+    // Hắn vung tay hoặc nhấc chân trước, bẫy rời tay đúng lúc.
+    if(seen && sort) chase.play(sort.by??"hurl",now)
+    if(seen && need>chase.gap) return
     this.placed=t.id
     if(!sort) return
-    const r=this.cells[sort.set], h=sort.w*r.h/r.w
+    this.last3=sort.sprung
+    const r=this.cells[sort.set??sort.hidden], h=sort.w*r.h/r.w
+    if(seen && sort.by && sort.by!=="hurl") this.puffs.push({m:sort.burst[0],x:chase.gap-50,stamp:sort.by==="stamp"})
     const at=distance+(seen?chase.gap:Math.max(edge,need))
     this.traps.push({id:t.id,hidden:t.hidden,keys:t.keys,size:t.size,sort,at,w:sort.w,h,state:"set",snap:Infinity,thrown:seen})
     // Chừa chỗ quanh bẫy cho dễ thấy.
@@ -284,7 +325,9 @@ export class Props {
       p.born??=t
       const fall=p.thrown?Math.min(1,(t-p.born)/380):1
       const at=(id,w,grow=1,lift=0,rot=0,alpha=1)=>{
-        const r=this.cells[id], h=w*r.h/r.w*grow
+        const r=this.cells[id], base=s.kit && this.cells[s.set??s.hidden]
+        if(base) w*=r.w/base.w
+        const h=w*r.h/r.w*grow
         show.batch.quad(r,x,h*((r.foot??1)-.5)+lift,w*(grow>1?1/Math.sqrt(grow):1),h,rot,9,alpha)
       }
       const pop=on?1+.55*Math.exp(-age/110)*Math.cos(age*.028):1
@@ -296,7 +339,7 @@ export class Props {
         continue
       }
       if(!on) show.glow(x,p.h*.42,p.w*1.5,p.h*1.5,.3+.12*Math.sin(t*.006),.87)
-      at(!on?s.set:age<110 && this.cells[s.set+"Go"]?s.set+"Go":s.sprung,p.w,on?pop:1,118*(1-fall*fall),on?0:-2.4*(1-fall))
+      at(!on?s.set??s.hidden:age<110 && this.cells[s.set+"Go"]?s.set+"Go":s.sprung,p.w,on?pop:1,(s.by==="stamp"?-p.h:118)*(1-fall*fall),on || s.by==="stamp"?0:-2.4*(1-fall))
       if(p.hidden && s.cover) at(s.cover,150,1,0,.5*Math.min(1,age/160),Math.max(0,1-age/500))
     }
   }
@@ -310,7 +353,22 @@ export class Props {
       return
     }
     f.idle+=ms
+    f.age=(f.age??0)+ms
     const edge=this.reach+f.w, goal=hold+f.left*(70+110*Math.exp(-f.idle/1200)), x=f.at-distance
+    if(f.wait){
+      // Hắn đã chạy khuất thì vật tới từ mép phải như thường.
+      if(!this.sees(-30)) f.wait=false
+      else{
+        const c=this.chase, {by}=f.sort
+        if((goal<c.gap+60 || f.left<2) && !c.play(by,this.now??0) && !c.trick) f.wait=false
+        if(f.wait && !(c.loosed && c.trick?.kind===by) && f.left>0){ f.at=distance+edge+120; return }
+        f.wait=false
+        f.at=distance+Math.max(hold,c.gap-(by==="hurl"?120:70))
+        f.born=f.age; f.hand=by==="hurl"?190:0
+        if(by!=="hurl") this.puffs.push({m:f.sort.puff??"grass",x:c.gap-60,stamp:by==="stamp"})
+        return
+      }
+    }
     f.at=distance+(x>=edge-1?Math.max(Math.min(goal,edge),edge-.8*ms):
       f.left?Math.max(hold,Math.min(x,Math.max(goal,x-.8*ms))):Math.min(x,Math.max(hold,x-.8*ms)))
   }
@@ -354,6 +412,7 @@ export class Props {
   }
   pose(p,distance,time){
     p.x=p.at-distance
+    if(p.kit) return this.poseKit(p,time)
     p.rot=p.spec?this.target.tilt*Math.sin(time*.004+p.phase):0
     // Mộc tinh bước lắc lư tới, tới nơi thì nhún tại chỗ chờ đánh.
     const walk=p.kind==="spirit"?.35+.65*Math.min(1,Math.max(0,(p.x-hold)/70)):0
@@ -399,6 +458,39 @@ export class Props {
         if(!p.act) p.flap=.84+.16*Math.sin(time*.031+p.phase)
       }
     }
+    return p
+  }
+  // Mới rời tay thì bay vòng cung xuống đất; bị gọi lên thì mọc dần từ đất.
+  poseKit(p,time){
+    const s=p.kit, still=smooth((p.x-hold)/160), beat=time*.0085+p.phase, fresh=p.born===undefined?1:Math.min(1,(p.age-p.born)/380)
+    p.cx=p.x; p.rot=0
+    if(p.go){
+      const i=Math.floor(time/s.ms+p.phase)%p.go.length, r=p.go[i]
+      p.r=r; p.w=r.w*p.k; p.h=r.h*p.k
+      p.cy=p.h/2+s.up[i]*p.k*1.3
+      if(p.go.length===2) p.rot=.02*Math.sin(time*.021)
+    }else if(s.move==="roll"){
+      p.rot=(-p.at/(p.w*.5)+.1*Math.sin(beat)*(1-still))%(2*Math.PI)
+      p.cy=p.h/2+Math.abs(Math.sin(beat*.8))*9
+    }else if(s.move==="hover"){
+      p.cy=168+14*Math.sin(beat*.6)
+      p.rot=.09*Math.sin(beat*.43)
+      if(s.flap) p.flap=.8+.2*Math.sin(beat*1.7)
+    }else{
+      const up=Math.abs(Math.sin(beat)), high=s.move==="flop"?58:s.move==="jump"?74:42
+      p.cy=p.h/2+up*(high*(.45+.55*still))
+      p.rot=s.move==="jump"?.1*Math.sin(beat):(s.move==="flop"?.55:.24)*Math.sin(beat*2)
+    }
+    if(fresh<1){
+      if(p.hand){
+        const u=fresh
+        p.cy=p.hand+(p.cy-p.hand)*u+4*62*u*(1-u); p.rot+=(1-u)*3.2
+      }else if(p.sort.by==="stamp"){ p.h*=.15+.85*smooth(fresh); p.cy=p.cy-p.r.h*p.k/2+p.h/2 }
+      else{ p.cy+=70*Math.sin(Math.PI*fresh) }
+    }
+    const hurt=time-(p.hurt??-1e6), leap=(time-(p.lunge??-1e6))/300
+    if(hurt<260){ const k=Math.exp(-hurt/80); p.cx+=26*k; p.rot-=.16*k*Math.cos(hurt*.03) }
+    if(leap<1){ const k=Math.sin(Math.PI*leap); p.cx-=(p.x-25)*.8*k; p.cy+=(p.high?-70:34)*k; p.rot+=.3*k }
     return p
   }
   // Người chạy lướt qua thì cành lá rạp theo rồi bật lại.
@@ -449,9 +541,11 @@ export class Props {
     this.drawGifts(show,distance)
     // Con quái đứng trước cây cỏ.
     for(const p of [...this.items].reverse().concat(this.foe??[])){
-      if(p.at-distance>this.reach+p.w) continue
+      if(p.wait || p.at-distance>this.reach+p.w) continue
       this.pose(p,distance,show.now)
       if(p.knot) this.hang(show,p,distance)
+      // Từ đỏ và vật của nó cùng một màu.
+      if(p===this.foe && p.gone===undefined) show.glow(p.cx,p.cy,p.w*1.75+30,p.h*1.75+30,.42+.12*Math.sin(show.now*.007),.3)
       if(p.spec) show.drawTarget(p.cx,p.cy,p.big,show.now*.004+p.phase,1,p.w,p.rot)
       else if(sways[p.kind]) show.batch.bend(p.r,p.cx,p.cy,p.w,p.h,sways[p.kind]*p.h*(wind(show.now,p.at)+this.brush(p,show.now)),p.kind==="vine")
       else show.batch.quad(p.r,p.cx,p.cy,p.w*(p.flap??1),p.h,p.rot,9,1)

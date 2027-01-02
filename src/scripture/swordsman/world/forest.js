@@ -169,7 +169,7 @@ export class Forest {
     if(!pick) return
     const {p,flip}=pick, cell=this.cells?.[p.id]
     const scale=soil?1:.85+.35*rand()
-    const angle=soil?0:(rand()-.5)*Math.PI/30
+    const angle=soil || this.scene.level?.includes(p.species)?0:(rand()-.5)*Math.PI/30
     const aspect=cell?cell.w/cell.h:group==="tree"?.36:1.58
     // Dải đất có cỏ nhô lên: đo từ mặt đường, không từ ngọn cỏ.
     const rise=soil?cell?.top??0:0

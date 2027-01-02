@@ -4,6 +4,7 @@ import { Batch } from "./batch.js"
 import { Scroll, bindForestClock } from "../world/scroll.js"
 import { Props } from "../world/props.js"
 import { Chase } from "../world/chase.js"
+import { Folk } from "../world/folk.js"
 import { Cut } from "../world/cut.js"
 import { Burst } from "../world/burst.js"
 
@@ -34,6 +35,8 @@ export class Show {
     this.scroll=new Scroll(gl,map.world?.images,map.world?.layers)
     this.props=new Props(this.cells,this.target,map.world?.seed)
     this.chase=new Chase(this.cells,map.world?.seed)
+    this.props.chase=this.chase
+    this.folk=new Folk(this.cells,map.world?.seed)
     this.cut=new Cut()
     this.burst=new Burst(this.cells,map.world?.seed??1)
     this.material=map.world?.material
@@ -85,8 +88,26 @@ export class Show {
     this.props.left=Math.max(800,left)
     this.props.reach=Math.max(860,right+90)
     this.chase.reach=right
+    this.folk.left=Math.max(800,left)
+    this.folk.reach=this.props.reach
   }
-  at(place){ this.props.settle(place) }
+  // cast: {cells, picture, width, height}, người và vật cản riêng của màn.
+  at(place,cast){
+    if(cast){
+      for(const id of this.guests??[]) delete this.cells[id]
+      this.guests=Object.keys(cast.cells)
+      for(const id of this.guests) this.cells[id]={...cast.cells[id],sheet:1}
+      this.batch.sheet(cast.picture,cast.width,cast.height)
+      // Mảnh đang bay còn dùng trang ảnh cũ.
+      this.cut.pieces=[]
+      for(const p of this.burst.pool) if(p.r?.sheet) p.end=-Infinity
+      this.chase.learn()
+    }
+    this.burst.dry=place==="rice" || place==="city"
+    this.props.settle(place)
+    if(cast || this.site!==place) this.folk.settle(place,this.distance)
+    this.site=place
+  }
   chasing(on,foe,trap=null,metres,flee=false,gift=null){
     if(flee!==this.chase.flee){
       this.chase.flee=flee
@@ -122,7 +143,7 @@ export class Show {
     this.props.bare=ms!==undefined
     if(ms!==undefined) for(const p of this.props.clear(this.distance+hero-190,Infinity)){
       const x=p.at-this.distance
-      if(x<this.props.reach) this.burst.hit(p.kind,x,p.h*.5,1.1,120,this.now,this.distance)
+      if(x<this.props.reach) this.burst.hit(p.m??p.kind,x,p.h*.5,1.1,120,this.now,this.distance)
     }
     if(ms!==undefined) this.mask&=~128
     else if(!this.chase.flee) this.mask|=128
@@ -143,12 +164,16 @@ export class Show {
     const p=this.props.trap
     if(!p) return
     p.state=phase
-    if(phase==="sprung"){ p.snap=this.now+150; this.streak=0; this.chase.mock(this.now,2200) }
+    if(phase==="sprung"){ p.snap=this.now+150; this.streak=0; this.chase.mock(this.now,2200); this.folk.laugh(this.now+300,this.distance) }
   }
   // Từ đỏ đã gõ đúng: nhát kế tiếp hạ con quái, dù nó còn đang lao tới.
   slay(){
     this.lethal=true
-    if(this.props.foe) this.props.foe.sure=true
+    const f=this.props.foe
+    if(!f) return
+    f.sure=true
+    // Còn trong tay hắn thì cho rơi ra ngay.
+    if(f.wait){ f.wait=false; f.at=this.distance+this.chase.gap-90 }
   }
   // Quái đánh trả: nó chồm tới, người lãnh ba vết cào, kẻ cướp chạy xa thêm.
   bite(){
@@ -166,6 +191,7 @@ export class Show {
     this.streak=0
     this.burst.ground("slide",this.now,-40,this.distance)
     this.chase.mock(this.now)
+    this.folk.laugh(this.now,this.distance)
   }
   leap(blow){
     this.burst.ground("jump",this.now,-40,this.distance)
@@ -261,18 +287,18 @@ export class Show {
         h.reachX=s.x; h.reachY=s.y
         h.kind=f.kind
         f.hurt=s.contact
-        this.burst.hit(f.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
+        this.burst.hit(f.m??f.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
       }else if(p){
         const hit=this.cut.split({r:p.r,w:p.w,h:p.h,x:p.cx,y:p.cy,rot:p.rot},
           s.x,s.y,s.angle,s.direction,s.contact,distance,true,this.speed*.42)
         h.x=hit[0]; h.y=hit[1]
         h.reachX=s.x; h.reachY=s.y
-        this.burst.hit(p.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
+        this.burst.hit(p.m??p.kind,h.x,h.y,s.angle,this.speed,s.contact,distance)
         // Một nhát quét đứt luôn những vật nằm sát nhau.
         for(const q of all.slice(1)){
           this.cut.split({r:q.r,w:q.w,h:q.h,x:q.cx,y:q.cy,rot:q.rot},
             q.cx,q.cy,s.angle,s.direction,s.contact,distance,true,this.speed*.42)
-          this.burst.hit(q.kind,q.cx,q.cy,s.angle,this.speed,s.contact,distance)
+          this.burst.hit(q.m??q.kind,q.cx,q.cy,s.angle,this.speed,s.contact,distance)
         }
       }else{ h.reachX=h.x; h.reachY=h.y }
     }
@@ -342,6 +368,7 @@ export class Show {
     }
     if(this.running){
       this.burst.run(cursor,t,road,end)
+      this.props.now=this.now
       this.props.move(end,ms)
       this.props.present(end,this.chase,this.speed,this.now)
       if(this.now>=(this.slap??Infinity)){
@@ -349,7 +376,13 @@ export class Show {
         this.chase.struck(this.now)
         if(this.chase.gap<this.props.reach) this.burst.hit("grass",this.chase.gap-20,150,.6,0,this.now,end)
       }
-      const drop=this.props.place(end,this.chase)
+      const drop=this.props.place(end,this.chase,this.now,this.speed)
+      // Bụi, lá, mảnh tung lên ở chỗ hắn vừa đá hoặc giậm chân.
+      for(const {m,x,stamp} of this.props.puffs.splice(0)){
+        this.burst.hit(m,x,stamp?14:46,stamp?1.57:2.3,0,this.now,end)
+        if(stamp) this.burst.ground("crack",this.now,x+40,end)
+        else this.burst.ground("jump",this.now,x+30,end)
+      }
       if(drop) this.chase.panic=this.now+900
       for(const p of this.props.traps) if(p.snap<=this.now && !p.burst){
         p.burst=true
@@ -363,6 +396,8 @@ export class Show {
       this.aside=mix(this.aside??0,+calm,1-Math.exp(-ms/150))
       this.props.travel(end,this.material)
       this.chase.step(ms,this.speed,this.now,end-this.distance)
+      const flee=this.chase.flee, lead=flee?0:this.props.guided && this.chase.ready?this.chase.gap:undefined
+      this.folk.step(end,ms,this.now,lead,flee?-(this.chase.lag??0):0)
       this.cheer()
     }else this.place()
     this.distance=end
@@ -374,7 +409,7 @@ export class Show {
       const x=p.at-distance
       if(p.touched || p.taken || p.high || x>-40) continue
       p.touched=this.now
-      if(this.speed>150 && x>-400) this.burst.brush(p.kind,x,p.h*.7,this.speed,this.now,distance)
+      if(this.speed>150 && x>-400 && !p.m) this.burst.brush(p.kind,x,p.h*.7,this.speed,this.now,distance)
     }
   }
   launchThrough(t){
@@ -463,6 +498,7 @@ export class Show {
     this.particles=0
     if(this.running){
       if(this.mask&32){
+        this.folk.draw(this,this.distance)
         this.chase.draw(this,this.distance)
         this.props.draw(this,this.distance)
         this.cut.draw(this,this.distance)

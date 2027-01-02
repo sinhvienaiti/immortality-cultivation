@@ -2,15 +2,20 @@
 
 Chủ dự án, 02/01/2027: "bạn cần thiết kế ra 1 số màn hay hay, theo nhiều bối cảnh, u ám, mộng mơ hoặc sang trọng".
 
-## Bốn màn
+Cùng ngày, lần hai: "chưa thấy có bối cảnh ở thành thị, nông thôn, ở các thị trấn trong dạng game tu tiên".
+
+## Bảy màn
 | Màn | Tên trong game | Cảm giác | Nhận ra ngay nhờ | Màu |
 |---|---|---|---|---|
 | `pine` | Dark pines | rừng thông cổ, u ám | thân xoắn, mạng nhện, cầu đá | lam đen |
 | `wisteria` | Wisteria garden | mộng mơ | giàn tử đằng, cổng trăng, cầu gỗ, ao sen, cánh hoa rơi | tím lam, hồng khói |
+| `town` | Cloud market | chợ tu tiên | tiệm đan, lò rèn kiếm, cột linh thạch, cờ mây | lam thép, lam sáng |
+| `rice` | Rice village | thôn quê yên ả | cối xay nước, nhà tranh, ruộng bậc thang, trâu, bí đỏ | nâu đất, vàng rơm |
+| `city` | Lantern city | kinh thành đêm hội | tửu lâu, tháp trống, cột rồng, đèn lồng, sạp hàng | đỏ mận, vàng đèn |
 | `palace` | Moonlit palace | sang trọng | cột sơn son chạm vàng, bình phong lụa, tường rồng, kiệu, nền đá chạm | lam đêm, vàng ấm |
 | `ghost` | Hollow village | ma quái | nhà sập, cây treo bùa, xác thuyền, cầu gãy, đầm nước đen | lục xám, sương dày |
 
-Cả bốn cùng nét mực, cùng ánh trăng, cùng tông tối để chữ trắng đọc rõ. Trong một trang chỉ có một màn: **không bao giờ đổi màn khi đang gõ**.
+Cả bảy cùng nét mực, cùng ánh trăng, cùng tông tối để chữ trắng đọc rõ. Trong một trang chỉ có một màn: **không bao giờ đổi màn khi đang gõ**.
 
 ## Đổi màn khi nào
 - Mặc định: xong một trang thì sang màn kế; ngày trong tháng chọn màn đầu. Trong Settings, Chase, Place có thể chọn cố định một màn.
@@ -27,12 +32,15 @@ Chỉ đọc bài viết, **chưa xem được màn hình** của các game này
 - Muramasa: được khen vì nền nhiều lớp vẽ tay, bị chê vì cảnh lặp lại ([Giant Bomb](https://giantbomb.com/wiki/Games/Muramasa_The_Demon_Blade), [GamesRadar](https://gamesradar.com/muramasa-the-demon-blade-review/2)).
 
 ## Nguồn tranh
-18 tờ vẽ bằng Gemini ngày 02/01/2027 từ tranh rừng của chính mình, nền xanh #00C040. Prompt ở `tmp/shots/scripture/gemini-man/`, tranh gốc ở `tmp/shots/scripture/rung/canh/<màn>/` (không vào git).
+Bốn màn đầu: 18 tờ vẽ bằng Gemini ngày 02/01/2027 từ tranh rừng của chính mình, nền xanh #00C040. Prompt ở `tmp/shots/scripture/gemini-man/`, tranh gốc ở `tmp/shots/scripture/rung/canh/<màn>/` (không vào git).
 
 ## Vật để chém theo màn
 
 - Rừng thông, làng hoang: cỏ, bụi, dương xỉ, nấm, cành khô, dây rủ.
 - Vườn tử đằng: cỏ, bụi, dương xỉ, nấm và đèn lồng.
 - Cung trăng: bụi cây, cây con và đèn lồng, không có cành rêu.
+- Thành, trấn, thôn: đồ của chính nơi đó.
+
+Vật cản, trò của kẻ cướp và người dân: [VAT_CAN_TUNG_MAN.md](VAT_CAN_TUNG_MAN.md).
 
 Danh sách ở `placeKits` trong `src/scripture/swordsman/world/props.js`. Kiểm tra bằng phím thật: `scripts/scripture/places.mjs`.

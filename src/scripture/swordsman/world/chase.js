@@ -16,6 +16,7 @@ export class Chase {
     this.laugh=[1,2,3,4,5,3].map(i=>cells["thiefLaugh"+i])
     this.toss=[1,2,3,4,5,3].map(i=>cells["thiefToss"+i])
     this.cells=cells
+    this.learn()
     this.own=0           // tốc độ của chính hắn trên đường
     this.jeer=-Infinity  // cười tới lúc nào
     this.hit=-Infinity   // lúc bị chiếc hài ném trúng
@@ -34,6 +35,44 @@ export class Chase {
     this.seen=0
     this.looking=false
     this.steps=0
+  }
+  // Ném, đá, giậm: các hình này nằm ở trang riêng của từng màn, tải sau.
+  learn(){
+    const c=this.cells, all=(id,n)=>{ const a=Array.from({length:n},(_,i)=>c[id+(i+1)]); return a.every(Boolean)?a:undefined }
+    this.tricks={hurl:all("thiefHurl",5),kick:all("thiefKick",3),stamp:all("thiefStamp",2)}
+    this.trick=undefined
+  }
+  // Hắn ra tay cản đường. Trả lời có làm được không; `loosed` là lúc vật rời tay hoặc chân.
+  play(kind,now){
+    if(this.trick) return this.trick.kind===kind
+    if(!this.tricks[kind] || this.throwing===2 || this.flee || this.end || now-this.hit<700) return false
+    this.trick={kind,at:now,from:kind==="hurl"?undefined:now}
+    this.throwing=0
+    return true
+  }
+  get loosed(){ return !!this.trick?.loosed }
+  // Ném theo nhịp chân chạy. Đá và giậm thì nhảy lên rồi mới ra đòn.
+  trickFrame(i,now){
+    const a=this.trick, set=this.tricks[a.kind]
+    if(a.kind==="hurl"){
+      const beat=Math.floor(this.steps*3)
+      // Đứng yên thì không chờ nhịp chân.
+      if(a.cast===undefined && (i%3===0 || now-a.at>260)){ a.cast=beat; a.from=now }
+      if(a.cast===undefined) return
+      const n=Math.max(beat-a.cast,Math.floor((now-a.from)/170))
+      a.loosed=n>=2
+      if(n>4){ this.trick=undefined; return }
+      return {r:set[n],lift:n===2||n===3?5:0,lean:0}
+    }
+    const t=now-a.from
+    if(a.kind==="kick"){
+      a.loosed=t>=150
+      if(t>=480){ this.trick=undefined; return }
+      return {r:set[t<150?0:t<330?1:2],lift:t<330?30*Math.sin(Math.PI*t/330):0,lean:t>=150 && t<330?-16:0}
+    }
+    a.loosed=t>=210
+    if(t>=520){ this.trick=undefined; return }
+    return {r:set[t<210?0:1],lift:t<210?52*Math.sin(Math.PI*t/210):0,lean:0}
   }
   // Chân bước theo đất đã qua; chạy nhanh thì guồng chân nhanh.
   stride(at){
@@ -54,8 +93,8 @@ export class Chase {
   // Cười người vừa ngã.
   mock(now,ms=1500){ this.jeer=now+ms }
   // Mỹ nhân ném quà: trả lời có đang ném không, `released` là lúc món quà rời tay.
-  throw(){ if(!this.throwing && this.toss.every(Boolean)) this.throwing=1; return this.throwing>0 }
-  struck(now){ this.hit=now; this.throwing=0; this.jeer=-Infinity }
+  throw(){ if(!this.throwing && !this.trick && this.toss.every(Boolean)) this.throwing=1; return this.throwing>0 }
+  struck(now){ this.hit=now; this.throwing=0; this.trick=undefined; this.jeer=-Infinity }
   step(ms,speed,now=0,moved=speed*ms/1000){
     if(ms<=0) return
     const s=ms/1000
@@ -125,6 +164,13 @@ export class Chase {
     if(this.throwing===1 && i%3===0){ this.throwing=2; this.cast=beat }
     else if(this.throwing===2 && beat-this.cast>5) this.throwing=0
     const arm=beat-this.cast
+    const act=this.trick && !hurt && !still?this.trickFrame(i,now):undefined
+    if(act){
+      const {r,lift,lean}=act, k=tall*1.01/(this.tricks.hurl??this.tricks.kick??[r])[0].h, h=r.h*k
+      show.glow(this.gap,2,r.w*k*.8,26,.16)
+      show.batch.quad(r,this.gap+lean,lift+h*((r.foot??1)-.5),r.w*k,h,0,9,1)
+      return
+    }
     const set=this.throwing===2?this.toss:!this.flee && now<this.jeer && this.laugh[i]?this.laugh:this.looking && this.look[i]?this.look:this.run
     this.released=this.throwing===2 && arm>=2
     const at=set===this.toss?arm:i, pose=still || hurt, r=pose || set[at]

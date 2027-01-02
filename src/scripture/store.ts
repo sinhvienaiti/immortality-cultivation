@@ -39,7 +39,7 @@ export const GLIDES = ["off", "fast", "normal", "slow"] as const;
 /** What becomes of a word once it is written. */
 export const DONES = ["shown", "faded", "hidden"] as const;
 /** Places to run through. "change" takes the next one after each finished page. */
-export const PLACES = ["pine", "wisteria", "palace", "ghost"] as const;
+export const PLACES = ["pine", "town", "wisteria", "rice", "palace", "city", "ghost"] as const;
 export type Place = (typeof PLACES)[number];
 /** How much of the scenery is seen, percent. */
 export const SCENERIES = [100, 70, 45] as const;

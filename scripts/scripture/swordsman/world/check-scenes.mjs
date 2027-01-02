@@ -26,7 +26,7 @@ export function palettes(){
   for(const scene of scenes) assert.ok(whiteContrast(scene.look.calm)>=7,scene.id)
   const pine=scenes[0], cells=fakeCells(pine)
   assert.equal(sceneOf("missing"),pine)
-  for(const id of ["missing","ghost","palace","wisteria"]){
+  for(const id of ["missing",...scenes.slice(1).map(s=>s.id)]){
     const f=new Forest(1,cells,id)
     assert.equal(f.scene,pine)
     assert.deepEqual(f.at(0),new Forest(1,cells).at(0))
