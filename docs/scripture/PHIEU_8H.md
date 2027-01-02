@@ -26,4 +26,6 @@ Codex chạy 08:00–08:12 rồi bị ngắt vì phiên đăng nhập bị thu h
 
 Điều phối sửa lại hai chỗ của nó: cảnh đầu tiên được hiện cả khi đã gõ; bật kiếm khách giữa trang không làm mất trang. Và tự tìm thêm ba lỗi: Enter trong Settings không mở trang mới; danh sách bài Everyday không hiện; mỗi lần làm lại trang phải nạp lại tranh nền (365 ms, nay dưới 100).
 
-Còn lại: phím tới khung hình ở mức p95 là 20 ms khi có cảnh chạy, mục tiêu 17.
+Sau đó chủ dự án dặn không giao Codex nữa; điều phối soát nốt Settings, kết quả, lịch sử, âm thanh. Sửa thêm: bấm Start ngay sau khi sửa một ô số không còn mất cú bấm; Copy my settings chạy cả khi không có HTTPS; Backup báo đã làm xong; tranh giải nén ở luồng phụ (lần mở sau chặn phím khoảng 130 ms thay vì 570).
+
+Độ trễ đo lại khi cảnh đã nạp: 95 % phím hiện trong 9 ms, mỗi khung tốn khoảng 1 ms. Con số 20 ms trước đó là lúc đang nạp tranh. Còn lại: lần mở đầu tiên trên một trình duyệt mới, card hình dịch chương trình vẽ mất khoảng nửa giây.

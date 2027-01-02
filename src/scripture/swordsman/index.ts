@@ -35,13 +35,27 @@ export interface Swordsman {
   still(night: boolean): void;
 }
 
-type Module = { Show: new (gl: WebGLRenderingContext, picture: HTMLImageElement, map: unknown) => Effects };
+type Module = { Show: new (gl: WebGLRenderingContext, picture: Picture, map: unknown) => Effects };
 
 type Layout = { cells: Record<string, { page?: number }>; preview?: boolean };
 type World = { images?: Record<string, string> | string[]; layout?: Layout; layers?: Layout };
-type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, HTMLImageElement>, layout: Layout & { seed: number; scene: string }) => Scene };
+type Scenery = { Scroll: new (gl: WebGLRenderingContext, images: Record<string, Picture>, layout: Layout & { seed: number; scene: string }) => Scene };
 type SceneFactory = (seed: number) => Scene;
 type Places = (place: string) => Promise<SceneFactory | undefined>;
+
+/** Unpacked off the main thread: a 4096 sheet handed over as an image holds the keys up for a quarter of a second. */
+const picture = async (src: string, premultiplyAlpha: PremultiplyAlpha): Promise<Picture> => {
+  if (typeof createImageBitmap === "function") try {
+    // Only from a blob is it unpacked elsewhere; from an <img> it is done here and now.
+    const response = await fetch(src);
+    if (response.ok) return await createImageBitmap(await response.blob(), { premultiplyAlpha, colorSpaceConversion: "none" });
+  } catch { /* An <img> may still know it. */ }
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+};
+const close = (image: Picture) => { if ("close" in image) image.close(); };
 
 async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places | undefined> {
   // A lazy glob becomes an empty map in builds without lane B.
@@ -55,14 +69,13 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
   };
   // The forest pack holds the strike art too. Without it, use the strike art alone.
   const [{ Show }, { name, map }] = await Promise.all([load(), read("world").catch(() => read("vfx"))]);
-  const picture = new Image();
-  picture.src = base + (name === "world" ? Object.values(map.world.images as Record<string, string>)[0] : "vfx.png");
-  await picture.decode();
+  const art = await picture(base + (name === "world" ? Object.values(map.world.images as Record<string, string>)[0] : "vfx.png"), "none");
   if (gl.isContextLost()) return;
   // Show keeps its props in actor units. Draw the optional panorama in a
   // separate viewport so its edges never clip to the companion rectangle.
   const world: World | undefined = map.world;
-  const show = new Show(gl, picture, { ...map, world: { ...world, images: undefined } });
+  const show = new Show(gl, art, { ...map, world: { ...world, images: undefined } });
+  close(art);
   actor.attach(show);
   const scenery = import.meta.glob<Scenery>("./world/scroll.js")["./world/scroll.js"];
   if (!scenery) return;
@@ -70,18 +83,18 @@ async function effects(gl: WebGLRenderingContext, actor: Frames): Promise<Places
   const make = async (place: string, pack: World | undefined): Promise<SceneFactory | undefined> => {
     const layout = pack?.layout ?? pack?.layers;
     if (!pack?.images || !layout?.cells || layout.preview) return;
-    const images: Record<string, HTMLImageElement> = {};
+    const images: Record<string, Picture> = {};
     await Promise.all(Object.entries(pack.images).map(async ([cell, file]) => {
-      const layer = new Image();
-      layer.src = new URL(file, picture.src).href;
-      await layer.decode();
-      images[Array.isArray(pack.images) ? "sheet" + cell : cell] = layer;
+      images[Array.isArray(pack.images) ? "sheet" + cell : cell] = await picture(base + file, "premultiply");
     }));
     if (gl.isContextLost() || !images.sheet0 || !Object.keys(layout.cells).length ||
         Object.values(layout.cells).some(cell => !images["sheet" + (cell.page ?? 0)])) return;
     return seed => {
       show.at?.(place);
-      return new Scroll(gl, images, { ...layout, seed, scene: place });
+      const scene = new Scroll(gl, images, { ...layout, seed, scene: place });
+      // They are on the graphics card now, and a new run in this place reuses them (Scene.renew).
+      Object.values(images).forEach(close);
+      return scene;
     };
   };
   const packed: unknown = map.scenes;

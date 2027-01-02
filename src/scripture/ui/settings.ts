@@ -133,38 +133,41 @@ const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "
 type Tab = (typeof TABS)[number];
 const hint = (text: string) => el("p", "sa-quiet sa-hintline", text);
 
-/** The usual sizes, and one of the player's own. */
-function sizes(label: string, kind: keyof typeof OWN_SIZE, value: number, pick: (value: number) => void): HTMLElement[] {
+/** The usual sizes, and one of the player's own. `again`: the panel changes; not after a number, whose change comes with the click on the next button. */
+function sizes(label: string, kind: keyof typeof OWN_SIZE, value: number, pick: (value: number, again: boolean) => void): HTMLElement[] {
   const usual: readonly number[] = SIZES[kind];
   const own = !usual.includes(value);
   const [min, max] = OWN_SIZE[kind];
   return [
-    choice(label, [...usual.map((n) => [n, String(n)] as const), [0, "My own"] as const], own ? 0 : value, (n) => pick(n === 0 ? (kind === "time" ? 45 : 75) : n)),
-    ...(own ? [level("My own", max, value, pick, min)] : []),
+    choice(label, [...usual.map((n) => [n, String(n)] as const), [0, "My own"] as const], own ? 0 : value, (n) => pick(n === 0 ? (kind === "time" ? 45 : 75) : n, true)),
+    ...(own ? [level("My own", max, value, (n) => pick(n, false), min)] : []),
   ];
 }
 /** A limit that is off until the player asks for one. */
-function floor(label: string, unit: string, [min, max]: readonly [number, number], first: number, value: number, pick: (value: number) => void): HTMLElement[] {
+function floor(label: string, unit: string, [min, max]: readonly [number, number], first: number, value: number, pick: (value: number, again: boolean) => void): HTMLElement[] {
   return [
-    choice(label, [[0, "Off"], [1, "End the page below"]] as const, value === 0 ? 0 : 1, (on) => pick(on === 0 ? 0 : first)),
-    ...(value === 0 ? [] : [level(unit, max, value, pick, min)]),
+    choice(label, [[0, "Off"], [1, "End the page below"]] as const, value === 0 ? 0 : 1, (on) => pick(on === 0 ? 0 : first, true)),
+    ...(value === 0 ? [] : [level(unit, max, value, (n) => pick(n, false), min)]),
   ];
 }
 
 /** Keeps the choices as text, takes them back, or starts over. Pages, ink and looks are never touched. */
-function backup(save: Save, changed: () => void): HTMLElement[] {
+function backup(save: Save, news: string, changed: (news: string) => void): HTMLElement[] {
   const area = el("textarea");
   area.rows = 4;
   area.spellcheck = false;
   area.placeholder = "Paste settings here";
-  const told = el("span", "sa-quiet");
+  const told = el("span", "sa-quiet", news);
   told.setAttribute("role", "status");
   const copy = button("", "Copy my settings", () => {
     const text = optionsText(save);
-    navigator.clipboard.writeText(text).then(() => setText(told, "Copied."), () => { area.value = text; area.select(); setText(told, "Copy the text from the box."); });
+    const byHand = () => { area.value = text; area.select(); setText(told, "Copy the text from the box."); };
+    // There is no clipboard on a page without HTTPS.
+    if (navigator.clipboard === undefined) return byHand();
+    navigator.clipboard.writeText(text).then(() => setText(told, "Copied."), byHand);
   });
   const take = button("", "Use pasted settings", () => {
-    if (takeOptions(save, area.value)) return changed();
+    if (takeOptions(save, area.value)) return changed("These settings are in use now.");
     setText(told, "These are not Scripture Ascent settings.");
     area.focus();
   });
@@ -172,7 +175,7 @@ function backup(save: Save, changed: () => void): HTMLElement[] {
   const reset = button("", "Reset all settings", () => {
     if (!asked) { asked = true; setText(reset, "Press again to reset"); return; }
     Object.assign(save.options, freshSave().options);
-    changed();
+    changed("Every setting is back to its first choice.");
   });
   return [el("p", "sa-note", "Only settings are kept here. Your pages, ink, looks and text stay as they are."), el("label", "sa-own", el("span", "", "Settings as text"), area, told), el("div", "sa-backup", copy, take, reset)];
 }
@@ -184,6 +187,8 @@ export class SettingsPanel {
   private catalog: Catalog | null = null;
   private lessons: readonly Lesson[] = [];
   private tab: Tab = "Page";
+  /** What the Backup tab has just done; told once, in the panel drawn after it. */
+  private news = "";
   private readonly search = el("input", "sa-search");
   private readonly none = el("p", "sa-quiet", "No setting by that name.");
 
@@ -265,8 +270,8 @@ export class SettingsPanel {
           passage,
         ] : source();
     const vietnamese = options.mode === "everyday" || (options.mode === "custom" && options.textLanguage === "vi");
-    const size = options.mode === "time" ? sizes("Seconds", "time", options.time, (time) => set({ time }, true))
-      : options.mode === "words" ? sizes("Words", "words", options.words, (words) => set({ words }, true))
+    const size = options.mode === "time" ? sizes("Seconds", "time", options.time, (time, again) => set({ time }, again))
+      : options.mode === "words" ? sizes("Words", "words", options.words, (words, again) => set({ words }, again))
         : null;
     const bandit = options.role === "bandit";
     const { sounds } = this.actions;
@@ -282,8 +287,8 @@ export class SettingsPanel {
         options.difficulty === "normal" ? "" : hint(options.difficulty === "expert" ? "The page ends at the first wrong word." : "The page ends at the first wrong key."),
         choice("Backspace", [["word", "Back to a wrong word"], ["here", "This word only"], ["off", "Off"]] as const, options.erase, (erase) => set({ erase })),
         vietnamese ? "" : toggles("Space", [["Too early is a mistake and stays on the word", options.strict, (strict) => set({ strict })]]),
-        ...floor("Lowest speed", "WPM", FLOOR.wpm, 30, options.minWpm, (minWpm) => set({ minWpm }, true)),
-        ...floor("Lowest accuracy", "Percent", FLOOR.accuracy, 90, options.minAccuracy, (minAccuracy) => set({ minAccuracy }, true)),
+        ...floor("Lowest speed", "WPM", FLOOR.wpm, 30, options.minWpm, (minWpm, again) => set({ minWpm }, again)),
+        ...floor("Lowest accuracy", "Percent", FLOOR.accuracy, 90, options.minAccuracy, (minAccuracy, again) => set({ minAccuracy }, again)),
       ];
     const panes: Record<Tab, readonly (Node | string | null)[]> = {
       Page: [
@@ -361,8 +366,9 @@ export class SettingsPanel {
           return owned.length < 2 ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
         }),
       ],
-      Backup: backup(save, () => set({}, true)),
+      Backup: backup(save, this.news, (news) => { this.news = news; set({}, true); }),
     };
+    this.news = "";
     const tabs = TABS.map((name) => {
       const tab = button("sa-tab", name, () => this.turn(name));
       tab.setAttribute("role", "tab");

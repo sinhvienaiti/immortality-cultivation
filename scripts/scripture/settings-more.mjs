@@ -98,5 +98,14 @@ export default async function (page) {
   await hand.press("Escape"); await page.sleep(400);
   await hand.press("Enter"); await page.sleep(600);
   check("Enter in the panel starts a page", (await page.eval("!document.querySelector('dialog[open]')")) && (await hand.text()) !== old);
+
+  await hand.open({ options: { mode: "words", words: 33 } });
+  await hand.press("Escape"); await page.sleep(400);
+  await page.eval("(() => { const n = document.querySelector('.sa-pane:not([hidden]) input[type=number]'); n.focus(); n.select(); })()");
+  await hand.press("4"); await hand.press("1");
+  const start = await page.eval("(() => { const b = document.querySelector('.sa-settings .sa-main').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()");
+  for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...start, button: "left", clickCount: 1 });
+  await page.sleep(500);
+  check("one click on Start right after a number", (await page.eval("!document.querySelector('dialog[open]')")) && (await hand.text()).split(" ").length === 41, (await hand.text()).split(" ").length);
   return out;
 }

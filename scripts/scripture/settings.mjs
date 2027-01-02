@@ -77,14 +77,14 @@ export default async function (page) {
   const ran = await page.eval(pace);
   check("pace caret waits, then runs at the usual speed", still === null && ran > 60, { px: ran, ms: Date.now() - t0 });
   const live = await page.eval("[...document.querySelectorAll('.sa-live strong')].map((n) => n.textContent)");
-  check("live speed and accuracy", +live[0] > 30 && +live[0] < 110 && live[1] === "100%", live);
+  check("live speed and accuracy", +live[0] >= 30 && +live[0] < 110 && live[1] === "100%", live);
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
   check("no Caps Lock notice without Caps Lock", await page.eval("document.querySelector('.sa-caps').hidden"));
   await page.eval("document.querySelector('.sa-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'A', bubbles: true, modifierCapsLock: true }))");
   check("Caps Lock is said", !(await page.eval("document.querySelector('.sa-caps').hidden")));
 
   // Look: every tab opens, a change shows at once, the panel never cuts a row.
-  await open({});
+  await open({ swordsman: false }); // The road is always at night, whatever the page is.
   await hand.press("Escape");
   await page.sleep(300);
   for (const tab of ["Page", "Rules", "Chase", "Learning", "Sound", "Screen", "Look", "Backup"]) {

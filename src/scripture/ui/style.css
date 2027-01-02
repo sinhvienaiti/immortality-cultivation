@@ -145,6 +145,8 @@
 .sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 42.5cqw); width: auto; aspect-ratio: 1600 / 680; pointer-events: none; }
 .sa > .sa-companion.sa-panorama { opacity: var(--sa-scenery, 1); position: absolute; inset: 0; width: 100%; height: 100%; transform: none; aspect-ratio: auto; }
 .sa:has(> .sa-panorama) .sa-sky { visibility: hidden; }
+/* Pictures behind the words are a little lighter than the plain night page. */
+.sa:has(> .sa-panorama) { --later: #989ec5; }
 .sa-write:has(.sa-keyboard:not([hidden])) .sa-room { flex-basis: 0; }
 @media (height < 720px) {
   .sa-companion { height: min(calc(100vh - 312px), 160cqh, 42.5cqw); }
