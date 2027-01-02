@@ -14,6 +14,9 @@ Nguồn lỗi: `games/monkeytype/docs/CUSTOM_VIETNAMESE_IME_ACCEPTANCE.md` và `
 | Gõ nhầm dấu rồi sửa | không tính lỗi nếu sửa trước khi bấm cách |
 | Gõ nhầm **chữ cái** rồi sửa | vẫn là một lỗi, không tính hai lần khi dấu đổi |
 | Từ cuối bài kết thúc bằng chữ có dấu | bài chỉ hết khi từ đó đủ dấu |
+| Bộ gõ không ghép từ nào đó, hoặc đang tắt: phím thô `motoj`, `nhaats` nằm nguyên trong ô (chủ dự án gặp với EVKey, 02/01/2027) | game tự đọc phím Telex và VNI, dấu theo **mọi thứ tự**: `compose()` trong `sim/vietnamese.ts`. Đã thử 12.590 từ, gần 67.000 cách gõ |
+| Bộ gõ chèn một ký tự rỗng trước khi viết lại từ | bỏ ký tự đó, không coi là dấu cách |
+| `bông` và `boong` cùng phím `boong` | đúng theo chữ của trang |
 | Dấu cách tới trước khi bộ gõ chốt chữ | chữ đang chờ vẫn được tính vào từ trước dấu cách |
 | Stop at the letter chặn bộ gõ giữa chừng | trang tiếng Việt tự đổi thành dừng ở cuối từ |
 | Từ tiếng Anh trong bài Việt bị biến dạng (`process` thành `procé`) | dựng lại phím thật từ các bước bộ gõ đã viết |

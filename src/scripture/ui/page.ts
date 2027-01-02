@@ -18,7 +18,7 @@ import { chestOptions, nextGoal, type ChestOption } from "../sim/reward";
 import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/review";
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
-import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
+import { compose, EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
 import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, repeatAt, takeChest, THEMES, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
@@ -44,7 +44,7 @@ import "./style.css";
 
 const OFFLINE = "The library did not load. This is the page kept inside the game.";
 const NOTHING_DUE = "Nothing to review today. Words you slip on wait here; this page is fresh.";
-const TELEX = "Type with your Vietnamese input method on, Telex or VNI.";
+const TELEX = "Type it in Telex or VNI, marks in any order. Your Vietnamese keyboard may be on or off.";
 const SPECIALS: Record<SpecialKind, { readonly name: string; readonly about: string }> = {
   recall: { name: "recall", about: "Write the English word for each meaning. → shows a letter." },
   listen: { name: "listen", about: "Write the words you hear. ← says the word again, Ctrl shows its meaning, → shows a letter." },
@@ -778,7 +778,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   function readField(t: number, composing: boolean, settled = false): void {
     clearTimeout(burst);
     if (engine === null || engine.ended || waiting !== null || view !== "write" || !vietnamese()) return;
-    const text = ime.value.normalize("NFC");
+    // Some input methods slip in an empty character before they rewrite a word.
+    const text = ime.value.replace(/[\u200b-\u200d\u202f\u2060\ufeff]/g, "").normalize("NFC");
     const space = text.search(/\s/);
     const at = engine.index;
     const now = space < 0 ? text : text.slice(0, space);
@@ -791,7 +792,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       if (english.shrunk && !settled && space < 0 && !composing) { burst = setTimeout(() => readField(performance.now(), false, true), BURST_MS); return; }
       english.shrunk = false;
     }
-    feed({ k: "text", s: english.word === null ? now : english.word.read(now), t }, composing);
+    feed({ k: "text", s: english.word === null ? compose(now, target) : english.word.read(now), t }, composing);
     if (space < 0 || composing || engine.ended) return;
     feed({ k: "char", c: " ", t });
     // A refused space leaves the word as it was typed.

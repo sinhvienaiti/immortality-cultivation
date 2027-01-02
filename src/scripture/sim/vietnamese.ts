@@ -63,6 +63,73 @@ export function literal(typed: string, target: string): string {
   return put(letters.map((l) => l.base).join(""), marks) ?? typed;
 }
 
+/** Tone keys of Telex and VNI; z and 0 take the tone off. */
+const TONE_KEYS: Readonly<Record<string, string>> = { s: "\u0301", f: "\u0300", r: "\u0309", x: "\u0303", j: "\u0323", z: "", 1: "\u0301", 2: "\u0300", 3: "\u0309", 4: "\u0303", 5: "\u0323", 0: "" };
+const HAT = "\u0302";
+const HORN = "\u031b";
+const BREVE = "\u0306";
+const MARKED: Readonly<Record<string, string>> = { [HAT]: "aeo", [HORN]: "uo", [BREVE]: "a", "-": "d" };
+/** Shape key → the marks it can give. */
+const SHAPE_KEYS: Readonly<Record<string, readonly string[]>> = { a: [HAT], e: [HAT], o: [HAT], 6: [HAT], w: [HORN, BREVE], 7: [HORN], 8: [BREVE], d: ["-"], 9: ["-"] };
+
+const write = ({ base, shape, tone }: Letter): string => (shape === "-" ? (base === "D" ? "Đ" : "đ") : (base + shape + tone).normalize("NFC"));
+
+/**
+ * The word as far as it is typed, when some or all of its Telex or VNI keys are
+ * still in the text: no input method, one that is off, or one that gave up on
+ * this order of keys. Marks may come at any time after their letter, so
+ * "mootj", "motoj" and "môtj" are all "một". A key that is the page's next
+ * letter is that letter; only then can it be a mark.
+ */
+export function compose(raw: string, target: string): string {
+  const aims = lettersOf(target);
+  const out: Letter[] = [];
+  const put = (at: number, over: Partial<Letter>): void => { out[at] = { ...out[at]!, ...over }; };
+  const low = (letter: Letter | undefined): string => letter?.base.toLowerCase() ?? "";
+
+  /** Where the run of letters being typed starts: marks do not reach over a hyphen or a slash. */
+  const start = (): number => {
+    let from = out.length;
+    while (from > 0 && /[a-z]/.test(low(out[from - 1]))) from -= 1;
+    return from;
+  };
+  const tone = (mark: string): boolean => {
+    const from = start();
+    const vowels = out.flatMap((letter, i) => (i >= from && /[aeiouy]/.test(low(letter)) ? [i] : []));
+    const now = vowels.map((i) => out[i]!.tone).join("");
+    if (vowels.length === 0 || now === mark) return false;
+    const at = vowels.find((i) => (aims[i]?.tone ?? "") !== "") ?? vowels[vowels.length - 1]!;
+    for (const i of vowels) put(i, { tone: i === at ? mark : "" });
+    return true;
+  };
+  const shape = (key: string): boolean => {
+    const from = start();
+    const fitting = out.flatMap((letter, i) => (i < from ? [] : SHAPE_KEYS[key] ?? []).filter((mark) => MARKED[mark]!.includes(low(letter)) && letter.shape !== mark && (!/[aeo]/.test(key) || low(letter) === key)).map((mark) => ({ i, mark })));
+    const asked = fitting.filter(({ i, mark }) => aims[i]?.shape === mark);
+    // The second w of "uwow" says what the first one already did.
+    if (asked.length === 0 && /[w7]/.test(key) && out.some((letter, i) => i > from && letter.shape === HORN && out[i - 1]!.shape === HORN)) return true;
+    // One w does both letters of "ươ"; of "sôcôla" each o needs its own key.
+    for (const { i, mark } of asked.length === 0 ? fitting.slice(-1) : /[w78]/.test(key) ? asked : asked.slice(-1)) put(i, { shape: mark });
+    return fitting.length > 0;
+  };
+
+  for (const c of raw) {
+    const letter = letterOf(c);
+    const key = c.toLowerCase();
+    const aim = aims[out.length];
+    const stand = STAND_INS[c];
+    if (low(letter) !== low(aim)) {
+      if (stand !== undefined && aim !== undefined && stand.toLowerCase() === write({ ...aim, base: low(aim), tone: "" })) { out.push(letterOf(stand)); continue; }
+      const mark = TONE_KEYS[key];
+      if (mark !== undefined ? tone(mark) : shape(key)) continue;
+    }
+    // One w is enough for "ươ", also before the o.
+    const horned = low(letter) === "o" && letter.shape === "" && aim?.shape === HORN && low(out[out.length - 1]) === "u" && out[out.length - 1]!.shape === HORN;
+    out.push(horned ? { ...letter, shape: HORN } : letter);
+  }
+  return out.map(write).join("");
+}
+
 /** Telex and VNI keys that change letters instead of writing themselves. */
 const MODIFIERS = /[aeodwsfrxjz0-9]/i;
 /** Letters an input method writes for a key of another name. */

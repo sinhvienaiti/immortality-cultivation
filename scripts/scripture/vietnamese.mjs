@@ -76,6 +76,23 @@ export default async function (page) {
   check("Backspace and letters: whole page, all right", (await hand.view()) === "end" && unikey[1] === "100%", unikey);
   check("kept as its own kind", (await page.eval(saved)).runs.every((run) => run.kind === "custom-vi") && Object.keys((await page.eval(saved)).review).length === 0);
 
+  // Keys the input method never touched, in any order; then an empty character slipped in before a rewrite.
+  await hand.open({ options: base, text: "một nhất mục đọc được vậy, người" });
+  for (const c of "motoj nhaats mucj docjd duocwjd vayaj, nguoifw") await hand.press(c);
+  await page.sleep(200);
+  const raw = await page.eval(numbers);
+  check("raw Telex, marks in any order: all right", (await hand.view()) === "end" && raw[1] === "100%", raw);
+  await hand.open({ options: base, text: "một nhất xa" });
+  for (const c of "mot65 nhat16") await hand.press(c);
+  await page.shot(OUT + "/vietnamese-raw.png");
+  check("raw VNI: the word reads as it should", await page.eval("document.querySelectorAll('.sa-no, .sa-extra:not(:empty)').length === 0 && document.querySelectorAll('.sa-done:not(.sa-bad)').length === 1"));
+  await hand.open({ options: base, text: "một xa" });
+  for (const c of "mot") await hand.press(c);
+  await page.send("Input.insertText", { text: "\u202f" });
+  for (let i = 0; i < 3; i += 1) await hand.press("Backspace");
+  for (const c of "ột x") await hand.press(c);
+  check("an empty character before a rewrite is no space", await page.eval("document.querySelectorAll('.sa-bad').length === 0 && document.querySelectorAll('.sa-done').length === 1"));
+
   // A missing tone: wrong at the space, Backspace reopens it.
   await hand.open({ options: base, text: "bạn bè" });
   for (const c of "ban ") await hand.press(c);
