@@ -122,6 +122,12 @@ export class Meter {
     this.paint();
   }
 
+  /** The time is nearly up: the seconds left beat once in the colour of a warning. */
+  warn(): void {
+    const from = { color: "var(--wrong)", transform: "scale(1.35)" };
+    this.left.animate([from, { ...from, offset: 0.5 }, {}], { duration: 900, easing: "ease-out" });
+  }
+
   /** Every frame; each text is written only when it changes. */
   paint(): void {
     const { engine } = this;

@@ -99,7 +99,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   const line = new LineView();
   const effects = new LetterEffects(line);
-  line.onLift = (px) => effects.lift(px);
+  line.onLift = (px, side) => effects.lift(px, side);
   const free = new FreeLine();
   const tiles = new Tiles();
   const keyboard = new KeyboardRow();
@@ -129,7 +129,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   stage.setAttribute("role", "group");
   const room = el("div", "sa-room");
   const companion = new Companion(app, room);
-  const field = el("div", "sa-field", stage, room);
+  const field = el("div", "sa-field", stage, keyboard.root, room);
   const spoken = el("p", "sa-spoken");
   const again = button("sa-quiet-button sa-again", "New page", () => { if (side !== null && side.k !== "review") side = null; start(); });
   const note = el("p", "sa-message");
@@ -147,7 +147,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   fontButton.append(fontText);
   signed("again", again);
   const foot = el("footer", "sa-foot", again, keys, themeButton, fontButton);
-  const write = el("main", "sa-write", top, field, spoken, keyboard.root, note, foot);
+  const write = el("main", "sa-write", top, field, spoken, note, foot);
   const sky = el("div", "sa-sky");
   sky.setAttribute("aria-hidden", "true");
   const results = el("main", "sa-end");
@@ -210,6 +210,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let tapped: number | null = null;
   /** Speed of the pace caret, or null. */
   let pace: number | null = null;
+  /** The speed of the run this page repeats, or null. */
+  let rerun: number | null = null;
+  /** This page has said that its time is nearly up. */
+  let warned = false;
   /** Places of a listening page heard again. */
   const replayed = new Set<number>();
 
@@ -220,9 +224,9 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const placeNow = () => (save.options.place === "change" ? PLACES[pages % PLACES.length]! : save.options.place);
 
   function syncCompanion(): void {
-    const visible = view === "write" && engine !== null && !save.options.keyboard;
+    const visible = view === "write" && engine !== null;
     if (view === "end" || !engine?.started) companion.at(placeNow());
-    const between = view === "end" && save.options.swordsman && !save.options.keyboard;
+    const between = view === "end" && save.options.swordsman;
     companion.says(save.options.talk);
     companion.sync(visible ? save.options.swordsman : false, covered(), between);
   }
@@ -264,12 +268,15 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     // Colours of the player's own are not painted over by an ink.
     app.dataset.ink = options.theme === "own" || options.swap ? "" : save.worn.ink;
     app.dataset.shape = options.caret;
+    app.dataset.paceShape = options.paceShape === "same" ? (options.caret === "off" ? "bar" : options.caret) : options.paceShape;
+    app.dataset.tape = line.tape = options.tape;
+    keyboard.set(options);
     app.dataset.typos = options.typos;
     app.dataset.caret = save.worn.caret;
     app.dataset.aura = save.worn.aura;
     app.dataset.blind = options.blind ? "on" : "off";
     app.dataset.lift = options.lift;
-    app.dataset.figure = options.swordsman && !options.keyboard ? "on" : "off";
+    app.dataset.figure = options.swordsman ? "on" : "off";
     syncCompanion();
     app.dataset.font = options.font;
     app.dataset.weight = options.weight;
@@ -305,6 +312,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   /** The pace caret's speed for the page on screen; words to find have no pace to keep. */
   function setPace(): void {
     const wish = save.options.pace;
+    if (rerun !== null && save.options.paceRepeat && plan?.special === null && plan.mode !== "zen") { pace = rerun; return; }
     pace = plan === null || plan.special !== null || plan.mode === "zen" || wish === "off" ? null : wish === "own" ? save.options.paceWpm : wish === "best" ? save.best[plan.kind] ?? null
       : wish === "last" ? save.runs.filter((run) => run.kind === plan!.kind).at(-1)?.wpm ?? null : usualWpm(save, plan.kind);
   }
@@ -331,7 +339,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   };
   /** A chase nobody can see any more must not go on; a page without one is kept. */
   const unseen = () => (engine?.config.chase === true || engine?.config.flee !== undefined)
-    && (save.options.blind || save.options.keyboard || !save.options.swordsman || app.dataset.motion === "reduce");
+    && (save.options.blind || !save.options.swordsman || app.dataset.motion === "reduce");
   const vietnamese = () => plan?.vietnamese === true;
   const onLine = () => stage.contains(document.activeElement);
   const focusLine = () => (vietnamese() ? ime : stage).focus({ preventScroll: true });
@@ -467,6 +475,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     plan = { ...plan, textId: plan.textId ?? textIdOf(plan.words) };
     playedOnce(save, plan.textId!, Date.now());
     start(false, true);
+    rerun = save.runs.at(-1)?.wpm ?? null;
+    setPace();
   }
 
   /** A new run on the spot: everything it needs is already in memory. `next`: draw another passage. `kept`: the page as it is. */
@@ -499,7 +509,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     // An input method has already written the letter: it can be held at the word, not at the letter.
     const stop = hard !== null ? "letter" : plan.vietnamese && options.stop === "letter" ? "word" : options.stop;
     const usual = usualWpm(save, kind);
-    const road = hard === null && mode !== "zen" && !options.blind && !options.keyboard && companion.lively(options.swordsman);
+    const road = hard === null && mode !== "zen" && !options.blind && companion.lively(options.swordsman);
     const flee = road && options.role === "bandit" ? { flee: options.hunter || Math.round(Math.min(FLEE.wpm[1], Math.max(FLEE.wpm[0], usual ?? CHASE.firstWpm))) } : {};
     const chase = road && options.role === "swordsman" && options.chase;
     const copied = hard === null && mode !== "zen";
@@ -523,6 +533,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     hints();
     news = "";
     replayed.clear();
+    rerun = null;
+    warned = false;
     setPace();
     quick.render(options, lessons.length > 0 || options.mode === "everyday");
     calm(false);
@@ -577,10 +589,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let counted = { rows: 3, size: "" };
   /** How many rows are in sight. "all": as many as the window holds above the road. */
   function rowsNow(text: HTMLElement): number {
-    const { rows } = save.options;
+    const rows = save.options.tape !== "off" && text === line.root ? 1 : save.options.rows;
     app.dataset.rows = String(rows);
     const few = rows === "all" ? 3 : rows;
-    const size = [app.clientWidth, app.clientHeight, save.options.textSize, rows].join();
+    const size = [app.clientWidth, app.clientHeight, save.options.textSize, save.options.keyboard, save.options.keySize, rows].join();
     // A cell that comes or goes over the words must not move them under the hand.
     if (engine?.started === true && counted.size === size) return counted.rows;
     app.style.setProperty("--sa-rows", String(few));
@@ -774,9 +786,11 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       else line.update(events.flatMap((event) => ("word" in event ? [event.word] : [])));
       tiles.show(engine.index);
       guide();
+      if (input.k === "char") { const struck = events.find((event) => event.type === "key"); if (struck !== undefined) keyboard.press(input.c, struck.ok); }
       meter.paint();
     }
-    sounds.play(events, save.options.blind || !save.options.slip);
+    sounds.play(events, save.options.blind ? "any" : save.options.slip);
+    if (!warned && save.options.warn > 0 && engine.config.mode === "time" && engine.running && engine.leftMs <= save.options.warn * 1000) { warned = true; sounds.warn(); meter.warn(); }
     if (input.k !== "tick" && input.k !== "blur" && engine.started) calm(true);
     if (fresh && engine.started && save.options.read === "page" && plan!.special === null && plan!.words.length > 0)
       reader.read(pieces(plan!.words).map((text) => ({ text, vietnamese: vietnamese() })), save.options.readRate, save.options.readVolume / 100);

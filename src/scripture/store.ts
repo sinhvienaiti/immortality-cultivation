@@ -65,6 +65,18 @@ export const SHUFFLES = ["off", "any", "night", "day"] as const;
 /** A second caret that runs at the player's own speed, or at one they set. */
 export const PACES = ["off", "usual", "best", "last", "own"] as const;
 /** What the caret looks like; "bar" wears the shapes from the chests. */
+export const PACE_SHAPES = ["same", "bar", "block", "frame", "under"] as const;
+/** One endless row that runs under a caret standing still: with each letter, or with each word. */
+export const TAPES = ["off", "letter", "word"] as const;
+/** The small keyboard: what lights up, its letters, its size, how the rows stand. */
+export const KEY_LIGHTS = ["next", "press", "off"] as const;
+export const KEY_CASES = ["lower", "upper"] as const;
+export const KEY_SIZES = ["small", "normal", "large"] as const;
+export const KEY_SHAPES = ["stagger", "grid", "split"] as const;
+/** What a wrong key sounds like: softer, as any other, not at all. */
+export const SLIPS = ["soft", "any", "none"] as const;
+/** Seconds before the end of a timed page at which it says so; 0: never. */
+export const WARNS = [0, 3, 5, 10] as const;
 export const CARETS = ["bar", "block", "frame", "under", "off"] as const;
 /** A wrong letter: marked, with what was typed under it, or what was typed in its place. */
 export const TYPOS = ["mark", "below", "instead", "both"] as const;
@@ -107,7 +119,12 @@ export interface Options {
   rows: (typeof ROWS)[number];
   lift: (typeof LIFTS)[number];
   away: boolean;
+  tape: (typeof TAPES)[number];
   keyboard: boolean;
+  keyLight: (typeof KEY_LIGHTS)[number];
+  keyCase: (typeof KEY_CASES)[number];
+  keySize: (typeof KEY_SIZES)[number];
+  keyShape: (typeof KEY_SHAPES)[number];
   swordsman: boolean;
   /** Foes on the road and the gourd, while the swordsman is on. */
   chase: boolean;
@@ -134,6 +151,9 @@ export interface Options {
   glide: (typeof GLIDES)[number];
   pace: (typeof PACES)[number];
   paceWpm: number;
+  paceShape: (typeof PACE_SHAPES)[number];
+  /** "Same page again" runs beside the speed of the run before it. */
+  paceRepeat: boolean;
   caret: (typeof CARETS)[number];
   typos: (typeof TYPOS)[number];
   /** How the time or the words left are shown. */
@@ -179,7 +199,8 @@ export interface Options {
   scenery: number;
   place: Place | "change";
   /** A wrong key has its own sound. */
-  slip: boolean;
+  slip: (typeof SLIPS)[number];
+  warn: number;
 }
 export const TALKS = ["off", "some", "often"] as const;
 export const ROLES = ["swordsman", "bandit"] as const;
@@ -232,7 +253,8 @@ export function freshSave(): Save {
       wordSpeed: false, numberSize: "small",
       quickEnd: false, minBurst: 0, wipe: false, oppositeShift: false, lift: "smooth", away: true,
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showScore: true, showInk: false, showGoal: false,
-      caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
+      caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: "soft", warn: 0,
+      tape: "off", keyLight: "next", keyCase: "lower", keySize: "normal", keyShape: "stagger", paceShape: "same", paceRepeat: false },
     runs: [], best: {}, bestScore: {}, lifetime: 0, ink: 0,
     owned: BASE_LOOKS.map((look) => look.id),
     worn: { ink: "ink-jade", caret: "caret-needle", aura: "aura-moon", title: "title-novice" },
@@ -303,7 +325,12 @@ export function upgrade(value: unknown): Save | null {
       rows: pick(options.rows, ROWS, 3),
       lift: pick(options.lift, LIFTS, "smooth"),
       away: flag(options.away, true),
+      tape: pick(options.tape, TAPES, "off"),
       keyboard: flag(options.keyboard, false),
+      keyLight: pick(options.keyLight, KEY_LIGHTS, "next"),
+      keyCase: pick(options.keyCase, KEY_CASES, "lower"),
+      keySize: pick(options.keySize, KEY_SIZES, "normal"),
+      keyShape: pick(options.keyShape, KEY_SHAPES, "stagger"),
       swordsman: flag(options.swordsman, base.options.swordsman),
       chase: flag(options.chase, base.options.chase),
       talk: pick(options.talk, TALKS, "some"),
@@ -325,6 +352,8 @@ export function upgrade(value: unknown): Save | null {
       glide: options.glide === false ? "off" : pick(options.glide, GLIDES, "normal"),
       pace: pick(options.pace, PACES, "off"),
       paceWpm: within(options.paceWpm, PACE_WPM, base.options.paceWpm),
+      paceShape: pick(options.paceShape, PACE_SHAPES, "same"),
+      paceRepeat: flag(options.paceRepeat, false),
       caret: pick(options.caret, CARETS, "bar"),
       typos: pick(options.typos, TYPOS, "mark"),
       leftStyle: pick(options.leftStyle, TIMES, "number"),
@@ -364,7 +393,9 @@ export function upgrade(value: unknown): Save | null {
       done: pick(options.done, DONES, "shown"),
       scenery: pick<number>(options.scenery, SCENERIES, 100),
       place: pick(options.place, ["change", ...PLACES], "change"),
-      slip: flag(options.slip, true),
+      // It was a switch in older saves: off meant "like any key".
+      slip: pick(options.slip, SLIPS, (options as Record<string, unknown>).slip === false ? "any" : "soft"),
+      warn: pick<number>(options.warn, WARNS, 0),
     },
     runs: (Array.isArray(value.runs) ? value.runs : []).filter((row): row is RunRow =>
       isObject(row) && typeof row.id === "string" && typeof row.kind === "string" && [row.at, row.wpm, row.accuracy, row.ink].every((n) => typeof n === "number" && Number.isFinite(n))).slice(-HISTORY_RUNS),

@@ -5,13 +5,16 @@
  */
 import { letterState, type Engine } from "../sim/engine";
 import type { Special } from "../sim/special";
+import type { TAPES } from "../store";
 import { el } from "./dom";
 
 const MARKS = { "": "", ok: "sa-ok", part: "sa-part", no: "sa-no", miss: "sa-miss" } as const;
 /** Side room for the caret (style.css .sa-track). */
 const EDGE = 4;
+/** Where the hand stands on a tape, as a share of its width. */
+const HAND = 0.4;
 
-interface Row { readonly first: number; readonly last: number; node: HTMLElement | null }
+interface Row { readonly first: number; readonly last: number; node: HTMLElement | null; /** On a tape: where the row begins, and how long it is. */ readonly left: number; readonly wide: number }
 interface WordView { readonly node: HTMLElement; readonly letters: HTMLElement[]; readonly marks: string[]; readonly x: number[]; extra: HTMLElement | null; extraText: string }
 
 /** Greedy rows of at most `chars` characters and `width` px. */
@@ -55,10 +58,13 @@ export class LineView {
   private space = 0;
   private top = 0;
   private shown = 3;
+  tape: (typeof TAPES)[number] = "off";
+  /** How far a tape has run. */
+  private ran = 0;
   private chars = 0;
   private special: Special | null = null;
-  /** The rows moved up by this many px. */
-  onLift: (px: number) => void = () => {};
+  /** The rows moved up by this many px, or a tape to the left. */
+  onLift: (px: number, side: number) => void = () => {};
 
   constructor() {
     this.root.setAttribute("aria-hidden", "true");
@@ -91,7 +97,13 @@ export class LineView {
     this.space = measure(" ");
     const words = engine.words.map((word) => word.target);
     const room = (this.root.parentElement?.clientWidth ?? 0) - 2 * EDGE;
-    this.rows = breakRows(words, this.chars, room, measure).map((row) => ({ ...row, node: null }));
+    let left = 0;
+    this.rows = breakRows(words, this.chars, room, measure).map((row) => {
+      const wide = measure(words.slice(row.first, row.last + 1).join(" ") + " ");
+      left += wide;
+      return { ...row, node: null, left: this.tape === "off" ? 0 : left - wide, wide };
+    });
+    this.ran = 0;
     this.rowOf = [];
     this.rows.forEach((row, r) => { for (let i = row.first; i <= row.last; i += 1) this.rowOf[i] = r; });
     this.views.clear();
@@ -131,38 +143,44 @@ export class LineView {
     const at = chars! - this.starts[this.paced]!;
     const i = Math.min(Math.floor(at), view.x.length - 1);
     const from = view.x[i]!;
-    const x = from + ((view.x[i + 1] ?? from) - from) * (at - Math.floor(at));
-    this.ghost.style.transform = "translate3d(" + x.toFixed(1) + "px," + this.rowOf[this.paced]! * this.rowHeight + "px,0)";
+    const row = this.rowOf[this.paced]!;
+    const x = this.rows[row]!.left + from + ((view.x[i + 1] ?? from) - from) * (at - Math.floor(at));
+    this.ghost.style.transform = "translate3d(" + x.toFixed(1) + "px," + this.high(row) + "px,0)";
   }
 
   /** A letter and its centre inside the line; null when its row is not shown or it is past the word's end. */
   spot(word: number, pos: number): { node: HTMLElement; x: number; y: number } | null {
     const view = this.views.get(word);
     const node = view?.letters[pos];
-    return view === undefined || node === undefined ? null : { node, x: EDGE + (view.x[pos]! + view.x[pos + 1]!) / 2, y: this.middle(word) };
+    return view === undefined || node === undefined ? null : { node, x: this.from(word) + (view.x[pos]! + view.x[pos + 1]!) / 2, y: this.middle(word) };
   }
 
   /** The letters of a word and their centres inside the line. */
   centres(word: number): { text: string; x: number[]; y: number } | null {
     const view = this.views.get(word);
-    return view === undefined || view.letters.length === 0 ? null : { text: this.engine!.words[word]!.target, x: view.letters.map((_, i) => EDGE + (view.x[i]! + view.x[i + 1]!) / 2), y: this.middle(word) };
+    return view === undefined || view.letters.length === 0 ? null : { text: this.engine!.words[word]!.target, x: view.letters.map((_, i) => this.from(word) + (view.x[i]! + view.x[i + 1]!) / 2), y: this.middle(word) };
   }
 
-  private middle(word: number): number { return (this.rowOf[word]! - this.top + 0.5) * this.rowHeight; }
+  private middle(word: number): number { return this.tape === "off" ? (this.rowOf[word]! - this.top + 0.5) * this.rowHeight : this.rowHeight / 2; }
+  /** Left end of a word's row inside the line, and the top of a row on the track. */
+  private from(word: number): number { return EDGE + this.rows[this.rowOf[word]!]!.left - this.ran; }
+  private high(row: number): number { return this.tape === "off" ? row * this.rowHeight : 0; }
 
   /** Centre of a word in the page, for effects; null when its row is not shown. */
   centre(word: number): { x: number; y: number } | null {
     const view = this.views.get(word);
     if (view === undefined) return null;
     const box = this.root.getBoundingClientRect();
-    return { x: box.left + EDGE + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + this.middle(word) };
+    return { x: box.left + this.from(word) + (view.x[0]! + view.x[view.x.length - 1]!) / 2, y: box.top + this.middle(word) };
   }
 
   /** The word under a point of the page, or null between rows and past the ends. */
   at(x: number, y: number): number | null {
     const box = this.root.getBoundingClientRect();
-    const row = y < box.top || y >= box.bottom ? undefined : this.rows[Math.floor((y - box.top) / this.rowHeight) + this.top];
-    const px = x - box.left - EDGE;
+    if (y < box.top || y >= box.bottom) return null;
+    const along = x - box.left - EDGE + this.ran;
+    const row = this.tape === "off" ? this.rows[Math.floor((y - box.top) / this.rowHeight) + this.top] : this.rows.find((item) => item.node !== null && along >= item.left && along < item.left + item.wide);
+    const px = along - (row?.left ?? 0);
     for (let i = row?.first ?? 0; i <= (row?.last ?? -1); i += 1) {
       const view = this.views.get(i);
       if (view !== undefined && px >= view.x[0]! && px < view.x[view.x.length - 1]!) return i;
@@ -174,18 +192,24 @@ export class LineView {
     const engine = this.engine!;
     const index = Math.min(engine.index, engine.words.length - 1);
     const row = this.rowOf[index]!;
-    const { top } = this;
+    const { top, ran } = this;
+    const tape = this.tape !== "off";
     this.top = Math.max(0, Math.min(this.shown === 1 ? row : row - 1, this.rows.length - this.shown));
-    if (this.top !== top) this.onLift((this.top - top) * this.rowHeight);
+    if (!tape && this.top !== top) this.onLift((this.top - top) * this.rowHeight, 0);
     for (let r = 0; r < this.rows.length; r += 1) {
-      const near = r >= this.top - 1 && r <= this.top + Math.max(3, this.shown);
+      const near = r >= this.top - (tape ? 2 : 1) && r <= this.top + Math.max(3, this.shown);
       if (near && this.rows[r]!.node === null) this.build(r);
       else if (!near && this.rows[r]!.node !== null) this.drop(r);
     }
     const view = this.views.get(index)!;
     const typed = engine.index > index ? view.letters.length : Math.min(engine.words[index]!.typed.length, view.letters.length);
-    this.track.style.transform = "translate3d(0," + -this.top * this.rowHeight + "px,0)";
-    this.caret.style.transform = "translate3d(" + view.x[typed]! + "px," + row * this.rowHeight + "px,0)";
+    const { left } = this.rows[row]!;
+    if (tape) {
+      this.ran = left + view.x[this.tape === "letter" ? typed : 0]! - this.root.clientWidth * HAND;
+      if (ran !== this.ran) this.onLift(0, this.ran - ran);
+    }
+    this.track.style.transform = tape ? "translate3d(" + (-this.ran).toFixed(1) + "px,0,0)" : "translate3d(0," + -this.top * this.rowHeight + "px,0)";
+    this.caret.style.transform = "translate3d(" + (left + view.x[typed]!) + "px," + this.high(row) + "px,0)";
     // As wide as the letter it stands on, for the shapes that cover it.
     this.caret.style.setProperty("--w", ((view.x[typed + 1] ?? view.x[typed]! + this.space) - view.x[typed]!).toFixed(1) + "px");
     this.caret.classList.toggle("sa-held", engine.held);
@@ -194,7 +218,6 @@ export class LineView {
   private build(r: number): void {
     const row = this.rows[r]!;
     const node = el("div", "sa-row");
-    node.style.transform = "translateY(" + r * this.rowHeight + "px)";
     const fresh: [number, WordView][] = [];
     for (let i = row.first; i <= row.last; i += 1) {
       const word = el("span", "sa-word");
@@ -204,6 +227,7 @@ export class LineView {
       fresh.push([i, { node: word, letters, marks: letters.map(() => ""), x: [], extra: null, extraText: "" }]);
     }
     row.node = node;
+    node.style.transform = "translate(" + row.left + "px," + this.high(r) + "px)";
     this.track.append(node);
     for (const [i, view] of fresh) {
       // A word is its letters' offset parent (the extra letters hang from it).

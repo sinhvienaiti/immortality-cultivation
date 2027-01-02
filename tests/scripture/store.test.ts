@@ -54,6 +54,14 @@ describe("scripture store", () => {
       expect(loadSave(store).options.quick).toBe(now);
     }
   });
+  it("turns the old switch for the mistake sound into a choice, and mends odd values", () => {
+    const old = (options: object) => { const store = memory(); store.data.set(KEY, JSON.stringify({ v: 1, options })); return loadSave(store).options; };
+    expect(old({ slip: false }).slip).toBe("any");
+    expect(old({ slip: true }).slip).toBe("soft");
+    expect(old({ slip: "none" }).slip).toBe("none");
+    expect(old({ tape: "left", keyShape: 3, warn: 7, paceShape: "star", paceRepeat: "yes" })).toMatchObject({ tape: "off", keyShape: "stagger", warn: 0, paceShape: "same", paceRepeat: false });
+  });
+
   it("writes, reads back, and survives a broken main slot", () => {
     const store = memory();
     const save = freshSave();

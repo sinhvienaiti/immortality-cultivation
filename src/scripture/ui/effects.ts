@@ -64,10 +64,10 @@ export class LetterEffects {
     this.fx.draw(this.pool, 0, this.still);
   }
 
-  /** The rows moved up by `px`: what is in the air goes with them. */
-  lift(px: number): void {
-    for (let i = 0; i < this.pool.count; i += 1) this.pool.y[i]! -= px;
-    this.beats = this.beats.map((beat) => ({ ...beat, y: beat.y - px }));
+  /** The rows moved up by `px`, or a tape to the left by `side`: what is in the air goes with them. */
+  lift(px: number, side = 0): void {
+    for (let i = 0; i < this.pool.count; i += 1) { this.pool.y[i]! -= px; this.pool.x[i]! -= side; }
+    this.beats = this.beats.map((beat) => ({ ...beat, y: beat.y - px, x: beat.x - side }));
     this.traced = -1;
   }
 

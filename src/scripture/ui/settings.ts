@@ -438,7 +438,7 @@ export class SettingsPanel {
       Sound: sounds.choices.length < 2 ? [hint("The key sounds are not on this server, so the page is silent.")] : [
         soundChoice(sounds, options.sound, (sound) => { options.sound = sound; this.actions.heard(); }),
         choice("Key volume", VOLUMES.map((n) => [n, n + "%"] as const), options.volume, (volume) => { options.volume = volume; this.actions.heard(); }),
-        onOff("Mistake sound", options.slip, (slip) => set({ slip })),
+        choice("Mistake sound", [["soft", "Softer key"], ["any", "As any key"], ["none", "Silent"]] as const, options.slip, (slip) => set({ slip })),
       ],
       Screen: [
         toggles("While typing", [
@@ -458,6 +458,13 @@ export class SettingsPanel {
           ["Key hints", options.hints, (hints) => set({ hints })],
           ["Caps Lock", options.caps, (caps) => set({ caps })],
         ]),
+        ...(options.keyboard ? [
+          choice("Keyboard lights", [["next", "Next key"], ["press", "Pressed key"], ["off", "Nothing"]] as const, options.keyLight, (keyLight) => set({ keyLight })),
+          choice("Keyboard letters", [["lower", "abc"], ["upper", "ABC"]] as const, options.keyCase, (keyCase) => set({ keyCase })),
+          choice("Keyboard size", [["small", "Small"], ["normal", "Normal"], ["large", "Large"]] as const, options.keySize, (keySize) => set({ keySize })),
+          choice("Keyboard rows", [["stagger", "Staggered"], ["grid", "Straight"], ["split", "Split"]] as const, options.keyShape, (keyShape) => set({ keyShape })),
+        ] : []),
+        choice("Time warning", [[0, "Off"], [3, "3 s"], [5, "5 s"], [10, "10 s"]] as const, options.warn, (warn) => set({ warn })),
         onOff("Away reminder", options.away, (away) => set({ away })),
         choice("Speed in", [["wpm", "WPM"], ["cpm", "CPM"], ["wps", "WPS"], ["cps", "CPS"], ["wph", "WPH"]] as const, options.unit, (unit) => set({ unit })),
         onOff("Two decimals", options.decimals, (decimals) => set({ decimals })),
@@ -482,6 +489,7 @@ export class SettingsPanel {
         choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
         choice("Rows", ROWS.map((n) => [n, n === "all" ? "Full" : n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
         choice("Row change", [["smooth", "Smooth"], ["jump", "Jump"]] as const, options.lift, (lift) => set({ lift })),
+        choice("Tape", [["off", "Off"], ["letter", "By letter"], ["word", "By word"]] as const, options.tape, (tape) => set({ tape })),
         choice("Line width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]] as const, options.width, (width) => set({ width })),
         choice("Stands out", [["off", "Nothing"], ["letter", "Letter"], ["word", "This word"], ["next", "Word + 1"], ["two", "Word + 2"], ["three", "Word + 3"]] as const, options.highlight, (highlight) => set({ highlight })),
         choice("Written words", [["shown", "Stay"], ["faded", "Fade"], ["hidden", "Vanish"], ["dots", "Dots"]] as const, options.done, (done) => set({ done })),
@@ -491,6 +499,8 @@ export class SettingsPanel {
         choice("Caret motion", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
         choice("Pace caret", [["off", "Off"], ["usual", "My usual"], ["best", "My best"], ["last", "Last page"], ["own", "I set it"]] as const, options.pace, (pace) => set({ pace }, true)),
         options.pace === "own" ? level("Pace, WPM", PACE_WPM[1], options.paceWpm, (paceWpm) => set({ paceWpm }), PACE_WPM[0]) : options.pace === "off" ? null : hint("It needs one finished page of the same kind."),
+        onOff("Pace when repeating", options.paceRepeat, (paceRepeat) => set({ paceRepeat }, true)),
+        options.pace === "off" && !options.paceRepeat ? null : choice("Pace shape", [["same", "As the caret"], ["bar", "Bar"], ["block", "Block"], ["frame", "Frame"], ["under", "Underline"]] as const, options.paceShape, (paceShape) => set({ paceShape })),
       ],
       Backup: backup(save, this.news, (news) => { this.news = news; set({}, true); }),
     };

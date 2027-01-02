@@ -273,7 +273,7 @@ export default async function (page) {
   await waitFor(page, "!document.querySelector('.sa-settings').open");
   check("Tab and Esc keep the line", settings && before === await page.eval("document.querySelector('.sa-track').innerText"));
   await toggle(hand, page, "Keyboard");
-  check("keyboard takes priority", await waitFor(page, absent) && await page.eval("!document.querySelector('.sa-keyboard').hidden"));
+  check("the keyboard stands over the road", await waitFor(page, "!document.querySelector('.sa-keyboard').hidden") && await page.eval(visible));
   await toggle(hand, page, "Keyboard");
   check("companion returns", await waitFor(page, visible));
   await page.viewport(1280, 540);

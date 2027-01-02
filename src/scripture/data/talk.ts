@@ -796,7 +796,7 @@ export const LINES = {
 } as const satisfies Record<Who, Record<string, readonly string[]>>;
 
 /** Little scenes: h, t and l speak in turn. */
-const scenes = (text: string): readonly (readonly (readonly [Who, string])[])[] =>
+export const scenes = (text: string): readonly (readonly (readonly [Who, string])[])[] =>
   rows(text).map((row) => row.split(" | ").map((part) => [{ h: "hero", t: "thief", l: "lady" }[part[0]!] as Who, part.slice(3)] as const));
 
 export const SCENES = {

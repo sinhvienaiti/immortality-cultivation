@@ -1,6 +1,7 @@
 /** Key sounds: the kit's recorded keyboard sets, played for the run's own events. Without the sets the page is silent. */
 import { loadKeyboardCatalog, settleKeyboardChoice, timedBytes, timedJson, TypingSounds, typingFeelKeysBase, type KeyboardCatalog, type KeyboardSoundChoice } from "../../kit/feedback/typing-fx/audio";
 import type { EngineEvent } from "../sim/engine";
+import type { SLIPS } from "../store";
 
 const OFF: KeyboardSoundChoice = { value: "off", label: "Off" };
 const SILENT: KeyboardCatalog = { options: [OFF], state: "missing" };
@@ -60,16 +61,20 @@ export class KeySounds {
     });
   }
 
-  /** One key gives one sound: the word's when it ends a word, else the key's. `plain`: a mistake sounds like any key. */
-  play(events: readonly EngineEvent[], plain: boolean): void {
+  /** One key gives one sound: the word's when it ends a word, else the key's. `slip`: how a mistake sounds. */
+  play(events: readonly EngineEvent[], slip: (typeof SLIPS)[number]): void {
     if (!this.awake || this.loaded === "off") return;
     this.sounds.resume();
+    const plain = slip === "any";
     const word = events.find((event) => event.type === "word");
     if (word !== undefined && plain) return this.sounds.space();
     if (word !== undefined) return word.correct ? this.sounds.complete(word.clean, word.chain) : this.sounds.space();
     const key = events.find((event) => event.type === "key");
-    if (key !== undefined) { if (key.ok || plain) this.sounds.key(key.pos); else this.sounds.wrong(); }
+    if (key !== undefined) { if (key.ok || plain) this.sounds.key(key.pos); else if (slip === "soft") this.sounds.wrong(); }
   }
+
+  /** The end is near: one full stroke of the space bar. */
+  warn(): void { if (this.awake && this.loaded !== "off") this.sounds.complete(true, 1); }
 
   dispose(): void {
     this.gone = true;

@@ -130,7 +130,7 @@ function sample(mode: "words" | "time" = "words") {
   return new Engine({ ...engine.config, mode, size: 30, words: Array<string>(30).fill("calm"), stop: "off" });
 }
 
-async function sampleLine(rows = 3) {
+async function sampleLine(rows = 3, tape: Options["tape"] = "off") {
   const { LineView } = await vi.importActual<typeof import("../../src/scripture/ui/line")>("../../src/scripture/ui/line");
   // One word per row, with the next row already built.
   vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "40px", fontSize: "24px" }));
@@ -146,6 +146,7 @@ async function sampleLine(rows = 3) {
   })) as unknown as typeof document.createElement;
   const run = sample();
   const line = new LineView();
+  line.tape = tape;
   line.setRun(run, rows, null, 4);
   const type = (s: string) => {
     for (const c of s) { run.input({ k: "char", c, t: 0 }); line.update(); }
@@ -265,6 +266,16 @@ it("keeps both the slip and its target until corrected", async () => {
   expect(line.spot(0, 0)!.node.dataset).toMatchObject({ slip: "x", target: "c" });
 });
 
+it("runs a tape on one row and never lets two rows meet", async () => {
+  await mount({ tape: "letter" });
+  expect(fields.get("sa")!.dataset).toMatchObject({ tape: "letter" });
+  const { line, type } = await sampleLine(1, "letter");
+  const moved: number[] = [];
+  line.onLift = (px, side) => { expect(px).toBe(0); moved.push(side); };
+  type("calm ");
+  expect(moved.length).toBeGreaterThan(0);
+});
+
 async function sampleMeter(mode: "time" | "words" = "words") {
   const { Meter } = await vi.importActual<typeof import("../../src/scripture/ui/meter")>("../../src/scripture/ui/meter");
   const meter = new Meter(document.createElement("div"));
@@ -329,10 +340,12 @@ it("rebuilds the input field when only the language of plain text changes", asyn
   expect(engine.config.vietnamese).toBe(true);
 });
 
-it("does not keep an invisible hunter when the keyboard replaces the road", async () => {
+it("does not keep an invisible hunter when the swordsman leaves the road; the keyboard leaves him there", async () => {
   await mount({ swordsman: true, role: "bandit" });
   press("a");
   change({ keyboard: true });
+  expect(engine.config.flee).not.toBe(undefined);
+  change({ swordsman: false });
   expect(engine.config.flee).toBe(undefined);
 });
 

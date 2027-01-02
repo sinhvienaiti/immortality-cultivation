@@ -174,7 +174,6 @@
 .sa:has(> .sa-panorama) .sa-top::before { content: ""; position: absolute; z-index: -1; left: 50%; top: -40px; bottom: -70px; width: 100vw; transform: translateX(-50%); background: linear-gradient(color-mix(in srgb, var(--ground) 52%, transparent) 56%, transparent); pointer-events: none; }
 /* Under the road the scenery sinks back into the ground, and the foot stands on that. */
 .sa:has(> .sa-panorama) .sa-sky::after { content: ""; position: absolute; inset: auto 0 0; height: 15vh; background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 82%, transparent) 46%, var(--ground) 68%); }
-.sa-write:has(.sa-keyboard:not([hidden])) .sa-room { flex-basis: 0; }
 @media (height < 720px) {
   .sa-companion { height: min(calc(100vh - 312px), 160cqh, 42.5cqw); }
 }
@@ -227,6 +226,16 @@
 .sa[data-shape="frame"] .sa-caret::before { background: none; border: 2px solid var(--caret); }
 .sa[data-shape="under"] .sa-caret::before { top: 1.42em; height: 3px; background: var(--caret); }
 .sa[data-shape="off"] .sa-caret:not(.sa-pace) { visibility: hidden; }
+/* The pace caret has a shape of its own. */
+.sa .sa-track .sa-pace::before { left: 0; top: .22em; width: 3px; height: 1.26em; border: 0; border-radius: 2px; background: var(--ink-2); box-shadow: none; }
+.sa:is([data-pace-shape="block"], [data-pace-shape="frame"], [data-pace-shape="under"]) .sa-track .sa-pace::before { left: 1px; width: var(--w, .55em); border-radius: 3px; }
+.sa[data-pace-shape="block"] .sa-track .sa-pace::before { background: color-mix(in srgb, var(--ink-2) 45%, transparent); }
+.sa[data-pace-shape="frame"] .sa-track .sa-pace::before { background: none; border: 2px solid var(--ink-2); }
+.sa[data-pace-shape="under"] .sa-track .sa-pace::before { top: 1.42em; height: 3px; }
+/* A tape runs under a caret that stands still: both move as one. */
+.sa:is([data-tape="letter"], [data-tape="word"]) .sa-lines { width: 100%; mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.sa:is([data-tape="letter"], [data-tape="word"]) .sa-track, .sa:is([data-tape="letter"], [data-tape="word"]) .sa-track .sa-caret:not(.sa-pace) { transition: transform 110ms linear; }
+.sa[data-tape][data-motion="reduce"] .sa-track { transition: none; }
 /* A slip: what was typed, under the letter or in its place. */
 .sa:is([data-typos="below"], [data-typos="instead"], [data-typos="both"]):not([data-blind="on"]) .sa-no { position: relative; }
 .sa:is([data-typos="below"], [data-typos="instead"], [data-typos="both"]):not([data-blind="on"]) .sa-no::after { content: attr(data-slip); position: absolute; left: 50%; top: 0; transform: translateX(-50%); color: var(--wrong); }
@@ -236,7 +245,6 @@
 .sa[data-typos="both"]:not([data-blind="on"]) :is(.sa-foe, .sa-trap, .sa-golden) .sa-no { background: none; }
 .sa[data-calm="off"] .sa-track .sa-caret:not(.sa-pace)::before { animation: sa-breathe 1.5s ease-in-out infinite; }
 .sa-pace { transition: none; opacity: .5; z-index: 0; }
-.sa-track .sa-pace::before { background: var(--ink-2) !important; box-shadow: none !important; }
 @keyframes sa-breathe { 50% { opacity: .25; } }
 @keyframes sa-rise { from { opacity: 0; transform: translateY(8px) scale(.99); } }
 @keyframes sa-fade { from { opacity: 0; } }
@@ -261,12 +269,22 @@
 .sa[data-blind="on"] :is(.sa-no, .sa-part) { color: var(--typed); text-decoration: none; }
 .sa[data-blind="on"] .sa-miss { text-decoration: none; }
 .sa[data-blind="on"] :is(.sa-extra, .sa-aura, .sa-score, .sa-flow, .sa-ink, .sa-live-accuracy, .sa-hud .sa-goal), .sa[data-page="zen"] :is(.sa-flow, .sa-score) { visibility: hidden; }
-.sa-keyboard { justify-self: center; display: grid; gap: 5px; margin: 8px 0; font-size: clamp(13px, .9vw, 20px); color: var(--ink-2); }
+.sa-keyboard { position: relative; z-index: 1; flex: none; display: grid; gap: 5px; margin: 4px 0; font-size: clamp(10px, min(.9vw, 1.5vh), 20px); color: var(--ink-2); }
 .sa-keyboard div { display: flex; justify-content: center; gap: 5px; }
 .sa-keyboard span { display: grid; place-items: center; width: 2.3em; height: 2em; border: 1px solid var(--rule); border-radius: 7px; background: var(--lift); white-space: pre; transition: background-color 90ms, color 90ms; }
 .sa-keyboard .sa-kb-wide { width: 4.4em; }
 .sa-keyboard .sa-kb-space { width: 15em; }
 .sa-keyboard .sa-kb-home { border-bottom: 2px solid var(--ink-2); }
+.sa-keyboard[data-size="small"] { font-size: clamp(9px, min(.72vw, 1.2vh), 16px); }
+.sa-keyboard[data-size="large"] { font-size: clamp(12px, min(1.15vw, 1.9vh), 25px); }
+.sa-keyboard[data-case="upper"] { text-transform: uppercase; }
+.sa-keyboard:is([data-shape="grid"], [data-shape="split"]) div { justify-content: start; }
+.sa-keyboard:is([data-shape="grid"], [data-shape="split"]) div:is(:nth-child(2), :nth-child(3)) > :first-child { margin-left: calc(2.3em + 5px); }
+.sa-keyboard:is([data-shape="grid"], [data-shape="split"]) .sa-kb-wide { width: 3.71em; height: 3.23em; font-size: .62em; }
+.sa-keyboard:is([data-shape="grid"], [data-shape="split"]) .sa-kb-space { margin: 0 auto; }
+.sa-keyboard[data-shape="split"] .sa-kb-right { margin-left: 2.2em; }
+.sa-keyboard .sa-kb-down { background: color-mix(in srgb, var(--accent) 55%, var(--lift)); border-color: var(--accent); }
+.sa-keyboard .sa-kb-wrong { background: color-mix(in srgb, var(--wrong) 45%, var(--lift)); border-color: var(--wrong); }
 .sa-keyboard .sa-kb-next { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .sa-still, .sa-still * { transition: none !important; }
 /* One row, always there, so a meaning coming or going moves nothing. */
