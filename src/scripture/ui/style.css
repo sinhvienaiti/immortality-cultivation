@@ -156,6 +156,7 @@
 .sa-field::before { content: ""; flex: 1; }
 .sa-field > .sa-stage { flex: none; }
 .sa-room { flex: 1 1 min(225px, calc(23vh + 12px)); align-self: flex-start; width: min(100%, calc(100vw - 2 * clamp(28px, 4vw, 96px))); position: relative; overflow: clip; container-type: size; pointer-events: none; }
+.sa[data-rows="all"][data-figure="on"] .sa-room { flex: 0 1 33vh; }
 .sa-companion { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: min(408px, 160cqh, 42.5cqw); width: auto; aspect-ratio: 1600 / 680; pointer-events: none; }
 .sa > .sa-companion.sa-panorama { opacity: var(--sa-scenery, 1); position: absolute; inset: 0; width: 100%; height: 100%; transform: none; aspect-ratio: auto; }
 /* A veil of the theme's ground lies over the scenery, and a denser, soft-edged patch of it behind the words. By day it takes more of it: dark letters on a night scene. */
@@ -190,6 +191,7 @@
 .sa-fx { position: absolute; pointer-events: none; opacity: .46; }
 .sa-caps { position: absolute; left: 50%; top: -2.6em; transform: translateX(-50%); padding: .15em 1em !important; border-radius: 999px; background: color-mix(in srgb, var(--wrong) 12%, var(--surface)); color: var(--wrong); font-weight: 600; white-space: nowrap; }
 .sa-track { position: absolute; inset: 0 4px; transition: transform 190ms var(--soft); will-change: transform; }
+.sa[data-lift="jump"] .sa-track { transition: none; }
 .sa-row { position: absolute; left: 0; top: 0; }
 .sa-word { position: relative; display: inline-block; }
 .sa-word span { display: inline-block; transition: color 90ms linear; }
@@ -524,7 +526,11 @@
 .sa-hud .sa-score strong { font-size: 1.35em; font-weight: 600; }
 .sa[data-record="on"] .sa-score :is(strong, .sa-label) { color: var(--lucky); }
 .sa-graded { display: flex; align-items: baseline; gap: .5em; }
-.sa-grade { font: 700 2.6em/1 var(--head); color: var(--ink-2); }
+.sa-graded > strong { font-size: 3.2em; }
+/* The score leads; the two it is made of stand a size below. */
+.sa-big-score ~ .sa-big strong { font-size: 2.9em; }
+.sa-big-score ~ .sa-big .sa-label { font-size: 1.1em; }
+.sa-grade { font: 700 2.3em/1 var(--head); color: var(--ink-2); }
 .sa-grade-a { color: var(--accent); }
 .sa-grade-s, .sa-grade-ss { color: var(--lucky); }
 .sa-side { min-width: 0; }
@@ -573,5 +579,12 @@
 @media (max-width: 640px) {
   .sa-road, .sa-hud:has(.sa-chase) .sa-ink { display: none; }
   .sa-chase { margin-right: 2.4em; }
+  /* Fixed places: a number that grows never pushes the words down. */
+  .sa-hud { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; justify-items: start; }
+  .sa-hud > :is(.sa-flow, .sa-gourd) { grid-column: 3; grid-row: 1; }
+  .sa-hud > .sa-gourd[hidden] + .sa-chase, .sa-hud > .sa-chase { grid-column: 1 / 3; grid-row: 2; margin-left: 0; }
+  .sa-hud:has(> .sa-chase:not([hidden])) > .sa-flow { grid-row: 2; }
+  .sa-hud > .sa-goal { grid-column: 1 / -1; }
+  .sa-gourd .sa-label { display: none; }
   .sa-chase .sa-loss { inset: auto auto 0 calc(100% + .3em); }
 }

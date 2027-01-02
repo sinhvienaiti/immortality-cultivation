@@ -8,7 +8,7 @@ export const SIZES = {
 } as const;
 /** A size of the player's own, in seconds or words. */
 export const OWN_SIZE = { time: [5, 600], words: [5, 500] } as const;
-/** Pages that end below a speed or an accuracy the player sets: nothing is judged before `graceMs`. */
+/** Page speed and accuracy wait for `graceMs`. Word speed uses the same WPM range from the second word. */
 export const FLOOR = { graceMs: 8_000, wpm: [5, 200], accuracy: [50, 100] } as const;
 
 /** Chain of clean words → flow multiplier (5.2). */

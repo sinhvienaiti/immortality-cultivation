@@ -68,6 +68,7 @@ const endedLine = (reason: Reason, options: Options): string => ({
   key: "A Master page ends at the first wrong key.",
   word: "An Expert page ends at the first wrong word.",
   speed: "You asked the page to end below " + speedText(options.minWpm) + " " + unitName() + ".",
+  burst: "A word fell below " + speedText(options.minBurst) + " " + unitName() + ".",
   accuracy: "You asked the page to end below " + options.minAccuracy + "% accuracy.",
 })[reason] + " What you wrote before it still counts.";
 /** Words made for a time run: more than 300 WPM can use. */
@@ -82,6 +83,10 @@ interface Plan { mode: ScriptureMode; words: readonly string[]; size: number; te
 type Hard = { readonly special: Special; readonly textId: string; readonly passage: string } | null;
 /** Ctrl held longer than this asks for a meaning, not for a drink. */
 const TAP_MS = 350;
+const MOST_ROWS = 14;
+// Physical key positions. B, Y, 6, Space and unfamiliar keys accept either Shift.
+const LEFT_HAND = /^(?:Key[QWERTASDFGZXCV]|Digit[1-5]|Backquote|IntlBackslash)$/;
+const RIGHT_HAND = /^(?:Key[UIOPHJKLNM]|Digit[7890]|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash)$/;
 const key = (...parts: readonly (Node | string)[]) => el("span", "sa-key", ...parts.map((part) => (typeof part === "string" ? el("kbd", "", part) : part)));
 
 export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispose(): void } {
@@ -197,6 +202,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let portalReady = false;
   let request = 0;
   let composingWord = false;
+  const shifts = new Set<string>();
   /** Word under the mouse, and whether Ctrl is held: both can call up a meaning. */
   let pointed: number | null = null;
   let held = false;
@@ -262,7 +268,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.caret = save.worn.caret;
     app.dataset.aura = save.worn.aura;
     app.dataset.blind = options.blind ? "on" : "off";
-    app.style.setProperty("--sa-rows", String(options.rows));
+    app.dataset.lift = options.lift;
+    app.dataset.figure = options.swordsman && !options.keyboard ? "on" : "off";
     syncCompanion();
     app.dataset.font = options.font;
     app.dataset.weight = options.weight;
@@ -318,6 +325,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const { options } = save;
     const mode = playMode();
     return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, options.letters, options.strict, options.erase, options.minWpm, options.minAccuracy, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter,
+      options.quickEnd, options.minBurst, options.wipe, options.oppositeShift,
       mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? [options.textLanguage, options.order, textIdOf(own())] : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
@@ -497,6 +505,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const copied = hard === null && mode !== "zen";
     engine = new Engine({ seed, chase, ...flee, mode: plan.mode, size: plan.size, textId: plan.textId, words: plan.words, usual, more: moreAt(save, now), repeat: rate, bonus: plan.bonus,
       strict: copied && !plan.vietnamese && options.strict, erase: eraseOf(stop), minWpm: copied ? options.minWpm : 0, minAccuracy: copied ? options.minAccuracy : 0,
+      quickEnd: copied && !plan.vietnamese && mode !== "time" && stop === "off" && options.quickEnd,
+      minBurst: copied ? options.minBurst : 0, wipe: copied && !plan.vietnamese && options.wipe,
       stop: mode === "zen" ? "off" : stop, mistakes: options.mistakes, fix: hard !== null ? "retype" : options.fix, difficulty: hard !== null || mode === "zen" ? "normal" : options.difficulty, vietnamese: plan.vietnamese });
     curtain();
     view = "write";
@@ -563,12 +573,38 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     if (app.dataset.calm !== value) app.dataset.calm = value;
   }
 
+  /** What the last count of rows was made for. */
+  let counted = { rows: 3, size: "" };
+  /** How many rows are in sight. "all": as many as the window holds above the road. */
+  function rowsNow(text: HTMLElement): number {
+    const { rows } = save.options;
+    app.dataset.rows = String(rows);
+    const few = rows === "all" ? 3 : rows;
+    const size = [app.clientWidth, app.clientHeight, save.options.textSize, rows].join();
+    // A cell that comes or goes over the words must not move them under the hand.
+    if (engine?.started === true && counted.size === size) return counted.rows;
+    app.style.setProperty("--sa-rows", String(few));
+    counted = { rows: few, size };
+    if (rows !== "all") return few;
+    const spare = (stage.parentElement?.clientHeight ?? 0) - 28 - stage.offsetHeight - (parseFloat(getComputedStyle(room).flexBasis) || 0);
+    const full = Math.min(MOST_ROWS, few + Math.max(0, Math.floor(spare / (text.clientHeight / few)) || 0));
+    app.style.setProperty("--sa-rows", String(full));
+    counted.rows = full;
+    return full;
+  }
+
   /** Breaks the rows of whichever line is in use. */
   function layLine(): void {
     if (engine === null) return;
     const chars = LINE_CHARS[save.options.width];
-    if (engine.config.mode === "zen") free.setRun(engine, save.options.rows, chars);
-    else line.setRun(engine, save.options.rows, plan!.special, chars);
+    const zen = engine.config.mode === "zen";
+    const rows = rowsNow(zen ? free.root : line.root);
+    if (zen) free.setRun(engine, rows, chars);
+    else {
+      line.setRun(engine, rows, plan!.special, chars);
+      // A short page leaves no empty rows under it.
+      if (line.count > 3 && line.count < rows) app.style.setProperty("--sa-rows", String(line.count));
+    }
     effects.fit();
     // The plain ground reaches down to where the words end.
     app.style.setProperty("--fog", Math.round(stage.getBoundingClientRect().bottom - app.getBoundingClientRect().top) + "px");
@@ -814,6 +850,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   function onKey(event: KeyboardEvent): void {
     if (!app.isConnected || covered() || event.defaultPrevented) return;
+    if (event.code === "ShiftLeft" || event.code === "ShiftRight") shifts.add(event.code);
     sounds.wake();
     const capital = save.options.caps && event.getModifierState("CapsLock");
     if (caps.hidden === capital) caps.hidden = !capital;
@@ -859,7 +896,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     }
     event.preventDefault();
     if (!onLine()) focusLine();
-    feed(back ? { k: command ? "backWord" : "back", t: event.timeStamp } : { k: "char", c: event.key, t: event.timeStamp });
+    const wrongShift = save.options.oppositeShift && event.shiftKey && !composingWord && !isComposingKey(event)
+      && shifts.size === 1 && /^[\p{Lu}\p{P}\p{S}]$/u.test(event.key)
+      && (shifts.has("ShiftLeft") ? LEFT_HAND : RIGHT_HAND).test(event.code);
+    feed(back ? { k: command ? "backWord" : "back", t: event.timeStamp } : { k: "char", c: event.key, wrongShift, t: event.timeStamp });
   }
 
   /** Vietnamese pages: the field takes the keys; only what it cannot do is done here. */
@@ -887,12 +927,12 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   // ── Focus ─────────────────────────────────────────────────────────────────
 
-  /** Away from the line the clock stands still and the line is dimmed. */
+  /** The clock stops even when the reminder is off. */
   function veilNow(): void {
     const here = document.hasFocus() && onLine();
     if (!here && held) { held = false; explain(); }
-    if (!here) { feed({ k: "blur", t: performance.now() }); calm(false); }
-    veil.hidden = here || waiting !== null;
+    if (!here) { shifts.clear(); feed({ k: "blur", t: performance.now() }); calm(false); }
+    veil.hidden = !save.options.away || here || waiting !== null;
     setText(veilText, document.activeElement === again && document.hasFocus() ? "Press Enter for a new page, or keep typing." : "Click here or keep typing to go on.");
   }
 
@@ -932,6 +972,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
 
   window.addEventListener("keydown", onKey, { signal });
   window.addEventListener("keyup", (event) => {
+    shifts.delete(event.code);
     if (event.key !== "Control") return;
     if (held) { held = false; explain(); }
     if (tapped !== null && event.timeStamp - tapped < TAP_MS && engine?.started === true && onLine()) feed({ k: "drink", t: event.timeStamp });

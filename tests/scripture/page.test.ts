@@ -81,12 +81,12 @@ vi.mock("../../src/scripture/ui/companion", () => ({
 }));
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-async function mount(options: Partial<Options> = {}, needed: string[] = []) {
+async function mount(options: Partial<Options> = {}, needed: string[] = [], text = "an em") {
   const { freshSave } = await import("../../src/scripture/store");
   const { mountScripture } = await import("../../src/scripture/ui/page");
   save = freshSave();
   Object.assign(save.options, { mode: "custom", swordsman: false, ...options });
-  save.text = "an em";
+  save.text = text;
   due = Promise.resolve(needed);
   places = [];
   vi.stubGlobal("window", new EventTarget());
@@ -109,8 +109,8 @@ afterEach(() => {
   buttons.clear();
   fields.clear();
 });
-function press(key: string, composing = false) {
-  const event = Object.assign(new Event("keydown", { cancelable: true }), { key, isComposing: composing, getModifierState: () => false });
+function press(key: string, composing = false, code = "", shiftKey = false) {
+  const event = Object.assign(new Event("keydown", { cancelable: true }), { key, code, shiftKey, isComposing: composing, getModifierState: () => false });
   window.dispatchEvent(event);
   return event.defaultPrevented;
 }
@@ -130,7 +130,7 @@ function sample(mode: "words" | "time" = "words") {
   return new Engine({ ...engine.config, mode, size: 30, words: Array<string>(30).fill("calm"), stop: "off" });
 }
 
-async function sampleLine() {
+async function sampleLine(rows = 3) {
   const { LineView } = await vi.importActual<typeof import("../../src/scripture/ui/line")>("../../src/scripture/ui/line");
   // One word per row, with the next row already built.
   vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "40px", fontSize: "24px" }));
@@ -146,12 +146,88 @@ async function sampleLine() {
   })) as unknown as typeof document.createElement;
   const run = sample();
   const line = new LineView();
-  line.setRun(run, 3, null, 4);
+  line.setRun(run, rows, null, 4);
   const type = (s: string) => {
     for (const c of s) { run.input({ k: "char", c, t: 0 }); line.update(); }
   };
   return { line, type };
 }
+
+it("keeps a listening exercise free of the copy rules", async () => {
+  await mount({ mode: "words", practice: "listen", quickEnd: true, wipe: true, minBurst: 90 });
+  expect(engine.config).toMatchObject({ stop: "letter", quickEnd: false, wipe: false, minBurst: 0 });
+});
+
+it("refuses same-hand capitals and symbols but accepts the middle keys and the other Shift", async () => {
+  await mount({ oppositeShift: true }, [], "ABY^ ?x");
+  const release = (code: string) => window.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift", code }));
+  press("Shift", false, "ShiftLeft", true);
+  press("A", true, "KeyA", true);
+  expect(engine.started).toBe(false);
+  press("A", false, "KeyA", true);
+  expect(engine.words[0]).toMatchObject({ typed: "", errors: 1 });
+  release("ShiftLeft");
+  press("Shift", false, "ShiftRight", true);
+  press("A", false, "KeyA", true);
+  press("B", false, "KeyB", true);
+  press("Y", false, "KeyY", true);
+  press("^", false, "Digit6", true);
+  press(" ", false, "Space", true);
+  expect(engine.words[0]).toMatchObject({ typed: "ABY^", correct: true, errors: 1 });
+  press("?", false, "Slash", true);
+  expect(engine.words[1]).toMatchObject({ typed: "", errors: 1 });
+  release("ShiftRight");
+  press("Shift", false, "ShiftLeft", true);
+  press("?", false, "Slash", true);
+  expect(engine.words[1]!.typed).toBe("?");
+});
+
+it("leaves Vietnamese input to the field even with all three key rules enabled", async () => {
+  await mount({ textLanguage: "vi", oppositeShift: true, quickEnd: true, wipe: true });
+  expect(engine.config).toMatchObject({ vietnamese: true, quickEnd: false, wipe: false });
+  press("Shift", false, "ShiftLeft", true);
+  press("A", false, "KeyA", true);
+  expect(engine.started).toBe(false);
+  write("an ");
+  write("ex");
+  expect(engine.ended).toBe(false);
+  expect(engine.words[1]!.typed).toBe("ex");
+});
+
+it("keeps every row in sight built on a full page, and no more", async () => {
+  vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "40px", fontSize: "24px" }));
+  await mount({ rows: "all" });
+  expect(fields.get("sa")!.dataset).toMatchObject({ rows: "all" });
+  const { line, type } = await sampleLine(8);
+  expect(line.spot(8, 0)).not.toBeNull();
+  expect(line.spot(9, 0)).toBeNull();
+  type("calm ".repeat(4));
+  expect(line.spot(11, 0)).not.toBeNull();
+});
+
+it("changes row motion without moving the caret setting or replacing the page", async () => {
+  await mount({ glide: "slow" });
+  const first = engine;
+  const app = fields.get("sa")!;
+  expect(app.dataset).toMatchObject({ lift: "smooth" });
+  change({ lift: "jump" });
+  expect(app.dataset).toMatchObject({ lift: "jump", glide: "slow" });
+  expect(engine).toBe(first);
+});
+
+it.each([true, false])("pauses on blur with the away reminder set to %s", async (away) => {
+  await mount({ away });
+  press("a");
+  expect(engine.running).toBe(true);
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  window.dispatchEvent(new Event("blur"));
+  expect(engine.running).toBe(false);
+  expect(fields.get("sa-veil")).toMatchObject({ hidden: !away });
+  focus.mockReturnValue(true);
+  window.dispatchEvent(new Event("focus"));
+  expect(fields.get("sa-veil")).toMatchObject({ hidden: true });
+  focus.mockRestore();
+});
 
 it("points to the next letter and counts ahead across rows", async () => {
   await mount({ highlight: "letter" });

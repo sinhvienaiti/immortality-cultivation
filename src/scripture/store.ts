@@ -104,7 +104,9 @@ export interface Options {
   grammar: string;
   read: (typeof READS)[number];
   readRate: number;
-  rows: number;
+  rows: (typeof ROWS)[number];
+  lift: (typeof LIFTS)[number];
+  away: boolean;
   keyboard: boolean;
   swordsman: boolean;
   /** Foes on the road and the gourd, while the swordsman is on. */
@@ -151,9 +153,13 @@ export interface Options {
   readVolume: number;
   letters: (typeof CASES)[number];
   strict: boolean;
+  quickEnd: boolean;
+  wipe: boolean;
+  oppositeShift: boolean;
   erase: Erase;
   /** The page ends below these; 0: no limit. */
   minWpm: number;
+  minBurst: number;
   minAccuracy: number;
   quick: (typeof QUICK)[number];
   unit: (typeof UNITS)[number];
@@ -177,7 +183,8 @@ export interface Options {
 }
 export const TALKS = ["off", "some", "often"] as const;
 export const ROLES = ["swordsman", "bandit"] as const;
-export const ROWS = [3, 1] as const;
+export const ROWS = [3, 1, "all"] as const;
+export const LIFTS = ["smooth", "jump"] as const;
 
 export const practicesOf = (mode: PlayMode): readonly Practice[] =>
   mode === "time" || mode === "words" || mode === "review" ? ["copy", "recall", "listen"] : mode === "passage" ? ["copy", "cloze", "order"] : ["copy"];
@@ -223,6 +230,7 @@ export function freshSave(): Save {
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, talk: "some", role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
       practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
       wordSpeed: false, numberSize: "small",
+      quickEnd: false, minBurst: 0, wipe: false, oppositeShift: false, lift: "smooth", away: true,
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, quick: "off", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showScore: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, bestScore: {}, lifetime: 0, ink: 0,
@@ -292,7 +300,9 @@ export function upgrade(value: unknown): Save | null {
       grammar: name(options.grammar, base.options.grammar),
       read: pick(options.read, READS, "off"),
       readRate: pick<number>(options.readRate, READ_RATES, 1),
-      rows: pick<number>(options.rows, ROWS, 3),
+      rows: pick(options.rows, ROWS, 3),
+      lift: pick(options.lift, LIFTS, "smooth"),
+      away: flag(options.away, true),
       keyboard: flag(options.keyboard, false),
       swordsman: flag(options.swordsman, base.options.swordsman),
       chase: flag(options.chase, base.options.chase),
@@ -331,7 +341,11 @@ export function upgrade(value: unknown): Save | null {
       letters: pick(options.letters, CASES, "written"),
       strict: flag(options.strict, false),
       erase: pick(options.erase, ERASES, "word"),
+      quickEnd: flag(options.quickEnd, false),
+      wipe: flag(options.wipe, false),
+      oppositeShift: flag(options.oppositeShift, false),
       minWpm: within(options.minWpm, FLOOR.wpm, 0),
+      minBurst: within(options.minBurst, FLOOR.wpm, 0),
       minAccuracy: within(options.minAccuracy, FLOOR.accuracy, 0),
       // "restart" is the name in older saves: "tab", or "enter" for Tab and then Enter.
       quick: pick(options.quick, QUICK, (options as Record<string, unknown>).restart === "tab" ? "tab" : "off"),

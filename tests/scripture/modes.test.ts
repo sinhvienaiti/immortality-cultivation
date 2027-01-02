@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RngStream } from "../../src/kit/platform/rng";
 import type { Glosses } from "../../src/scripture/data/gloss";
 import { learningEvents } from "../../src/scripture/learn";
-import { SPECIAL } from "../../src/scripture/rules";
+import { IDLE_MS, SPECIAL } from "../../src/scripture/rules";
 import { Engine, letterState, type EngineConfig, type EngineEvent } from "../../src/scripture/sim/engine";
 import { findSpans } from "../../src/scripture/sim/gloss";
 import { clozePage, findPage, orderPage, sentencesOf } from "../../src/scripture/sim/special";
@@ -69,6 +69,53 @@ describe("scripture: difficulty", () => {
 });
 
 describe("scripture: rules the player asks for", () => {
+  it("can close a wrong last word at full length, with the usual difficulty rules", () => {
+    const run = make("an em", { quickEnd: true });
+    expect(endOf(type(run, "ax e"))).toBeUndefined();
+    expect(endOf(type(run, "x"))).toMatchObject({ failed: false, words: 0, missed: ["an", "em"] });
+    expect(run.words[1]).toMatchObject({ done: true, correct: false });
+    expect(endOf(type(make("an", { quickEnd: true, difficulty: "expert" }), "ax"))).toMatchObject({ failed: true, reason: "word" });
+    for (const over of [{ quickEnd: false }, { stop: "letter" }, { stop: "word" }, { mode: "time" }, { vietnamese: true }, { mode: "zen" }] as const) {
+      expect(endOf(type(make("an", { quickEnd: true, ...over }), "ax"))).toBeUndefined();
+    }
+  });
+  it("checks word speed at a boundary, including the space and allowing the exact floor", () => {
+    const run = make("a b c d", { minBurst: 60 });
+    const key = (c: string, t: number) => endOf(run.input({ k: "char", c, t }));
+    key("a", 0);
+    expect(key(" ", 1500)).toBeUndefined();
+    key("b", 1700);
+    expect(key(" ", 1900)).toBeUndefined();
+    expect(key("c", 2300)).toBeUndefined();
+    expect(key(" ", 2301)).toMatchObject({ failed: true, reason: "burst", ms: 2301 });
+    const last = make("a b", { minBurst: 60 });
+    type(last, "a ");
+    expect(endOf(last.input({ k: "char", c: "b", t: 401 }))).toMatchObject({ reason: "burst" });
+  });
+  it.each(["blur", "tick"] as const)("skips only the interrupted word after %s stops the clock", (k) => {
+    const run = make("a b c", { minBurst: 60 });
+    type(run, "a b");
+    run.input({ k, t: k === "blur" ? 600 : IDLE_MS + 300 });
+    expect(endOf(run.input({ k: "char", c: " ", t: IDLE_MS + 400 }))).toBeUndefined();
+    expect(endOf(run.input({ k: "char", c: "c", t: IDLE_MS + 800 }))).toMatchObject({ reason: "burst" });
+  });
+  it("clears a slip or early space without erasing its cost, even with Backspace off", () => {
+    for (const keys of ["ax", "a "]) {
+      const run = make("an", { wipe: true, erase: "off" });
+      type(run, keys);
+      expect(run.index).toBe(0);
+      expect(run.words[0]).toMatchObject({ typed: "", times: [], errors: 1, slipped: true });
+      run.input({ k: "char", c: "a", t: 300 });
+      expect(endOf(run.input({ k: "char", c: "n", t: 400 }))).toMatchObject({ accuracy: 75, cleanWords: 0, words: 1 });
+    }
+    const vi = make("an", { wipe: true, vietnamese: true });
+    type(vi, "ax");
+    expect(vi.words[0]!.typed).toBe("ax");
+    const zen = make("", { mode: "zen", wipe: true, minBurst: 200 });
+    type(zen, "a b ");
+    expect(zen.ended).toBe(false);
+    expect(zen.words[1]!.typed).toBe("b");
+  });
   it("a space too early is a wrong key and stays on the word", () => {
     const engine = make("the cat", { strict: true });
     type(engine, "th ");

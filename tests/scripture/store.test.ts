@@ -19,6 +19,13 @@ describe("scripture store", () => {
     ["typos", "mark", ["mark", "below", "instead", "both"]],
     ["unit", "wpm", ["wpm", "cpm", "wps", "cps", "wph"]],
     ["wordSpeed", false, [true, false]],
+    ["quickEnd", false, [true, false]],
+    ["minBurst", 0, [0, 5, 30, 200]],
+    ["wipe", false, [true, false]],
+    ["oppositeShift", false, [true, false]],
+    ["rows", 3, [1, 3, "all"]],
+    ["lift", "smooth", ["smooth", "jump"]],
+    ["away", true, [true, false]],
     ["numberSize", "small", ["small", "large"]],
     ["leftStyle", "number", ["number", "bar", "both", "flash"]],
   ] as const)("keeps %s and repairs missing or unknown choices", (key, initial, choices) => {
@@ -27,6 +34,9 @@ describe("scripture store", () => {
     expect(read({})).toBe(initial);
     expect(read({ [key]: "unknown" })).toBe(initial);
     for (const value of choices) expect(read({ [key]: value })).toBe(value);
+  });
+  it("rejects word speeds outside the page speed range", () => {
+    for (const minBurst of [-1, 4, 30.5, 201, "30"]) expect(upgrade({ v: 1, options: { minBurst } })!.options.minBurst).toBe(0);
   });
   it("enables the swordsman for old saves and remembers an explicit opt-out", () => {
     const store = memory();

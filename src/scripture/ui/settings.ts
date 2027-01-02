@@ -391,7 +391,10 @@ export class SettingsPanel {
         options.difficulty === "normal" ? "" : hint(options.difficulty === "expert" ? "The page ends at the first wrong word." : "The page ends at the first wrong key."),
         choice("Backspace", [["word", "To a slip"], ["here", "This word"], ["off", "Off"]] as const, options.erase, (erase) => set({ erase })),
         vietnamese ? "" : onOff("Strict space", options.strict, (strict) => set({ strict })),
+        vietnamese || options.mode === "time" || options.stop !== "off" ? "" : onOff("End on the last word", options.quickEnd, (quickEnd) => set({ quickEnd })),
+        vietnamese ? "" : onOff("Clear a wrong word", options.wipe, (wipe) => set({ wipe })),
         ...floor("Lowest speed", "WPM", FLOOR.wpm, 30, options.minWpm, (minWpm, again) => set({ minWpm }, again)),
+        ...floor("Lowest word speed", "WPM", FLOOR.wpm, 30, options.minBurst, (minBurst, again) => set({ minBurst }, again)),
         ...floor("Lowest accuracy", "Percent", FLOOR.accuracy, 90, options.minAccuracy, (minAccuracy, again) => set({ minAccuracy }, again)),
       ];
     const panes: Record<Tab, readonly (Node | string | null)[]> = {
@@ -407,6 +410,7 @@ export class SettingsPanel {
       Rules: [
         choice("Quick restart", [["off", "Off"], ["esc", "Esc"], ["tab", "Tab"], ["enter", "Enter"]] as const, options.quick, (quick) => set({ quick })),
         ...rules,
+        vietnamese ? null : onOff("Opposite Shift", options.oppositeShift, (oppositeShift) => set({ oppositeShift })),
         onOff("Blind", options.blind, (blind) => set({ blind })),
         onOff("Special pages", options.specials, (specials) => set({ specials })),
       ],
@@ -454,6 +458,7 @@ export class SettingsPanel {
           ["Key hints", options.hints, (hints) => set({ hints })],
           ["Caps Lock", options.caps, (caps) => set({ caps })],
         ]),
+        onOff("Away reminder", options.away, (away) => set({ away })),
         choice("Speed in", [["wpm", "WPM"], ["cpm", "CPM"], ["wps", "WPS"], ["cps", "CPS"], ["wph", "WPH"]] as const, options.unit, (unit) => set({ unit })),
         onOff("Two decimals", options.decimals, (decimals) => set({ decimals })),
         choice("Motion", [["system", "As system"], ["full", "Full"], ["reduce", "Reduced"]] as const, options.motion, (motion) => set({ motion }, true)),
@@ -475,7 +480,8 @@ export class SettingsPanel {
         choice("Text size", TEXT_SIZES.map((n) => [n, n + "%"] as const), options.textSize, (textSize) => set({ textSize })),
         choice("Letter effect", TYPING_FX_STYLES.map((id) => [id, TYPING_FX_STYLE_NAMES[id]] as const), options.effect, (effect) => set({ effect })),
         choice("Effect strength", TYPING_FX_INTENSITIES.map((id) => [id, TYPING_FX_INTENSITY_NAMES[id]] as const), options.strength, (strength) => set({ strength })),
-        choice("Rows", ROWS.map((n) => [n, n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
+        choice("Rows", ROWS.map((n) => [n, n === "all" ? "Full" : n === 1 ? "One" : "Three"] as const), options.rows, (rows) => set({ rows })),
+        choice("Row change", [["smooth", "Smooth"], ["jump", "Jump"]] as const, options.lift, (lift) => set({ lift })),
         choice("Line width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]] as const, options.width, (width) => set({ width })),
         choice("Stands out", [["off", "Nothing"], ["letter", "Letter"], ["word", "This word"], ["next", "Word + 1"], ["two", "Word + 2"], ["three", "Word + 3"]] as const, options.highlight, (highlight) => set({ highlight })),
         choice("Written words", [["shown", "Stay"], ["faded", "Fade"], ["hidden", "Vanish"], ["dots", "Dots"]] as const, options.done, (done) => set({ done })),

@@ -2,7 +2,7 @@
 import { hands, OUT } from "./hands.mjs";
 
 const opt = (over) => ({ options: { mode: "words", time: 15, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "full", ...over } });
-const numbers = "(() => ({ wpm: +document.querySelectorAll('.sa-big strong')[0].textContent, accuracy: document.querySelectorAll('.sa-big strong')[1].textContent, small: [...document.querySelectorAll('.sa-small dd')].map((d) => d.textContent) }))()";
+const numbers = "(() => ({ wpm: +document.querySelectorAll('.sa-big:not(.sa-big-score) strong')[0].textContent, accuracy: document.querySelectorAll('.sa-big:not(.sa-big-score) strong')[1].textContent, small: [...document.querySelectorAll('.sa-small dd')].map((d) => d.textContent) }))()";
 
 export default async function (page) {
   const hand = hands(page);

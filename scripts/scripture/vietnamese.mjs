@@ -52,7 +52,7 @@ export default async function (page) {
       }
     }
   };
-  const numbers = "[...document.querySelectorAll('.sa-big strong')].map((s) => s.textContent)";
+  const numbers = "[...document.querySelectorAll('.sa-big:not(.sa-big-score) strong')].map((s) => s.textContent)";
 
   const text = "Đạo hữu hãy giữ tâm thật tĩnh, từng nét bút phải vững vàng như núi.";
   await hand.open({ options: base, text });

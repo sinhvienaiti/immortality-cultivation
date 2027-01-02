@@ -113,7 +113,7 @@ Cùng lượt: mục bật/tắt thành hai nút Off và On; mục ba lựa ch�
 ## Bỏ, và lý do
 | Setting | Lý do |
 |---|---|
-| Min burst, freedom (mở lại từ đúng), delete on error | từ đã trả thưởng không mở lại; Stop đã giữ người chơi ở chỗ sai |
+| Freedom (mở lại từ đúng) | từ đã trả thưởng không mở lại |
 | Funbox, layout, British English, lazy mode | ngoài mục tiêu |
 | Tape (một dòng chạy ngang) | phá bố cục ba hàng và hàng nghĩa dưới từ; chọn One row thì gần giống |
 | Colourful, ảnh nền tự chọn | làm rối |
@@ -143,8 +143,21 @@ Giữ mặc định của bản cũ. Từ đang gõ sáng nhất, từ kế dị
 | Passage | ba mức | chọn đúng bài, tìm, đánh dấu yêu thích |
 | Line width | ba cỡ | số tự đặt |
 
+### Luật gõ và hàng chữ (02/01/2027)
+Giữ mặc định của trang cũ. Qua mô tả ảnh Settings của [God of War Ragnarök](https://caniplaythat.com/2022/11/03/god-of-war-ragnarok-accessibility-menu-deep-dive/) và [The Last of Us Part II](https://www.famitsu.com/news/202006/15200091.html), các lựa chọn cùng việc nằm gần nhau, có lời giải thích ngay khi chọn. Chưa mở được ảnh gốc. Ở đây hai ngưỡng tốc độ nằm liền nhau, mỗi dòng có một câu giải thích dưới tên.
+
+| Setting | Chỗ | Cách dùng |
+|---|---|---|
+| End on the last word | Rules | Tắt sẵn. Gõ đủ số chữ của từ cuối thì xong dù từ sai. Chỉ dùng khi chép trang có số từ, tắt Stop at a mistake. Bỏ qua trang tiếng Việt để chờ dấu |
+| Lowest word speed | Rules | Tắt sẵn. Chọn 5–200 WPM. Tính từ lúc xong từ trước, kể cả dấu cách kết từ nếu có. Bỏ qua từ đầu và từ vừa qua một lần nghỉ. Chậm hơn mức chọn thì dừng ngay khi xong từ |
+| Clear a wrong word | Rules | Tắt sẵn. Phím sai xóa cả từ đang gõ, lỗi vẫn tính. Không dùng ở Zen, trang tiếng Việt hay bài luyện đặc biệt |
+| Opposite Shift | Rules | Tắt sẵn. Dùng tay kia giữ Shift khi gõ chữ hoa và ký hiệu. B, Y, 6 và phím cách nhận cả hai bên. Bỏ qua lúc ghép chữ và trên trang tiếng Việt |
+| Rows | Text | Three như cũ, One hoặc Full. Full hiện nhiều hàng nhất mà cửa sổ chứa được ở phía trên con đường; cảnh và nhân vật không đổi chỗ |
+| Row change | Text | Smooth như cũ, hoặc Jump để đổi hàng ngay. Con trỏ vẫn theo Caret motion |
+| Away reminder | Screen | Bật sẵn. Tắt thì khi rời trang, chữ vẫn rõ và không hiện lời nhắc. Đồng hồ vẫn dừng |
+
 ### Chưa có, hợp với game
-Quick end (từ cuối sai vẫn xong), tốc độ tối thiểu từng từ, xóa từ khi sai, báo sắp hết giờ, ẩn lời nhắc khi rời trang, danh sách từ đã gõ kèm màu nhanh chậm ở kết quả, trung bình 10 trang gần nhất lúc gõ, tắt cuộn mượt, hiện mọi hàng, biểu đồ bắt đầu từ 0, dòng chạy ngang (Tape), bắt buộc Shift đối bên.
+Báo sắp hết giờ, danh sách từ đã gõ kèm màu nhanh chậm ở kết quả, trung bình 10 trang gần nhất lúc gõ, biểu đồ bắt đầu từ 0, dòng chạy ngang (Tape).
 
 ### Chưa có, vẫn đề nghị bỏ
 Funbox, British English, lazy mode, đổi layout phím, ảnh nền tự chọn, nhiều màu, không lưu kết quả, command line, quảng cáo, mở lại từ đúng (Freedom: từ đó đã trả thưởng).

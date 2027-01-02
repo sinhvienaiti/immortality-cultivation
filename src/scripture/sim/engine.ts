@@ -23,7 +23,7 @@ export type Fix = "retype" | "back";
 /** What Backspace reaches: back into a wrong word, the word in hand, nothing. */
 export type Erase = "word" | "here" | "off";
 /** The mistake or the limit that ended a page early. */
-export type Reason = "word" | "key" | "speed" | "accuracy";
+export type Reason = "word" | "key" | "speed" | "burst" | "accuracy";
 
 export interface EngineConfig {
   readonly seed: number;
@@ -48,9 +48,12 @@ export interface EngineConfig {
   readonly chase?: boolean;
   /** A space before the end of a word is a wrong key and goes nowhere. */
   readonly strict?: boolean;
+  readonly quickEnd?: boolean;
+  readonly wipe?: boolean;
   readonly erase?: Erase;
   /** The page ends below these; 0 asks for nothing. */
   readonly minWpm?: number;
+  readonly minBurst?: number;
   readonly minAccuracy?: number;
   /** The player is the bandit: average WPM of the swordsman behind. */
   readonly flee?: number;
@@ -59,7 +62,7 @@ export interface EngineConfig {
 }
 
 export type EngineInput =
-  | { readonly k: "char"; readonly c: string; readonly t: number }
+  | { readonly k: "char"; readonly c: string; readonly t: number; readonly wrongShift?: boolean }
   /** What the current word reads now, as an input method wrote it. */
   | { readonly k: "text"; readonly s: string; readonly t: number }
   /** "hint" shows one more letter of a hidden word; "end" closes a Zen page; "drink" empties a full gourd. */
@@ -195,6 +198,8 @@ export class Engine {
   private limitMs: number;
   private clock = 0;
   private lastKey = 0;
+  /** Active time at each word boundary since the last pause, including words we can reopen. */
+  private readonly closedAt: number[] = [];
   private rightKeys = 0;
   private allKeys = 0;
   /** Mistakes taken out of the accuracy again. */
@@ -452,6 +457,7 @@ export class Engine {
     if (input.k === "end") { if (this.zen && this.started) this.finish(); return; }
     if (!this.started && ((input.k !== "char" && input.k !== "text") || (input.k === "char" ? input.c === " " : input.s === ""))) return;
     this.held = false;
+    if (!this.running) this.closedAt.length = 0;
     this.started = true;
     this.running = true;
     // A frame may already have moved the clock past an event that waited in the queue.
@@ -459,7 +465,7 @@ export class Engine {
     this.lastKey = this.clock;
     if (input.k === "char") {
       if (input.c === " ") this.space();
-      else this.letter(input.c);
+      else this.letter(input.c, input.wrongShift === true);
     } else if (input.k === "text") this.text(input.s);
     else this.back(input.k === "backWord");
     if ((this.reached && !this.whole) || this.caught || this.activeMs >= this.limitMs || this.floorReason() !== null) this.finish();
@@ -493,7 +499,16 @@ export class Engine {
     return this.config.vietnamese === true ? sameWord(word.typed, word.target) : word.typed === word.target;
   }
 
-  private letter(c: string): void {
+  /** Keep the error and the gourd credit when the player has to start the word again. */
+  private wipe(word: WordState): boolean {
+    if (!this.config.wipe || this.zen || this.config.vietnamese) return false;
+    word.typed = "";
+    word.times.length = 0;
+    this.held = true;
+    return true;
+  }
+
+  private letter(c: string, wrongShift: boolean): void {
     const word = this.words[this.index]!;
     const pos = word.typed.length;
     const letters = this.config.stop === "letter";
@@ -504,10 +519,12 @@ export class Engine {
       this.held = true;
       return;
     }
-    if (this.zen) word.target += c;
-    const ok = word.target[pos] === c;
+    if (this.zen && !wrongShift) word.target += c;
+    const ok = !wrongShift && word.target[pos] === c;
     this.press(ok, pos);
+    const wiped = !ok && this.wipe(word);
     if (!ok && this.config.difficulty === "master") return this.fail("key");
+    if (wiped || wrongShift) { this.held = true; return; }
     this.held = !ok && letters;
     if ((this.held && !back) || pos >= word.target.length + MAX_EXTRA) return;
     word.typed += c;
@@ -517,9 +534,10 @@ export class Engine {
 
   /** The last word ends the page by itself. */
   private last(word: WordState): void {
-    if (this.index !== this.words.length - 1 || !this.right(word)) return;
-    this.close(false);
-    this.finish();
+    if (this.index !== this.words.length - 1) return;
+    const { quickEnd, mode, vietnamese, stop = "off" } = this.config;
+    const quick = quickEnd && mode !== "time" && !this.zen && !vietnamese && stop === "off" && word.typed.length === word.target.length;
+    if (quick || this.right(word)) this.endWord(false);
   }
 
   /**
@@ -580,6 +598,7 @@ export class Engine {
     const { stop = "off", difficulty = "normal", strict = false } = this.config;
     if (strict && !this.zen && word.typed.length < word.target.length) {
       this.press(false, word.typed.length);
+      this.wipe(word);
       if (difficulty === "master") return this.fail("key");
       this.held = true;
       return;
@@ -590,12 +609,27 @@ export class Engine {
     // Marks are judged here, so on a Vietnamese page a wrong word is a wrong space too.
     const ok = stop === "off" && this.config.vietnamese !== true ? word.typed.length >= word.target.length : right;
     this.press(ok, word.typed.length);
+    const wiped = !ok && this.wipe(word);
     if (!ok && difficulty === "master") return this.fail("key");
+    if (wiped) return;
     this.held = !right && stop !== "off";
     if (this.held) return;
-    this.close(true);
+    this.endWord(true);
+  }
+
+  /** Only a typed boundary counts, never a word collected when the bell rings. */
+  private endWord(space: boolean): void {
+    const i = this.index;
+    const word = this.words[i]!;
+    const { difficulty = "normal", minBurst = 0 } = this.config;
+    this.close(space);
     if (this.zen) this.words.push(wordOf(""));
-    if (!right && difficulty !== "normal") return this.fail("word");
+    else if (!word.correct && difficulty !== "normal") return this.fail("word");
+    else if (minBurst > 0) {
+      const from = this.closedAt[i - 1];
+      this.closedAt[i] = this.activeMs;
+      if (from !== undefined && this.activeMs > from && wpmOf(word.typed.length + (space ? 1 : 0), this.activeMs - from) < minBurst) return this.fail("burst");
+    }
     if (this.index === this.words.length) this.finish();
   }
 

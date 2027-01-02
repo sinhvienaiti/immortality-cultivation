@@ -82,7 +82,7 @@ export default async function (page) {
   check("same page again", same === (await page.eval(LINE)) && (await hand.view()) === "write");
 
   // What is on the page.
-  await open({ showLeft: false, showFlow: false, showInk: false, showGoal: false, hints: false, liveSpeed: true, liveAccuracy: true, unit: "cpm", decimals: true });
+  await open({ showLeft: false, showFlow: false, showScore: false, showInk: false, showGoal: false, hints: false, liveSpeed: true, liveAccuracy: true, unit: "cpm", decimals: true });
   await hand.type((await hand.text()).slice(0, 12), 100);
   await page.sleep(700);
   const cells = await page.eval("[...document.querySelectorAll('.sa-hud > *')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent)");

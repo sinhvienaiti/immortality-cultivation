@@ -51,7 +51,7 @@ export default async function (page) {
   for (const practice of ["cloze", "order"]) { await open({ mode: "passage", practice }); check("Passage as " + practice, (await page.eval("document.querySelector('.sa').dataset.page")) === practice); }
 
   // Mistakes: what is shown and what settles the ink.
-  const big = "[...document.querySelectorAll('.sa-big')][1].textContent";
+  const big = "[...document.querySelectorAll('.sa-big:not(.sa-big-score)')][1].textContent";
   for (const [mistakes, shown] of [["all", /^Accuracy9\d(\.\d)?%1 word slipped$/], ["forgive", /^Accuracy100%1 word slipped · 9\d(\.\d)?% for the ink$/]]) {
     await open({ mode: "custom", mistakes }, { text: "calm water here under the quiet tree" });
     await hand.type("cx", 200);

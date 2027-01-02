@@ -25,7 +25,7 @@ describe("themes", () => {
     expect(ownTheme(own)).toMatchObject({ tone: "day", surface: "#f2f2f2", ink2: "#404040", onAccent: "#101218" });
   });
   it("notes are one short sentence", () => {
-    for (const label of ["Word speed", "Number size"]) expect(NOTES[label]).toBeTruthy();
+    for (const label of ["Word speed", "Number size", "End on the last word", "Lowest word speed", "Clear a wrong word", "Opposite Shift", "Rows", "Row change", "Away reminder"]) expect(NOTES[label]).toBeTruthy();
     for (const note of Object.values(NOTES)) { expect(note.length).toBeLessThan(75); expect(note).toMatch(/\.$/); }
   });
 });

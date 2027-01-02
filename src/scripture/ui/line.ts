@@ -1,5 +1,5 @@
 /**
- * The typing line: three rows or one, a gliding caret, its own scrolling. Rows are
+ * The typing line: its rows, a gliding caret, its own scrolling. Rows are
  * broken once per run, so nothing typed can move a letter; only the rows
  * near the caret are in the page, and letter positions are measured once.
  */
@@ -66,6 +66,9 @@ export class LineView {
     this.track.append(this.caret, this.ghost);
     this.root.append(this.track);
   }
+
+  /** Rows on the page, seen or not. */
+  get count(): number { return this.rows.length; }
 
   /** `chars`: the most characters on one row. */
   setRun(engine: Engine, rows: number, special: Special | null, chars: number): void {
@@ -175,7 +178,7 @@ export class LineView {
     this.top = Math.max(0, Math.min(this.shown === 1 ? row : row - 1, this.rows.length - this.shown));
     if (this.top !== top) this.onLift((this.top - top) * this.rowHeight);
     for (let r = 0; r < this.rows.length; r += 1) {
-      const near = r >= this.top - 1 && r <= this.top + 3;
+      const near = r >= this.top - 1 && r <= this.top + Math.max(3, this.shown);
       if (near && this.rows[r]!.node === null) this.build(r);
       else if (!near && this.rows[r]!.node !== null) this.drop(r);
     }
