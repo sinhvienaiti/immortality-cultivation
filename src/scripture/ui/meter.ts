@@ -28,6 +28,9 @@ export class Meter {
   private readonly ink = el("strong");
   private readonly inkBar = el("i");
   private readonly vessel = el("div", "sa-vessel", this.inkBar);
+  /** What is left of the page, as a bar. */
+  private readonly leftBar = el("i");
+  private readonly leftRail = el("div", "sa-vessel sa-rail", this.leftBar);
   private readonly speed = el("strong");
   private readonly speedLabel = el("span", "sa-label");
   private readonly speedCell = el("div", "sa-cell sa-live", this.speed, this.speedLabel);
@@ -54,7 +57,7 @@ export class Meter {
     this.speedCell, this.accuracyCell,
     this.flowCell,
     this.inkCell,
-    this.goal, this.gourd, this.chase, this.vessel);
+    this.goal, this.gourd, this.chase, this.vessel, this.leftRail);
   readonly aura = el("div", "sa-aura", el("div", "sa-aura-flow"), el("div", "sa-aura-surge"));
   /** Over the page: the ink that runs from a word to the vessel. */
   readonly streaks = el("div", "sa-streaks", ...Array.from({ length: STREAKS }, () => el("i")));
@@ -70,10 +73,11 @@ export class Meter {
   }
 
   /** Which of the numbers are on the page. */
-  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "showFlow" | "showInk" | "showGoal">): void {
+  live(shown: Pick<Options, "liveSpeed" | "liveAccuracy" | "showLeft" | "leftStyle" | "showFlow" | "showInk" | "showGoal">): void {
     this.speedCell.hidden = !shown.liveSpeed;
     this.accuracyCell.hidden = !shown.liveAccuracy;
-    this.leftCell.hidden = !shown.showLeft;
+    this.leftCell.hidden = !shown.showLeft || shown.leftStyle === "bar";
+    this.leftRail.hidden = !shown.showLeft || shown.leftStyle === "number";
     this.flowCell.hidden = !shown.showFlow;
     this.inkCell.hidden = this.vessel.hidden = !shown.showInk;
     this.goal.hidden = !shown.showGoal;
@@ -103,6 +107,7 @@ export class Meter {
     const time = engine.config.mode === "time";
     const zen = engine.config.mode === "zen";
     setText(this.leftLabel, time ? "seconds" : zen ? "words" : "words left");
+    this.scale(this.leftBar, zen ? 0 : time ? Math.max(0, engine.leftMs) / (engine.config.size * 1000) : engine.wordsLeft / Math.max(1, engine.words.length));
     setText(this.left, String(zen ? engine.index : time ? Math.ceil(engine.leftMs / 1000) : engine.wordsLeft));
     const tier = flowTier(engine.chain);
     const step = FLOW[tier]!;

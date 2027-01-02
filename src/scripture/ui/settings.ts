@@ -1,16 +1,18 @@
 /** The choice panel (Esc): what to type, how it looks, what is worn. A native dialog keeps the keyboard inside. */
 import { lookOf, type LookKind } from "../data/treasures";
 import { loadCatalog, loadLessons, PASSAGE_LEVELS, WORD_LEVELS, type Catalog, type Lesson, type Shelf, type ShelfKind } from "../data/load";
-import { CUSTOM, FLEE, FLOOR, OWN_SIZE, SIZES } from "../rules";
+import { CUSTOM, FLEE, FLOOR, OWN_SIZE, PACE_WPM, SIZES } from "../rules";
 import { toWords } from "../sim/texts";
 import { toVietnameseWords } from "../sim/vietnamese";
 import { TYPING_FX_INTENSITIES, TYPING_FX_INTENSITY_NAMES, TYPING_FX_STYLE_NAMES, TYPING_FX_STYLES } from "../../kit/feedback/typing-fx/settings";
 import { COLORS, fontName, freshSave, optionsText, practiceOf, practicesOf, READ_RATES, ROWS, SCENERIES, takeOptions, TEXT_SIZES, THEMES, VOLUMES, type Options, type OwnColors, type Practice, type Save, type ThemeId } from "../store";
 import { button, el, setText } from "./dom";
+import { signed, type IconName } from "./icons";
+import { swatch } from "./picker";
 import { MODE_NAMES } from "./quick";
 import { NOTES } from "./notes";
 import type { KeySounds } from "./sound";
-import { contrast, FONT_NAMES, themeOf, wear } from "./themes";
+import { contrast, FONT_NAMES, themeName, themeOf, wear } from "./themes";
 
 export interface SettingsActions {
   /** A change that needs no new run is applied at once. */
@@ -32,14 +34,17 @@ const about = (label: string, note = NOTES[label] ?? "") => {
   name.setAttribute("aria-hidden", "true");
   return el("div", "sa-about", name, note === "" ? null : el("span", "", note));
 };
-/** Buttons of one width: as many in a row as their words allow. */
+/** Buttons of one width: as many in a row as their words allow. Many of them, or long ones, take a row under the name. */
 function picks(texts: readonly string[], nodes: readonly HTMLElement[]): HTMLElement {
   const longest = Math.max(...texts.map((text) => text.length));
-  const room = longest <= 7 && nodes.length === 5 ? 5 : longest <= 5 ? 5 : longest <= 10 ? 4 : longest <= 14 ? 3 : longest <= 24 ? 2 : 1;
   const n = nodes.length;
-  const row = el("div", "sa-picks", ...nodes);
-  // No lonely button on a second row: five go three and two, not four and one.
-  row.style.setProperty("--picks", String(n <= room ? n : n % room === 1 && room > 2 ? room - 1 : room));
+  const wide = n > 6 || (n > 3 && longest > 10) || (n === 3 && longest > 14);
+  const room = wide ? (longest <= 10 ? 7 : longest <= 20 ? 5 : 4) : longest <= 6 ? 5 : longest <= 10 ? 4 : longest <= 14 ? 3 : longest <= 24 ? 2 : 1;
+  const row = el("div", "sa-picks" + (wide ? " sa-many" : ""), ...nodes);
+  // Full rows where they can be had, and no lonely button on the last one.
+  const even = [room, room - 1, room - 2, room - 3].find((cols) => cols > 1 && n % cols === 0);
+  row.style.setProperty("--picks", String(n <= room ? n : even ?? (n % room === 1 && room > 2 ? room - 1 : room)));
+  row.style.setProperty("--few", String(n === 2 || n === 4 || longest > 11 ? 2 : 3));
   return row;
 }
 let group = 0;
@@ -55,7 +60,7 @@ function radios<T extends string | number>(ids: readonly T[], value: T, pick: (v
     return el("label", "", input, face(id, at));
   });
 }
-const entry = (label: string, ...rest: HTMLElement[]) => el("fieldset", "sa-choice", el("legend", "sa-spoken", label), about(label), ...rest);
+const entry = (label: string, ...rest: HTMLElement[]) => el("fieldset", "sa-choice" + (rest[0]!.matches(".sa-many, .sa-themes") ? " sa-whole" : ""), el("legend", "sa-spoken", label), about(label), ...rest);
 function choice<T extends string | number>(label: string, items: readonly (readonly [T, string])[], value: T, pick: (value: T) => void): HTMLElement {
   const texts = items.map(([, text]) => text);
   return entry(label, picks(texts, radios(items.map(([id]) => id), value, pick, (_, at) => el("span", "", texts[at]!))));
@@ -104,18 +109,15 @@ function level(label: string, max: number, value: number, pick: (value: number) 
   return field(label, input, el("span", "sa-quiet", min + "–" + max));
 }
 
-/** Every theme as a small page of its own. */
+/** Every theme as a strip of its own ground, its name in its own accent. */
 function themes(options: Options, pick: (theme: ThemeId) => void): HTMLElement {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const cards = radios(THEMES, options.theme, pick, (id) => {
-    const worn = themeOf({ theme: id, colors: options.colors }, dark);
-    const card = el("span", "sa-theme", el("b", "", id === "system" ? "As this computer" : worn.name), el("span", "sa-theme-line", el("i", "sa-ok", "swift "), el("i", "sa-now", "blade "), el("i", "", "moon")));
-    wear(card, worn);
+    const card = el("span", "sa-theme", el("b", "", themeName(id)), swatch());
+    wear(card, themeOf({ theme: id, colors: options.colors }, dark));
     return card;
   });
-  const box = entry("Theme", el("div", "sa-themes", ...cards));
-  box.classList.add("sa-whole");
-  return box;
+  return entry("Theme", el("div", "sa-themes", ...cards));
 }
 const COLOR_NAMES: Record<keyof OwnColors, string> = { ground: "Background", ink: "Word in hand", later: "Words to come", typed: "Written", wrong: "Mistakes", accent: "Buttons, caret" };
 function ownColors(options: Options, pick: (colors: OwnColors) => void): HTMLElement {
@@ -125,7 +127,7 @@ function ownColors(options: Options, pick: (colors: OwnColors) => void): HTMLEle
     const pale = COLORS.filter((key) => key !== "ground" && contrast(options.colors[key], options.colors.ground) < 3);
     setText(note, pale.length === 0 ? "" : "Hard to read on this background: " + pale.map((key) => COLOR_NAMES[key].toLowerCase()).join("; ") + ".");
   };
-  const box = entry("My own colours", el("div", "sa-colors", ...COLORS.map((key) => {
+  const box = entry("My six colours", el("div", "sa-colors", ...COLORS.map((key) => {
     const input = el("input");
     input.type = "color";
     input.value = options.colors[key];
@@ -153,8 +155,8 @@ function ownFont(value: string, pick: (name: string) => void): HTMLElement {
   return field("Font name", input);
 }
 
-/** The player's own text: pasting is welcome here, and only here. */
-function ownText(save: Save, changed: () => void): HTMLElement {
+/** The player's own text: pasting is welcome here, and only here. `beside`: what else is chosen for it. */
+function ownText(save: Save, changed: () => void, ...beside: HTMLElement[]): HTMLElement {
   const area = el("textarea", "sa-own-text");
   area.rows = 14;
   area.maxLength = CUSTOM.chars;
@@ -171,7 +173,16 @@ function ownText(save: Save, changed: () => void): HTMLElement {
   area.addEventListener("input", tell);
   area.addEventListener("change", () => { save.text = area.value; changed(); });
   tell();
-  return el("label", "sa-own", el("span", "", "My text"), area, count);
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".txt,.md,text/plain";
+  file.hidden = true;
+  file.addEventListener("change", () => {
+    void file.files?.[0]?.text().then((text) => { area.value = text.slice(0, CUSTOM.chars); tell(); save.text = area.value; changed(); });
+    file.value = "";
+  });
+  return el("div", "sa-own sa-desk", el("label", "", el("span", "sa-spoken", "My text"), area),
+    el("div", "", ...beside, el("div", "sa-backup", button("", "Open a text file", () => file.click()), button("", "Clear", () => { area.value = ""; tell(); save.text = ""; changed(); area.focus(); })), file, count));
 }
 
 function soundChoice(sounds: KeySounds, saved: string | null, pick: (id: string) => void): HTMLElement {
@@ -205,6 +216,7 @@ const PRACTICE_NAMES: Record<Practice, readonly [string, string]> = {
 };
 const TABS = ["Page", "Rules", "Chase", "Learning", "Sound", "Theme", "Text", "Screen", "Backup"] as const;
 export type Tab = (typeof TABS)[number];
+const sign = (tab: Tab) => tab.toLowerCase() as IconName;
 const hint = (text: string) => el("p", "sa-quiet sa-hintline", text);
 
 /** The usual sizes, and one of the player's own. `again`: the panel changes; not after a number, whose change comes with the click on the next button. */
@@ -256,8 +268,11 @@ function backup(save: Save, news: string, changed: (news: string) => void): HTML
 
 const SHELF_NAMES: Record<ShelfKind, string> = { topic: "Topic", type: "Word type", grammar: "Grammar" };
 
+/** One page over the whole screen: every setting under the name of its part, and a row of names that leads to each. */
 export class SettingsPanel {
-  readonly dialog = el("dialog", "sa-settings");
+  /** Where the last jump ended. */
+  private led = -9;
+  readonly dialog = el("dialog", "sa-settings sa-wide");
   private catalog: Catalog | null = null;
   private lessons: readonly Lesson[] = [];
   private tab: Tab = "Page";
@@ -272,6 +287,8 @@ export class SettingsPanel {
     this.search.placeholder = "Find a setting";
     this.search.setAttribute("aria-label", "Find a setting");
     this.search.addEventListener("input", () => this.find());
+    // The jump to a part the player named is no reading on.
+    this.dialog.addEventListener("scroll", () => { if (Math.abs(this.dialog.scrollTop - this.led) > 2) { this.led = -9; this.mark(); } }, { passive: true });
     this.dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       // What is still being edited commits on blur.
@@ -290,11 +307,11 @@ export class SettingsPanel {
   get open(): boolean { return this.dialog.open; }
 
   show(save: Save, tab: Tab = "Page"): void {
-    this.tab = tab;
     this.search.value = "";
     this.render(save);
     if (!this.dialog.open) this.dialog.showModal();
-    this.dialog.querySelector<HTMLInputElement>(".sa-pane:not([hidden]) input:checked")?.focus({ preventScroll: true });
+    this.dialog.querySelector<HTMLInputElement>(".sa-pane[data-tab=" + tab + "] input:checked")?.focus({ preventScroll: true });
+    this.turn(tab);
     void Promise.all([loadCatalog(), loadLessons()]).then(([catalog, lessons]) => {
       if (!this.open || (catalog === this.catalog && lessons === this.lessons)) return;
       this.catalog = catalog;
@@ -317,7 +334,7 @@ export class SettingsPanel {
   private render(save: Save, focus = false): void {
     const { options } = save;
     const at = focus ? this.controls().indexOf(document.activeElement as HTMLElement) : -1;
-    const top = this.dialog.querySelector(".sa-panes")?.scrollTop ?? 0;
+    const top = this.dialog.scrollTop;
     const set = (change: Partial<Options>, again = false) => {
       Object.assign(options, change);
       this.actions.changed();
@@ -335,8 +352,9 @@ export class SettingsPanel {
     const lesson = this.lessons.find((item) => item.id === options.lesson) ?? this.lessons[0];
     const passage = lesson === undefined ? null : level("Part", lesson.passages, Math.min(lesson.passages, (save.lessons[lesson.id] ?? 0) + 1), (n) => { save.lessons[lesson.id] = n - 1; set({}); });
     const text = options.mode === "custom" ? [
-      choice("Language", [["en", "English"], ["vi", "Vietnamese"]] as const, options.textLanguage, (textLanguage) => set({ textLanguage }, true)),
-      ownText(save, () => this.actions.changed()),
+      ownText(save, () => this.actions.changed(),
+        choice("Language", [["en", "English"], ["vi", "Vietnamese"]] as const, options.textLanguage, (textLanguage) => set({ textLanguage }, true)),
+        choice("Order", [["written", "As written"], ["shuffled", "Shuffled"]] as const, options.order, (order) => set({ order }))),
     ] : options.mode === "passage" ? [level("Passage level", PASSAGE_LEVELS, options.passageLevel, (passageLevel) => set({ passageLevel }))]
       : options.mode === "zen" ? [el("p", "sa-quiet", "An empty page. Nothing is marked wrong and speed earns nothing; each new word pays its letters.")]
         : options.mode === "everyday" ? [
@@ -406,13 +424,14 @@ export class SettingsPanel {
       ],
       Screen: [
         toggles("While typing", [
-          ["Time or words left", options.showLeft, (showLeft) => set({ showLeft })],
+          ["Time or words left", options.showLeft, (showLeft) => set({ showLeft }, true)],
           ["Speed", options.liveSpeed, (liveSpeed) => set({ liveSpeed })],
           ["Accuracy", options.liveAccuracy, (liveAccuracy) => set({ liveAccuracy })],
           ["Flow", options.showFlow, (showFlow) => set({ showFlow })],
           ["Ink", options.showInk, (showInk) => set({ showInk })],
           ["Next goal", options.showGoal, (showGoal) => set({ showGoal })],
         ]),
+        !options.showLeft ? null : choice("Left to go", [["number", "Number"], ["bar", "Bar"], ["both", "Both"]] as const, options.leftStyle, (leftStyle) => set({ leftStyle })),
         toggles("Help", [
           ["Keyboard", options.keyboard, (keyboard) => set({ keyboard })],
           ["Key hints", options.hints, (hints) => set({ hints })],
@@ -425,9 +444,11 @@ export class SettingsPanel {
       Theme: [
         themes(options, (theme) => set({ theme }, true)),
         options.theme === "own" ? ownColors(options, (colors) => set({ colors })) : null,
+        choice("Change of theme", [["off", "Never"], ["any", "Any"], ["night", "Dark"], ["day", "Light"]] as const, options.shuffle, (shuffle) => set({ shuffle })),
+        toggles("Swap", [["Words to come in the brighter colour", options.swap, (swap) => set({ swap })]]),
         ...LOOKS.flatMap(([kind, label]) => {
           const owned = save.owned.map(lookOf).filter((look) => look?.kind === kind);
-          return owned.length < 2 || (kind === "ink" && options.theme === "own") ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
+          return owned.length < 2 || (kind === "ink" && (options.theme === "own" || options.swap)) || (kind === "caret" && options.caret !== "bar") ? [] : [choice(label, owned.map((look) => [look!.id, look!.name] as const), save.worn[kind], (id) => this.actions.worn(kind, id))];
         }),
       ],
       Text: [
@@ -442,45 +463,36 @@ export class SettingsPanel {
         choice("Stands out", [["off", "Nothing"], ["word", "This word"], ["next", "This word and the next"]] as const, options.highlight, (highlight) => set({ highlight })),
         choice("Written words", [["shown", "Stay"], ["faded", "Fade"], ["hidden", "Vanish"]] as const, options.done, (done) => set({ done })),
         toggles("Extra letters", [["Shown under the word", options.extra, (extra) => set({ extra })]]),
-        choice("Caret", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
-        choice("Pace caret", [["off", "Off"], ["usual", "My usual speed"], ["best", "My best"]] as const, options.pace, (pace) => set({ pace }, true)),
-        options.pace === "off" ? null : hint("A second, pale caret runs ahead at that speed. It needs one finished page of the same kind."),
+        choice("Wrong letters", [["mark", "Marked"], ["below", "What I typed below"], ["instead", "What I typed instead"]] as const, options.typos, (typos) => set({ typos })),
+        choice("Caret", [["bar", "Bar"], ["block", "Block"], ["frame", "Frame"], ["under", "Underline"], ["off", "None"]] as const, options.caret, (caret) => set({ caret }, true)),
+        choice("Caret motion", [["off", "Jumps"], ["fast", "Fast"], ["normal", "Smooth"], ["slow", "Slow"]] as const, options.glide, (glide) => set({ glide })),
+        choice("Pace caret", [["off", "Off"], ["usual", "My usual"], ["best", "My best"], ["last", "Last page"], ["own", "I set it"]] as const, options.pace, (pace) => set({ pace }, true)),
+        options.pace === "own" ? level("Pace, WPM", PACE_WPM[1], options.paceWpm, (paceWpm) => set({ paceWpm }), PACE_WPM[0]) : options.pace === "off" ? null : hint("It needs one finished page of the same kind."),
       ],
       Backup: backup(save, this.news, (news) => { this.news = news; set({}, true); }),
     };
     this.news = "";
-    const tabs = TABS.map((name) => {
-      const tab = button("sa-tab", name, () => this.turn(name));
-      tab.setAttribute("role", "tab");
+    const names = el("nav", "sa-tabs", ...TABS.map((name) => {
+      const tab = signed(sign(name), button("sa-tab", name, () => this.turn(name)));
       tab.dataset.tab = name;
       return tab;
-    });
-    const list = el("div", "sa-tabs", ...tabs);
-    list.setAttribute("role", "tablist");
-    list.setAttribute("aria-orientation", "vertical");
-    list.addEventListener("keydown", (event) => {
-      const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
-      if (step === 0) return;
-      event.preventDefault();
-      const next = (TABS.indexOf(this.tab) + step + TABS.length) % TABS.length;
-      this.turn(TABS[next]!);
-      tabs[next]!.focus();
-    });
+    }));
+    names.setAttribute("aria-label", "Parts of the settings");
     this.dialog.replaceChildren(
-      el("div", "sa-head", el("h2", "", "Settings"), this.search),
-      list,
-      el("div", "sa-panes", ...TABS.map((name) => {
-        const pane = el("section", "sa-pane", ...panes[name].filter((part) => part !== null && part !== ""));
+      el("header", "sa-head",
+        el("div", "", el("h2", "", "Settings"), el("div", "sa-actions", button("sa-quiet-button", "Back", () => this.actions.close(false)), button("sa-main", "Start", () => this.start()))),
+        names),
+      el("div", "sa-panes", signed("search", el("label", "sa-find", this.search)), ...TABS.map((name) => {
+        const pane = el("section", "sa-pane", signed(sign(name), el("h3", "", name)), ...panes[name].filter((part) => part !== null && part !== ""));
         pane.dataset.tab = name;
-        pane.setAttribute("role", "tabpanel");
         pane.setAttribute("aria-label", name);
         return pane;
       }), this.none),
-      el("div", "sa-actions", button("sa-main", "Start", () => this.start()), button("", "Back", () => this.actions.close(false)),
-        button("sa-quiet-button", "History", () => this.actions.history()), button("sa-quiet-button", "Game settings", () => this.actions.gameSettings()), button("sa-quiet-button", "Leave", () => this.actions.exit())),
+      el("footer", "sa-more", button("sa-quiet-button", "History", () => this.actions.history()), button("sa-quiet-button", "Game settings", () => this.actions.gameSettings()), button("sa-quiet-button", "Leave", () => this.actions.exit())),
     );
     this.find();
-    this.dialog.querySelector(".sa-panes")!.scrollTop = top;
+    this.dialog.scrollTop = top;
+    this.mark();
     if (at >= 0) {
       const controls = this.controls();
       controls[Math.min(at, controls.length - 1)]?.focus({ preventScroll: true });
@@ -494,33 +506,40 @@ export class SettingsPanel {
       options.mistakes === "all" ? null : hint("This is for the accuracy you see. The ink is still settled by every mistake."));
   }
 
-  /** Shows one tab; the others keep their state. */
+  /** Brings one part under the row of names. */
   private turn(tab: Tab): void {
-    this.tab = tab;
-    if (this.search.value !== "") { this.search.value = ""; return this.find(); }
-    for (const node of this.dialog.querySelectorAll<HTMLElement>("[data-tab]")) {
+    if (this.search.value !== "") { this.search.value = ""; this.find(); }
+    const pane = this.dialog.querySelector<HTMLElement>(".sa-pane[data-tab=" + tab + "]")!;
+    this.dialog.scrollTop = tab === TABS[0] ? 0 : pane.offsetTop - this.dialog.querySelector<HTMLElement>(".sa-head")!.offsetHeight;
+    this.led = this.dialog.scrollTop;
+    this.mark(tab);
+  }
+
+  /** Tells which part is being read. At the page's end the last ones never reach the top: `chosen` says which was asked for. */
+  private mark(chosen?: Tab): void {
+    const line = this.dialog.scrollTop + this.dialog.clientHeight * 0.4;
+    const panes = [...this.dialog.querySelectorAll<HTMLElement>(".sa-pane:not([hidden])")];
+    const tab = chosen ?? panes.filter((pane) => pane.offsetTop <= line).at(-1)?.dataset.tab;
+    if (tab === this.tab && chosen === undefined) return;
+    this.tab = tab as Tab;
+    for (const node of this.dialog.querySelectorAll<HTMLElement>(".sa-tab")) {
       const on = node.dataset.tab === tab;
-      if (node.classList.contains("sa-pane")) node.hidden = !on;
-      else {
-        node.setAttribute("aria-selected", String(on));
-        node.tabIndex = on ? 0 : -1;
-        // On a phone the tabs are one row to swipe.
-        if (on) node.parentElement!.scrollLeft = node.offsetLeft - node.parentElement!.offsetLeft - 40;
-      }
+      node.setAttribute("aria-current", String(on));
+      // On a phone the names are one row to swipe.
+      if (on) node.parentElement!.scrollLeft = node.offsetLeft - node.parentElement!.offsetLeft - 40;
     }
   }
 
-  /** Every setting whose words hold what is looked for, whichever tab it is on. */
+  /** Leaves only the settings whose words hold what is looked for. */
   private find(): void {
     const wish = this.search.value.trim().toLowerCase();
     const panes = [...this.dialog.querySelectorAll<HTMLElement>(".sa-pane")];
     const found = (text: string | null) => text !== null && text.toLowerCase().includes(wish);
-    for (const pane of panes) for (const part of pane.children as Iterable<Element>) (part as HTMLElement).hidden = wish !== "" && !found(pane.dataset.tab!) && !found(part.textContent);
-    this.dialog.classList.toggle("sa-finding", wish !== "");
-    this.none.hidden = true;
-    if (wish === "") return this.turn(this.tab);
-    for (const pane of panes) pane.hidden = [...pane.children].every((part) => (part as HTMLElement).hidden);
-    for (const tab of this.dialog.querySelectorAll(".sa-tab")) tab.setAttribute("aria-selected", "false");
+    for (const pane of panes) {
+      const parts = [...pane.children].slice(1) as HTMLElement[];
+      for (const part of parts) part.hidden = wish !== "" && !found(pane.dataset.tab!) && !found(part.textContent);
+      pane.hidden = parts.every((part) => part.hidden);
+    }
     this.none.hidden = panes.some((pane) => !pane.hidden);
   }
 

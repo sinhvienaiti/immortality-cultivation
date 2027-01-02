@@ -65,3 +65,6 @@ Rừng và khung người đang là PNG, tổng khoảng 21 MB trong `public/ass
 
 ## Font khi ghép vào trang chính (02/01/2027)
 `scripture.html` nạp thêm Be Vietnam Pro 700 và Noto Sans 400, 500, 700. Trang chính mở chế độ này cũng phải nạp các tệp đó, không thì font Plain và nét Bold rơi về font của máy.
+
+## Tấm biểu tượng (02/01/2027)
+`public/assets/scripture/icons.png` (640×640, 25 ô) không nằm trong git: cần đưa lên kho tranh cùng các tệp của kiếm khách. Vẽ bằng Gemini theo tranh của mình, cắt bằng `scripts/scripture/icons/make.mjs`. Thiếu tệp thì chỉ mất biểu tượng, chữ trên nút vẫn đủ.

@@ -51,6 +51,7 @@ export class LineView {
   private rowOf: number[] = [];
   private readonly views = new Map<number, WordView>();
   private rowHeight = 0;
+  private space = 0;
   private top = 0;
   private shown = 3;
   private chars = 0;
@@ -83,6 +84,7 @@ export class LineView {
     this.context.fontKerning = "none";
     this.rowHeight = parseFloat(style.lineHeight);
     const measure = (text: string) => this.context.measureText(text).width;
+    this.space = measure(" ");
     const words = engine.words.map((word) => word.target);
     const room = (this.root.parentElement?.clientWidth ?? 0) - 2 * EDGE;
     this.rows = breakRows(words, this.chars, room, measure).map((row) => ({ ...row, node: null }));
@@ -173,6 +175,8 @@ export class LineView {
     const typed = engine.index > index ? view.letters.length : Math.min(engine.words[index]!.typed.length, view.letters.length);
     this.track.style.transform = "translate3d(0," + -this.top * this.rowHeight + "px,0)";
     this.caret.style.transform = "translate3d(" + view.x[typed]! + "px," + row * this.rowHeight + "px,0)";
+    // As wide as the letter it stands on, for the shapes that cover it.
+    this.caret.style.setProperty("--w", ((view.x[typed + 1] ?? view.x[typed]! + this.space) - view.x[typed]!).toFixed(1) + "px");
     this.caret.classList.toggle("sa-held", engine.held);
   }
 
@@ -213,9 +217,12 @@ export class LineView {
     if (view === undefined || word === undefined) return;
     view.letters.forEach((letter, pos) => {
       const mark = this.mark(i, pos);
-      if (view.marks[pos] === mark) return;
-      view.marks[pos] = mark;
+      // What was typed there, for the setting that shows it.
+      const slip = mark === MARKS.no ? word.typed[pos] ?? "" : "";
+      if (view.marks[pos] === mark + slip) return;
+      view.marks[pos] = mark + slip;
       letter.className = mark;
+      if (slip === "") delete letter.dataset.slip; else letter.dataset.slip = slip;
     });
     const { foe, index, traps } = this.engine!;
     const name = "sa-word" + (this.engine!.golden === i ? " sa-golden" : "") + (foe !== null && (i === foe.word || (i === index && i > foe.word)) ? " sa-foe" : traps.some((trap) => !trap.hidden && trap.word === i) ? " sa-trap" : "") + (word.done ? (word.correct ? " sa-done" : " sa-done sa-bad") : "") + (i === index ? " sa-now" : "");

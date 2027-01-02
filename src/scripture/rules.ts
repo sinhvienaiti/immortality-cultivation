@@ -109,6 +109,8 @@ export const IDLE_MS = 5_000;
 export const MAX_REWARD_WPM = 250;
 /** Extra letters kept on a word; further ones only count as wrong keys. */
 export const MAX_EXTRA = 8;
+/** The pace caret at a speed of the player's own. */
+export const PACE_WPM = [10, 250] as const;
 export const LINE_CHARS = { narrow: 42, normal: 62, wide: 86 } as const;
 export const REST_REMINDER_MS = 40 * 60_000;
 export const HISTORY_RUNS = 200;

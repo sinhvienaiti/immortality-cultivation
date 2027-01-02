@@ -77,6 +77,7 @@ export function toWords(text: string): string[] {
     .replace(/[“”‟″]/g, '"')
     .replace(/\s*[—]\s*/g, " - ")
     .replace(/[‐‑‒–−]/g, "-")
+    .replace(/đ/g, "d").replace(/Đ/g, "D")
     .normalize("NFD")
     .replace(/[^\x21-\x7e\s]/g, "")
     .split(/\s+/)

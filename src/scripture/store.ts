@@ -3,7 +3,7 @@ import { gameStorage } from "../app/storage";
 import type { ScriptureResult } from "./contract";
 import { BASE_LOOKS, lookOf, PAGES, type LookKind } from "./data/treasures";
 import { SHELVES } from "./data/load";
-import { CUSTOM, FLEE, FLOOR, HISTORY_RUNS, LINE_CHARS, MORE, OWN_SIZE, USUAL_RUNS } from "./rules";
+import { CUSTOM, FLEE, FLOOR, HISTORY_RUNS, LINE_CHARS, MORE, OWN_SIZE, PACE_WPM, USUAL_RUNS } from "./rules";
 import { moreX, pagesOpen, repeatX, type ChestOption } from "./sim/reward";
 import { noteOutcomes, reviewable, type ReviewDeck } from "./sim/review";
 import type { Difficulty, Erase, Fix, Mistakes, StopOn } from "./sim/engine";
@@ -47,7 +47,8 @@ export const SCENERIES = [100, 70, 45] as const;
 export const PRACTICES = ["copy", "recall", "listen", "cloze", "order"] as const;
 export type Practice = (typeof PRACTICES)[number];
 /** Page themes (ui/themes.ts), the computer's own light or dark, or the player's six colours. */
-export const THEMES = ["night", "slate", "pine", "plum", "cinnabar", "gold", "sea", "day", "tea", "jade", "peach", "snow", "system", "own"] as const;
+export const THEMES = ["night", "slate", "pine", "plum", "cinnabar", "gold", "sea", "raven", "lantern", "ember", "rain", "thunder", "fox", "lake", "smoke", "iron", "lotus", "copper", "serpent", "blood", "market", "bronze", "wolf", "dusk", "ocean",
+  "day", "tea", "jade", "peach", "snow", "rice", "silk", "fog", "apricot", "celadon", "lilac", "sand", "porcelain", "persimmon", "leaf", "letter", "rouge", "system", "own"] as const;
 export type ThemeId = (typeof THEMES)[number];
 export const COLORS = ["ground", "ink", "later", "typed", "wrong", "accent"] as const;
 export type OwnColors = Record<(typeof COLORS)[number], string>;
@@ -56,8 +57,16 @@ export const FONTS = ["clean", "plain", "book", "novel", "wide", "typewriter", "
 export const WEIGHTS = ["light", "medium", "bold"] as const;
 /** What is behind the words: the theme's plain ground, or some of the scenery. */
 export const BACKDROPS = ["clear", "mist"] as const;
-/** A second caret that runs at the player's own speed. */
-export const PACES = ["off", "usual", "best"] as const;
+/** Another theme after each finished page: none, any, only dark or only light ones. */
+export const SHUFFLES = ["off", "any", "night", "day"] as const;
+/** A second caret that runs at the player's own speed, or at one they set. */
+export const PACES = ["off", "usual", "best", "last", "own"] as const;
+/** What the caret looks like; "bar" wears the shapes from the chests. */
+export const CARETS = ["bar", "block", "frame", "under", "off"] as const;
+/** A wrong letter: marked, with what was typed under it, or what was typed in its place. */
+export const TYPOS = ["mark", "below", "instead"] as const;
+export const TIMES = ["number", "bar", "both"] as const;
+export const ORDERS = ["written", "shuffled"] as const;
 export const SOURCES = ["level", ...SHELVES] as const;
 /** What is read aloud: nothing, each word, each word and its meaning, the page from start to end. */
 export const READS = ["off", "word", "meaning", "page"] as const;
@@ -117,6 +126,16 @@ export interface Options {
   /** How the caret goes from letter to letter; off: it jumps. */
   glide: (typeof GLIDES)[number];
   pace: (typeof PACES)[number];
+  paceWpm: number;
+  caret: (typeof CARETS)[number];
+  typos: (typeof TYPOS)[number];
+  /** How the time or the words left are shown. */
+  leftStyle: (typeof TIMES)[number];
+  /** The words to come and the written ones trade colours. */
+  swap: boolean;
+  shuffle: (typeof SHUFFLES)[number];
+  /** Order of the player's own text. */
+  order: (typeof ORDERS)[number];
   liveSpeed: boolean;
   liveAccuracy: boolean;
   /** What a letter does when it is typed, and how much of it. */
@@ -191,7 +210,7 @@ export function freshSave(): Save {
     options: { mode: "time", time: 60, words: 50, wordLevel: 2, passageLevel: 1, textSize: 100, motion: "system", meaning: "always", sound: null, volume: 75,
       punctuation: false, numbers: false, stop: "off", difficulty: "normal", blind: false, source: "level", topic: "everyday.greetings", type: "noun", grammar: "time.present",
       read: "off", readRate: 1, rows: 3, keyboard: false, swordsman: true, chase: true, role: "swordsman", hunter: 0, specials: true, textLanguage: "en", lesson: 0,
-      practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
+      practice: "copy", mistakes: "all", fix: "retype", theme: "night", colors: { ground: "#16181d", ink: "#f2f3f5", later: "#8d93a1", typed: "#8fd6a8", wrong: "#ff9a94", accent: "#f0c674" }, font: "clean", fontName: "", weight: "light", backdrop: "clear", glide: "normal", pace: "off", paceWpm: 60, caret: "bar", typos: "mark", leftStyle: "number", swap: false, shuffle: "off", order: "written", liveSpeed: false, liveAccuracy: false, effect: "minimal", strength: "normal", readVolume: 100,
       letters: "written", strict: false, erase: "word", minWpm: 0, minAccuracy: 0, restart: "enter", unit: "wpm", decimals: false, showLeft: true, showFlow: true, showInk: false, showGoal: false,
       caps: true, hints: true, highlight: "word", extra: true, width: "normal", done: "shown", scenery: 100, place: "change", slip: true },
     runs: [], best: {}, lifetime: 0, ink: 0,
@@ -282,6 +301,13 @@ export function upgrade(value: unknown): Save | null {
       // It was on or off at first.
       glide: options.glide === false ? "off" : pick(options.glide, GLIDES, "normal"),
       pace: pick(options.pace, PACES, "off"),
+      paceWpm: within(options.paceWpm, PACE_WPM, base.options.paceWpm),
+      caret: pick(options.caret, CARETS, "bar"),
+      typos: pick(options.typos, TYPOS, "mark"),
+      leftStyle: pick(options.leftStyle, TIMES, "number"),
+      swap: flag(options.swap, false),
+      shuffle: pick(options.shuffle, SHUFFLES, "off"),
+      order: pick(options.order, ORDERS, "written"),
       liveSpeed: flag(options.liveSpeed, false),
       liveAccuracy: flag(options.liveAccuracy, false),
       effect: pick(options.effect, TYPING_FX_STYLES, base.options.effect),

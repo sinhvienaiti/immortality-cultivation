@@ -73,13 +73,38 @@ Bảng giờ có chín mục: Page, Rules, Chase, Learning, Sound, **Theme**, **
 
 Bản lưu cũ: theme "day" khi đang bật kiếm khách đổi thành Moonlit, vì trước đây trang đó vốn luôn tối.
 
+## Trang Settings rộng, biểu tượng, 42 theme (02/01/2027, sau khi mở Monkeytype thật)
+Chủ dự án đăng nhập Monkeytype để xem trực tiếp: "hiện tại nhiều cái bạn làm vẫn chưa đạt". Đo ở 1600×900 rồi làm lại theo cách của mình, không chép code, CSS hay bảng màu.
+
+| Bên họ | Mình đã làm |
+|---|---|
+| Settings là cả một trang cuộn, có hàng tên mục | trang phủ kín, mọi mục nối nhau, tên mục dính ở đầu trang, bấm là nhảy tới; ô tìm rộng hết cột |
+| Nút bằng nhau bên phải; danh sách dài xuống hàng riêng | như vậy (`picks()` tự chọn số cột, không để nút lẻ) |
+| Rất nhiều theme, mỗi theme mang màu của nó | 42 theme, cộng "As this computer" và "My own colours"; mỗi theme một thanh với ba chấm màu |
+| Bấm tên theme ở chân trang là đổi ngay | `ui/picker.ts`: danh sách mở cạnh nút, lướt tới đâu trang đổi tới đó, Enter giữ, Esc trả lại. Font cũng vậy |
+| Biểu tượng nhỏ ở mọi nút | 25 biểu tượng nét mực, một tấm tranh dùng làm mặt nạ nên luôn theo màu chữ (`ui/icons.ts`) |
+| Chân trang nhỏ, chữ trần | bỏ khung; cảnh tan vào nền trước khi tới chân trang |
+| Hàng chữ 1,6 | 1,7 (trước 1,9) |
+| Kết quả: hai số lớn bên trái, biểu đồ bên phải | như vậy; bảng số dời xuống cuối để Tab + Enter vẫn là trang mới |
+
+| Setting mới | Chỗ | Lựa chọn |
+|---|---|---|
+| Change of theme | Theme | Never, Any, Dark, Light; chỉ đổi giữa hai trang |
+| Swap | Theme | chữ sắp gõ sáng hơn chữ đã gõ |
+| Wrong letters | Text | Marked, What I typed below, What I typed instead |
+| Caret | Text | Bar, Block, Frame, Underline, None (dáng lấy từ rương chỉ đi với Bar) |
+| Pace caret | Text | thêm Last page và I set it (10–250 WPM) |
+| Left to go | Screen | Number, Bar, Both |
+| Order | My text | As written, Shuffled |
+| Open a text file, Clear | My text | tệp .txt, .md |
+
 ## Bỏ, và lý do
 | Setting | Lý do |
 |---|---|
 | Min burst, freedom (mở lại từ đúng), delete on error | từ đã trả thưởng không mở lại; Stop đã giữ người chơi ở chỗ sai |
 | Funbox, layout, British English, lazy mode | ngoài mục tiêu |
 | Tape (một dòng chạy ngang) | phá bố cục ba hàng và hàng nghĩa dưới từ; chọn One row thì gần giống |
-| Flip colours, colourful, ảnh nền tự chọn, hàng trăm theme | làm rối; 12 theme và một theme tự phối là đủ |
+| Colourful, ảnh nền tự chọn | làm rối |
 | Time warning | cần âm thu thật |
 | Command line | thay bằng ô tìm trong bảng thiết lập |
 | Quảng cáo, tài khoản, lưu kết quả lên mạng | thuộc trang web của họ |

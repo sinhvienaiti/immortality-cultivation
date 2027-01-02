@@ -80,7 +80,7 @@ export default async function (page) {
   await hand.press("Escape");
   await page.sleep(250);
   await page.eval("(() => { const s = document.querySelector('.sa-search'); s.value = 'caret'; s.dispatchEvent(new Event('input')); })()");
-  check("search: found on any tab", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()") === "Caret,Pace caret", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()"));
+  check("search: found on any tab", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()") === "Caret,Caret motion,Pace caret", await page.eval("[...document.querySelectorAll('.sa-pane:not([hidden]) legend')].filter((n) => n.offsetWidth > 0).map((n) => n.textContent).join()"));
   await page.shot(OUT + "/search.png");
   await page.eval("(() => { const s = document.querySelector('.sa-search'); s.value = 'zzz'; s.dispatchEvent(new Event('input')); })()");
   check("search: nothing found is said", await page.eval("[...document.querySelectorAll('.sa-panes .sa-quiet')].some((n) => n.offsetWidth > 0 && /No setting/.test(n.textContent))"));

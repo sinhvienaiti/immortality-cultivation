@@ -19,7 +19,7 @@ import { dueWords, outcomes, reviewable, reviewPage, reviewShare } from "../sim/
 import { clozePage, findPage, orderPage, type Special, type SpecialKind } from "../sim/special";
 import { bare, drawFromBag, dressWords, randomWords, shuffled, textIdOf, toWords } from "../sim/texts";
 import { EnglishWord, isPlain, toVietnameseWords } from "../sim/vietnamese";
-import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, repeatAt, takeChest, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
+import { emptyBag, kindOf, loadSave, moreAt, noteWords, PLACES, playedOnce, practiceOf, recordRun, repeatAt, takeChest, THEMES, usualWpm, writeSave, type Options, type PlayMode, type RunNews } from "../store";
 import { ChestView, inkLine, noChest, optionName } from "./chest";
 import { Companion } from "./companion";
 import { button, el, setText } from "./dom";
@@ -35,7 +35,9 @@ import { QuickBar } from "./quick";
 import { resultsView } from "./results";
 import { SettingsPanel, type Tab } from "./settings";
 import { KeySounds } from "./sound";
-import { FONT_NAMES, themeOf, wear } from "./themes";
+import { ICONS, signed } from "./icons";
+import { Picker, swatch } from "./picker";
+import { FONT_NAMES, nextTheme, themeName, themeOf, wear } from "./themes";
 import { Tiles } from "./tiles";
 import { setUnits, speedText, unitName } from "./units";
 import "./style.css";
@@ -123,17 +125,22 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   const companion = new Companion(app, room);
   const field = el("div", "sa-field", stage, room);
   const spoken = el("p", "sa-spoken");
-  const again = button("sa-again", "New page", () => { if (side !== null && side.k !== "review") side = null; start(); });
+  const again = button("sa-quiet-button sa-again", "New page", () => { if (side !== null && side.k !== "review") side = null; start(); });
   const note = el("p", "sa-message");
   note.setAttribute("role", "status");
   const reader = new Reader((text) => setText(note, text));
   const keys = el("span", "sa-keys");
-  const quick = new QuickBar((change) => { Object.assign(save.options, change); side = null; store(); begin(); });
+  const quick = new QuickBar((change) => { Object.assign(save.options, change); side = null; store(); begin(); }, () => openSettings());
   const top = el("header", "sa-top", el("h1", "", "Scripture Ascent"), quick.root,
-    el("div", "", button("sa-quiet-button", "History", openHistory), button("sa-quiet-button", "Settings", () => openSettings())));
-  const themeButton = button("sa-quiet-button", "", () => openSettings("Theme"));
-  const fontButton = button("sa-quiet-button", "", () => openSettings("Text"));
-  const foot = el("footer", "sa-foot", again, themeButton, fontButton, keys);
+    el("div", "", signed("history", button("sa-quiet-button", "History", openHistory)), signed("settings", button("sa-quiet-button", "Settings", () => openSettings()))));
+  const themeText = el("span");
+  const fontText = el("span");
+  const themeButton = signed("theme", button("sa-quiet-button", "", tryThemes));
+  const fontButton = signed("text", button("sa-quiet-button", "", tryFonts));
+  themeButton.append(themeText);
+  fontButton.append(fontText);
+  signed("again", again);
+  const foot = el("footer", "sa-foot", again, keys, themeButton, fontButton);
   const write = el("main", "sa-write", top, field, spoken, keyboard.root, note, foot);
   const sky = el("div", "sa-sky");
   sky.setAttribute("aria-hidden", "true");
@@ -155,7 +162,11 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     syncCompanion();
     if (view === "end") results.focus({ preventScroll: true }); else { focusLine(); veilNow(); }
   });
-  app.append(settings.dialog, history.dialog);
+  const picker = new Picker(() => { if (disposed) return; syncCompanion(); if (view === "write") { focusLine(); veilNow(); } });
+  /** Something lies over the page. */
+  const covered = () => settings.open || history.open || picker.open;
+  app.style.setProperty("--icons", "url(" + JSON.stringify(import.meta.env.BASE_URL + ICONS) + ")");
+  app.append(settings.dialog, history.dialog, picker.dialog);
   root.append(app);
 
   let engine: Engine | null = null;
@@ -205,7 +216,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const visible = view === "write" && engine !== null && !save.options.keyboard;
     if (view === "end" || !engine?.started) companion.at(placeNow());
     const between = view === "end" && save.options.swordsman && !save.options.keyboard;
-    companion.sync(visible ? save.options.swordsman : false, settings.open || history.open, between);
+    companion.sync(visible ? save.options.swordsman : false, covered(), between);
   }
 
   function openHistory(): void {
@@ -213,15 +224,39 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     syncCompanion();
   }
 
+  /** Themes and fonts are tried on over the page itself; what was there comes back when none is taken. */
+  function tryOn(kind: "theme" | "font", name: string, items: Parameters<Picker["show"]>[1], taken: () => void): void {
+    const { options } = save;
+    calm(false);
+    feed({ k: "blur", t: performance.now() });
+    const wear = (id: string) => { Object.assign(options, { [kind]: id }); look(); };
+    picker.show(name, items, options[kind], wear, (id) => { wear(id); store(); taken(); });
+    syncCompanion();
+  }
+  function tryThemes(): void {
+    const { options } = save;
+    const before = options.theme;
+    tryOn("theme", "Find a theme", THEMES.map((id) => ({ id, name: themeName(id), dress: (row) => { const dots = swatch(); wear(dots, themeOf({ theme: id, colors: options.colors }, dark.matches)); row.append(dots); } })),
+      () => { if (options.theme === "own" && before !== "own") openSettings("Theme"); });
+  }
+  function tryFonts(): void {
+    const { options } = save;
+    const before = options.font;
+    tryOn("font", "Find a font", Object.entries(FONT_NAMES).map(([id, text]) => ({ id, name: text, dress: (row) => { row.dataset.font = id; row.classList.add("sa-face"); } })),
+      () => { if (options.font === "own" && before !== "own") openSettings("Text"); });
+  }
+
   function look(): void {
     const { options } = save;
     app.style.setProperty("--sa-scale", String(options.textSize / 100));
     app.dataset.motion = options.motion === "system" ? (reduced.matches ? "reduce" : "full") : options.motion;
     const worn = themeOf(options, dark.matches);
-    wear(app, worn);
+    wear(app, options.swap ? { ...worn, typed: worn.later, later: worn.typed } : worn);
     app.dataset.backdrop = options.backdrop;
     // Colours of the player's own are not painted over by an ink.
-    app.dataset.ink = options.theme === "own" ? "" : save.worn.ink;
+    app.dataset.ink = options.theme === "own" || options.swap ? "" : save.worn.ink;
+    app.dataset.shape = options.caret;
+    app.dataset.typos = options.typos;
     app.dataset.caret = save.worn.caret;
     app.dataset.aura = save.worn.aura;
     app.dataset.blind = options.blind ? "on" : "off";
@@ -230,8 +265,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     app.dataset.font = options.font;
     app.dataset.weight = options.weight;
     app.style.setProperty("--own-font", options.fontName === "" ? "var(--body)" : '"' + options.fontName + '"');
-    setText(themeButton, "Theme: " + worn.name);
-    setText(fontButton, "Font: " + (options.font === "own" && options.fontName !== "" ? options.fontName : FONT_NAMES[options.font]));
+    setText(themeText, worn.name);
+    themeButton.setAttribute("aria-label", "Theme: " + worn.name);
+    setText(fontText, options.font === "own" && options.fontName !== "" ? options.fontName : FONT_NAMES[options.font]);
+    fontButton.setAttribute("aria-label", "Font: " + fontText.textContent);
     app.dataset.glide = options.glide;
     app.dataset.highlight = options.highlight;
     app.dataset.done = options.done;
@@ -256,7 +293,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   /** The pace caret's speed for the page on screen; words to find have no pace to keep. */
   function setPace(): void {
     const wish = save.options.pace;
-    pace = plan === null || plan.special !== null || plan.mode === "zen" || wish === "off" ? null : wish === "best" ? save.best[plan.kind] ?? null : usualWpm(save, plan.kind);
+    pace = plan === null || plan.special !== null || plan.mode === "zen" || wish === "off" ? null : wish === "own" ? save.options.paceWpm : wish === "best" ? save.best[plan.kind] ?? null
+      : wish === "last" ? save.runs.filter((run) => run.kind === plan!.kind).at(-1)?.wpm ?? null : usualWpm(save, plan.kind);
   }
 
   // ── Runs ──────────────────────────────────────────────────────────────────
@@ -275,7 +313,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const { options } = save;
     const mode = playMode();
     return JSON.stringify([mode, side?.k, sourceKey(), options.stop, options.fix, options.mistakes, options.letters, options.strict, options.erase, options.minWpm, options.minAccuracy, practiceOf(options, mode), options.difficulty, options.chase, options.role, options.hunter,
-      mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? [options.textLanguage, textIdOf(own())] : mode === "everyday" ? nextPassage() : 0,
+      mode === "time" ? options.time : mode === "words" ? options.words : mode === "custom" ? [options.textLanguage, options.order, textIdOf(own())] : mode === "everyday" ? nextPassage() : 0,
       (mode === "time" || mode === "words") && [options.punctuation, options.numbers]]);
   };
   /** A chase nobody can see any more must not go on; a page without one is kept. */
@@ -364,9 +402,10 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       return page({ mode, words: from.passages.find((item) => item.id === id)!.words, textId: id });
     }
     if (mode === "custom") {
-      const words = own();
+      const text = own();
+      const words = options.order === "shuffled" ? shuffled(text, rng) : text;
       const vi = options.textLanguage === "vi";
-      return page({ mode, words, textId: textIdOf(words), kind: vi ? "custom-vi" : "custom", vietnamese: vi, about: vi ? TELEX : "" });
+      return page({ mode, words, textId: textIdOf(text), kind: vi ? "custom-vi" : "custom", vietnamese: vi, about: vi ? TELEX : "" });
     }
     if (mode === "review") {
       const back = side?.k === "retype" ? side.words : due();
@@ -482,7 +521,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     const current = engine;
     if (!plan.vietnamese && mode !== "zen") void loadGlosses(plan.words).then((glosses) => { if (engine === current && !disposed) { meaning.glosses = glosses; openKnown(); explain(); } });
     meter.begin(engine, save.lifetime);
-    if (!settings.open) focusLine();
+    if (!settings.open && !picker.open) focusLine();
     veilNow();
     run();
     call();
@@ -583,6 +622,8 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
     endedAt = performance.now();
     view = "end";
     pages += 1;
+    // The theme changes between pages only, never under the hands.
+    if (save.options.shuffle !== "off") { save.options.theme = nextTheme(save.options.theme, save.options.shuffle, random()); store(); look(); }
     if (companion.lively(save.options.swordsman)) void companion.warm(placeNow());
     app.dataset.view = view;
     syncCompanion();
@@ -603,7 +644,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
         slips.length === 0 ? null : button("", "Retype " + slips.length + (slips.length === 1 ? " slip" : " slips") + review(slips.length), () => { side = { k: "retype", words: slips }; start(); }),
         dueNow <= slips.length ? null : button("", "Review " + dueNow + (dueNow === 1 ? " word" : " words") + review(dueNow), () => { side = { k: "review" }; start(); }),
         page.mode === "zen" ? null : button("", "Same page again", same),
-        button("", "Settings", () => openSettings()), button("", "History", openHistory), goal),
+        signed("settings", button("sa-quiet-button", "Settings", () => openSettings())), signed("history", button("sa-quiet-button", "History", openHistory)), goal),
       meaningOf: (word) => meaning.glosses.entries.get(word)?.vi ?? null,
       rest: tired ? el("p", "sa-rest", "Forty minutes of writing. Rest your hands and eyes for a moment; nothing here will run away.") : null,
     }));
@@ -753,7 +794,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   let english: { at: number; word: EnglishWord | null; raw: string; shrunk: boolean } | null = null;
 
   function onKey(event: KeyboardEvent): void {
-    if (!app.isConnected || settings.open || history.open || event.defaultPrevented) return;
+    if (!app.isConnected || covered() || event.defaultPrevented) return;
     sounds.wake();
     const capital = save.options.caps && event.getModifierState("CapsLock");
     if (caps.hidden === capital) caps.hidden = !capital;
@@ -883,7 +924,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
   stage.addEventListener("pointermove", (event) => point(line.at(event.clientX, event.clientY)), { signal });
   stage.addEventListener("pointerleave", () => point(null), { signal });
   window.addEventListener("blur", veilNow, { signal });
-  window.addEventListener("focus", () => { if (view === "write" && !settings.open && !history.open && document.activeElement === document.body) focusLine(); veilNow(); }, { signal });
+  window.addEventListener("focus", () => { if (view === "write" && !covered() && document.activeElement === document.body) focusLine(); veilNow(); }, { signal });
   write.addEventListener("focusin", veilNow, { signal });
   write.addEventListener("focusout", () => queueMicrotask(() => { if (!disposed) veilNow(); }), { signal });
   veil.addEventListener("pointerdown", (event) => { event.preventDefault(); focusLine(); }, { signal });
@@ -923,6 +964,7 @@ export function mountScripture(root: HTMLElement, host: ScriptureHost): { dispos
       clearTimeout(burst);
       if (settings.open) settings.hide();
       if (history.open) history.hide();
+      if (picker.open) picker.hide();
       app.remove();
     },
   };

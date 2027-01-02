@@ -19,6 +19,7 @@ class ElementStub extends EventTarget {
   style = { setProperty() {} };
   isConnected = true;
   value = "";
+  prepend(...children: unknown[]) { this.append(...children); }
   append(...children: unknown[]) {
     if (typeof children[0] === "string") buttons.set(children[0], this);
   }
