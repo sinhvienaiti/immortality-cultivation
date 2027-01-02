@@ -1,9 +1,11 @@
 import { strings, finishers, legacy, running, rebound } from "./strings.js";
 
-import { pace, press, advancePace, gait } from "./pace.js";
+import { pace, press, advancePace, gait, stepAt } from "./pace.js";
 
 const strokes=[...new Set([...legacy,...Object.values(strings).flat()])];
 export const attacks=[...new Set(strokes.map(s=>s.sheet))];
+// On the run the body keeps to one line: only the legs work under it.
+const runLine=-45;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const ease=x=>clamp(x)**2*(3-2*clamp(x));
 const card=(name,beats)=>({name,beats,boost:beats.some(s=>s.kind==="wave" || s.sheet==="loc")});
@@ -122,7 +124,6 @@ export class Motion {
     this.stride=0;
     this.plant=0;
     this.length=70;
-    this.plantX=-40+this.length*.32;
     this.gait="idle";
     this.cards=this.slides=this.runs=0;
     this.right=this.supportRight=true;
@@ -332,9 +333,6 @@ export class Motion {
     this.gait=gait(p.target);
     const landing=advancePace(p,p.eta*(double ? 2 : 1));
     this.length=Math.max(55,Math.min(double ? 240 : 160,landing.distance-p.distance));
-    // A free running frame may have already shown this exact touchdown.
-    // Changing cadence must not shift that planted sole a second time.
-    if(newPlant) this.plantX=-40+this.length*.32;
   }
 
   // Latch gait and step length only at touchdown. Resampling a frame never
@@ -353,9 +351,7 @@ export class Motion {
         }
         if(next!=="idle") {
           this.gait=next;
-          this.length=next==="walk" ? 70 : Math.min(240,Math.max(86,
-            p.target*p.eta/1000*(next==="sprint" ? 2 : 1)));
-          this.plantX=-40+this.length*.32;
+          this.length=stepAt(Math.max(p.speed,p.target*.6));
         }
       } while(this.gait!=="idle" && p.distance>=this.plant+this.length);
     }
@@ -365,12 +361,15 @@ export class Motion {
     }
   }
 
-  get phase() { return (this.pace.distance-this.plant)/this.length; }
+  /** How far into the step he is. `swing`: the count of steps when something else than his keys moves him. */
+  get phase() { return this.swing===undefined ? (this.pace.distance-this.plant)/this.length : this.swing%1; }
 
   walking() {
     const move=this.gait==="walk" && this.complete.has("di") ? "di" : "chay";
     if(this.gait==="idle" || !this.complete.has(move)) return;
-    return move+(1+(this.supportRight ? 0 : 3)+Math.min(2,Math.floor(this.phase*3)));
+    // Walking, one foot is always on the ground.
+    const frames=this.gait==="walk" && move==="chay" ? 2 : 3;
+    return move+(1+(this.supportRight ? 0 : 3)+Math.min(frames-1,Math.floor(this.phase*frames)));
   }
 
   step(ms,held=0,freeze=0) {
@@ -453,13 +452,8 @@ export class Motion {
       stretch=-.013*(1-Math.cos((time-5975)*Math.PI/1450))/2;
       lean=0;
     }
-    // Keep the planted sole in world space; move the root back by exactly
-    // the ground travel since touchdown, including between painted cells.
     const walking=/^(di|chay)\d$/.test(id);
     const running=/^cc[a-d]\d$/.test(id);
-    if((walking || running) && !c.air) {
-      x=this.plantX-(this.pace.distance-this.plant);
-    }
     if(this.sliding && !walking && !c.air && this.mode==="fight") {
       x=-112+offset*ease(time/Math.max(1,this.ready));
     }
@@ -467,9 +461,14 @@ export class Motion {
       x=-112+60*ease(time/420);
       if(id==="nga2") y=38*Math.sin(Math.PI*clamp((time-75)/135));
     }
-    if(c.air && walking) {
-      x=-40;
-      y=85+24*Math.sin(Math.PI*clamp(this.phase*3-2));
+    const scale=.54*(c.scale ?? 1)*(running ? .93 : 1);
+    if(walking || running) x=runLine+(px-c.hip[0])*scale;
+    if(walking) {
+      // The hip rises and sinks a little, without a break from picture to
+      // picture: a standing leg gives, a flying one leaves the ground.
+      const hip=72+(this.gait==="walk" ? 1.5 : 3)*Math.cos(2*Math.PI*(this.phase-5/6));
+      if(c.air) y=hip;
+      else stretch=1-hip/((py-c.hip[1])*scale);
     } else if(c.air) {
       const f=this.flight;
       const u=f ? clamp((time-f.start)/(f.end-f.start)) :
@@ -481,7 +480,7 @@ export class Motion {
       const fall=landing ? ease((time-this.contact)/(this.follow-this.contact)) : 0;
       y=114+120*4*u*(1-u)*(1-fall);
     }
-    const scale=.54*(c.scale ?? 1), sx=scale*(1+stretch), sy=scale*(1-stretch);
+    const sx=scale*(1+stretch), sy=scale*(1-stretch);
     return {id,point:([u,v])=>[x+(u-px)*sx+(py-v)*lean*scale,y+(py-v)*sy]};
   }
 }

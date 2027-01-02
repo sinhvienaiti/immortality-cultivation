@@ -97,28 +97,30 @@ it("sends predicted lanes, travel and exactly one fall and leap for a run of mis
   expect([falls,leaps]).toEqual([1,1]);
 });
 
-it.each([30,60,100])("locks the supporting sole in the drawn triangles at %i WPM", wpm => {
+it.each([30,60,100])("runs on one line with the sole on the ground at %i WPM", wpm => {
   const art: Atlas=atlas?.moves.includes("chay") ? atlas : full;
   const actor=new Frames(art);
   const m=actor.m;
-  let support=-1, start=0, drift=0, pairs=0;
+  let pairs=0, sole=0, low=Infinity, high=-Infinity, left=Infinity, right=-Infinity;
   for(let i=0;i<60;i++) {
     actor.key(false);
     actor.advance(0);
     for(let left=12000/wpm;left>0;left-=10) {
       actor.advance(Math.min(left,10));
       const id=m.pose(), cell=art.cells[id]!;
-      if(cell.air || !/^(chay|cc[a-d])\d$/.test(id)) continue;
+      if(!/^(chay|cc[a-d])\d$/.test(id)) continue;
       const v=actor.draw().at(-1)!.vertices.slice(-36);
-      const u=cell.foot[0]/cell.w, t=cell.foot[1]/cell.h;
-      const at=(i:number)=>v[i]!*(1-u-t)+v[i+6]!*u+v[i+12]!*t;
-      const x=at(0)+m.pace.distance;
-      if(support!==m.stride) { support=m.stride; start=x; }
-      else { drift=Math.max(drift,Math.hypot(x-start,at(1))); pairs++; }
+      const at=([x,y]:readonly [number,number],i:number)=>v[i]!*(1-x/cell.w-y/cell.h)+v[i+6]!*x/cell.w+v[i+12]!*y/cell.h;
+      if(!cell.air) sole=Math.max(sole,Math.abs(at(cell.foot,1)));
+      left=Math.min(left,at(cell.hip,0)); right=Math.max(right,at(cell.hip,0));
+      if(id.startsWith("chay")) { low=Math.min(low,at(cell.hip,1)); high=Math.max(high,at(cell.hip,1)); }
+      pairs++;
     }
   }
   expect(pairs).toBeGreaterThan(50);
-  expect(drift).toBeLessThanOrEqual(3);
+  expect(sole).toBeLessThanOrEqual(1);
+  expect(right-left).toBeLessThanOrEqual(12);
+  expect(high-low).toBeLessThanOrEqual(8);
 });
 
 it("lands, slides to a stop, stays down and immediately springs into a cancellable slam", () => {

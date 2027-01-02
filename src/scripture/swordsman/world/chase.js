@@ -1,7 +1,9 @@
 // Kẻ bắt cóc vác mỹ nhân chạy phía trước. Gõ nhanh hơn nhịp thường thì áp sát,
 // chậm lại hoặc dừng thì hắn chạy khuất. Bị áp sát hắn ngoái lại, toát mồ hôi rồi vọt đi.
+import { stepAt } from "../pace.js"
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
-const stride=84 // một hình chạy ứng với bấy nhiêu đất
+// Lệch giữa người hắn và giữa tranh, để thân không lắc ngang khi đổi hình.
+const sway=[8,-2,-7,3,-2,-7]
 export const nearest=430, farthest=1700, tall=238
 
 export class Chase {
@@ -22,6 +24,14 @@ export class Chase {
     this.left=6000
     this.seen=0
     this.looking=false
+    this.steps=0
+  }
+  // Chân bước theo đất đã qua; chạy nhanh thì guồng chân nhanh.
+  stride(at){
+    const moved=at-(this.at??at)
+    this.at=at
+    if(moved>0 && moved<400) this.steps+=moved/stepAt(this.speed??0)
+    return Math.floor(this.steps*3)%6
   }
   rand(){
     this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0
@@ -75,14 +85,16 @@ export class Chase {
   draw(show,distance){
     if(this.end) return this.finale(show)
     if(this.flee) this.gap=0
+    const i=this.stride(distance+this.gap)
     if(!this.ready || this.gap-tall>this.reach) return
-    const d=distance+this.gap, i=((Math.floor(d/stride)%6)+6)%6
     const still=this.flee && this.stand(show.now)
     const r=still || this.looking && this.look[i] || this.run[i]
-    const k=still?tall*1.04/(this.cells.thiefPant1??still).h:tall/(r===this.look[i]?this.look:this.run)[0].h, h=r.h*k, air=!still && i%3===2
-    const foot=r.foot??1, y=(air?17:0)+h*(foot-.5)
-    show.glow(this.gap,2,r.w*k*.8,26,air?.1:.16)
-    show.batch.quad(r,this.gap,y,r.w*k,h,0,9,1)
+    const k=still?tall*1.04/(this.cells.thiefPant1??still).h:tall/(r===this.look[i]?this.look:this.run)[0].h, air=!still && i%3===2, foot=r.foot??1
+    // Đỉnh đầu lên xuống một đường liền: chân trụ nhún, chân bay thì rời đất.
+    const top=236+4*Math.cos(2*Math.PI*(this.steps%1-5/6)), stand=r.h*k*foot
+    const h=still || air?r.h*k:r.h*k*Math.min(1.06,Math.max(.94,top/stand)), y=(air?Math.max(3,top-stand):0)+h*(foot-.5)
+    show.glow(this.gap,2,r.w*k*.8,26,air?.13:.16)
+    show.batch.quad(r,this.gap+(r===this.look[i]?sway[i]*k:0),y,r.w*k,h,0,9,1)
   }
   // Cảnh kết: kiếm khách giành lại mỹ nhân, bế bổng và cười vang, kẻ cướp văng ra ngồi xoay mắt.
   finale(show){
@@ -93,7 +105,7 @@ export class Chase {
       show.batch.quad(r,x,lift+h*((r.foot??1)-.5),r.w*k,h,rot,9,1)
     }
     if(t<0){
-      const i=((Math.floor((show.distance+this.gap)/stride)%6)+6)%6, r=this.look[i]||this.run[i], k=tall/(this.look[0]??this.run[0]).h
+      const i=this.stride(show.distance+this.gap), r=this.look[i]||this.run[i], k=tall/(this.look[0]??this.run[0]).h
       put(this.flee && c.thiefSkid || r,this.gap,0,k)
       return
     }

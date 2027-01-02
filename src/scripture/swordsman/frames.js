@@ -1,4 +1,4 @@
-import { gait, near, boosted, press, speedAt } from "./pace.js";
+import { gait, near, boosted, press, speedAt, stepAt } from "./pace.js";
 import { Motion } from "./motion.js";
 
 const between = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -146,7 +146,8 @@ export class Frames {
     this.lag=end===undefined ? goal+(before-goal)*Math.exp(-5*s) : this.ending.from+(120-this.ending.from)*end;
     const real=ms>0 ? (moved+before-this.lag)/s : 0;
     this.running=real>30;
-    this.stepped=(this.stepped ?? 0)+(this.running ? Math.max(real,Math.min(330,speedAt(this.hunter)))*s : 0);
+    const speed=Math.max(real,Math.min(330,speedAt(this.hunter)));
+    this.stepped=(this.stepped ?? 0)+(this.running ? speed*s/stepAt(speed) : 0);
     this.send("behind",this.lag);
   }
   // Jumped: he hops when it is under his feet. Sprung: he stumbles into it and
@@ -204,9 +205,14 @@ export class Frames {
   }
   figure() {
     const m=this.m;
-    const run=at=>m.complete.has("chay") ? "chay"+(1+Math.floor(at/55)%6) : m.guard;
+    const run=steps=>{
+      if(!m.complete.has("chay")) return m.guard;
+      m.swing=steps;
+      return "chay"+(1+Math.floor(steps*3)%6);
+    };
+    m.swing=undefined;
     if(this.hunter!==undefined) return this.running ? run(this.stepped) : m.guard;
-    if(this.ending) return run(m.pace.distance+this.slip);
+    if(this.ending) return run(Math.max(0,m.pace.distance+this.slip)/stepAt(650));
     return this.lift && m.complete.has("chay") && !m.leaping && m.mode!=="dizzy" ? "chay"+(m.supportRight ? 3 : 6) : m.pose();
   }
   foe(phase) { this.send(phase==="bite" ? "bite" : "slay"); }

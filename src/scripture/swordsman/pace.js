@@ -8,6 +8,9 @@ export function speedAt(wpm) {
   return Math.min(1100,820+(wpm-90)*5.6);
 }
 
+/** Ground covered by one step: faster means quicker legs as well as longer ones. */
+export const stepAt = speed => 55+.13*speed;
+
 export const gait = speed => speed<=0 ? "idle" : speed<=120 ? "walk" : speed<=820 ? "run" : "sprint";
 
 export function pace() {
